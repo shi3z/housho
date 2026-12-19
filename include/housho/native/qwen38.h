@@ -12,6 +12,7 @@
 // and a final hyper-connection mix in place of an output norm.
 #pragma once
 
+#include "housho/native/context.h"
 #include "housho/native/gguf.h"
 
 #include <cstdint>
@@ -49,8 +50,12 @@ struct QwenConfig {
     std::string describe() const;
 };
 
-// Inference state that belongs to one sequence. Everything a fork has to carry is here;
-// nothing in it is shared between sequences in the reference implementation.
+// Inference state that belongs to one sequence: everything an Agent Control Block has to
+// hold for the model. Two kinds of state with different rules:
+//   * positional rows (attention K/V, indexer keys) are in shared physical pages reached
+//     through the sequence's page table `ctx`; a fork shares them and copies nothing;
+//   * recurrent state (delta-net state, convolution windows, PLE token window) summarizes
+//     the whole past, cannot be shared once sequences diverge and is copied by a fork.
 struct QwenState {
     int pos = 0;                              // next position
     std::vector<int32_t> ple_tokens;          // last ngram-1 tokens (PLE hash window)
@@ -60,13 +65,20 @@ struct QwenState {
         std::vector<float> s;                 // ssm_rank x ssm_state x ssm_state
         // PLE layers
         std::vector<float> ple_conv;          // (ple_conv-1)*ngram x hc_dim, oldest first
-        // attention layers: one entry per position
-        std::vector<float> k, v;              // head_dim*n_head_kv each
-        std::vector<float> idx_k;             // idx_dim (raw indexer key)
     };
     std::vector<Layer> layers;
+    Context ctx;                              // page table over the pool of the engine
 
-    size_t bytes() const;
+    QwenState() = default;
+    QwenState(QwenState &&) = default;
+    QwenState & operator=(QwenState &&) = default;
+
+    // A complete, independent copy that shares all context pages. The copy is built before
+    // it is returned: there is no state in which it exists without its recurrent state.
+    QwenState fork() const;
+
+    size_t recurrent_bytes() const;
+    size_t bytes() const;                     // recurrent state plus all pages referred to
 };
 
 // What the sparse attention chose for the last evaluated token, per attention layer.
@@ -74,12 +86,29 @@ struct QwenTrace {
     std::vector<std::vector<int>> attended;   // positions, ascending
     std::vector<std::vector<float>> scores;   // per attention layer, indexer score of each complete block
     std::vector<std::vector<int>> experts;    // per layer, chosen experts in order of weight
+    std::vector<float> router_margin;         // per layer, router logit of the last chosen expert minus the best one left out
     std::vector<std::vector<float>> hidden;   // per layer, the wide residual after the layer
     // Teacher forcing: when set, the residual after layer i is replaced by teacher[i] once
     // it has been recorded in `hidden`, so that differences do not carry into later layers.
     const std::vector<std::vector<float>> * teacher = nullptr;
     int debug_layer = -1;                     // intermediates of this layer go to `debug`
     std::map<std::string, std::vector<float>> debug;
+};
+
+// Number format an intermediate value is rounded to. The reference computes in float32
+// (products accumulated in float64); a format other than F32 rounds one kind of value and
+// leaves everything else alone, which is how the sensitivity of each operation is measured.
+enum class Fmt { F32, BF16, F16, I8 }; // I8: 8-bit codes in blocks of 32 with one scale each
+
+struct Precision {
+    Fmt router_in = Fmt::F32;    // input of the expert router
+    Fmt expert_in = Fmt::F32;    // inputs of the expert and shared-expert products
+    Fmt gdn_proj_in = Fmt::F32;  // input of the delta-net projections (qkv, gate, alpha, beta)
+    Fmt gdn_state = Fmt::F32;    // stored recurrent state
+    Fmt kv_cache = Fmt::F32;     // stored attention keys and values
+    Fmt indexer = Fmt::F32;      // stored indexer keys and the indexer query
+    Fmt norm_out = Fmt::F32;     // output of the grouped RMS norm of the stream mixers
+    Fmt out_proj_in = Fmt::F32;  // input of the output projection
 };
 
 enum class TailFill {
@@ -94,6 +123,7 @@ class QwenRef {
 
     const QwenConfig & config() const { return cfg_; }
     QwenState new_state() const;
+    PagePool & pool() const { return *pool_; }
 
     // Evaluates one token at state.pos, advances the state, writes n_vocab logits.
     void step(QwenState & st, int32_t token, float * logits, QwenTrace * trace = nullptr) const;
@@ -108,11 +138,15 @@ class QwenRef {
     // half-precision cache does. For comparisons with such a cache; off by default.
     bool f16_cache = false;
 
+    Precision precision;
+
   private:
     struct Weights;
     Gguf gguf_;
     QwenConfig cfg_;
     std::unique_ptr<Weights> w_;
+    std::unique_ptr<PagePool> pool_;
+    std::vector<int> attn_index_; // layer -> index among the attention layers, -1 otherwise
 };
 
 } // namespace housho::native

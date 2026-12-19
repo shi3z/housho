@@ -84,10 +84,13 @@ target_link_libraries(trace_divergence llama ggml ggml-base pthread)
 # ---- Native engine (no llama.cpp / ggml in this library) ----
 add_library(housho_native STATIC
   src/native/gguf.cpp
+  src/native/context.cpp
   src/native/qwen38_ref.cpp
 )
 target_include_directories(housho_native PUBLIC include)
 target_compile_options(housho_native PRIVATE -Wall -Wextra -O2)
+find_package(OpenMP REQUIRED)
+target_link_libraries(housho_native PUBLIC OpenMP::OpenMP_CXX)
 
 # Native scalar reference against the reference backend (the backend is linked by the test only).
 add_executable(native_ref_check tests/native_ref_check.cpp)
@@ -97,3 +100,16 @@ target_link_libraries(native_ref_check housho_native llama ggml ggml-base pthrea
 
 add_executable(native_gguf_dump tests/native_gguf_dump.cpp)
 target_link_libraries(native_gguf_dump housho_native)
+
+# Precision sensitivity of single operations: native code only.
+add_executable(native_precision tests/native_precision.cpp)
+target_link_libraries(native_precision housho_native)
+
+# Input preparation for native experiments until the native tokenizer exists.
+add_executable(ref_tokenize tests/ref_tokenize.cpp)
+target_include_directories(ref_tokenize PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
+target_link_directories(ref_tokenize PRIVATE ${LLAMA_LIB_DIR})
+target_link_libraries(ref_tokenize llama ggml ggml-base pthread)
+
+add_executable(native_fork_test tests/native_fork_test.cpp)
+target_link_libraries(native_fork_test housho_native)

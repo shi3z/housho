@@ -1,0 +1,40 @@
+import heapq
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+
+@dataclass(order=True)
+class Task:
+    priority: int
+    name: str = field(compare=False)
+    deps: List[str] = field(default_factory=list, compare=False)
+
+
+class Scheduler:
+    """Runs tasks in dependency order, highest priority first among the ready ones."""
+
+    def __init__(self) -> None:
+        self.tasks: Dict[str, Task] = {}
+        self.done: List[str] = []
+
+    def add(self, name: str, priority: int = 0, deps: Optional[List[str]] = None) -> None:
+        if name in self.tasks:
+            raise ValueError(f"duplicate task: {name}")
+        self.tasks[name] = Task(-priority, name, list(deps or []))
+
+    def order(self) -> List[str]:
+        remaining = {n: set(t.deps) for n, t in self.tasks.items()}
+        ready: List[Tuple[int, str]] = [(t.priority, n) for n, t in self.tasks.items() if not t.deps]
+        heapq.heapify(ready)
+        out: List[str] = []
+        while ready:
+            _, name = heapq.heappop(ready)
+            out.append(name)
+            for other, deps in remaining.items():
+                if name in deps:
+                    deps.remove(name)
+                    if not deps:
+                        heapq.heappush(ready, (self.tasks[other].priority, other))
+        if len(out) != len(self.tasks):
+            raise RuntimeError("dependency cycle")
+        return out

@@ -90,18 +90,31 @@ struct Mat {
 
     // y[0..n_out) = W x, for the matrix with index `mat` of a 3-D tensor
     void mul(const float * x_in, float * y, int64_t mat = 0) const {
-        std::vector<float> tmp, xq;
+        std::vector<float> xq;
         const float * x = x_in;
         if (emulate_act_quant() && t->type != GType::F32) {
             xq.assign(x_in, x_in + n_in);
             round_like_backend(xq);
             x = xq.data();
         }
-        for (int j = 0; j < n_out; ++j) {
-            const float * r = row(mat * n_out + j, tmp);
-            double acc = 0;
-            for (int i = 0; i < n_in; ++i) acc += (double) r[i] * x[i];
-            y[j] = (float) acc;
+        // products are accumulated in double: this is the numerical reference
+        #pragma omp parallel if ((int64_t) n_out * n_in > 100000)
+        {
+            std::vector<float> tmp;
+            #pragma omp for schedule(static)
+            for (int j = 0; j < n_out; ++j) {
+                const float * r = row(mat * n_out + j, tmp);
+                double a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+                int i = 0;
+                for (; i + 4 <= n_in; i += 4) {
+                    a0 += (double) r[i] * x[i];
+                    a1 += (double) r[i + 1] * x[i + 1];
+                    a2 += (double) r[i + 2] * x[i + 2];
+                    a3 += (double) r[i + 3] * x[i + 3];
+                }
+                for (; i < n_in; ++i) a0 += (double) r[i] * x[i];
+                y[j] = (float) ((a0 + a1) + (a2 + a3));
+            }
         }
     }
 };
@@ -144,6 +157,34 @@ float round_f16(float f) {
     const float q = std::ldexp(1.0f, exp - 10);
     return std::nearbyint(f / q) * q;
 }
+
+void round_to(float * x, size_t n, Fmt f) {
+    switch (f) {
+        case Fmt::F32: return;
+        case Fmt::F16:
+            for (size_t i = 0; i < n; ++i) x[i] = Mat::f16_round(x[i]);
+            return;
+        case Fmt::BF16:
+            for (size_t i = 0; i < n; ++i) {
+                uint32_t u;
+                memcpy(&u, &x[i], 4);
+                u = (u + (0x7fff + ((u >> 16) & 1))) & 0xffff0000u;
+                memcpy(&x[i], &u, 4);
+            }
+            return;
+        case Fmt::I8:
+            for (size_t b = 0; b < n; b += 32) {
+                const size_t e = std::min(n, b + 32);
+                float amax = 0;
+                for (size_t i = b; i < e; ++i) amax = std::max(amax, std::fabs(x[i]));
+                if (amax == 0) continue;
+                const float d = amax / 127.0f;
+                for (size_t i = b; i < e; ++i) x[i] = std::nearbyint(x[i] / d) * d;
+            }
+            return;
+    }
+}
+void round_to(std::vector<float> & x, Fmt f) { round_to(x.data(), x.size(), f); }
 
 } // namespace
 
@@ -240,10 +281,21 @@ std::string QwenConfig::describe() const {
     return o.str();
 }
 
-size_t QwenState::bytes() const {
+size_t QwenState::recurrent_bytes() const {
     size_t n = ple_tokens.size() * sizeof(int32_t);
-    for (auto & l : layers) n += (l.conv.size() + l.s.size() + l.ple_conv.size() + l.k.size() + l.v.size() + l.idx_k.size()) * sizeof(float);
+    for (auto & l : layers) n += (l.conv.size() + l.s.size() + l.ple_conv.size()) * sizeof(float);
     return n;
+}
+
+size_t QwenState::bytes() const { return recurrent_bytes() + (ctx.pool() ? (size_t) ctx.n_pages() * ctx.pool()->page_bytes() : 0); }
+
+QwenState QwenState::fork() const {
+    QwenState f;
+    f.pos = pos;
+    f.ple_tokens = ple_tokens;
+    f.layers = layers;
+    f.ctx = ctx.fork();
+    return f;
 }
 
 QwenRef::QwenRef(const std::string & path) : gguf_(path), cfg_(QwenConfig::from(gguf_)), w_(new Weights) {
@@ -307,6 +359,11 @@ QwenRef::QwenRef(const std::string & path) : gguf_(path), cfg_(QwenConfig::from(
         L.up_shexp = M(b + "ffn_up_shexp.weight");
         L.down_shexp = M(b + "ffn_down_shexp.weight");
     }
+    int n_attn = 0;
+    attn_index_.assign(cfg_.n_layer, -1);
+    for (int il = 0; il < cfg_.n_layer; ++il)
+        if (!cfg_.is_recurrent[il]) attn_index_[il] = n_attn++;
+    pool_.reset(new PagePool(n_attn, cfg_.head_dim * cfg_.n_head_kv, cfg_.idx_dim));
 }
 
 QwenRef::~QwenRef() = default;
@@ -316,6 +373,7 @@ void QwenRef::emulate_backend_rounding(bool on) { Mat::emulate_act_quant() = on;
 QwenState QwenRef::new_state() const {
     const auto & c = cfg_;
     QwenState st;
+    st.ctx = Context(pool_.get());
     st.layers.resize(c.n_layer);
     for (int il = 0; il < c.n_layer; ++il) {
         auto & l = st.layers[il];
@@ -353,11 +411,14 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
     const int d = c.n_embd, hc = c.hc, hcd = c.hc_dim();
     const int pos = st.pos;
     std::vector<float> tmp;
+    if (st.ctx.size() != pos) throw std::logic_error("qwen38: context and position are out of step");
+    st.ctx.append();
 
     if (trace) {
         trace->attended.assign(c.n_layer, {});
         trace->scores.assign(c.n_layer, {});
         trace->experts.assign(c.n_layer, {});
+        trace->router_margin.assign(c.n_layer, 0.0f);
         trace->hidden.assign(c.n_layer, {});
     }
 
@@ -374,6 +435,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
         std::vector<float> xn(res);
         for (int s = 0; s < hc; ++s) rms_norm(&xn[(size_t) s * d], d, c.eps);
         for (int i = 0; i < hcd; ++i) xn[i] *= w_norm[i];
+        round_to(xn, precision.norm_out);
         std::vector<float> lo(c.hc_low_rank), gate(hcd);
         w_down.mul(xn.data(), lo.data());
         for (auto & x : lo) x = silu(x / (float) hc);
@@ -471,10 +533,12 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
             const int Sd = c.ssm_state, Hk = c.ssm_groups, Hv = c.ssm_rank;
             const int kd = c.key_dim(), vd = c.value_dim(), cd = c.conv_dim(), K = c.ssm_conv;
             std::vector<float> qkv(cd), z(vd), beta(Hv), alpha(Hv);
-            L.qkv.mul(cur.data(), qkv.data());
-            L.gate.mul(cur.data(), z.data());
-            L.beta.mul(cur.data(), beta.data());
-            L.alpha.mul(cur.data(), alpha.data());
+            std::vector<float> pin(cur);
+            round_to(pin, precision.gdn_proj_in);
+            L.qkv.mul(pin.data(), qkv.data());
+            L.gate.mul(pin.data(), z.data());
+            L.beta.mul(pin.data(), beta.data());
+            L.alpha.mul(pin.data(), alpha.data());
             if (trace && trace->debug_layer == il) trace->debug["gdn_qkv"] = qkv;
             if (trace && trace->debug_layer == il) trace->debug["gdn_z"] = z;
             if (trace && trace->debug_layer == il) trace->debug["gdn_beta_raw"] = beta;
@@ -524,6 +588,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                     o[(size_t) h * Sd + j] = acc;
                 }
             }
+            round_to(S.s, precision.gdn_state);
             // gated norm: rms over each head, weight, sigmoid of the gate projection
             if (trace && trace->debug_layer == il) trace->debug["gdn_o_raw"] = o;
             for (int h = 0; h < Hv; ++h) {
@@ -542,7 +607,9 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
             std::vector<float> ik(c.idx_dim);
             L.idx_k.mul(cur.data(), ik.data());
             if (f16_cache) for (auto & x : ik) x = round_f16(x);
-            S.idx_k.insert(S.idx_k.end(), ik.begin(), ik.end());
+            round_to(ik, precision.indexer);
+            const int al = attn_index_[il];
+            memcpy(st.ctx.idx(al, pos), ik.data(), sizeof(float) * c.idx_dim);
 
             std::vector<float> qfull((size_t) 2 * hd * nh), kcur(kvw), vcur(kvw);
             L.wq.mul(cur.data(), qfull.data());
@@ -565,8 +632,10 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                 for (auto & x : kcur) x = round_f16(x);
                 for (auto & x : vcur) x = round_f16(x);
             }
-            S.k.insert(S.k.end(), kcur.begin(), kcur.end());
-            S.v.insert(S.v.end(), vcur.begin(), vcur.end());
+            round_to(kcur, precision.kv_cache);
+            round_to(vcur, precision.kv_cache);
+            memcpy(st.ctx.k(al, pos), kcur.data(), sizeof(float) * kvw);
+            memcpy(st.ctx.v(al, pos), vcur.data(), sizeof(float) * kvw);
 
             // which positions the query may attend to
             const int n = pos + 1;
@@ -586,12 +655,15 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                     for (int i = 0; i < c.idx_dim; ++i) x[i] *= L.idx_q_norm[i];
                     rope(x, c.n_rot, c.rope_freq_base, pos);
                 }
+                round_to(iq, precision.indexer);
                 std::vector<float> score(n_blocks);
                 std::vector<float> pooled(c.idx_dim);
                 for (int b = 0; b < n_blocks; ++b) {
                     std::fill(pooled.begin(), pooled.end(), 0.0f);
-                    for (int m = 0; m < r; ++m)
-                        for (int i = 0; i < c.idx_dim; ++i) pooled[i] += S.idx_k[(size_t) (b * r + m) * c.idx_dim + i];
+                    for (int m = 0; m < r; ++m) {
+                        const float * key = st.ctx.idx(al, b * r + m);
+                        for (int i = 0; i < c.idx_dim; ++i) pooled[i] += key[i];
+                    }
                     for (auto & x : pooled) x *= 1.0f / (float) r;
                     rms_norm(pooled.data(), c.idx_dim, c.eps);
                     for (int i = 0; i < c.idx_dim; ++i) pooled[i] *= L.idx_k_norm[i];
@@ -626,7 +698,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                 const int kvh = h / per_kv;
                 float mx = -INFINITY;
                 for (size_t t = 0; t < vis.size(); ++t) {
-                    const float * kp = &S.k[(size_t) vis[t] * kvw + (size_t) kvh * hd];
+                    const float * kp = st.ctx.k(al, vis[t]) + (size_t) kvh * hd;
                     float dot = 0;
                     for (int i = 0; i < hd; ++i) dot += q[(size_t) h * hd + i] * kp[i];
                     sc[t] = dot * kq_scale;
@@ -639,7 +711,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                 }
                 for (size_t t = 0; t < vis.size(); ++t) {
                     const float wgt = (float) (sc[t] / sum);
-                    const float * vp = &S.v[(size_t) vis[t] * kvw + (size_t) kvh * hd];
+                    const float * vp = st.ctx.v(al, vis[t]) + (size_t) kvh * hd;
                     for (int i = 0; i < hd; ++i) att[(size_t) h * hd + i] += wgt * vp[i];
                 }
             }
@@ -655,7 +727,13 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
         {
             const int ne = c.n_expert, nu = c.n_expert_used, nf = c.n_ff_exp;
             std::vector<float> lg(ne);
-            L.gate_inp.mul(cur.data(), lg.data());
+            {
+                std::vector<float> rin(cur);
+                round_to(rin, precision.router_in);
+                L.gate_inp.mul(rin.data(), lg.data());
+            }
+            std::vector<float> raw_logits;
+            if (trace) raw_logits = lg;
             if (trace && trace->debug_layer == il) trace->debug["router_logits"] = lg;
             const float mx = *std::max_element(lg.begin(), lg.end());
             double sum = 0;
@@ -667,16 +745,19 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
             std::vector<int> order(ne);
             std::iota(order.begin(), order.end(), 0);
             std::stable_sort(order.begin(), order.end(), [&](int a, int b2) { return lg[a] > lg[b2]; });
+            if (trace && nu < ne) trace->router_margin[il] = raw_logits[order[nu - 1]] - raw_logits[order[nu]];
             float wsum = 0;
             for (int i = 0; i < nu; ++i) wsum += lg[order[i]];
             wsum = std::max(wsum, 6.103515625e-5f);
             std::fill(block.begin(), block.end(), 0.0f);
             std::vector<float> up(nf), gt(nf), dn(d);
+            std::vector<float> ein(cur);
+            round_to(ein, precision.expert_in);
             for (int i = 0; i < nu; ++i) {
                 const int e = order[i];
                 if (trace) trace->experts[il].push_back(e);
-                L.up_exps.mul(cur.data(), up.data(), e);
-                L.gate_exps.mul(cur.data(), gt.data(), e);
+                L.up_exps.mul(ein.data(), up.data(), e);
+                L.gate_exps.mul(ein.data(), gt.data(), e);
                 if (trace && trace->debug_layer == il) {
                     // the same product with the activation rounded in each of the backend's ways
                     const bool was = Mat::emulate_act_quant();
@@ -695,6 +776,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                     trace->debug["gate:" + std::to_string(e)] = gt;
                 }
                 for (int j = 0; j < nf; ++j) up[j] *= silu(gt[j]);
+                round_to(up, precision.expert_in);
                 L.down_exps.mul(up.data(), dn.data(), e);
                 if (trace && trace->debug_layer == il) trace->debug["down:" + std::to_string(e)] = dn;
                 const float wgt = lg[e] / wsum;
@@ -706,9 +788,10 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
             }
             const int nfs = c.n_ff_shexp;
             std::vector<float> sup(nfs), sgt(nfs);
-            L.up_shexp.mul(cur.data(), sup.data());
-            L.gate_shexp.mul(cur.data(), sgt.data());
+            L.up_shexp.mul(ein.data(), sup.data());
+            L.gate_shexp.mul(ein.data(), sgt.data());
             for (int j = 0; j < nfs; ++j) sup[j] *= silu(sgt[j]);
+            round_to(sup, precision.expert_in);
             L.down_shexp.mul(sup.data(), dn.data());
             double gdot = 0;
             for (int j = 0; j < d; ++j) gdot += (double) L.gate_inp_shexp[j] * cur[j];
@@ -723,6 +806,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
     // the final mixer is the output norm
     std::vector<float> cur, none;
     hc_mix(w_->head_norm, w_->head_down, w_->head_up, nullptr, cur, none);
+    round_to(cur, precision.out_proj_in);
     w_->output.mul(cur.data(), logits);
 
     // sequence bookkeeping

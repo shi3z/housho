@@ -1,0 +1,15 @@
+seed 1: random: 1394 steps, 304 forks, 301 releases; at the end 4 sequences refer to 16 pages, 8 physical (36.0 KiB each); up to 28 shared references
+seed 1: 448 comparisons with a fresh sequence, bitwise; 240 pages copied on write in total; 0 failures
+seed 1: NATIVE FORK OK
+seed 2: random: 1408 steps, 299 forks, 293 releases; at the end 7 sequences refer to 28 pages, 11 physical (36.0 KiB each); up to 28 shared references
+seed 2: 458 comparisons with a fresh sequence, bitwise; 237 pages copied on write in total; 0 failures
+seed 2: NATIVE FORK OK
+seed 3: random: 1399 steps, 303 forks, 297 releases; at the end 7 sequences refer to 28 pages, 10 physical (36.0 KiB each); up to 28 shared references
+seed 3: 438 comparisons with a fresh sequence, bitwise; 254 pages copied on write in total; 0 failures
+seed 3: NATIVE FORK OK
+seed 4: random: 1408 steps, 298 forks, 294 releases; at the end 5 sequences refer to 23 pages, 10 physical (36.0 KiB each); up to 30 shared references
+seed 4: 463 comparisons with a fresh sequence, bitwise; 245 pages copied on write in total; 0 failures
+seed 4: NATIVE FORK OK
+seed 5: random: 1387 steps, 310 forks, 303 releases; at the end 8 sequences refer to 32 pages, 14 physical (36.0 KiB each); up to 25 shared references
+seed 5: 457 comparisons with a fresh sequence, bitwise; 236 pages copied on write in total; 0 failures
+seed 5: NATIVE FORK OK
