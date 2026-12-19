@@ -210,3 +210,22 @@ stores float16, which is part of the error shown.)
 
 Time of one attention layer with 96 positions of context per sequence: 0.85 ms at 1
 token, 1.86 ms at 64, 2.89 ms at 128. Long contexts are not timed yet.
+
+## The remaining layer variants (`other_layers_check.txt`)
+
+Same test, same text. Layer 1 has the per-layer embedding (`ple_forward`: the 26.8 GiB
+hash table stays in host memory, the host gathers 16 rows per token and uploads 2,560
+values; projections, gate, dilated convolution and its per-sequence history are on the
+GPU). Layers 2 and 4 store the down projection of the experts as Q8_0, layer 2 also has
+IQ4_XS up/gate experts.
+
+| layer | variant | mean error | max error where the expert set matches | expert sets equal | batched copies bitwise equal |
+|---|---|---|---|---|---|
+| 1 | recurrent + per-layer embedding | 1.2e-4 | 4.6e-4 | 95/96 | 480/480 |
+| 2 | recurrent, IQ4_XS and Q8_0 experts | 3.5e-4 | 4.2e-4 | 95/96 | 480/480 |
+| 4 | recurrent, Q8_0 down experts | 2.5e-4 | 5.9e-4 | 96/96 | 480/480 |
+
+With layers 0, 3, 5, 6 and 7 above, every layer type and every weight encoding of the
+checkpoint's layers has been run on the GPU against the CPU reference, each layer on its
+own with reference inputs. The layers have not yet been chained into a whole-model
+forward on the GPU (token embedding, output mixer and Q6_K output projection are missing).

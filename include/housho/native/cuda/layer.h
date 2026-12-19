@@ -57,6 +57,8 @@ struct LayerWs {
     void * oh = nullptr;
     float *sup = nullptr, *sgt = nullptr, *sdn = nullptr, *sg = nullptr, *moe_y = nullptr;
     void * suph = nullptr;
+    float *ple_a = nullptr, *ple_b = nullptr; // [T][hc*d]
+    void * embh = nullptr;                    // float16 [T][d]
     MoeWorkspace moe;
     size_t bytes = 0;
 };
@@ -100,6 +102,31 @@ AttnWs attn_workspace(const AttnLayerW & w, int max_tokens, int max_positions);
 void attn_forward(const AttnLayerW & w, LayerWs & ws, AttnWs & aw, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos);
 // Workspace shared by both layer types, sized from the model.
 LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_tokens);
+
+// Per-layer embedding (PLE) of the layer that has one: a hashed n-gram embedding gated by
+// the residual plus a dilated causal convolution over the sequence's recent tokens. The
+// 26.8 GiB hash table stays in host memory (the mapped file); the host gathers the 16 rows
+// a token needs (ple_gather) and uploads 2,560 values per token. Everything else is on the
+// GPU, including the per-sequence convolution history, which is recurrent state.
+struct PleW {
+    Q8Mat key, value;
+    float *norm_key = nullptr, *norm_query = nullptr, *norm_conv = nullptr; // [hc*d]
+    float * conv = nullptr;                                                 // [hc*d][K]
+    int K = 0, dil = 0, hist = 0;
+    size_t bytes = 0;
+};
+struct PleState {
+    int n_slots = 0;
+    float * hist = nullptr; // [slot][hist][hc*d], oldest first
+    size_t bytes = 0;
+};
+PleW ple_upload(const Gguf & g, const QwenConfig & c, int layer);
+PleState ple_state(const QwenConfig & c, const PleW & w, int n_slots); // zeroed
+// Host side: the embedding rows of one token. window: the sequence's previous tokens, most
+// recent last (at least ngram-1 of them when the sequence is that long); pos: the token's position.
+void ple_gather(const Gguf & g, const QwenConfig & c, const int32_t * window, int have, int32_t token, int pos, float * emb);
+// d_emb: device float32 [T][d] from ple_gather. Updates the residual in place.
+void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & ws, PleState & st, const int * d_slots, const float * d_emb, float * d_res, int T);
 
 RecLayerW rec_upload(const Gguf & g, const QwenConfig & c, int layer);
 RecState rec_state(const RecLayerW & w, int n_slots); // zeroed

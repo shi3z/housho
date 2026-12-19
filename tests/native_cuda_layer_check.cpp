@@ -91,6 +91,21 @@ int main(int argc, char ** argv) {
     if (rec) rw = rec_upload(g, c, layer), st = rec_state(rw, Tmax);
     else aw = attn_upload(g, c, layer), aws = attn_workspace(aw, Tmax, N);
     const MoeWeights & moe = rec ? rw.moe : aw.moe;
+    // per-layer embedding of the layer that has one: rows gathered on the host for every position
+    const bool ple = c.is_ple[layer];
+    PleW pw;
+    PleState pst;
+    std::vector<float> emb;
+    float * d_emb = nullptr;
+    if (ple) {
+        pw = ple_upload(g, c, layer);
+        pst = ple_state(c, pw, Tmax);
+        emb.resize((size_t) N * d);
+        for (int p = 0; p < N; ++p) ple_gather(g, c, toks.data(), p, toks[p], p, &emb[(size_t) p * d]);
+        CK(cudaMalloc(&d_emb, (size_t) Tmax * d * 4));
+        printf("per-layer embedding: %.1f MiB of weights on the GPU, %.2f MiB of history per sequence; table rows gathered on the host\n", pw.bytes / 1048576.0,
+               pst.bytes / 1048576.0 / Tmax);
+    }
     LayerWs ws = layer_workspace(c, moe, Tmax);
     int n_attn = 0;
     for (int i = 0; i < c.n_layer; ++i) n_attn += !c.is_recurrent[i];
@@ -110,6 +125,7 @@ int main(int argc, char ** argv) {
     CK(cudaMalloc(&d_slots, Tmax * 4));
     CK(cudaMalloc(&d_pos, Tmax * 4));
     auto reset = [&] {
+        if (ple) CK(cudaMemset(pst.hist, 0, (size_t) pst.n_slots * pw.hist * hcd * 4));
         if (rec) {
             CK(cudaMemset(st.conv, 0, (size_t) st.n_slots * (rw.K - 1) * rw.cd() * 4));
             CK(cudaMemset(st.s, 0, (size_t) st.n_slots * rw.Hv * rw.Sd * rw.Sd * 4));
@@ -140,6 +156,12 @@ int main(int argc, char ** argv) {
         CK(cudaMemcpy(d_slots, slot.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
         CK(cudaMemcpy(d_pos, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
         max_pos = *std::max_element(pos.begin(), pos.end());
+        if (ple) {
+            std::vector<float> eb((size_t) T * d);
+            for (int i = 0; i < T; ++i) memcpy(&eb[(size_t) i * d], &emb[(size_t) pos[i] * d], (size_t) d * 4);
+            CK(cudaMemcpy(d_emb, eb.data(), eb.size() * 4, cudaMemcpyHostToDevice));
+            ple_forward(pw, c, ws, pst, d_slots, d_emb, d_res, T);
+        }
         forward(T);
         out.resize((size_t) T * hcd);
         CK(cudaMemcpy(out.data(), d_res, out.size() * 4, cudaMemcpyDeviceToHost));

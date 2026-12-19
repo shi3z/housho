@@ -215,6 +215,45 @@ template <class W> void ffn_part(const W & w, LayerWs & s, float * d_res, int T)
     k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
 }
 
+// ---------------------------------------------------------------- per-layer embedding
+
+__global__ void k_to_half(const float * x, __half * y, size_t n) {
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) y[i] = __float2half(x[i]);
+}
+
+// gated[t][s] = value[t] * sigmoid(sign(sc) * sqrt(max(|sc|, 1e-6))), sc = <key, query> / sqrt(d)
+__global__ void k_ple_gate(const float * key, const float * query, const float * value, int d, float * gated) {
+    __shared__ double sh[256];
+    const size_t base = ((size_t) blockIdx.y * gridDim.x + blockIdx.x) * d;
+    double a = 0;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) a += (double) key[base + i] * (double) query[base + i];
+    const float sc = (float) block_sum(a, sh) / sqrtf((float) d);
+    const float sgn = sc > 0 ? 1.0f : (sc < 0 ? -1.0f : 0.0f);
+    const float gate = sigmoidf(sgn * sqrtf(fmaxf(fabsf(sc), 1e-6f)));
+    const float * v = value + (size_t) blockIdx.y * d;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) gated[base + i] = v[i] * gate;
+}
+
+// dilated causal convolution over the sequence's history of normalized values, silu,
+// residual update, history shift. One thread per (channel, token).
+__global__ void k_ple_conv(const float * normalized, const float * gated, float * hist, const float * cw, const int * slots, int hcd, int K, int dil, float * res) {
+    const int t = blockIdx.y, ch = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ch >= hcd) return;
+    const int H = (K - 1) * dil;
+    float * hs = hist + (size_t) slots[t] * H * hcd + ch;
+    const float cur = normalized[(size_t) t * hcd + ch];
+    float acc = 0;
+    for (int k = 0; k < K; ++k) {
+        const int back = (K - 1 - k) * dil;
+        const float x = back == 0 ? cur : hs[(size_t) (H - back) * hcd];
+        acc += cw[(size_t) ch * K + k] * x;
+    }
+    for (int j = 0; j + 1 < H; ++j) hs[(size_t) j * hcd] = hs[(size_t) (j + 1) * hcd];
+    if (H > 0) hs[(size_t) (H - 1) * hcd] = cur;
+    res[(size_t) t * hcd + ch] += gated[(size_t) t * hcd + ch] + siluf(acc);
+}
+
 // ---------------------------------------------------------------- attention kernels
 
 // rotation of the first n_rot dimensions by the position, angles as the reference forms them
@@ -476,9 +515,69 @@ __global__ void k_attn_out(const float * wgt, KvPoolDev kv, int attn_index, cons
 
 } // namespace
 
+PleW ple_upload(const Gguf & g, const QwenConfig & c, int layer) {
+    if (!c.is_ple[layer]) throw std::runtime_error("ple_upload: the layer has no per-layer embedding");
+    const std::string p = "blk." + std::to_string(layer) + ".";
+    PleW w;
+    w.key = q8_upload(g.get(p + "ple_key.weight"));
+    w.value = q8_upload(g.get(p + "ple_value.weight"));
+    w.bytes += w.key.bytes + w.value.bytes;
+    w.norm_key = upload_f32(g.get(p + "ple_norm_key.weight"), w.bytes);
+    w.norm_query = upload_f32(g.get(p + "ple_norm_query.weight"), w.bytes);
+    w.norm_conv = upload_f32(g.get(p + "ple_norm_conv.weight"), w.bytes);
+    w.conv = upload_f32(g.get(p + "ple_conv1d.weight"), w.bytes);
+    w.K = c.ple_conv, w.dil = c.ple_ngram, w.hist = (w.K - 1) * w.dil;
+    return w;
+}
+
+PleState ple_state(const QwenConfig & c, const PleW & w, int n_slots) {
+    PleState st;
+    st.n_slots = n_slots;
+    const size_t n = (size_t) n_slots * w.hist * c.hc_dim();
+    st.hist = dalloc<float>(n, st.bytes);
+    ck(cudaMemset(st.hist, 0, n * 4), "memset");
+    return st;
+}
+
+void ple_gather(const Gguf & g, const QwenConfig & c, const int32_t * window, int have, int32_t token, int pos, float * emb) {
+    const GTensor & table = g.get("per_layer_token_embd.weight");
+    const int n_gram = c.ple_ngram;
+    std::vector<int64_t> ctx(n_gram);
+    ctx[0] = token;
+    bool cut = false;
+    for (int s = 1; s < n_gram; ++s) {
+        int64_t t = (int64_t) c.ple_eos;
+        if (!cut && s <= have && pos - s >= 0) t = window[have - s];
+        ctx[s] = cut ? (int64_t) c.ple_eos : t;
+        if (ctx[s] == (int64_t) c.ple_eos) cut = true;
+    }
+    for (int n = 2; n <= n_gram; ++n) {
+        uint64_t mixed = (uint64_t) ctx[0] * c.ple_mult[0];
+        for (int j = 1; j < n; ++j) mixed ^= (uint64_t) ctx[j] * c.ple_mult[j];
+        for (int gi = 0; gi < c.ple_heads_per_ngram; ++gi) {
+            const int h = (n - 2) * c.ple_heads_per_ngram + gi;
+            const uint64_t row = mixed % c.ple_vocab[h] + c.ple_offsets[h];
+            dequantize(table, row * (uint64_t) c.ple_dim, (uint64_t) c.ple_dim, emb + (size_t) h * c.ple_dim);
+        }
+    }
+}
+
+void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & s, PleState & st, const int * d_slots, const float * d_emb, float * d_res, int T) {
+    const int d = c.n_embd, hc = c.hc, hcd = c.hc_dim();
+    const size_t ne = (size_t) T * d;
+    k_to_half<<<(unsigned) ((ne + 255) / 256), 256>>>(d_emb, (__half *) s.embh, ne);
+    q8_forward(w.key, s.embh, T, s.gate);
+    q8_forward(w.value, s.embh, T, s.block);
+    k_mix_norm<<<dim3(hc, T), 256>>>(s.gate, w.norm_key, d, c.eps, s.xn, (__half *) s.xnh);
+    k_mix_norm<<<dim3(hc, T), 256>>>(d_res, w.norm_query, d, c.eps, s.ple_a, (__half *) s.xnh);
+    k_ple_gate<<<dim3(hc, T), 256>>>(s.xn, s.ple_a, s.block, d, s.ple_b);
+    k_mix_norm<<<dim3(hc, T), 256>>>(s.ple_b, w.norm_conv, d, c.eps, s.ple_a, (__half *) s.xnh);
+    k_ple_conv<<<dim3((hcd + 255) / 256, T), 256>>>(s.ple_a, s.ple_b, st.hist, w.conv, d_slots, hcd, w.K, w.dil, d_res);
+    ck(cudaGetLastError(), "ple_forward");
+}
+
 AttnLayerW attn_upload(const Gguf & g, const QwenConfig & c, int layer) {
     if (c.is_recurrent[layer]) throw std::runtime_error("attn_upload: not an attention layer");
-    if (c.is_ple[layer]) throw std::runtime_error("attn_upload: PLE layers are not supported yet");
     const std::string p = "blk." + std::to_string(layer) + ".";
     AttnLayerW w;
     w.d = c.n_embd, w.hc = c.hc, w.low = c.hc_low_rank, w.nfs = c.n_ff_shexp, w.eps = c.eps;
@@ -569,7 +668,6 @@ namespace {
 
 RecLayerW rec_upload(const Gguf & g, const QwenConfig & c, int layer) {
     if (!c.is_recurrent[layer]) throw std::runtime_error("rec_upload: not a recurrent layer");
-    if (c.is_ple[layer]) throw std::runtime_error("rec_upload: PLE layers are not supported yet");
     const std::string p = "blk." + std::to_string(layer) + ".";
     RecLayerW w;
     w.d = c.n_embd, w.hc = c.hc, w.low = c.hc_low_rank, w.Sd = c.ssm_state, w.Hk = c.ssm_groups, w.Hv = c.ssm_rank, w.K = c.ssm_conv, w.nfs = c.n_ff_shexp;
@@ -632,6 +730,9 @@ LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_to
     s.sdn = dalloc<float>(T * d, s.bytes);
     s.sg = dalloc<float>(T, s.bytes);
     s.moe_y = dalloc<float>(T * d, s.bytes);
+    s.ple_a = dalloc<float>(T * hcd, s.bytes);
+    s.ple_b = dalloc<float>(T * hcd, s.bytes);
+    s.embh = dalloc<__half>(T * d, s.bytes);
     s.moe = moe_workspace(moe, max_tokens);
     s.bytes += s.moe.bytes;
     return s;
