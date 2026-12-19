@@ -140,3 +140,44 @@ errors against the CPU reference (max 4.06e-4, mean 1.41e-4) and the same times 
 float32 scales. Layer 0 takes 1.287 GiB instead of 1.470 GiB. The remaining 8 GiB over the
 file size is the price of 4-bit codes for IQ3_S; decoding its 3.44-bit grid inside the
 kernel would remove it and is not implemented.
+
+## A whole recurrent layer on the GPU (`rec_layer_check.txt`)
+
+`src/native/cuda/layer.cu`: hyper-connection mixers, gated delta-net with its recurrent
+state held on the GPU per sequence slot, expert block, shared expert, residual update.
+`tests/native_cuda_layer_check` feeds the layer the reference residual of the layer below
+at each of 96 positions of the code text (token embedding for layer 0) and lets the layer
+keep its own state, so both the arithmetic and the drift of the state are compared with
+the native CPU reference. The error is max |GPU - reference| over the residual, relative
+to the largest change the layer makes to it.
+
+| layer | mean error | max error where the expert set matches | expert sets equal to the reference | batched copies bitwise equal to the solo run |
+|---|---|---|---|---|
+| 0 | 7.0e-4 | 1.0e-3 | 95/96 | 480/480 |
+| 5 | 3.4e-4 | 1.4e-3 | 96/96 | 480/480 |
+| 6 | 2.4e-4 | 6.3e-4 | 96/96 | 480/480 |
+
+* The one differing position (layer 0, position 27, error 3.7e-2) is an expert flip caused
+  by the float16 activations upstream of the router, the effect measured in
+  `docs/precision-sensitivity.md`. It is a property of the precision plan, not a defect of
+  the kernels; whether it matters is a question for output-level evaluation.
+* No growth of the error over the 96 positions is visible (position 95 of layer 0: 5.5e-4).
+* Batch invariance with state: five copies of the sequence in different state slots,
+  started 0/1/3/7/20 steps apart and batched together in an order different from the slot
+  order, give bitwise the same residuals and expert selections as the sequence alone.
+
+Time of one layer (about 35 kernel launches, not fused, no CUDA graph):
+
+| tokens | ms per layer |
+|---|---|
+| 1 | 0.68 |
+| 8 | 0.84 |
+| 32 | 1.37 |
+| 64 | 2.05-2.19 |
+| 128 | 3.38-3.54 |
+
+This is one layer type measured in isolation. The attention layers, the per-layer
+embedding, the output projection and a driver for the whole model do not exist on the GPU
+yet, so no model throughput can be stated. For orientation only: 48 layers at this cost
+would be 0.10 s per step at 64 tokens and 0.16 s at 128, with most of the time in many
+short latency-bound kernels that have not been fused or tuned.

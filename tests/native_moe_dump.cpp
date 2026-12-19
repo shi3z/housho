@@ -5,7 +5,7 @@
 // Used to measure the real distribution of tokens over experts and as the reference for
 // the GPU expert block. Native code only.
 //
-//   native_moe_dump model.gguf tokens.txt out_prefix [--tokens N] [--layer L]
+//   native_moe_dump model.gguf tokens.txt out_prefix [--tokens N] [--layer L] [--hidden N]
 #include "housho/native/qwen38.h"
 
 #include <cstdio>
@@ -18,11 +18,12 @@ using namespace housho::native;
 
 int main(int argc, char ** argv) {
     if (argc < 4) return 2;
-    int N = 1 << 30, layer = 0;
+    int N = 1 << 30, layer = 0, n_hidden = 0;
     for (int i = 4; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--tokens") N = atoi(argv[++i]);
         else if (a == "--layer") layer = atoi(argv[++i]);
+        else if (a == "--hidden") n_hidden = atoi(argv[++i]);
     }
     std::vector<int32_t> toks;
     {
@@ -35,6 +36,9 @@ int main(int argc, char ** argv) {
     const std::string out = argv[3], lp = out + ".l" + std::to_string(layer);
     std::ofstream fe(out + ".experts", std::ios::binary), fm(out + ".margins", std::ios::binary);
     std::ofstream fi(lp + ".ffn_in", std::ios::binary), fr(lp + ".router_logits", std::ios::binary), fo(lp + ".moe_out", std::ios::binary);
+    // <out>.hidden  float32 [positions][n_hidden][streams*d]: residual after each of the first n_hidden layers
+    std::ofstream fh;
+    if (n_hidden > 0) fh.open(out + ".hidden", std::ios::binary);
     QwenState st = ref.new_state();
     std::vector<float> logits(c.n_vocab);
     for (size_t p = 0; p < toks.size(); ++p) {
@@ -44,6 +48,7 @@ int main(int argc, char ** argv) {
         for (int il = 0; il < c.n_layer; ++il) fe.write((const char *) tr.experts[il].data(), tr.experts[il].size() * 4);
         fm.write((const char *) tr.router_margin.data(), tr.router_margin.size() * 4);
         auto w = [&](std::ofstream & f, const char * k) { f.write((const char *) tr.debug[k].data(), tr.debug[k].size() * 4); };
+        for (int il = 0; il < n_hidden; ++il) fh.write((const char *) tr.hidden[il].data(), tr.hidden[il].size() * 4);
         w(fi, "ffn_in");
         w(fr, "router_logits");
         w(fo, "moe_out");
