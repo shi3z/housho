@@ -5,3 +5,6 @@ __pycache__/
 build-hb/
 results/.sweep_done
 results/swe_run*/
+results/swe/*/memory/
+results/swe/**/__pycache__/
+results/swe/**/*.db

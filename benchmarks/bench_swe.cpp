@@ -229,16 +229,17 @@ int main(int argc, char ** argv) {
         std::snprintf(b, sizeof(b), "%s\"%d\":[%ld,%.1f]", widths.empty() ? "" : ",", kv.first, kv.second.first, kv.second.second);
         widths += b;
     }
-    char buf[1024];
+    char buf[8192];
     std::snprintf(buf, sizeof(buf),
                   "{\"summary\":true,\"conditions\":\"%s\",\"wall_s\":%.1f,\"busy_s\":%.1f,\"decode_tokens\":%llu,\"prefill_tokens\":%llu,\"cached_tokens\":%llu,"
                   "\"steps\":%llu,\"aggregate_tok_s_wall\":%.2f,\"tok_per_gpu_s\":%.2f,\"snapshot_hits\":%llu,\"forks\":%llu,\"vram_peak_mib\":%.0f,"
-                  "\"gpu_temp_max_c\":%u,\"gpu_throttled_fraction\":%.3f,\"decode_width_steps_ms\":{%s}}",
+                  "\"passes_per_step\":%.3f,\"relocations\":%llu,\"gpu_temp_max_c\":%u,\"gpu_throttled_fraction\":%.3f,\"decode_width_steps_ms\":{%s}}",
                   conds.c_str(), wall, st1.busy_s - st0.busy_s, (unsigned long long) (st1.decode_tokens - st0.decode_tokens),
                   (unsigned long long) (st1.prefill_tokens - st0.prefill_tokens), (unsigned long long) (st1.cached_tokens - st0.cached_tokens),
                   (unsigned long long) (st1.steps - st0.steps), (st1.decode_tokens - st0.decode_tokens) / wall,
                   (st1.decode_tokens - st0.decode_tokens) / std::max(1e-9, st1.busy_s - st0.busy_s), (unsigned long long) (st1.snapshot_hits - st0.snapshot_hits),
-                  (unsigned long long) (st1.forks - st0.forks), gpu.peak_process_used() / 1048576.0, gpu.max_temperature(), gpu.throttled_fraction(), widths.c_str());
+                  (unsigned long long) (st1.forks - st0.forks), gpu.peak_process_used() / 1048576.0,
+                  (double) (st1.runs - st0.runs) / (double) std::max<uint64_t>(1, st1.steps - st0.steps), (unsigned long long) (st1.relocations - st0.relocations), gpu.max_temperature(), gpu.throttled_fraction(), widths.c_str());
     jsonl << buf << std::endl;
     std::printf("%s\n", buf);
     return 0;

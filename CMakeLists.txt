@@ -51,3 +51,6 @@ target_link_libraries(housho-agent housho)
 
 add_executable(bench_swe benchmarks/bench_swe.cpp)
 target_link_libraries(bench_swe housho)
+
+add_executable(probe_copy tests/probe_copy.cpp)
+target_link_libraries(probe_copy housho)

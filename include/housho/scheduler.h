@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -69,6 +70,7 @@ struct GenResult {
 
 struct SchedConfig {
     int sample_threads = 8;          // threads that scan logits after a step
+    int defrag_after = 6;            // move a sequence to close an id gap once it has lasted this many steps (0: never)
     int  prefill_chunk    = 256;     // prefill tokens admitted per step while any context is decoding
     int  prefill_max      = 0;       // cap on prefill tokens per step even when nothing decodes (0: n_batch)
     int  max_snapshots    = 16;      // parked prefix snapshots kept before LRU eviction
@@ -82,6 +84,7 @@ struct StepRecord {
     int    n_decode;
     int    n_prefill;
     float  post_ms = 0;              // sampling and bookkeeping after the forward pass
+    int    n_runs = 1;               // runs of consecutive sequence ids in the batch (each is a forward pass)
 };
 
 struct Stats {
@@ -91,6 +94,9 @@ struct Stats {
     uint64_t cached_tokens = 0;      // prompt tokens served from prefix snapshots or forks
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
+    uint64_t runs = 0;               // sum over steps of the runs of consecutive sequence ids (1 per step is ideal)
+    uint64_t relocations = 0;        // sequences moved to another id to close a gap
+    double   relocation_s = 0;
     double   busy_s = 0;             // time inside decode calls
     int      live_contexts = 0;      // excluding parked snapshots
     int      parked_snapshots = 0;
@@ -156,7 +162,16 @@ private:
     // scheduler thread only
     std::unordered_map<CtxId, std::unique_ptr<Ctx>> ctxs_;
     std::vector<std::unique_ptr<Snapshot>> snaps_;
-    std::vector<int> free_seqs_;
+    std::set<int> free_seqs_;        // contexts take the lowest id, parked snapshots the highest
+    // A sequence that was the source of a copy is only removed after the next forward pass has run: the backend
+    // applies copies lazily, and a source removed before that leaves the copy incomplete.
+    std::vector<int> pending_rm_;
+    bool copies_pending_ = false;
+    void copy_seq(int src, int dst);
+    void drop_seq(int seq);
+    void flush_removals();
+    int frag_steps_ = 0;             // consecutive steps whose active sequences were not one run of ids
+    void defragment();
     std::atomic<CtxId> next_id_{1};
     uint64_t tick_ = 0;
     std::shared_ptr<std::atomic<int64_t>> cells_;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 
 namespace housho {
@@ -76,7 +77,7 @@ static inline uint64_t mix(uint64_t h, Token t) {
 Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), cfg_(cfg) {
     cells_ = std::make_shared<std::atomic<int64_t>>(0);
     for (int s = eng_.config().n_seq_max - 1; s >= 0; --s) {
-        free_seqs_.push_back(s);
+        free_seqs_.insert(s);
     }
     t0_ = Clock::now();
     thread_ = std::thread([this] { loop(); });
@@ -120,12 +121,36 @@ Scheduler::Ctx & Scheduler::at(CtxId id) {
     return *it->second;
 }
 
+void Scheduler::copy_seq(int src, int dst) {
+    eng_.seq_copy(src, dst);
+    copies_pending_ = true;
+}
+
+void Scheduler::drop_seq(int seq) {
+    if (copies_pending_) {
+        pending_rm_.push_back(seq);                              // freed by flush_removals() after the next pass
+    } else {
+        eng_.seq_remove(seq);
+        free_seqs_.insert(seq);
+    }
+}
+
+void Scheduler::flush_removals() {
+    for (int s : pending_rm_) {
+        eng_.seq_remove(s);
+        free_seqs_.insert(s);
+    }
+    pending_rm_.clear();
+    copies_pending_ = false;
+}
+
 int Scheduler::alloc_seq() {
+    if (free_seqs_.empty() && !pending_rm_.empty()) flush_removals();   // rather than fail; only when ids ran out
     if (free_seqs_.empty() && !evict_snapshot()) {
         throw std::runtime_error("housho: out of sequences (n_seq_max)");
     }
-    int s = free_seqs_.back();
-    free_seqs_.pop_back();
+    int s = *free_seqs_.begin();
+    free_seqs_.erase(free_seqs_.begin());
     return s;
 }
 
@@ -133,8 +158,7 @@ bool Scheduler::evict_snapshot() {
     if (snaps_.empty()) return false;
     auto it = std::min_element(snaps_.begin(), snaps_.end(),
                                [](const auto & a, const auto & b) { return a->last_use < b->last_use; });
-    eng_.seq_remove((*it)->seq);
-    free_seqs_.push_back((*it)->seq);
+    drop_seq((*it)->seq);
     snaps_.erase(it);
     st_.snapshot_evictions++;
     return true;
@@ -178,7 +202,7 @@ CtxId Scheduler::create(CtxId parent) {
                 Ctx & p = at(parent);
                 c->seq = alloc_seq();
                 if (p.len > 0) {
-                    eng_.seq_copy(p.seq, c->seq);
+                    copy_seq(p.seq, c->seq);
                 }
                 c->tail = p.tail;
                 c->len = p.len;
@@ -203,8 +227,7 @@ void Scheduler::release(CtxId id) {
         if (it == ctxs_.end()) return;
         Ctx & c = *it->second;
         if (c.job) finish(c, StopReason::Cancelled);
-        eng_.seq_remove(c.seq);
-        free_seqs_.push_back(c.seq);
+        drop_seq(c.seq);
         ctxs_.erase(it);
     });
 }
@@ -216,9 +239,9 @@ void Scheduler::park_snapshot(Ctx & c) {
     while ((int) snaps_.size() >= cfg_.max_snapshots) evict_snapshot();
     if (free_seqs_.empty()) return;                             // no room: skip, the prompt still runs
     auto s = std::make_unique<Snapshot>();
-    s->seq = free_seqs_.back();
-    free_seqs_.pop_back();
-    eng_.seq_copy(c.seq, s->seq);
+    s->seq = *free_seqs_.rbegin();                              // far from the contexts, which fill ids from 0
+    free_seqs_.erase(std::prev(free_seqs_.end()));
+    copy_seq(c.seq, s->seq);
     s->tail = c.tail;
     s->len = c.len;
     uint64_t h = 0;
@@ -247,7 +270,7 @@ bool Scheduler::try_reuse(Ctx & c, const std::vector<Token> & prompt) {
         }
     }
     if (!best) return false;
-    eng_.seq_copy(best->seq, c.seq);
+    copy_seq(best->seq, c.seq);
     c.tail = best->tail;
     c.len = best->len;
     best->last_use = ++tick_;
@@ -446,7 +469,60 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
 }
 
 // One batch: the next token of every decoding context, then prefill chunks in priority order.
+// With per-sequence KV streams the backend evaluates one run of consecutive sequence ids per forward pass, and a
+// pass costs about 18 ms before the first token. An idle context (waiting for a tool or a subagent), a parked
+// snapshot or a free id in the middle of the active ones therefore costs a whole extra pass on every step. When
+// such a gap has lasted `defrag_after` steps, the highest active sequence is moved into it: a copy on the GPU,
+// the same operation as a fork, after which the context continues under the new id.
+void Scheduler::defragment() {
+    if (eng_.config().kv_unified || cfg_.defrag_after <= 0) return;
+    std::vector<Ctx *> act;
+    for (auto & kv : ctxs_) {
+        Ctx & c = *kv.second;
+        if (c.job && !c.paused && (c.decoding || c.n_pending() > 0)) act.push_back(&c);
+    }
+    if (act.size() < 2) { frag_steps_ = 0; return; }
+    std::sort(act.begin(), act.end(), [](const Ctx * a, const Ctx * b) { return a->seq < b->seq; });
+    int hole = -1;
+    for (size_t i = 1; i < act.size() && hole < 0; ++i) {
+        if (act[i]->seq != act[i - 1]->seq + 1) hole = act[i - 1]->seq + 1;
+    }
+    if (hole < 0) { frag_steps_ = 0; return; }
+    if (++frag_steps_ < cfg_.defrag_after) return;
+
+    const auto t = Clock::now();
+    auto move = [&](int & seq, int64_t len, int to) {
+        if (len > 0) copy_seq(seq, to);
+        drop_seq(seq);
+        seq = to;
+    };
+    if (!free_seqs_.count(hole)) {
+        // somebody idle lives in the gap: send it to the far end first
+        if (free_seqs_.empty() || *free_seqs_.rbegin() < hole) { frag_steps_ = 0; return; }
+        const int far = *free_seqs_.rbegin();
+        free_seqs_.erase(far);
+        bool moved = false;
+        for (auto & kv : ctxs_) {
+            if (kv.second->seq == hole) { move(kv.second->seq, kv.second->len, far); moved = true; break; }
+        }
+        for (auto & sn : snaps_) {
+            if (!moved && sn->seq == hole) { move(sn->seq, sn->len, far); moved = true; break; }
+        }
+        if (!moved) { free_seqs_.insert(far); frag_steps_ = 0; return; }
+        st_.relocations++;
+    }
+    Ctx * top = act.back();
+    if (top->seq > hole && free_seqs_.count(hole)) {
+        free_seqs_.erase(hole);
+        move(top->seq, top->len, hole);
+        st_.relocations++;
+    }
+    st_.relocation_s += seconds_since(t);
+    frag_steps_ = cfg_.defrag_after - 1;                         // if another gap remains, close it on the next step
+}
+
 bool Scheduler::step() {
+    defragment();
     std::vector<Engine::Item> items;
     struct Part { Ctx * c; int first; int n; };
     std::vector<Part> parts;
@@ -525,8 +601,18 @@ bool Scheduler::step() {
 
     if (items.empty()) return false;
 
+    int n_runs = 0;
+    {
+        std::vector<int> ids;
+        for (const Part & p : parts) ids.push_back(p.c->seq);
+        std::sort(ids.begin(), ids.end());
+        for (size_t i = 0; i < ids.size(); ++i) n_runs += i == 0 || ids[i] > ids[i - 1] + 1;
+    }
+    st_.runs += n_runs;
+
     const auto t_start = Clock::now();
     int rc = eng_.decode(items);
+    flush_removals();
     while (rc == 1 && evict_snapshot()) {
         rc = eng_.decode(items);
     }
@@ -593,7 +679,7 @@ bool Scheduler::step() {
 
     if (cfg_.trace) {
         std::lock_guard<std::mutex> lk(trace_mu_);
-        trace_.push_back({seconds_since(t0_), (float) (dur * 1e3), n_decode, n_prefill, (float) (dur_post * 1e3)});
+        trace_.push_back({seconds_since(t0_), (float) (dur * 1e3), n_decode, n_prefill, (float) (dur_post * 1e3), n_runs});
     }
     return true;
 }

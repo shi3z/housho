@@ -97,7 +97,9 @@ int main(int argc, char ** argv) {
     ec.n_seq_max = 16;
     ec.n_ctx = ec.kv_unified ? 16384 : 16 * 2048;
     Engine eng(ec);
-    Scheduler sch(eng);
+    SchedConfig sched_cfg;
+    if (std::getenv("HOUSHO_DEFRAG_AFTER")) sched_cfg.defrag_after = std::atoi(std::getenv("HOUSHO_DEFRAG_AFTER"));
+    Scheduler sch(eng, sched_cfg);
     const int K = 20, G = 40;
 
     auto forced_params = [&](const std::vector<Token> & forced) {
@@ -342,6 +344,76 @@ int main(int argc, char ** argv) {
         GenResult r2 = sch.generate(a, eng.tokenize("<|im_end|>\n<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n"), q).get();
         check(r2.reason != StopReason::Error && r2.tokens.size() > 0, "context is reusable after cancel");
         sch.release(a);
+    }
+
+    if (!ec.kv_unified) {
+        std::printf("5. relocation (closing a gap in the sequence ids)\n");
+        // a and c decode, b sits idle between them: two forward passes per step until c is moved next to a
+        GenParams ref_p;
+        ref_p.max_tokens = 40;
+        ref_p.ignore_eog = true;
+        ref_p.capture_topk = 64;
+        CtxId solo = sch.create();
+        GenResult ref = sch.generate(solo, prompts[2], ref_p).get();
+        sch.release(solo);
+
+        GenParams pre;
+        pre.max_tokens = 0;
+        // reference for the idle context, taken before anything is moved
+        const std::vector<Token> go = eng.tokenize("\nAnswer:");
+        std::vector<Token> cont;
+        GenResult early_ref;
+        {
+            CtxId scout = sch.create();
+            sch.generate(scout, prompts[1], pre).get();
+            GenParams bp;
+            bp.max_tokens = 40;
+            bp.ignore_eog = true;
+            cont = sch.generate(scout, go, bp).get().tokens;
+            sch.release(scout);
+            CtxId e = sch.create();
+            sch.generate(e, prompts[1], pre).get();
+            early_ref = sch.generate(e, go, forced_params(cont)).get();
+            sch.release(e);
+        }
+        CtxId a = sch.create(), b = sch.create(), c = sch.create();
+        const GenResult rpb = sch.generate(b, prompts[1], pre).get();   // b holds real state and stays idle
+        const Stats s0 = sch.stats();
+        GenParams bg;
+        bg.max_tokens = 400;
+        bg.ignore_eog = true;
+        auto fa = sch.generate(a, prompts[0], bg);
+        GenParams tf = ref_p;
+        tf.forced = ref.tokens;
+        GenResult got = sch.generate(c, prompts[2], tf).get();
+        sch.cancel(a);
+        fa.get();
+        const Stats s1 = sch.stats();
+        check(s1.relocations > s0.relocations, "a sequence was relocated (" + std::to_string(s1.relocations - s0.relocations) + " moves, " +
+                                                   std::to_string(1e3 * (s1.relocation_s - s0.relocation_s)) + " ms in total)");
+        Diff d = compare(ref, got);
+        check(within_noise(d), "relocated context vs solo run: " + describe(d));
+        // the idle context that was moved out of the way must still be intact: compare it with a clean one
+        CtxId clean = sch.create();
+        const GenResult rpc = sch.generate(clean, prompts[1], pre).get();
+        GenResult rb_ref = sch.generate(clean, go, forced_params(cont)).get();
+        GenResult rb = sch.generate(b, go, forced_params(cont)).get();
+        std::printf("  prefill of the idle context: %d prompt tokens, %d cached; of the clean one: %d, %d cached; lengths %d / %d\n", rpb.n_prompt, rpb.n_prompt_cached,
+                    rpc.n_prompt, rpc.n_prompt_cached, sch.length(b), sch.length(clean));
+        Diff db = compare(early_ref, rb);
+        // Not exact, and not because of the move: a context that was never copied (dc) deviates by the same amount
+        // once other sequences have grown on the GPU. tests/probe_copy.cpp replays the relocation on the bare engine
+        // and finds every step bit-identical, so this is the backend's placement noise (see docs/CORRECTNESS.md).
+        check(within_noise(db), "idle context that was moved aside vs reference taken before: " + describe(db));
+        Diff dc = compare(early_ref, rb_ref);
+        check(within_noise(dc), "never-copied context created afterwards vs reference taken before: " + describe(dc));
+        const Stats s2 = sch.stats();
+        std::printf("  forward passes per step while both decoded: %.2f\n", (double) (s1.runs - s0.runs) / (double) std::max<uint64_t>(1, s1.steps - s0.steps));
+        sch.release(a);
+        sch.release(b);
+        sch.release(c);
+        sch.release(clean);
+        (void) s2;
     }
 
     std::printf("%s (%d failed)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail);

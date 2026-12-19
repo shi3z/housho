@@ -547,8 +547,18 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             const Tool * tool = rt_.find_tool(c.name, cfg_);
             const auto tt = Clock::now();
             std::string out;
+            std::string missing;
+            if (tool) {
+                for (const ToolParam & tp : tool->params) {
+                    if (tp.required && !c.args.count(tp.name)) missing += (missing.empty() ? "" : ", ") + tp.name;
+                }
+            }
             if (!tool) {
                 out = "error: unknown tool '" + c.name + "'";
+            } else if (!missing.empty()) {
+                std::string got;
+                for (const auto & kv : c.args) got += (got.empty() ? "" : ", ") + kv.first;
+                out = "error: " + c.name + " needs the parameter(s) " + missing + "; this call had: " + (got.empty() ? "none" : got);
             } else {
                 try {
                     out = tool->fn(c.args, *this);
