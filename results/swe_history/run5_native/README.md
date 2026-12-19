@@ -1,4 +1,4 @@
-# Run 5: native CUDA engine (snapshot, run still in progress)
+# Run 5: native CUDA engine (C, E, E4 complete; E8 interrupted)
 
 First run of the software-development benchmark on the native engine
 (`bench_swe_native`, f16 recurrent state, 60.21 GiB engine allocation).
@@ -7,13 +7,17 @@ Conditions run one at a time, unlike run 4 (five conditions concurrently on the 
 backend), so wall times and throughput of the two runs are not comparable and are kept
 in separate directories.
 
-Snapshot taken on 2026-12-20 after C, E and E4 had finished; E8 was still running.
+C, E and E4 ran to the end. **E8 was interrupted on request on 2026-12-20 07:33 after its stage 1** (9/9 in 784 s, no
+tasks planned) so that the GPU could be used for the official benchmarks; its later stages do not exist. From this
+run on, this in-house benchmark is used for regression tests and for reproducing defects only; performance is
+evaluated on official benchmarks (docs/benchmark-methodology.md).
 
 | condition | stage 1 | stages 2-6 | hidden tests | wall s | generated tok/s | VRAM peak MiB |
 |---|---|---|---|---|---|---|
 | C (single agent) | 9/9 in 874 s | 0 passed, turn or time limit | 9/52 | 4,977 | 18.9 | 65,464 |
 | E (adaptive workers) | 9/9 in 847 s | 0 passed, turn limit | 9/52 | 4,683 | 17.0 | 72,250 |
 | E4 (4 worker places) | 9/9 in 1,053 s | 0 passed, turn limit | 9/52 | 5,646 | 18.2 | 72,250 |
+| E8 (8 worker places) | 9/9 in 784 s | not run (interrupted) | - | - | - | - |
 
 What this shows, and what it does not:
 

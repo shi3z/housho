@@ -53,6 +53,8 @@ struct Scheduler::Ctx {
     size_t pend_i = 0;
     bool decoding = false;                  // pending holds exactly the sampled token to feed next
     bool paused = false;
+    bool mem_wait = false;                  // set aside: the KV pool had no room for its tokens
+    int64_t mem_wait_free = 0;              // free positions when it was set aside
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
     int logits_item = -1;                   // index in the current batch
     uint64_t last_served = 0;
@@ -81,6 +83,7 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
         free_seqs_.insert(s);
     }
     t0_ = Clock::now();
+    st_.kv_free = eng_.kv_free_positions();
     thread_ = std::thread([this] { loop(); });
 }
 
@@ -607,6 +610,29 @@ int Scheduler::current_width() const {
 }
 
 bool Scheduler::step() {
+    // contexts set aside for memory come back when the pool has more room than when they left, or when nothing
+    // else is running that could free any
+    {
+        const int64_t free_now = eng_.kv_free_positions();
+        st_.kv_free = free_now;
+        int waiting = 0, active = 0;
+        for (auto & kv : ctxs_) {
+            Ctx & c = *kv.second;
+            if (!c.job || c.paused) continue;
+            if (c.mem_wait && free_now > c.mem_wait_free + 256) c.mem_wait = false;
+            (c.mem_wait ? waiting : active)++;
+        }
+        if (waiting > 0 && active == 0) {
+            // nobody is left to free memory: let the smallest one try; if it fails again it is an error (below)
+            Ctx * small = nullptr;
+            for (auto & kv : ctxs_) {
+                Ctx & c = *kv.second;
+                if (c.job && !c.paused && c.mem_wait && (!small || c.len + (int) c.n_pending() < small->len + (int) small->n_pending())) small = &c;
+            }
+            if (small) { small->mem_wait = false; small->mem_wait_free = -1; }
+        }
+        st_.mem_waiting = waiting;
+    }
     // admission: fill the free places in priority order, oldest first
     {
         const int width = current_width();
@@ -654,7 +680,7 @@ bool Scheduler::step() {
     for (Ctx * cp : order) {
         Ctx & c = *cp;
         c.logits_item = -1;
-        if (!c.job || c.paused || !c.job->admitted) continue;
+        if (!c.job || c.paused || !c.job->admitted || c.mem_wait) continue;
         if (cfg_.deterministic && cp != only) continue;
         if (c.decoding) {
             c.logits_item = (int) items.size();
@@ -742,6 +768,25 @@ bool Scheduler::step() {
     st_.batch_time_s += dur * n_decode;
     tick_++;
 
+    if (rc == 1) {
+        // The KV pool is full. Nothing was evaluated. Set aside the context that asked for the most tokens (ties:
+        // the one served last) and go on with the others; it resumes when contexts end or are released. A context
+        // that is alone and still does not fit cannot be helped by waiting.
+        Part * big = &parts[0];
+        for (Part & p : parts) if (p.n > big->n || (p.n == big->n && p.c->last_served > big->c->last_served)) big = &p;
+        std::set<Ctx *> in_batch;
+        for (Part & p : parts) in_batch.insert(p.c);
+        if (in_batch.size() > 1 || big->c->mem_wait_free != -1) {
+            const bool alone = in_batch.size() == 1;
+            big->c->mem_wait = true;
+            big->c->mem_wait_free = alone ? -2 : eng_.kv_free_positions();
+            st_.mem_waits++;
+            if (!alone) return true;
+            // alone: wait only if some other context exists that may still release memory
+            for (auto & kv : ctxs_) if (kv.second.get() != big->c && kv.second->len > 0) return true;
+            big->c->mem_wait = false;
+        }
+    }
     if (rc != 0) {
         // fail the context with the most tokens in this batch; the others retry on the next step
         Part * worst = &parts[0];

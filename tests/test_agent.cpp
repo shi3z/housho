@@ -162,7 +162,11 @@ int main(int argc, char ** argv) {
         check(slurp(rc.workspace + "/board/forbidden.txt").empty() && m.ownership_refusals >= 1, "writes outside a task's files were refused (" + std::to_string(m.ownership_refusals) + ")");
         check(r.text.find("391") != std::string::npos && r.text.find("reirrac") != std::string::npos, "lead integrated the results");
         check(m.syscall_errors == 0, "every system call was well formed (" + std::to_string(m.syscalls) + " calls)");
-        check(r.turns <= 6, "no polling: the lead needed " + std::to_string(r.turns) + " turns");
+        // Polling would show as waiting calls beyond one per result (yield or join). The number of turns is printed
+        // but not checked: one more ordinary tool call (a list_dir after reading the results) is not polling, and the
+        // text the lead sees depends on the order in which concurrent workers finish.
+        check(m.syscalls - m.forks <= m.tasks, "no polling: " + std::to_string(m.syscalls - m.forks) + " waiting calls for " + std::to_string(m.tasks) + " tasks (" +
+                                               std::to_string(r.turns) + " turns)");
         bool structured = true;
         for (const Task & t : rt.tasks()) structured &= t.result.files_changed.size() == 1 && t.addr_first > 0;
         check(structured, "each result carries its changed file and its timeline address");

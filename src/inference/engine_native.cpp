@@ -148,6 +148,8 @@ Token Engine::argmax(int i) const {
     return n.argmax[n.out_row[i]];
 }
 
+int64_t Engine::kv_free_positions() const { return (int64_t) native_->gpu->kv_pages_free() * native_->page_len; }
+
 bool Engine::candidates(int i, int k, std::vector<Token> * ids, std::vector<float> * vals) const {
     Native & n = *native_;
     static const bool on = !(getenv("HOUSHO_GPU_SAMPLING") && atoi(getenv("HOUSHO_GPU_SAMPLING")) == 0);

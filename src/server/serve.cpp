@@ -65,7 +65,7 @@ struct Session {
     json trace = json::array();
     double exec_s = 0;
     long exec_calls = 0;
-    Clock::time_point t_created = Clock::now(), t_start, t_end;
+    Clock::time_point t_created = Clock::now(), t_start = Clock::now(), t_end = Clock::now();
     double energy_j0 = 0, energy_j1 = 0;
     Stats st0, st1;
 };
@@ -83,6 +83,8 @@ struct Server {
     std::atomic<long> seq{1};
     std::atomic<double> energy_j{0};
     std::atomic<bool> stop{false};
+    int64_t kv_total = 0;                // positions of the KV pool when empty
+    long admission_waits = 0;
     Clock::time_point t0 = Clock::now();
 };
 
@@ -97,12 +99,14 @@ std::string cut_utf8(const std::string & s, size_t n) {
 std::string clean(const std::string & s) { return json(s).dump(-1, ' ', false, json::error_handler_t::replace); }
 
 json result_json(Server & S, Session & s) {
+    // while the session runs: the runtime's live counters (the agent's own result arrives at the end)
+    const bool live = s.state == "running" && s.rt;
     const AgentResult & r = s.result;
-    const RuntimeMetrics & m = s.metrics;
+    const RuntimeMetrics m = live ? s.rt->metrics() : s.metrics;
     const double wall = std::chrono::duration<double>((s.state == "done" ? s.t_end : Clock::now()) - s.t_start).count();
     json j = {
         {"status", r.status}, {"final_text", json::parse(clean(r.text))}, {"wall_s", wall}, {"turns", r.turns}, {"tool_calls", r.tool_calls},
-        {"generated_tokens", m.lead_generated + m.worker_generated}, {"lead_generated", m.lead_generated}, {"worker_generated", m.worker_generated},
+        {"generated_tokens", live ? s.rt->generated_used() : m.lead_generated + m.worker_generated}, {"lead_generated", m.lead_generated}, {"worker_generated", m.worker_generated},
         {"lead_prompt_tokens", r.prompt_tokens}, {"lead_cached_tokens", r.cached_tokens}, {"worker_prefill_tokens", m.worker_prefill},
         {"fork_inherited_tokens", m.fork_inherited_tokens}, {"forks", m.forks}, {"spawns", m.spawns}, {"tasks", m.tasks}, {"tasks_done", m.tasks_done},
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
@@ -125,7 +129,20 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     Session & s = *sp;
     {   // admission: wait for room
         std::unique_lock<std::mutex> lk(S.mu);
-        S.cv.wait(lk, [&] { return S.used + s.places <= S.capacity || s.cancelled || S.stop; });
+        // room in sequence places, and in the KV pool: a new task waits while less than a tenth of the pool is free
+        // or contexts are already set aside for memory (unless nothing else is running)
+        for (;;) {
+            if (s.cancelled || S.stop) break;
+            if (S.used + s.places <= S.capacity) {
+                if (S.used == 0) break;
+                lk.unlock();
+                const Stats st = S.sched->stats();
+                lk.lock();
+                if (st.mem_waiting == 0 && st.kv_free > S.kv_total / 10 && S.used + s.places <= S.capacity) break;
+                S.admission_waits++;
+            }
+            S.cv.wait_for(lk, std::chrono::seconds(5));
+        }
         if (s.cancelled || S.stop) {
             std::lock_guard<std::mutex> l2(s.mu);
             s.state = "done";
@@ -368,6 +385,8 @@ int main(int argc, char ** argv) {
     S.gpu = &gpu;
     S.data_dir = data_dir;
     S.capacity = std::max(1, seqs - snapshots);
+    S.kv_total = sched.stats().kv_free;
+    if (S.kv_total <= 0) S.kv_total = (int64_t) seqs * ctx_per_seq;
     std::thread energy([&] {                                      // integrate board power
         auto last = Clock::now();
         while (!S.stop) {
@@ -475,7 +494,8 @@ int main(int argc, char ** argv) {
         res.set_content(json({{"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
                               {"places", S.capacity}, {"decode_tokens", st.decode_tokens}, {"prefill_tokens", st.prefill_tokens},
                               {"cached_tokens", st.cached_tokens}, {"forks", st.forks}, {"busy_s", st.busy_s}, {"steps", st.steps},
-                              {"cells_unique", st.cells_unique}, {"cells_logical", st.cells_logical}, {"energy_j", S.energy_j.load()},
+                              {"cells_unique", st.cells_unique}, {"kv_free_positions", st.kv_free}, {"kv_total_positions", S.kv_total}, {"mem_waits", st.mem_waits},
+                              {"mem_waiting", st.mem_waiting}, {"batch_time_s", st.batch_time_s}, {"snapshot_hits", st.snapshot_hits}, {"live_contexts", st.live_contexts}, {"cells_logical", st.cells_logical}, {"energy_j", S.energy_j.load()},
                               {"gpu_temp_c", g.temperature_c}, {"gpu_power_w", g.power_mw / 1000.0}, {"gpu_util", g.util_percent},
                               {"gpu_mem_used", g.used}, {"gpu_process_used", g.process_used}, {"gpu_peak_process_used", gpu.peak_process_used()},
                               {"gpu_throttle", throttle_reason_names(g.throttle_reasons)}, {"sm_clock_mhz", g.sm_clock_mhz}, {"engine_memory", mem}}).dump(),

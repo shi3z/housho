@@ -1,0 +1,39 @@
+#!/bin/bash
+# Terminal-Bench 4.1.0 through Harbor with the HOUSHO agent. Starts housho-serve unless one is listening.
+#   scripts/run_terminal_bench.sh <model.gguf> <subset: smoke|preliminary|cpu|all> <mode> [concurrent tasks] [attempts]
+# Official task definitions, time limits, resources and verifiers are used unchanged. Results: one Harbor job
+# directory under results/official_benchmarks/terminal_bench/<job>, the server's data next to it.
+set -u
+MODEL=$1; SUBSET=$2; MODE=$3; N=${4:-4}; K=${5:-1}
+TB=${TB:-$HOME/git/housho-ext/terminal-bench-4.1.0}
+BIN=${BIN:-build-native}
+PORT=${PORT:-8088}
+OUT=results/official_benchmarks/terminal_bench
+JOB=${JOB:-tb41_${SUBSET}_${MODE}_n${N}_k${K}_$(date +%Y%m%d_%H%M%S)}
+mkdir -p "$OUT/$JOB"
+STARTED=0
+if ! curl -s "http://127.0.0.1:$PORT/v1/stats" > /dev/null; then
+    SEQS=${SEQS:-48}
+    "$BIN/housho-serve" --model "$MODEL" --seqs "$SEQS" --ctx-per-seq ${CTX:-32768} --port "$PORT" --data "$OUT/$JOB/serve" > "$OUT/$JOB/serve.log" 2>&1 &
+    STARTED=$!
+    until curl -s "http://127.0.0.1:$PORT/v1/stats" > /dev/null; do
+        kill -0 $STARTED 2>/dev/null || { echo "housho-serve did not start"; tail -5 "$OUT/$JOB/serve.log"; exit 1; }
+        sleep 5
+    done
+fi
+curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_before.json"
+INCLUDE=()
+case $SUBSET in
+    smoke|preliminary)
+        for t in $(python3 -c "import json,sys; print(' '.join(json.load(open('benchmarks/terminal_bench/subsets.json'))['$SUBSET']))"); do INCLUDE+=(-i "$t"); done ;;
+    cpu) for t in $(python3 -c "import json; d=json.load(open('benchmarks/terminal_bench/subsets.json')); print(' '.join(r['task'] for r in d['tasks'] if not r['gpus']))"); do INCLUDE+=(-i "$t"); done ;;
+    all) ;;
+    *) INCLUDE+=(-i "$SUBSET") ;;                # a single task name
+esac
+echo "harbor run: $SUBSET, mode $MODE, $N concurrent tasks, $K attempts -> $OUT/$JOB" | tee "$OUT/$JOB/command.txt"
+PYTHONPATH=benchmarks/harness harbor run -p "$TB/tasks" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m housho/qwen3.8-flash-next-ud-iq4_xs \
+    --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 -n "$N" -k "$K" -e docker -y -o "$OUT" --job-name "$JOB/harbor" \
+    > "$OUT/$JOB/harbor.log" 2>&1
+echo "harbor exit $?" | tee -a "$OUT/$JOB/command.txt"
+curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_after.json"
+[ "$STARTED" != 0 ] && kill $STARTED

@@ -128,6 +128,9 @@ struct Stats {
     double   relocation_s = 0;
     double   busy_s = 0;             // time inside decode calls
     double   batch_time_s = 0;       // sum over steps of decoding agents x step time (average batch = this / busy_s)
+    int64_t  kv_free = 0;            // positions the backend's KV pool can still take (after the last step)
+    uint64_t mem_waits = 0;          // times a context was set aside because the KV pool was full (it resumes later)
+    int      mem_waiting = 0;        // contexts set aside right now
     int      live_contexts = 0;      // excluding parked snapshots
     int      parked_snapshots = 0;
     int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)

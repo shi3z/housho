@@ -71,7 +71,10 @@ public:
     void seq_copy(int src, int dst);             // dst becomes a copy of src (attention KV, indexer keys, recurrent state)
     void seq_remove(int seq);
     int  seq_pos_max(int seq) const;
-    size_t seq_state_bytes(int seq) const;       // serialized size of one sequence's state
+    size_t seq_state_bytes(int seq) const;
+    // Positions the shared KV pool can still take (scheduler thread); a very large number when the backend has no
+    // such pool.
+    int64_t kv_free_positions() const;       // serialized size of one sequence's state
 
     std::map<std::string, size_t> memory_breakdown() const;   // backend buffers by device, bytes
 

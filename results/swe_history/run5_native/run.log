@@ -6,3 +6,5 @@ sandbox image present
 == E4 (--conditions E --workers 4 --seqs 24 --ctx-per-seq 20480)
    exit 0
 == E8 (--conditions E --workers 8 --seqs 24 --ctx-per-seq 20480)
+   INTERRUPTED by request at 2026-12-20 07:33:39 during E8 (not a failure of the benchmark)
+   exit interrupted (E8 stopped after stage 1)

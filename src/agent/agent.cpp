@@ -208,7 +208,7 @@ size_t AddressPredictor::keys() const {
 // ---------------------------------------------------------------------------------------------------------------
 
 Runtime::Runtime(Scheduler & sched, MemoryStore & mem, const RuntimeConfig & cfg) : sched_(sched), mem_(mem), cfg_(cfg) {
-    if (!cfg_.workspace.empty()) {
+    if (!cfg_.workspace.empty() && !cfg_.remote_exec) {
         fs::create_directories(cfg_.workspace);
         cfg_.workspace = fs::canonical(cfg_.workspace).string();
     }
@@ -1082,7 +1082,7 @@ std::string Runtime::commit(Agent & lead) {
 
 std::string Runtime::result_block(const Task & t) const {
     char head[200];
-    std::snprintf(head, sizeof(head), "[task %s: %s, agent %d, %.0f s, %ld tokens, %d turns]\n", t.key.c_str(), to_string(t.state), t.worker, t.t_end - t.t_start,
+    std::snprintf(head, sizeof(head), "[task %s: %s, agent %d, %ld tokens, %d turns]\n", t.key.c_str(), to_string(t.state), t.worker,
                   t.result.generated_tokens, t.result.turns);
     std::string s = head;
     s += "status: " + t.result.status + "\n";

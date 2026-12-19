@@ -13,3 +13,5 @@ results/moe_routing/*.ffn_in
 results/moe_routing/*.moe_out
 results/moe_routing/*.router_logits
 build-native/
+results/official_benchmarks/**/serve/*/memory/
+build-next/
