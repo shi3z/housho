@@ -1,0 +1,88 @@
+"""Harbor agent that hands a task to HOUSHO (https://github.com/shi3z/housho).
+
+Harbor is the evaluation harness only: it builds the task's environment, enforces the task's time limit and runs
+the verifier. Inference and agent control happen in a running `housho-serve` process on the host (one copy of the
+model for all trials). This class relays the commands HOUSHO's agents ask for to `environment.exec` and returns
+their output; file reads and writes are commands too, so nothing of the task is mounted on the host and nothing of
+the host is visible in the task.
+
+    harbor run -d terminal-bench/terminal-bench@4.1.0 -a housho_harbor:HoushoAgent -m housho/qwen3.8-flash-next-iq4xs \\
+        --ak server=http://127.0.0.1:8088 --ak mode=D -n 4 -k 3
+
+Modes (docs/benchmark-methodology.md):
+    B      HOUSHO native, single agent, fixed context budget with plain compaction
+    C      B + virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection)
+    D      C + agentic search over the archived context (mem_* tools)
+    T2, T4, T8, T16   D + thought fork into that many branches (inference state inherited, one workspace copy each)
+    I2, I4, I8, I16   as T, but the branches start without the inherited state (control: independent agents)
+    N2, N4, N8, N16   D + up to that many cooperating agents (task board);  NA: the runtime decides how many
+"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from harbor.agents.base import BaseAgent  # noqa: E402
+from harbor.environments.base import BaseEnvironment  # noqa: E402
+from harbor.models.agent.context import AgentContext  # noqa: E402
+
+from housho_client import run_session_async  # noqa: E402
+
+VIRTUAL = dict(working_memory=True, file_pages=True, context_budget_max=24000, stall_turns=12, file_prefetch=True)
+MODES = {
+    "B": dict(agents=1, memory_tools=False),
+    "C": dict(agents=1, memory_tools=False, **VIRTUAL),
+    "D": dict(agents=1, memory_tools=True, **VIRTUAL),
+    "NA": dict(agents=0, memory_tools=True, **VIRTUAL),
+}
+for _n in (2, 4, 8, 16):
+    MODES[f"T{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, **VIRTUAL)
+    MODES[f"I{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, branch_share_state=False, **VIRTUAL)
+    MODES[f"N{_n}"] = dict(agents=_n, memory_tools=True, **VIRTUAL)
+
+
+class HoushoAgent(BaseAgent):
+    def __init__(self, logs_dir, model_name=None, server="http://127.0.0.1:8088", mode="D", max_turns=500, token_budget=0,
+                 context_budget=12000, options=None, **kwargs):
+        super().__init__(logs_dir, model_name, **kwargs)
+        self.server = server
+        self.mode = str(mode)
+        if self.mode not in MODES:
+            raise ValueError(f"unknown mode {mode}; one of {sorted(MODES)}")
+        self.session_options = dict(MODES[self.mode], max_turns=int(max_turns), token_budget=int(token_budget), context_budget=int(context_budget))
+        if options:
+            self.session_options.update(json.loads(options) if isinstance(options, str) else options)
+
+    @staticmethod
+    def name() -> str:
+        return "housho"
+
+    def version(self) -> str | None:
+        return "native-" + self.mode
+
+    async def setup(self, environment: BaseEnvironment) -> None:
+        pass  # nothing is installed in the task environment
+
+    async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        r = await environment.exec("pwd")
+        workdir = (r.stdout or "/").strip().splitlines()[-1] if r.return_code == 0 else "/"
+
+        async def execute(command, timeout_s):
+            r = await environment.exec(command, cwd=workdir, timeout_sec=int(timeout_s))
+            out = (r.stdout or "") + (r.stderr or "")
+            return r.return_code, out[-200000:]
+
+        def account(res):
+            gen = int(res.get("generated_tokens", 0) or 0)
+            prompt = int(res.get("lead_prompt_tokens", 0) or 0) + int(res.get("worker_prefill_tokens", 0) or 0)
+            cached = int(res.get("lead_cached_tokens", 0) or 0)
+            context.n_input_tokens = prompt
+            context.n_cache_tokens = cached
+            context.n_output_tokens = gen
+            context.cost_usd = 0.0
+            context.metadata = {"housho": {k: v for k, v in res.items() if k != "final_text"}, "housho_mode": self.mode}
+
+        result, trace = await run_session_async(self.server, instruction, execute, progress=account, workspace=workdir, **self.session_options)
+        account(result)
+        (Path(self.logs_dir) / "housho_session.json").write_text(json.dumps({"mode": self.mode, "options": self.session_options, "result": result, "trace": trace}, indent=1))

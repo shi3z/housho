@@ -72,6 +72,46 @@ __global__ void k_take_rows(const float * res, const int * rows, int n, float * 
     if (i < n) out[(size_t) t * n + i] = res[(size_t) rows[t] * n + i];
 }
 
+// Sampling candidates of each token: every logit in the top bins of a 256-bin histogram below the maximum, at
+// least `k` of them. Row layout in out: [count, ids[cap], values[cap] (float bits)]; count -1 when fewer than k
+// logits lie within the histogram's range or more than cap pass (the caller then reads the whole row).
+__global__ void k_candidates(const float * logits, int n, const int * argmax, int k, int cap, int * out) {
+    __shared__ int hist[256];
+    __shared__ int thr, cnt;
+    const float * x = logits + (size_t) blockIdx.x * n;
+    int * o = out + (size_t) blockIdx.x * (1 + 2 * cap);
+    const float top = x[argmax[blockIdx.x]];
+    const float width = 32.0f, scale = 256.0f / width;       // bin 0 is the top
+    if (threadIdx.x < 256) hist[threadIdx.x] = 0;
+    __syncthreads();
+    for (int i = threadIdx.x; i < n; i += blockDim.x) {
+        const float d = top - x[i];
+        if (d < width) atomicAdd(&hist[min(255, (int) (d * scale))], 1);
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        int acc = 0, b = 0;
+        for (; b < 256; ++b) {
+            acc += hist[b];
+            if (acc >= k) break;
+        }
+        thr = (b == 256 || acc > cap) ? -1 : b;
+        cnt = 0;
+    }
+    __syncthreads();
+    if (thr >= 0) {
+        for (int i = threadIdx.x; i < n; i += blockDim.x) {
+            const float d = top - x[i];
+            if (d < width && min(255, (int) (d * scale)) <= thr) {
+                const int at = atomicAdd(&cnt, 1);
+                if (at < cap) o[1 + at] = i, o[1 + cap + at] = __float_as_int(x[i]);
+            }
+        }
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) o[0] = thr < 0 ? -1 : cnt;
+}
+
 // first maximum of each token's logits
 __global__ void k_argmax(const float * logits, int n, int * out) {
     __shared__ float bv[1024];
@@ -232,6 +272,7 @@ void QwenGpu::init(const EngineOptions & o) {
     d_sbuf_ = dalloc<int>(T, io_bytes_);
     d_pos_ = dalloc<int>(T, io_bytes_);
     d_argmax_ = dalloc<int>(T, io_bytes_);
+    d_cand_ = dalloc<int>((size_t) max_outputs_ * (1 + 2 * kCandCap), io_bytes_);
     io_bytes_ += hb;
     // embedding rows as stored, pinned staging on the host, row cache on the GPU
     {
@@ -575,6 +616,8 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         q6_forward(out_, ws_.curh, n_out, d_logits_);
         k_argmax<<<n_out, 1024>>>(d_logits_, c_.n_vocab, d_argmax_);
     }
+    last_n_out_ = n_out;
+    cand_ready_ = false;
     ck(cudaGetLastError(), "step");
     // the only readback of a step (synchronizes)
     if (argmax) {
@@ -619,6 +662,20 @@ void QwenGpu::release(int slot) {
     kv_->release(slot);
     pos_[slot] = 0;
     window_[slot].clear();
+}
+
+// Candidates for sampling of every output row of the last step, computed on the first request of a step and
+// read back in one small copy (about 4 KiB per row instead of the whole vocabulary).
+const int32_t * QwenGpu::candidates(int row, int k) {
+    if (row < 0 || row >= last_n_out_ || k > kCandK) return nullptr;
+    if (!cand_ready_) {
+        k_candidates<<<last_n_out_, 1024>>>(d_logits_, c_.n_vocab, d_argmax_, kCandK, kCandCap, d_cand_);
+        cand_host_.resize((size_t) last_n_out_ * (1 + 2 * kCandCap));
+        ck(cudaMemcpy(cand_host_.data(), d_cand_, cand_host_.size() * 4, cudaMemcpyDeviceToHost), "candidates");
+        cand_ready_ = true;
+    }
+    const int32_t * r = cand_host_.data() + (size_t) row * (1 + 2 * kCandCap);
+    return r[0] < 0 ? nullptr : r;
 }
 
 void QwenGpu::read_logits(int row, float * dst) {

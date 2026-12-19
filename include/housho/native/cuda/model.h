@@ -101,6 +101,10 @@ class QwenGpu {
 
     // Logits of the row-th output of the last decode (device -> host, synchronous).
     void read_logits(int row, float * dst);
+    // Sampling candidates of output row `row` of the last step: [count, ids[kCandCap], float bits[kCandCap]], at
+    // least the k (<= kCandK) largest logits, unordered. nullptr when unavailable: read the logits instead.
+    static constexpr int kCandK = 128, kCandCap = 512;
+    const int32_t * candidates(int row, int k);
     int kv_pages_free() const;
     VramReport vram() const;
     const KvManager & kv() const { return *kv_; }
@@ -157,7 +161,10 @@ class QwenGpu {
     std::vector<int> pos_;
     std::vector<std::vector<int32_t>> window_; // last ngram-1 tokens of each slot
     float *d_emb_ = nullptr, *d_ple_ = nullptr, *d_res_ = nullptr, *d_logits_ = nullptr;
-    int *d_slots_ = nullptr, *d_pos_ = nullptr, *d_argmax_ = nullptr;
+    int *d_slots_ = nullptr, *d_pos_ = nullptr, *d_argmax_ = nullptr, *d_cand_ = nullptr;
+    std::vector<int32_t> cand_host_;
+    int last_n_out_ = 0;
+    bool cand_ready_ = false;
     size_t io_bytes_ = 0;
 };
 

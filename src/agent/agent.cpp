@@ -48,6 +48,65 @@ static std::string arg(const ToolArgs & a, const std::string & k, const std::str
     return it == a.end() ? def : it->second;
 }
 
+// Size and modification time of a file in one number; 0 when it does not exist.
+static long file_stamp(const std::string & abs) {
+    std::error_code ec;
+    const auto sz = std::filesystem::file_size(abs, ec);
+    if (ec) return 0;
+    const auto tm = std::filesystem::last_write_time(abs, ec);
+    if (ec) return 0;
+    return (long) (tm.time_since_epoch().count() ^ ((long) sz * 1000003L)) | 1L;
+}
+
+// Top-level structure of a source file: "name@line" for classes and functions, at most `max` of them.
+static std::string outline(const std::string & text, int max, int * n_lines) {
+    std::istringstream f(text);
+    std::string line, out;
+    int n = 0, shown = 0, more = 0;
+    while (std::getline(f, line)) {
+        n++;
+        size_t i = 0;
+        while (i < line.size() && line[i] == ' ') i++;
+        if (i > 4) continue;
+        const bool def = line.compare(i, 4, "def ") == 0 || line.compare(i, 6, "class ") == 0 || line.compare(i, 10, "async def ") == 0;
+        if (!def) continue;
+        if (shown >= max) { more++; continue; }
+        size_t b = line.find(' ', i) + 1;
+        if (line.compare(i, 10, "async def ") == 0) b = i + 10;
+        size_t e = b;
+        while (e < line.size() && (isalnum((unsigned char) line[e]) || line[e] == '_')) e++;
+        out += (shown ? ", " : "") + std::string(i ? "." : "") + line.substr(b, e - b) + "@" + std::to_string(n);
+        shown++;
+    }
+    if (more) out += ", +" + std::to_string(more) + " more";
+    if (n_lines) *n_lines = n;
+    return out;
+}
+
+static std::string sh_quote(const std::string & s) {
+    std::string o = "'";
+    for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
+    return o + "'";
+}
+
+static std::string b64(const std::string & in) {
+    static const char * t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string o;
+    size_t i = 0;
+    for (; i + 2 < in.size(); i += 3) {
+        const unsigned v = ((unsigned char) in[i] << 16) | ((unsigned char) in[i + 1] << 8) | (unsigned char) in[i + 2];
+        o += t[v >> 18]; o += t[(v >> 12) & 63]; o += t[(v >> 6) & 63]; o += t[v & 63];
+    }
+    if (i + 1 == in.size()) {
+        const unsigned v = (unsigned char) in[i] << 16;
+        o += t[v >> 18]; o += t[(v >> 12) & 63]; o += "==";
+    } else if (i + 2 == in.size()) {
+        const unsigned v = ((unsigned char) in[i] << 16) | ((unsigned char) in[i + 1] << 8);
+        o += t[v >> 18]; o += t[(v >> 12) & 63]; o += t[(v >> 6) & 63]; o += '=';
+    }
+    return o;
+}
+
 static std::string cut(const std::string & s, size_t n) {
     if (s.size() <= n) return s;
     return s.substr(0, n * 2 / 3) + "\n[... " + std::to_string(s.size() - n) + " characters omitted ...]\n" + s.substr(s.size() - n / 3);
@@ -184,7 +243,7 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
         if (t.name != name) continue;
         if (!cfg.memory_tools && t.name.rfind("mem_", 0) == 0) return nullptr;
         if (!cfg.can_spawn && (t.name == "spawn" || t.name == "fork" || t.name == "join" || t.name == "yield" || t.name == "cancel")) return nullptr;
-        if (cfg_.sandbox_image.empty() && t.name == "run") return nullptr;
+        if (cfg_.sandbox_image.empty() && !cfg_.remote_exec && t.name == "run") return nullptr;
         return &t;
     }
     return nullptr;
@@ -242,11 +301,21 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
     return s;
 }
 
+static std::string join_str(const std::vector<std::string> & v, const char * sep);
+thread_local std::string Runtime::tl_root;
+
+std::string Runtime::branch_dir(int k) const {
+    return cfg_.remote_exec ? "/tmp/housho-branches/" + std::to_string((long) getpid()) + "-" + std::to_string(cfg_.project) + "/" + std::to_string(k)
+                            : cfg_.workspace + "/.housho-branches/" + std::to_string(k);
+}
+
 std::string Runtime::resolve(const std::string & path) const {
     if (cfg_.workspace.empty()) return "";
-    fs::path p = fs::path(path).is_absolute() ? fs::path(path) : fs::path(cfg_.workspace) / path;
+    const std::string & root = tl_root.empty() ? cfg_.workspace : tl_root;
+    fs::path p = fs::path(path).is_absolute() ? fs::path(path) : fs::path(root) / path;
     p = p.lexically_normal();
     const std::string s = p.string();
+    if (cfg_.remote_exec) return s;                              // the remote side is the boundary
     if (s != cfg_.workspace && s.rfind(cfg_.workspace + "/", 0) != 0) return "";
     // a symlink inside the workspace must not lead out of it
     std::error_code ec;
@@ -291,6 +360,9 @@ static std::pair<int, std::string> exec_capture(const std::vector<std::string> &
 // Commands written by the model never run on the host: they run in a container without network, with the
 // workspace as its only writable mount.
 std::pair<int, std::string> Runtime::shell(const std::string & command, int timeout_s) {
+    if (cfg_.remote_exec)
+        return cfg_.remote_exec(tl_root.empty() ? command : "cd " + sh_quote(tl_root) + " && " + command, std::max(1, std::min(timeout_s, 3600)));
+    const std::string in_box = tl_root.empty() ? command : "cd " + sh_quote("/work" + tl_root.substr(cfg_.workspace.size())) + " && " + command;
     if (cfg_.sandbox_image.empty() || cfg_.workspace.empty()) return {-1, "run is disabled: no sandbox image configured"};
     {
         std::lock_guard<std::mutex> lk(sandbox_mu_);
@@ -305,7 +377,236 @@ std::pair<int, std::string> Runtime::shell(const std::string & command, int time
         }
     }
     timeout_s = std::max(1, std::min(timeout_s, 900));
-    return exec_capture({"docker", "exec", container_, "timeout", "-s", "KILL", std::to_string(timeout_s), "bash", "-lc", command});
+    return exec_capture({"docker", "exec", container_, "timeout", "-s", "KILL", std::to_string(timeout_s), "bash", "-lc", in_box});
+}
+
+bool Runtime::fs_read(const std::string & abs, std::string * out) {
+    if (cfg_.remote_exec) {
+        auto r = cfg_.remote_exec("test -f " + sh_quote(abs) + " && head -c 4000000 -- " + sh_quote(abs), 60);
+        if (r.first != 0) return false;
+        *out = r.second;
+        return true;
+    }
+    std::ifstream f(abs, std::ios::binary);
+    if (!f) return false;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    *out = ss.str();
+    return true;
+}
+
+bool Runtime::fs_write(const std::string & abs, const std::string & content) {
+    if (cfg_.remote_exec) {
+        const std::string q = sh_quote(abs);
+        if (cfg_.remote_exec("mkdir -p \"$(dirname " + q + ")\" && : > " + q, 60).first != 0) return false;
+        const std::string e = b64(content);
+        for (size_t at = 0; at < e.size(); at += 60000) {            // one argument of a command line is limited
+            if (cfg_.remote_exec("printf %s " + sh_quote(e.substr(at, 60000)) + " | base64 -d >> " + q, 60).first != 0) return false;
+        }
+        return true;
+    }
+    std::error_code ec;
+    fs::create_directories(fs::path(abs).parent_path(), ec);
+    std::ofstream f(abs, std::ios::binary);
+    if (!f) return false;
+    f << content;
+    return (bool) f;
+}
+
+bool Runtime::fs_remove(const std::string & abs) {
+    if (cfg_.remote_exec) return cfg_.remote_exec("test -f " + sh_quote(abs) + " && rm -f -- " + sh_quote(abs), 60).first == 0;
+    std::error_code ec;
+    if (!fs::is_regular_file(abs, ec)) return false;
+    fs::remove(abs, ec);
+    return !ec;
+}
+
+long Runtime::fs_stamp(const std::string & abs) {
+    if (cfg_.remote_exec) {
+        auto r = cfg_.remote_exec("stat -c '%s %Y' -- " + sh_quote(abs) + " 2>/dev/null", 30);
+        long sz = 0, tm = 0;
+        if (r.first != 0 || std::sscanf(r.second.c_str(), "%ld %ld", &sz, &tm) != 2) return 0;
+        return (tm ^ (sz * 1000003L)) | 1L;
+    }
+    return file_stamp(abs);
+}
+
+std::string Runtime::fs_list(const std::string & abs) {
+    if (cfg_.remote_exec) {
+        auto r = cfg_.remote_exec("cd " + sh_quote(abs) + " && find . \\( -name .git -o -name __pycache__ -o -name node_modules -o -name .pytest_cache \\) -prune -o -type f -print 2>/dev/null"
+                                  " | head -n 300 | sed 's|^\\./||' | sort", 60);
+        if (r.first != 0) return "error: cannot list " + abs;
+        return r.second.empty() ? "(no files)" : r.second;
+    }
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (auto it = fs::recursive_directory_iterator(abs, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (name == ".git" || name == "__pycache__" || name == "node_modules" || name == ".pytest_cache" || name == ".housho-branches") { it.disable_recursion_pending(); continue; }
+        if (it->is_regular_file(ec)) names.push_back(fs::relative(it->path(), tl_root.empty() ? cfg_.workspace : tl_root, ec).string());
+        if (names.size() >= 300) break;
+    }
+    std::sort(names.begin(), names.end());
+    std::string out;
+    for (auto & n : names) out += n + "\n";
+    return out.empty() ? "(no files)" : out;
+}
+
+std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & history_tail, const std::string & request, int n, bool share) {
+    const auto t0 = Clock::now();
+    const std::string ws = cfg_.workspace;
+    struct Branch { AgentId id = 0; std::string dir; AgentResult res; bool done = false, stopped = false; int verify = -1; std::string verdict; long fails = 0; };
+    std::vector<Branch> br(n);
+    const int inherited = share ? sched_.length(from) : 0;
+    // every branch gets its own copy of the workspace
+    for (int k = 0; k < n; ++k) {
+        br[k].dir = branch_dir(k);
+        if (cfg_.remote_exec) {
+            cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir) + " && mkdir -p " + sh_quote(br[k].dir) + " && cp -a " + sh_quote(ws) + "/. " + sh_quote(br[k].dir) + "/", 600);
+        } else {
+            std::error_code ec;
+            fs::remove_all(br[k].dir, ec);
+            fs::create_directories(br[k].dir, ec);
+            for (const auto & e : fs::directory_iterator(ws, ec)) {
+                const std::string name = e.path().filename().string();
+                if (name == ".housho-branches" || name == ".housho-memory") continue;
+                fs::copy(e.path(), fs::path(br[k].dir) / name, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+            }
+        }
+    }
+    for (int k = 0; k < n; ++k) {
+        AgentConfig c = lead.cfg_;
+        c.can_spawn = false;
+        c.persistent = false;
+        c.thought_branches = 0;
+        c.root = br[k].dir;
+        c.branch_of = lead.id_;
+        c.priority = lead.cfg_.priority;
+        if (k > 0) c.temperature = lead.cfg_.branch_temperature;
+        const std::string where = cfg_.remote_exec ? " Your copy of the workspace is " + br[k].dir + " (commands start there; use relative paths)." : "";
+        std::string note = "[Runtime: from here on you are one of " + std::to_string(n) + " independent attempts at the current request. Each attempt has its own "
+                           "copy of the workspace; the best verified one is kept." + where + " Complete the request, test it, then give your final report.]";
+        std::string task;
+        if (share) {
+            c.start_ctx = sched_.create(from);
+            c.fork_sep = history_tail;
+            task = note;
+        } else {
+            c.start_ctx = -1;
+            task = request + "\n\n" + note;
+        }
+        br[k].id = spawn(lead.id_, task, c);
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        met_.forks += share ? n : 0;
+        met_.spawns += share ? 0 : n;
+        met_.fork_inherited_tokens += (long) inherited * n;
+    }
+    lead.res_.thought_forks++;
+    lead.res_.branches += n;
+    lead.res_.branch_inherited += (long) inherited * n;
+    // judge a finished branch in its own workspace
+    auto verify = [&](Branch & b) {
+        if (!cfg_.verify_command.empty()) {
+            const std::string saved = tl_root;
+            tl_root = b.dir;
+            const auto r = shell(cfg_.verify_command, 600);
+            tl_root = saved;
+            b.verify = r.first;
+            const std::string out = trim(r.second);
+            const size_t nl = out.rfind('\n');
+            b.verdict = cut(nl == std::string::npos ? out : out.substr(nl + 1), 160);
+            const size_t f = out.rfind("failures=");
+            const size_t e = out.rfind("errors=");
+            b.fails = (f == std::string::npos ? 0 : atol(out.c_str() + f + 9)) + (e == std::string::npos ? 0 : atol(out.c_str() + e + 7));
+        } else {
+            b.verdict = b.res.last_test.empty() ? "no test run" : cut(b.res.last_test, 160);
+            b.verify = b.res.last_test.rfind("exit status 0", 0) == 0 ? 0 : 1;
+        }
+    };
+    // wait for the branches; the first one that is done and verified ends the others
+    int left = n;
+    bool have_winner = false;
+    while (left > 0) {
+        for (int k = 0; k < n; ++k) {
+            if (br[k].done) continue;
+            auto f = future(br[k].id);
+            if (f.wait_for(std::chrono::milliseconds(left == 1 ? 1000 : 200)) != std::future_status::ready) continue;
+            br[k].res = f.get();
+            br[k].done = true;
+            left--;
+            if (br[k].stopped) continue;
+            verify(br[k]);
+            if (br[k].verify == 0 && br[k].res.status.rfind("done", 0) == 0 && !have_winner) {
+                have_winner = true;
+                for (int j = 0; j < n; ++j)
+                    if (!br[j].done) { br[j].stopped = true; cancel(br[j].id); lead.res_.branches_stopped++; }
+            }
+        }
+        if (lead.cancel_ || over_budget()) {
+            for (int j = 0; j < n; ++j) if (!br[j].done && !br[j].stopped) { br[j].stopped = true; cancel(br[j].id); }
+        }
+    }
+    // best: verified, then finished by itself, then fewer failing tests, then fewer tokens
+    int best = -1;
+    auto better = [&](const Branch & a, const Branch & b) {
+        const int av = a.verify == 0, bv = b.verify == 0;
+        if (av != bv) return av > bv;
+        const int ad = a.res.status.rfind("done", 0) == 0, bd = b.res.status.rfind("done", 0) == 0;
+        if (ad != bd) return ad > bd;
+        if (a.fails != b.fails) return a.fails < b.fails;
+        return a.res.generated_tokens < b.res.generated_tokens;
+    };
+    for (int k = 0; k < n; ++k) {
+        if (br[k].stopped) continue;
+        if (best < 0 || better(br[k], br[best])) best = k;
+    }
+    std::string out = "[Runtime: this step was attempted in " + std::to_string(n) + " independent branches, each in its own copy of the workspace.";
+    if (best >= 0) {
+        // the adopted branch's files become the workspace
+        if (cfg_.remote_exec) {
+            const std::string b = sh_quote(br[best].dir), w = sh_quote(ws);
+            cfg_.remote_exec("cd " + w + " && find . -type f | while IFS= read -r f; do [ -e " + b + "/\"$f\" ] || rm -f -- \"$f\"; done; cp -a " + b + "/. " + w + "/", 600);
+        } else {
+            std::error_code ec;
+            std::vector<fs::path> gone;
+            for (auto it = fs::recursive_directory_iterator(ws, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                const std::string name = it->path().filename().string();
+                if (name == ".housho-branches" || name == ".housho-memory") { it.disable_recursion_pending(); continue; }
+                if (it->is_regular_file(ec) && !fs::exists(fs::path(br[best].dir) / fs::relative(it->path(), ws, ec), ec)) gone.push_back(it->path());
+            }
+            for (const auto & g : gone) fs::remove(g, ec);
+            fs::copy(br[best].dir, ws, fs::copy_options::recursive | fs::copy_options::overwrite_existing | fs::copy_options::copy_symlinks, ec);
+        }
+        {   // what the adopted branch knew about the files is what the agent knows now
+            std::lock_guard<std::recursive_mutex> lk(mu_);
+            Agent & w = *agents_[br[best].id];
+            lead.views_ = w.views_;
+            for (auto & kv : lead.views_) { kv.second.in_view = false; kv.second.stamp = 0; }
+            for (const std::string & c : w.changes_) lead.changes_.push_back(c);
+            for (const auto & t : w.tests_) lead.tests_.push_back(t);
+            for (const auto & f : w.files_) lead.files_[f.first] = f.second;
+        }
+        for (const auto & f : br[best].res.files_changed) note_write(f, lead.id_);
+        out += " Branch " + std::to_string(best) + " was adopted (" + (br[best].verify == 0 ? "verified: " : "not verified: ") + br[best].verdict +
+               "); its files are now the workspace.\nFiles it changed: " + join_str(br[best].res.files_changed, ", ") + "\nIts report:\n" + cut(br[best].res.text, 2000);
+    } else {
+        out += " None of them finished.";
+    }
+    for (int k = 0; k < n; ++k) {
+        lead.res_.branch_generated += br[k].res.generated_tokens;
+        if (k == best) continue;
+        out += "\nBranch " + std::to_string(k) + ": " + (br[k].stopped ? "stopped early (another branch was verified first)" : br[k].res.status + ", " + br[k].verdict);
+    }
+    out += "\nCheck the result yourself (run the tests) and go on from there; do not redo what is done.]";
+    lead.res_.branch_adopted = best;
+    for (int k = 0; k < n; ++k) {
+        if (cfg_.remote_exec) cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir), 120);
+        else { std::error_code ec; fs::remove_all(br[k].dir, ec); }
+    }
+    lead.res_.branch_s += since(t0);
+    return out;
 }
 
 AgentId Runtime::spawn(AgentId parent, const std::string & task, const AgentConfig & cfg) {
@@ -318,6 +619,16 @@ AgentId Runtime::spawn(AgentId parent, const std::string & task, const AgentConf
         auto it = agents_.find(parent);
         if (it != agents_.end()) {
             a->pins_ = it->second->pins_;                        // MEM_FORK: the child sees what the parent pinned
+            if (cfg.branch_of == parent) {                       // a branch also starts with the parent's working memory
+                a->notes_ = it->second->notes_;
+                a->views_ = it->second->views_;
+                a->view_addr_ = it->second->view_addr_;
+                a->changes_ = it->second->changes_;
+                a->tests_ = it->second->tests_;
+                a->failed_ = it->second->failed_;
+                a->requests_ = it->second->requests_;
+                for (auto & kv : a->views_) kv.second.stamp = 0; // other directory: versions are checked by content
+            }
             if (cfg.fork_parent) fork_from = it->second->ctx_;
             it->second->res_.subagents++;
         }
@@ -445,12 +756,30 @@ void Runtime::reset_metrics() {
     writers_.clear();
 }
 
+void Runtime::note_file_order(const std::string & from, const std::string & to) {
+    if (from.empty() || from == to) return;
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    file_next_[from][to]++;
+}
+
+int Runtime::file_successor(const std::string & from, const std::string & to) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    auto it = file_next_.find(from);
+    if (it == file_next_.end()) return 0;
+    auto jt = it->second.find(to);
+    return jt == it->second.end() ? 0 : jt->second;
+}
+
 void Runtime::note_write(const std::string & rel_path, AgentId who) {
     std::lock_guard<std::recursive_mutex> lk(mu_);
     writers_[rel_path].insert(who);
 }
 
 std::string Runtime::relative(const std::string & abs) const {
+    if (!tl_root.empty()) {
+        if (abs.size() > tl_root.size() + 1 && abs.compare(0, tl_root.size(), tl_root) == 0) return abs.substr(tl_root.size() + 1);
+        if (abs == tl_root) return ".";
+    }
     if (abs.size() > cfg_.workspace.size() + 1 && abs.compare(0, cfg_.workspace.size(), cfg_.workspace) == 0) return abs.substr(cfg_.workspace.size() + 1);
     return abs == cfg_.workspace ? "." : abs;
 }
@@ -1088,6 +1417,7 @@ void Agent::publish(int ctx_tokens) {
     b.ctx = ctx_;
     b.ctx_tokens = ctx_tokens;
     b.context_budget = cfg_.context_budget;
+    res_.context_budget = cfg_.context_budget;
     b.forked = cfg_.start_ctx >= 0;
     b.compactions = res_.compactions;
     b.pins.assign(pins_.begin(), pins_.end());
@@ -1264,15 +1594,178 @@ std::string Agent::digest(Addr addr, size_t budget_chars) const {
             return tag + "request: " + cut(s.text, std::min<size_t>(budget_chars, 3000));
         case Kind::MemView:
             return tag + "   memory: " + cut(s.text, std::min<size_t>(budget_chars, 700));
-        default:
+        default: {
+            const auto v = view_addr_.find(addr);
+            if (v != view_addr_.end()) return tag + "   result: (content of " + v->second + ")";
             return tag + "   result: " + cut(s.text, std::min<size_t>(budget_chars, 1500));
+        }
     }
 }
 
 // Start a new physical context: shared prefix (snapshot hit), a working-memory page rendered from the control
 // block, a digest of the most recent turns. Nothing the runtime tracks (task, ownership, dependencies, budgets,
 // pending results) depends on what the model still has in view.
-void Agent::compact(const std::string & task) {
+// A page (a file in view) was used: the model worked with it without fetching it.
+static uint64_t fnv(const std::string & t) {
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : t) { h ^= c; h *= 1099511628211ULL; }
+    return h;
+}
+
+void Agent::note_progress() {
+    turns_since_progress_ = 0;
+    window_calls_.clear();
+}
+
+// Record an access to a file. A whole read or a change by the agent refreshes the runtime's copy and its version.
+void Agent::touch_file(const std::string & rel, bool whole_read, bool wrote, Addr a_res) {
+    const std::string abs = rt_.resolve(rel);
+    FileView & v = views_[rel];
+    if (v.in_view && !v.used) {
+        v.used = true;
+        res_.pages_used++;
+        res_.avoided_read_chars += (long) v.text.size();
+    }
+    v.seq = ++access_seq_;
+    v.interval = interval_;
+    if (wrote) v.writes++; else v.reads++;
+    rt_.note_file_order(last_file_, rel);
+    last_file_ = rel;
+    if (!whole_read && !wrote) return;
+    std::string text;
+    if (!rt_.fs_read_text(abs, &text)) {                         // deleted
+        views_.erase(rel);
+        return;
+    }
+    v.text = text;
+    v.hash = fnv(text);
+    v.stamp = rt_.fs_stamp(abs);
+    v.lines = (int) std::count(text.begin(), text.end(), '\n');
+    v.whole = true;
+    v.in_view = true;                                            // the model has just seen or written it
+    v.used = true;
+    v.note.clear();
+    if (a_res && whole_read) view_addr_[a_res] = rel;
+}
+
+// The structured state the runtime keeps for this agent, as text, and (in *pages) the file pages that fit in
+// `room_chars`. Files changed on disk by someone else are read again here, by the runtime, not by the model.
+std::string Agent::working_memory(std::string * pages, long room_chars) {
+    // settle the page statistics of the interval that ends here, refresh versions
+    for (auto it = views_.begin(); it != views_.end();) {
+        FileView & v = it->second;
+        if (v.in_view && !v.used) res_.pages_unused++;
+        const std::string abs = rt_.resolve(it->first);
+        const long st = rt_.fs_stamp(abs);
+        if (st == 0) { it = views_.erase(it); continue; }
+        if (st != v.stamp && v.whole) {
+            std::string text;
+            if (rt_.fs_read_text(abs, &text)) {
+                const uint64_t h = fnv(text);
+                if (h != v.hash) {
+                    // line-level difference to the version the agent knew
+                    std::multiset<std::string> old_lines;
+                    std::istringstream a(v.text), b(text);
+                    std::string l;
+                    while (std::getline(a, l)) old_lines.insert(l);
+                    int added = 0;
+                    while (std::getline(b, l)) {
+                        auto f = old_lines.find(l);
+                        if (f == old_lines.end()) added++; else old_lines.erase(f);
+                    }
+                    v.note = "changed on disk since you last saw it (+" + std::to_string(added) + " -" + std::to_string(old_lines.size()) + " lines)";
+                    v.text = text;
+                    v.hash = h;
+                    v.lines = (int) std::count(text.begin(), text.end(), '\n');
+                }
+                v.stamp = st;
+            }
+        }
+        ++it;
+    }
+    // which files to keep in view: predicted need (prefetch) or recency
+    std::vector<std::pair<double, std::string>> order;
+    for (const auto & kv : views_) {
+        const FileView & v = kv.second;
+        if (!v.whole) continue;
+        double score = v.seq;                                    // recency
+        if (cfg_.file_prefetch) {
+            score = 1.0 * v.seq / std::max(1, access_seq_);      // 0..1
+            score += 0.5 * std::min(3, v.writes);                // files being worked on
+            score += 0.4 * std::min(5, rt_.file_successor(last_file_, kv.first));   // usually accessed after the last one
+            if (notes_.find(kv.first) != std::string::npos) score += 1.0;           // named in the agent's plan
+            if (!v.note.empty()) score += 1.0;                   // changed by someone else: worth seeing
+        }
+        order.push_back({score, kv.first});
+    }
+    std::sort(order.begin(), order.end(), [](const auto & a, const auto & b) { return a.first > b.first; });
+    std::set<std::string> keep;
+    for (const auto & o : order) {
+        const FileView & v = views_[o.second];
+        if ((long) v.text.size() + 60 > room_chars) continue;
+        room_chars -= (long) v.text.size() + 60;
+        keep.insert(o.second);
+    }
+    std::string wm;
+    if (cfg_.working_memory) {
+        wm += "\n\n# Working memory (kept by the runtime, not by you; it survives every compaction)";
+        if (!views_.empty()) {
+            wm += "\n## Files you know (version = hash of the content you saw)";
+            for (const auto & kv : views_) {
+                const FileView & v = kv.second;
+                char h[20];
+                std::snprintf(h, sizeof(h), "%08x", (unsigned) (v.hash >> 32));
+                wm += "\n" + kv.first + " | " + std::to_string(v.lines) + " lines | v " + h + " | read " + std::to_string(v.reads) + "x, changed by you " +
+                      std::to_string(v.writes) + "x | " + (keep.count(kv.first) ? "in view below" : "paged out");
+                if (!v.note.empty()) wm += " | " + v.note;
+                if (!keep.count(kv.first)) {
+                    int n = 0;
+                    const std::string ol = outline(v.text, 14, &n);
+                    if (!ol.empty()) wm += "\n    " + ol;
+                }
+            }
+        }
+        if (!changes_.empty()) {
+            wm += "\n## Changes you made (oldest first)";
+            const size_t from = changes_.size() > 30 ? changes_.size() - 30 : 0;
+            if (from) wm += "\n(" + std::to_string(from) + " earlier changes not listed)";
+            for (size_t i = from; i < changes_.size(); ++i) wm += "\n" + changes_[i];
+        }
+        if (!tests_.empty()) {
+            wm += "\n## Test runs (latest last)";
+            for (size_t i = tests_.size() > 5 ? tests_.size() - 5 : 0; i < tests_.size(); ++i)
+                wm += "\nexit " + std::to_string(tests_[i].exit) + " | " + cut(tests_[i].command, 120) + " | " + tests_[i].summary +
+                      (cfg_.memory_tools ? " (#" + std::to_string(tests_[i].addr) + ")" : "");
+        }
+        if (!failed_.empty()) {
+            wm += "\n## What failed (do not repeat it unchanged)";
+            for (size_t i = failed_.size() > 6 ? failed_.size() - 6 : 0; i < failed_.size(); ++i)
+                wm += "\n" + failed_[i].what + " -> " + failed_[i].error + (cfg_.memory_tools ? " (#" + std::to_string(failed_[i].addr) + ")" : "");
+        }
+    }
+    std::string listed;
+    for (auto & kv : views_) {
+        FileView & v = kv.second;
+        v.in_view = keep.count(kv.first) > 0;
+        v.used = false;
+        if (v.in_view) {
+            *pages += "\n## " + kv.first + (v.note.empty() ? "" : " (" + v.note + ")") + "\n" + v.text;
+            res_.files_kept++;
+            v.note.clear();
+        } else if (!cfg_.working_memory && v.whole) {
+            int n = 0;
+            const std::string ol = outline(v.text, 14, &n);
+            listed += "\n" + kv.first + " (" + std::to_string(n) + " lines)" + (ol.empty() ? "" : ": " + ol);
+        }
+    }
+    if (!pages->empty())
+        *pages = "\n\n# Files in view (current content; nothing changed them since: do not read them again)" + *pages;
+    if (!listed.empty())
+        *pages += "\n\n# Files you read earlier, not in view (name@line; read_file with offset and limit shows the part you need)" + listed;
+    return wm;
+}
+
+void Agent::compact(const std::string & task, const std::string & notice) {
     const auto t0 = Clock::now();
     Engine & eng = rt_.sched().engine();
     std::string body = "[Your context was compacted. ";
@@ -1313,6 +1806,25 @@ void Agent::compact(const std::string & task) {
         const std::string b = rt_.board(id_);
         if (!b.empty()) body += "\n\n# Your workers (the runtime tracks them and delivers their results to you)\n" + b;
     }
+    if (!notice.empty()) body += "\n\n# Runtime notice\n" + notice;
+    if (cfg_.file_pages || cfg_.working_memory) {
+        const auto tp = Clock::now();
+        // Thrashing: most reads since the last compaction fetched again what that compaction had paged out. The
+        // working set does not fit; give it more room while the sequence has some.
+        if (cfg_.context_budget_max > cfg_.context_budget && rereads_interval_ >= 2 && rereads_interval_ * 2 >= reads_interval_) {
+            cfg_.context_budget = std::min(cfg_.context_budget_max, cfg_.context_budget * 3 / 2);
+            res_.budget_grows++;
+        }
+        const long sys_chars = (long) rt_.system_prompt(cfg_).size();
+        const long room = (long) cfg_.context_budget * 3 - sys_chars - (long) cfg_.keep_recent * 3 - (long) body.size()
+                          - 3L * std::max(1500, cfg_.context_budget / 5);
+        std::string pages;
+        body += working_memory(&pages, cfg_.file_pages ? room : 0);
+        body += pages;
+        interval_++;
+        reads_interval_ = rereads_interval_ = 0;
+        res_.page_build_s += since(tp);
+    }
     const size_t wm_chars = body.size();
     // newest turns that fit, oldest first
     size_t budget = (size_t) cfg_.keep_recent * 3;
@@ -1349,6 +1861,16 @@ void Agent::compact(const std::string & task) {
     res_.cached_tokens += r.n_prompt_cached;
     res_.compactions++;
     recent_calls_.clear();                                       // what those calls returned is no longer in view
+    for (const auto & kv : views_) {                             // except the files that are still in view
+        if (!kv.second.in_view) continue;
+        Call c;
+        c.name = "read_file";
+        c.args["path"] = kv.first;
+        Addr at = 0;
+        for (const auto & va : view_addr_) if (va.second == kv.first) at = std::max(at, va.first);
+        recent_calls_[call_key(c)] = at;
+    }
+    res_.context_budget = cfg_.context_budget;
     const int n_wm = (int) ((double) rest.size() * (double) wm_chars / (double) std::max<size_t>(1, body.size()));
     pages_.clear();
     pages_.push_back({"prefix", n_sys, 0, 0, true});
@@ -1393,11 +1915,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         has_next_ = false;
         delivered = false;
         turns_this = 0;
+        branched_ = false;
         return true;
     };
     Engine & eng = rt_.sched().engine();
     Scheduler & sch = rt_.sched();
     MemoryStore & mem = rt_.mem();
+    Runtime::tl_root = cfg_.root;                                // a branch works in its own copy of the workspace
 
     std::string pending;
     int n_sys = 0;
@@ -1463,6 +1987,11 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             if (!stopped("max_turns")) break;
         }
 
+        // thought fork: keep the state from before this turn until it is known whether the turn starts changing files
+        CtxId pre_ctx = -1;
+        const std::string pre_tail = sep_ + pending;
+        const bool may_branch = cfg_.thought_branches > 1 && !branched_ && cfg_.branch_of == 0 && !is_worker && rt_.workers_running() == 0;
+        if (may_branch && cfg_.branch_share_state && head.empty()) pre_ctx = sch.create(ctx_);
         std::vector<Token> prompt = head;
         head.clear();
         const std::vector<Token> more = eng.tokenize(sep_ + pending + gen_prompt(cfg_));
@@ -1515,6 +2044,36 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
 
         bool cut_call = false;
         const std::vector<Call> calls = parse_calls(content, &cut_call);
+        {
+            bool writes = false;
+            for (const Call & c : calls) writes |= c.name == "write_file" || c.name == "edit_file";
+            const bool can = may_branch && writes && (pre_ctx >= 0 || !cfg_.branch_share_state);
+            if (can) {
+                // This turn is not executed: the request is attempted in branches that start from the state before
+                // it (branch 0 samples as this agent does, so it repeats the turn).
+                add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+                branched_ = true;
+                set_state(AgentState::WaitChild);
+                const std::string outcome = rt_.thought_fork(*this, pre_ctx, pre_tail, task, cfg_.thought_branches, cfg_.branch_share_state);
+                set_state(AgentState::WaitIo);
+                if (pre_ctx >= 0) {                              // go on from the state before the dropped turn
+                    sch.release(ctx_);
+                    ctx_ = pre_ctx;
+                    pre_ctx = -1;
+                    sep_.clear();
+                    pending = pre_tail + "<|im_start|>user\n" + outcome + "<|im_end|>\n";
+                } else {
+                    pending = "<|im_start|>user\n" + outcome + "<|im_end|>\n";
+                }
+                const Addr a_o = mem.write(Kind::AgentMessage, id_, cfg_.task, last, outcome);
+                turns_.push_back(a_o);
+                last = a_o;
+                recent_calls_.clear();
+                note_progress();
+                continue;
+            }
+            if (pre_ctx >= 0) sch.release(pre_ctx);
+        }
         // what the tokens of this turn were spent on, apportioned by characters
         std::vector<double> call_chars(calls.size(), 0), code_chars(calls.size(), 0);
         double calls_total = 0;
@@ -1662,6 +2221,55 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             } else if (!failed) {
                 recent_calls_[key] = a_res;
             }
+            if (cfg_.file_pages || cfg_.working_memory || cfg_.stall_turns > 0) {
+                const bool file_tool = c.name == "read_file" || is_write;
+                if (file_tool) window_calls_[c.name + " " + arg(c.args, "path")]++;
+                else if (c.name == "run") window_calls_["run " + cut(arg(c.args, "command"), 60)]++;
+                if (repeat && c.name == "read_file") {
+                    // refused because the file is in view: the page did its job
+                    const std::string rel = rt_.relative(rt_.resolve(arg(c.args, "path")));
+                    auto v = views_.find(rel);
+                    if (v != views_.end() && v->second.in_view && !v->second.used) {
+                        v->second.used = true;
+                        res_.pages_used++;
+                        res_.avoided_read_chars += (long) v->second.text.size();
+                    }
+                }
+                if (file_tool && !failed) {
+                    const std::string rel = rt_.relative(rt_.resolve(arg(c.args, "path")));
+                    if (c.name == "read_file") {
+                        const bool whole = atoi(arg(c.args, "offset", "1").c_str()) <= 1 && out.find(" more lines]\n") == std::string::npos;
+                        reads_interval_++;
+                        const auto v = views_.find(rel);
+                        if (v != views_.end() && v->second.whole && !v->second.in_view && v->second.interval < interval_ &&
+                            v->second.stamp == rt_.fs_stamp(rt_.resolve(rel))) {
+                            res_.rereads++;                      // a page fault: unchanged content, paged out, fetched again
+                            rereads_interval_++;
+                        }
+                        touch_file(rel, whole, false, a_res);
+                    } else {
+                        touch_file(rel, false, true, a_res);
+                        changes_.push_back(c.name + " " + rel + (cfg_.memory_tools ? " (#" + std::to_string(a_res) + ")" : ""));
+                        note_progress();
+                    }
+                } else if (failed && !repeat && !is_mem) {
+                    std::string what = c.name;
+                    for (const char * k : {"path", "command"}) if (c.args.count(k)) what += " " + cut(arg(c.args, k), 80);
+                    failed_.push_back({what, cut(out.substr(0, out.find('\n')), 160), a_res});
+                }
+                if (is_test) {
+                    const size_t n = out.size();
+                    std::string tail = trim(n > 400 ? out.substr(n - 400) : out);
+                    const size_t ln = tail.rfind('\n');
+                    TestRun t{arg(c.args, "command"), cut(ln == std::string::npos ? tail : tail.substr(ln + 1), 120), atoi(out.c_str() + std::min<size_t>(out.size(), 12)), a_res};
+                    bool news = true;
+                    for (size_t i = tests_.size(); i > 0; --i)
+                        if (tests_[i - 1].command == t.command) { news = tests_[i - 1].exit != t.exit || tests_[i - 1].summary != t.summary; break; }
+                    if (news) note_progress();
+                    tests_.push_back(t);
+                    if (t.exit != 0) failed_.push_back({"run " + cut(t.command, 80), t.summary, a_res});
+                }
+            }
             if (is_test) {
                 const size_t n = out.size();
                 std::string tail = n > 300 ? out.substr(n - 300) : out;
@@ -1700,7 +2308,28 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
 
         const int len = sch.length(ctx_);
         publish(len);
-        if (cfg_.context_budget > 0 && len + (int) (pending.size() / 3) > cfg_.context_budget) {
+        turns_since_progress_++;
+        if (cfg_.stall_turns > 0 && cfg_.context_budget > 0 && turns_since_progress_ >= cfg_.stall_turns && rt_.workers_running() == 0) {
+            // No file changed and no test outcome changed for a while: the turns since then are not worth their
+            // place in the context. Rebuild it from the runtime's state and say what was observed.
+            std::vector<std::pair<int, std::string>> top;
+            for (const auto & kv : window_calls_) top.push_back({kv.second, kv.first});
+            std::sort(top.rbegin(), top.rend());
+            std::string notice = "The last " + std::to_string(turns_since_progress_) + " turns changed nothing: no file was written and no test "
+                                 "result changed. Most frequent calls in that time:";
+            for (size_t i = 0; i < top.size() && i < 5; ++i) notice += "\n- " + top[i].second + " (" + std::to_string(top[i].first) + "x)";
+            notice += "\nEverything those calls returned is kept for you below and in memory; fetching it again does not help. Take the next concrete "
+                      "step now: write or edit a file, or run a test. If the approach is blocked, write down why (set_notes) and take another one.";
+            res_.stalls++;
+            if (cfg_.context_budget_max > cfg_.context_budget) {
+                cfg_.context_budget = std::min(cfg_.context_budget_max, cfg_.context_budget * 3 / 2);
+                res_.budget_grows++;
+            }
+            note_progress();
+            compact(task, notice);
+            pending.clear();
+            sep_.clear();
+        } else if (cfg_.context_budget > 0 && len + (int) (pending.size() / 3) > cfg_.context_budget) {
             // what is pending is already archived: the compacted context shows it as recent activity
             compact(task);
             pending.clear();
@@ -1752,8 +2381,9 @@ void Runtime::builtin_tools() {
               [this](const ToolArgs & a, Agent &) -> std::string {
                   const std::string p = resolve(arg(a, "path"));
                   if (p.empty()) return "error: path is outside the workspace";
-                  std::ifstream f(p);
-                  if (!f) return "error: cannot open " + arg(a, "path");
+                  std::string text;
+                  if (!fs_read(p, &text)) return "error: cannot open " + arg(a, "path");
+                  std::istringstream f(text);
                   const int off = std::max(1, atoi(arg(a, "offset", "1").c_str())), lim = std::max(1, atoi(arg(a, "limit", "400").c_str()));
                   std::string line, out;
                   int n = 0;
@@ -1776,13 +2406,8 @@ void Runtime::builtin_tools() {
                       met_.ownership_refusals += refused;
                       return no;
                   }
-                  std::error_code ec;
-                  fs::create_directories(fs::path(p).parent_path(), ec);
-                  std::ofstream f(p, std::ios::binary);
-                  if (!f) return "error: cannot write " + arg(a, "path");
                   const std::string c = arg(a, "content");
-                  f << c;
-                  if (!c.empty() && c.back() != '\n') f << "\n";
+                  if (!fs_write(p, !c.empty() && c.back() != '\n' ? c + "\n" : c)) return "error: cannot write " + arg(a, "path");
                   return "wrote " + arg(a, "path") + " (" + std::to_string(c.size()) + " bytes)";
               }});
     add_tool({"edit_file", "Replace one exact occurrence of old_text with new_text in a file.",
@@ -1797,18 +2422,14 @@ void Runtime::builtin_tools() {
                       met_.ownership_refusals += refused;
                       return no;
                   }
-                  std::ifstream f(p, std::ios::binary);
-                  if (!f) return "error: cannot open " + arg(a, "path");
-                  std::stringstream ss;
-                  ss << f.rdbuf();
-                  std::string s = ss.str();
+                  std::string s;
+                  if (!fs_read(p, &s)) return "error: cannot open " + arg(a, "path");
                   const std::string o = arg(a, "old_text");
                   const size_t at = s.find(o);
                   if (o.empty() || at == std::string::npos) return "error: old_text not found in " + arg(a, "path");
                   if (s.find(o, at + 1) != std::string::npos) return "error: old_text occurs more than once; include more context";
                   s.replace(at, o.size(), arg(a, "new_text"));
-                  std::ofstream g(p, std::ios::binary);
-                  g << s;
+                  if (!fs_write(p, s)) return "error: cannot write " + arg(a, "path");
                   return "edited " + arg(a, "path");
               }});
     add_tool({"delete_file", "Delete a file of the workspace.", {{"path", "string", "File path"}},
@@ -1822,30 +2443,25 @@ void Runtime::builtin_tools() {
                       met_.ownership_refusals += refused;
                       return no;
                   }
-                  std::error_code ec;
-                  if (!fs::is_regular_file(p, ec)) return "error: no such file " + arg(a, "path");
-                  fs::remove(p, ec);
-                  return ec ? "error: cannot delete " + arg(a, "path") : "deleted " + arg(a, "path");
+                  return fs_remove(p) ? "deleted " + arg(a, "path") : "error: cannot delete " + arg(a, "path");
               }});
     add_tool({"list_dir", "List files under a directory of the workspace (recursive, up to 300 entries).",
               {{"path", "string", "Directory, default the workspace root", false}},
               [this](const ToolArgs & a, Agent &) -> std::string {
                   const std::string p = resolve(arg(a, "path", ".").empty() ? "." : arg(a, "path", "."));
                   if (p.empty()) return "error: path is outside the workspace";
-                  std::vector<std::string> names;
-                  std::error_code ec;
-                  for (auto it = fs::recursive_directory_iterator(p, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-                      const std::string name = it->path().filename().string();
-                      if (name == ".git" || name == "__pycache__" || name == "node_modules" || name == ".pytest_cache") { it.disable_recursion_pending(); continue; }
-                      if (it->is_regular_file(ec)) names.push_back(fs::relative(it->path(), cfg_.workspace, ec).string());
-                      if (names.size() >= 300) break;
-                  }
-                  std::sort(names.begin(), names.end());
-                  std::string out;
-                  for (auto & n : names) out += n + "\n";
-                  return out.empty() ? "(no files)" : out;
+                  return fs_list(p);
               }});
-    add_tool({"run", "Run a shell command in the workspace inside a sandbox without network access. Returns the exit status and output.",
+    if (cfg_.remote_exec)
+        add_tool({"run_background", "Start a long-running command (a server, a build) without waiting for it. Returns its process id and the file that collects its output.",
+                  {{"command", "string", "bash command line"}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      const std::string log = "/tmp/housho-bg-" + std::to_string(bg_seq_.fetch_add(1)) + ".log";
+                      auto r = shell("nohup bash -lc " + sh_quote(arg(a, "command")) + " > " + log + " 2>&1 < /dev/null & echo $!", 30);
+                      return r.first == 0 ? "started, pid " + trim(r.second) + ", output in " + log : "error: " + r.second;
+                  }});
+    add_tool({"run", cfg_.remote_exec ? "Run a shell command in the task environment (working directory: the workspace). Returns the exit status and output."
+                                      : "Run a shell command in the workspace inside a sandbox without network access. Returns the exit status and output.",
               {{"command", "string", "bash command line"}, {"timeout", "integer", "Seconds, default 120", false}},
               [this](const ToolArgs & a, Agent &) -> std::string {
                   auto r = shell(arg(a, "command"), atoi(arg(a, "timeout", std::to_string(cfg_.run_timeout_s)).c_str()));

@@ -38,7 +38,8 @@ struct Cond {
 
 int main(int argc, char ** argv) {
     std::string model, out_dir, conds = "A,B,C,D,E", image = "dust9b-runner:latest", swe_dir;
-    int stages = 6, budget = 12000, ctx_per_seq = 65536, seqs = 12, turns = 60, workers = 0, max_tokens = 6000;
+    int stages = 6, budget = 12000, ctx_per_seq = 65536, seqs = 12, turns = 60, workers = 0, max_tokens = 6000, file_pages = 0, budget_max = 0, wm = 0, prefetch = 0, stall = 0, branches = 0, branch_share = 1;
+    std::string verify;
     long stage_tokens = 0, stage_tools = 0;
     double stage_seconds = 0;
     std::string label, policy = "cp";
@@ -60,6 +61,14 @@ int main(int argc, char ** argv) {
         else if (is("--stage-tools")) stage_tools = atol(argv[++i]);
         else if (is("--max-tokens")) max_tokens = atoi(argv[++i]);
         else if (is("--label")) label = argv[++i];
+        else if (is("--branches")) branches = atoi(argv[++i]);         // N > 1: thought fork into N branches at the first change of a stage
+        else if (is("--branch-share")) branch_share = atoi(argv[++i]); // 0: branches start without the inherited inference state (control)
+        else if (is("--verify")) verify = argv[++i];                   // command that judges a branch (the project's own tests)
+        else if (is("--wm")) wm = atoi(argv[++i]);                     // 1: structured working memory kept by the runtime
+        else if (is("--prefetch")) prefetch = atoi(argv[++i]);         // 1: file pages chosen by predicted need
+        else if (is("--stall")) stall = atoi(argv[++i]);               // N: rebuild after N turns without progress
+        else if (is("--file-pages")) file_pages = atoi(argv[++i]);     // 1: keep unchanged files in view across compactions
+        else if (is("--budget-max")) budget_max = atoi(argv[++i]);     // >0: budget may grow to this on thrashing; -1: what the sequence allows
         else if (is("--policy")) policy = argv[++i];                  // cp (critical path first) or fifo                    // name of this run in the results (default: the condition letter)
     }
     if (model.empty() || out_dir.empty() || swe_dir.empty()) {
@@ -106,6 +115,13 @@ int main(int argc, char ** argv) {
         a.can_spawn = false;
         a.context_budget = budget;
         a.keep_recent = budget / 4;
+        a.file_pages = file_pages != 0;
+        a.working_memory = wm != 0;
+        a.file_prefetch = prefetch != 0;
+        a.stall_turns = stall;
+        a.thought_branches = branches;
+        a.branch_share_state = branch_share != 0;
+        a.context_budget_max = budget_max < 0 ? ctx_per_seq - max_tokens - 512 : budget_max;
         switch (c) {
             case 'A': a.context_budget = 0; a.memory_tools = false; break;
             case 'B': a.memory_tools = false; break;
@@ -134,6 +150,7 @@ int main(int argc, char ** argv) {
             RuntimeConfig rc;
             rc.workspace = base + "/work";
             rc.sandbox_image = image;
+            rc.verify_command = verify;
             rc.policy = policy == "fifo" ? Policy::Fifo : Policy::CriticalPath;
             Runtime rt(sched, mem, rc);
             AgentId id = 0;
@@ -183,7 +200,7 @@ int main(int argc, char ** argv) {
                               "\"failed_task_tokens\":%ld,\"syscalls\":%d,\"syscall_errors\":%d,\"forks\":%d,\"spawns\":%d,\"fork_inherited_tokens\":%ld,"
                               "\"worker_prefill\":%ld,\"lock_waits\":%d,\"avg_batch_while_busy\":%.2f,\"avg_batch_over_wall\":%.2f,"
                               "\"agent_s_ready\":%.1f,\"agent_s_running\":%.1f,\"agent_s_wait_io\":%.1f,\"agent_s_wait_child\":%.1f,\"agent_s_wait_memory\":%.2f,"
-                              "\"policy\":\"%s\"}",
+                              "\"policy\":\"%s\",\"file_pages\":%d,\"rereads\":%d,\"budget_grows\":%d,\"context_budget\":%d,\"files_kept\":%d,\"wm\":%d,\"prefetch\":%d,\"stall_turns\":%d,\"stalls\":%d,\"pages_used\":%d,\"pages_unused\":%d,\"avoided_read_chars\":%ld,\"page_build_s\":%.3f,\"branches_setting\":%d,\"branch_share\":%d,\"thought_forks\":%d,\"branches\":%d,\"branches_stopped\":%d,\"branch_generated\":%ld,\"branch_inherited\":%ld,\"branch_s\":%.1f,\"branch_adopted\":%d}",
                               name.c_str(), s, r.status.substr(0, 60).c_str(), ok, total, scores.back().first, scores.back().second, per.c_str(), stage_s, seconds_since(t0),
                               r.turns - prev.turns, r.tool_calls - prev.tool_calls, r.mem_calls - prev.mem_calls, r.compactions - prev.compactions,
                               r.subagents - prev.subagents, r.cutoffs - prev.cutoffs, r.generated_tokens - prev.generated_tokens, r.prompt_tokens - prev.prompt_tokens,
@@ -199,7 +216,7 @@ int main(int argc, char ** argv) {
                               m.forks, m.spawns, m.fork_inherited_tokens, m.worker_prefill, m.lock_waits,
                               (sb.batch_time_s - sa.batch_time_s) / std::max(1e-9, sb.busy_s - sa.busy_s), (sb.batch_time_s - sa.batch_time_s) / std::max(1e-9, stage_s),
                               m.state_s[0] + r.state_s[0] - prev.state_s[0], m.state_s[1] + r.state_s[1] - prev.state_s[1], m.state_s[2] + r.state_s[2] - prev.state_s[2],
-                              m.state_s[3] + r.state_s[3] - prev.state_s[3], m.state_s[4] + r.state_s[4] - prev.state_s[4], policy.c_str());
+                              m.state_s[3] + r.state_s[3] - prev.state_s[3], m.state_s[4] + r.state_s[4] - prev.state_s[4], policy.c_str(), file_pages, r.rereads - prev.rereads, r.budget_grows - prev.budget_grows, r.context_budget, r.files_kept - prev.files_kept, wm, prefetch, stall, r.stalls - prev.stalls, r.pages_used - prev.pages_used, r.pages_unused - prev.pages_unused, r.avoided_read_chars - prev.avoided_read_chars, r.page_build_s - prev.page_build_s, branches, branch_share, r.thought_forks - prev.thought_forks, r.branches - prev.branches, r.branches_stopped - prev.branches_stopped, r.branch_generated - prev.branch_generated, r.branch_inherited - prev.branch_inherited, r.branch_s - prev.branch_s, r.branch_adopted);
                 {
                     std::lock_guard<std::mutex> lk(out_mu);
                     jsonl << buf << std::endl;

@@ -45,7 +45,9 @@ struct GenParams {
     float    temperature = 0.0f;     // 0: greedy
     float    top_p       = 1.0f;
     int      top_k       = 64;       // candidates kept before top_p when temperature > 0
-    uint64_t seed        = 0;
+    uint64_t seed        = 0;         // each job has its own generator, seeded with this
+    float    repeat_penalty = 1.0f;  // > 1: logits of tokens among the last repeat_last_n of the context are divided
+    int      repeat_last_n  = 64;    //      by it when positive, multiplied when negative (applied before top_k)
     bool     ignore_eog  = false;    // benchmarks: keep generating through end-of-turn tokens
     int      priority    = 0;        // larger is served first when prefill room is short
     std::vector<Token> stop_tokens;

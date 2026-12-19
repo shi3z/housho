@@ -62,6 +62,10 @@ public:
     // Greedy choice of the i-th item of the last decode when the backend computed it itself (the native engine
     // does, on the GPU, so that greedy decoding reads no logits back); -1 otherwise.
     Token argmax(int i) const;
+    // Sampling candidates of the i-th item of the last decode: at least the k largest logits with their token ids,
+    // in no particular order. False when the backend cannot provide them (use logits()). Call from one thread at a
+    // time until it has returned once for the step; afterwards it only reads.
+    bool candidates(int i, int k, std::vector<Token> * ids, std::vector<float> * vals) const;
 
     // ---- sequence memory (scheduler thread only) ----
     void seq_copy(int src, int dst);             // dst becomes a copy of src (attention KV, indexer keys, recurrent state)

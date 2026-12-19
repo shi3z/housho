@@ -6,6 +6,8 @@
 // choices come from the GPU; logits are read back only for the items that ask for them
 // through logits().
 #include "housho/engine.h"
+#include <cstring>
+#include <cstdlib>
 
 #include "housho/native/cuda/model.h"
 #include "housho/native/tokenizer.h"
@@ -144,6 +146,19 @@ Token Engine::argmax(int i) const {
     const Native & n = *native_;
     if (i < 0 || i >= (int) n.out_row.size() || n.out_row[i] < 0) return -1;
     return n.argmax[n.out_row[i]];
+}
+
+bool Engine::candidates(int i, int k, std::vector<Token> * ids, std::vector<float> * vals) const {
+    Native & n = *native_;
+    static const bool on = !(getenv("HOUSHO_GPU_SAMPLING") && atoi(getenv("HOUSHO_GPU_SAMPLING")) == 0);
+    if (!on || i < 0 || i >= (int) n.out_row.size() || n.out_row[i] < 0) return false;
+    const int32_t * r = n.gpu->candidates(n.out_row[i], k);
+    if (!r) return false;
+    const int cap = housho::native::cuda::QwenGpu::kCandCap;
+    ids->assign(r + 1, r + 1 + r[0]);
+    vals->resize(r[0]);
+    std::memcpy(vals->data(), r + 1 + cap, (size_t) r[0] * 4);
+    return true;
 }
 
 const float * Engine::logits(int i) const {

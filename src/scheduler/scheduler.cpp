@@ -403,18 +403,16 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     c.job.reset();
 }
 
-static Token sample(const float * logits, int n_vocab, const GenParams & p, std::mt19937_64 & rng) {
-    if (p.temperature <= 0.0f) {
-        return (Token) (std::max_element(logits, logits + n_vocab) - logits);
-    }
-    const int k = std::max(1, std::min(p.top_k, n_vocab));
-    std::vector<int> idx(n_vocab);
-    for (int i = 0; i < n_vocab; ++i) idx[i] = i;
-    std::partial_sort(idx.begin(), idx.begin() + k, idx.end(), [&](int a, int b) { return logits[a] > logits[b]; });
+// Temperature, top-k and top-p over a pool of (token, logit) candidates that holds at least the top_k largest
+// logits. Ties are ordered by token id, so the result depends only on the pool's content and the generator.
+static Token sample_pool(std::vector<std::pair<float, Token>> & pool, const GenParams & p, std::mt19937_64 & rng) {
+    const int k = std::max(1, std::min(p.top_k, (int) pool.size()));
+    std::partial_sort(pool.begin(), pool.begin() + k, pool.end(),
+                      [](const auto & a, const auto & b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
     std::vector<double> pr(k);
     double sum = 0;
     for (int i = 0; i < k; ++i) {
-        pr[i] = std::exp((double) (logits[idx[i]] - logits[idx[0]]) / p.temperature);
+        pr[i] = std::exp((double) (pool[i].first - pool[0].first) / p.temperature);
         sum += pr[i];
     }
     int keep = k;
@@ -430,9 +428,41 @@ static Token sample(const float * logits, int n_vocab, const GenParams & p, std:
     double u = std::uniform_real_distribution<double>(0.0, tot)(rng);
     for (int i = 0; i < keep; ++i) {
         u -= pr[i];
-        if (u <= 0) return idx[i];
+        if (u <= 0) return pool[i].second;
     }
-    return idx[keep - 1];
+    return pool[keep - 1].second;
+}
+
+static inline float penalized(float v, float pen) { return v > 0 ? v / pen : v * pen; }
+
+// From the whole vocabulary (reference path, and the fallback when the backend has no candidates).
+static Token sample(const float * logits, int n_vocab, const GenParams & p, std::mt19937_64 & rng, const std::vector<Token> & recent) {
+    if (p.temperature <= 0.0f) {
+        return (Token) (std::max_element(logits, logits + n_vocab) - logits);
+    }
+    std::vector<std::pair<float, Token>> pool(n_vocab);
+    for (int i = 0; i < n_vocab; ++i) pool[i] = {logits[i], i};
+    if (p.repeat_penalty != 1.0f)
+        for (Token t : recent) if (t >= 0 && t < n_vocab) pool[t].first = penalized(logits[t], p.repeat_penalty);
+    return sample_pool(pool, p, rng);
+}
+
+// From the backend's candidates (computed on the GPU). The pool holds at least `k_pool` of the largest logits; a
+// penalty only lowers logits, so the top_k after the penalty are in the pool as long as the pool has top_k
+// entries that were not penalized. Returns -1 when that cannot be guaranteed.
+static Token sample_candidates(const std::vector<Token> & ids, const std::vector<float> & vals, const GenParams & p, std::mt19937_64 & rng,
+                               const std::vector<Token> & recent) {
+    std::vector<std::pair<float, Token>> pool(ids.size());
+    int untouched = 0;
+    for (size_t i = 0; i < ids.size(); ++i) {
+        float v = vals[i];
+        bool hit = false;
+        if (p.repeat_penalty != 1.0f) hit = std::find(recent.begin(), recent.end(), ids[i]) != recent.end();
+        if (hit) v = penalized(v, p.repeat_penalty); else untouched++;
+        pool[i] = {v, ids[i]};
+    }
+    if (untouched < std::min(p.top_k, (int) pool.size())) return -1;
+    return sample_pool(pool, p, rng);
 }
 
 // A context that asked for logits got them: pick its next token and decide whether the job goes on.
@@ -465,7 +495,7 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     } else if (presampled >= 0) {
         t = presampled;
     } else {
-        t = sample(logits, n_vocab, j.p, j.rng);
+        t = sample(logits, n_vocab, j.p, j.rng, {});
     }
 
     if (j.r.tokens.empty()) {
@@ -744,13 +774,29 @@ bool Scheduler::step() {
     {
         const int n = (int) with_logits.size();
         const int n_vocab = eng_.n_vocab();
+        // sampled jobs: fetch the GPU's candidates (one small readback for the whole step) before the threads start
+        std::vector<std::vector<Token>> cand_ids(n);
+        std::vector<std::vector<float>> cand_vals(n);
+        std::vector<char> use_cand(n, 0);
+        for (int i = 0; i < n; ++i) {
+            const Job & j = *with_logits[i]->job;
+            if (!j.p.forced.empty() || j.p.temperature <= 0.0f || j.p.capture_topk != 0) continue;
+            use_cand[i] = eng_.candidates(with_logits[i]->logits_item, j.p.top_k, &cand_ids[i], &cand_vals[i]);
+        }
         auto work = [&](int a, int b) {
             for (int i = a; i < b; ++i) {
                 Job & j = *with_logits[i]->job;
                 if (!j.p.forced.empty()) continue;
                 // greedy: a backend that chose the token itself saves reading the logits back
                 if (j.p.temperature <= 0.0f) picked[i] = eng_.argmax(with_logits[i]->logits_item);
-                if (picked[i] < 0) picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng);
+                if (picked[i] >= 0) continue;
+                std::vector<Token> recent;
+                if (j.p.repeat_penalty != 1.0f && j.p.repeat_last_n > 0) {
+                    recent = collect(*with_logits[i]);
+                    if ((int) recent.size() > j.p.repeat_last_n) recent.erase(recent.begin(), recent.end() - j.p.repeat_last_n);
+                }
+                if (use_cand[i]) picked[i] = sample_candidates(cand_ids[i], cand_vals[i], j.p, j.rng, recent);
+                if (picked[i] < 0) picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng, recent);
             }
         };
         const int n_thr = std::min(cfg_.sample_threads, n / 2);
