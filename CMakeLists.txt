@@ -80,3 +80,17 @@ add_executable(trace_divergence tests/trace_divergence.cpp)
 target_include_directories(trace_divergence PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
 target_link_directories(trace_divergence PRIVATE ${LLAMA_LIB_DIR})
 target_link_libraries(trace_divergence llama ggml ggml-base pthread)
+
+# ---- Native engine (no llama.cpp / ggml in this library) ----
+add_library(housho_native STATIC
+  src/native/gguf.cpp
+  src/native/qwen38_ref.cpp
+)
+target_include_directories(housho_native PUBLIC include)
+target_compile_options(housho_native PRIVATE -Wall -Wextra -O2)
+
+# Native scalar reference against the reference backend (the backend is linked by the test only).
+add_executable(native_ref_check tests/native_ref_check.cpp)
+target_include_directories(native_ref_check PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
+target_link_directories(native_ref_check PRIVATE ${LLAMA_LIB_DIR})
+target_link_libraries(native_ref_check housho_native llama ggml ggml-base pthread)

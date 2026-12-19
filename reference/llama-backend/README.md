@@ -23,7 +23,9 @@ Additions, all off unless requested:
 - `HOUSHO_KV_PAGED=1` (with `kv_unified`): attention through per-sequence page tables
   (position -> cell) over one cell pool. A fork copies the page table and no K/V data.
   `HOUSHO_KV_PAGED_SPARSE=0|1` forces the gather mode; `HOUSHO_QSA_EXACT_BLOCKS=1` makes the
-  sparse selection whole blocks plus the tail.
+  sparse selection whole blocks plus the tail, with equal scores taken in position order
+  (the stock selection picks single positions among equal scores in an unspecified order).
+  The native engine implements the exact rule and is compared with the backend in this mode.
 - `llama_housho_kv_stats()`: private/shared cell counts.
 - `HOUSHO_GDN_FLAT_OUT=1`, `HOUSHO_EXPERT_DUMP=<file>`, `HOUSHO_MMQ_ID_J`: profiling and
   kernel-shape experiments from the performance work.

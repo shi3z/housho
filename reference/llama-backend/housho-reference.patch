@@ -518,7 +518,7 @@ index f00ec2137..b0c122aa0 100644
      stream_copy_info sc_info;
  
 diff --git a/src/llama-memory-hybrid-idx.cpp b/src/llama-memory-hybrid-idx.cpp
-index e7f6e565d..6850728b7 100644
+index e7f6e565d..c56934e9f 100644
 --- a/src/llama-memory-hybrid-idx.cpp
 +++ b/src/llama-memory-hybrid-idx.cpp
 @@ -511,6 +511,14 @@ static std::vector<uint32_t> llama_memory_hybrid_idx_ns(const llama_kv_cache::sl
@@ -558,7 +558,7 @@ index e7f6e565d..6850728b7 100644
      if (ctx_idx) {
          res = res & ctx_idx->apply();
      }
-@@ -674,3 +688,168 @@ void llama_memory_hybrid_idx_context::set_input_qsa(
+@@ -674,3 +688,172 @@ void llama_memory_hybrid_idx_context::set_input_qsa(
          }
      }
  }
@@ -703,7 +703,11 @@ index e7f6e565d..6850728b7 100644
 +                    float v = -INFINITY;
 +
 +                    if (p <= q && mapped(p)) {
-+                        v = p >= tail_start ? 1e9f : (complete[p/r] ? 0.0f : -INFINITY);
++                        // Scores are sums of rectified products, so several blocks often score
++                        // exactly 0. In the exact mode equal blocks are taken in position order:
++                        // the offset is far below any positive score and only separates ties.
++                        const float tie = exact_blocks ? -1e-12f*(float) (p/r) : 0.0f;
++                        v = p >= tail_start ? 1e9f : (complete[p/r] ? tie : -INFINITY);
 +                    } else if (exact_blocks && p > q && p < tail_start + r - 1) {
 +                        // The budget is indexer_top_k positions in whole blocks plus r - 1 for
 +                        // the tail. A tail shorter than r - 1 would hand its unused places to

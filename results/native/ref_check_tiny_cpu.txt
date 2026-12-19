@@ -1,0 +1,20 @@
+seed 1: 400 tokens: logits max|d|=7.535e-04, hidden relative max=4.517e-04, top-1 equal 400/400, positions over tol 0
+seed 1: state of the sequence after 400 tokens: 244.5 KiB
+seed 2: 400 tokens: logits max|d|=1.305e-03, hidden relative max=6.610e-04, top-1 equal 400/400, positions over tol 0
+seed 2: state of the sequence after 400 tokens: 244.5 KiB
+seed 3: 400 tokens: logits max|d|=6.564e-04, hidden relative max=4.066e-04, top-1 equal 400/400, positions over tol 0
+seed 3: state of the sequence after 400 tokens: 244.5 KiB
+seed 4: 400 tokens: logits max|d|=7.728e-02, hidden relative max=3.904e-02, top-1 equal 400/400, positions over tol 2 (first at position 139, layer 7)
+seed 4: state of the sequence after 400 tokens: 244.5 KiB
+seed 5: 400 tokens: logits max|d|=1.131e-03, hidden relative max=6.922e-04, top-1 equal 400/400, positions over tol 0
+seed 5: state of the sequence after 400 tokens: 244.5 KiB
+seed 6: 400 tokens: logits max|d|=8.091e-04, hidden relative max=4.906e-04, top-1 equal 400/400, positions over tol 0
+seed 6: state of the sequence after 400 tokens: 244.5 KiB
+seed 7: 400 tokens: logits max|d|=6.170e-04, hidden relative max=3.231e-04, top-1 equal 400/400, positions over tol 0
+seed 7: state of the sequence after 400 tokens: 244.5 KiB
+seed 8: 400 tokens: logits max|d|=5.649e-02, hidden relative max=3.385e-02, top-1 equal 400/400, positions over tol 2 (first at position 126, layer 6)
+seed 8: state of the sequence after 400 tokens: 244.5 KiB
+seed 9: 400 tokens: logits max|d|=6.776e-02, hidden relative max=4.112e-02, top-1 equal 400/400, positions over tol 1 (first at position 136, layer 7)
+seed 9: state of the sequence after 400 tokens: 244.5 KiB
+seed 10: 400 tokens: logits max|d|=7.885e-04, hidden relative max=4.566e-04, top-1 equal 400/400, positions over tol 0
+seed 10: state of the sequence after 400 tokens: 244.5 KiB
