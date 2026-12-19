@@ -47,3 +47,49 @@ products at 64 tokens and 0.22 s at 128, which by itself caps throughput near 40
 tok/s. That is an extrapolation from one kernel, not a measurement of the model, and it
 says the kernel is not yet fast enough for the 800 and 1000 targets: it reads weights at
 about 330 GB/s, well below the card's memory bandwidth. Not yet profiled with Nsight.
+
+## Tiled layout and no per-block staging (`n4_grouped_v4.txt`, GPU 42-45 C)
+
+Two changes to `grouped_v2`, same arithmetic, same error:
+
+* `grouped_v3`: weights re-laid in tiles of 16 rows x 32 columns (256 code bytes row-major
+  followed by the 16 float32 scales, 320 contiguous bytes; a lossless permutation of N4).
+  The k slots of the two `mma` instructions are permuted so that a lane's four code bytes
+  are one 32-bit word, and one warp step is one contiguous 320-byte read instead of 16
+  separate row streams. On its own this helped little (1.12 -> 0.86 ms at 64 tokens),
+  because each block still staged up to 8 activation vectors in 42 KiB of shared memory,
+  which allows only 3 blocks per SM.
+* `grouped_v4`: activations are read from one float16 copy in global memory, written once
+  per step. Shared memory per block is 1 KiB (the code-byte lookup table).
+
+| tokens | pairs | distinct experts | v2 ms | v4 ms | v4 us per pair | v4 weights read, GB/s | v4 max rel. error |
+|---|---|---|---|---|---|---|---|
+| 1 | 10 | 10 | 0.069 | 0.021 | 2.08 | 493 | 2.49e-04 |
+| 8 | 80 | 76 | 0.272 | 0.077 | 0.97 | 1005 | 2.31e-04 |
+| 16 | 160 | 140 | 0.468 | 0.144 | 0.90 | 997 | 2.10e-04 |
+| 32 | 320 | 246 | 0.791 | 0.229 | 0.72 | 1098 | 3.09e-04 |
+| 64 | 640 | 359 | 1.118 | 0.334 | 0.52 | 1101 | 3.05e-04 |
+| 128 | 1280 | 484 | 1.512 | 0.471 | 0.37 | 1054 | 2.36e-04 |
+
+The gate matrix gives the same times. The down projection (2560 x 640, IQ4_NL) takes
+0.322 ms at 64 tokens and 0.444 ms at 128. Block shape (1 to 8 warps, 1 to 8 row tiles per
+block) changes the 64-token time by about 10%; one block per group (40 tiles) is slower.
+
+Reading:
+
+* From 8 tokens up the kernel reads weights at 1.0-1.2 TB/s, so it is now limited by
+  memory traffic rather than by arithmetic. Further gains have to come from reading fewer
+  bytes: a denser layout, or fewer distinct experts per step than uniform routing gives.
+* Extrapolation, not a measurement of the model: three expert matrices in 48 layers at
+  these times are about 47 ms per decode step at 64 tokens and 66 ms at 128, i.e. the
+  expert products alone would allow roughly 1350 and 1940 tok/s. Everything else in a
+  step (routers, delta-net, attention, mixers, output projection, scheduling) is not
+  included and not yet implemented on the GPU.
+* This layout does not fit the card as it stands. With float32 scales it is 5.0 bits per
+  weight: the IQ3_S up/gate experts grow from 31.6 to 45.9 GiB and the IQ4_NL down experts
+  from 18.9 to 21.0 GiB, which with the remaining 9.7 GiB of weights is 76.6 GiB before
+  any KV, state or workspace (the 26.8 GiB per-layer embedding table is not counted and
+  has to stay in host memory in any case). Lossless denser forms to be implemented:
+  float16 scales for IQ4_NL (its scales are float16 in the file; 4.5 bpw, same size as
+  the file), and for IQ3_S one float16 per 256 columns plus a one-byte odd multiplier per
+  32 columns (4.31 bpw, 39.6 GiB), or decoding the 3.44 bpw grid directly in the kernel.
