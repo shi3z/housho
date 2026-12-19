@@ -1,1 +1,0 @@
-/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/trace_divergence.dir/tests/trace_divergence.cpp.o -o trace_divergence   -L/home/shi3z/llama.cpp/build/bin  -Wl,-rpath,/home/shi3z/llama.cpp/build/bin -lllama -lggml -lggml-base -lpthread 

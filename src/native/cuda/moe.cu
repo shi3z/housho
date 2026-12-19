@@ -1,0 +1,369 @@
+#include "housho/native/cuda/moe.h"
+
+#include "housho/native/layout.h"
+
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <cstring>
+#include <ctime>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace housho::native::cuda {
+
+namespace {
+
+void ck(cudaError_t e, const char * what) {
+    if (e != cudaSuccess) throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
+}
+
+template <class T> T * dalloc(size_t n, size_t & total) {
+    void * p = nullptr;
+    ck(cudaMalloc(&p, n * sizeof(T)), "cudaMalloc");
+    total += n * sizeof(T);
+    return (T *) p;
+}
+
+constexpr int kGroupMax = 8; // tokens of one expert per block: the n of mma m16n8k16
+constexpr int kRouterTokens = 8, kRouterSegs = 32;
+constexpr int kExpertWarps = 4, kExpertTiles = 4;
+
+__global__ void to_half(const float * x, __half * y, size_t n) {
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) y[i] = __float2half(x[i]);
+}
+
+// Router: logits[t][e] = sum_i router[e][i] * x[t][i] in float64. One thread per expert; a
+// block serves up to 8 tokens (the weights are read once for all of them) and one of
+// kRouterSegs equal segments of the input, so that no thread runs a long serial loop. The
+// segment sums are added in segment order by moe_router_sum. Each token has its own
+// accumulators and the same instruction sequence whatever else is in the batch.
+__global__ void moe_router(const float * wt, const float * x, int T, int d, int ne, double * part) {
+    const int e = threadIdx.x, t0 = blockIdx.x * kRouterTokens, seg = blockIdx.y;
+    const float * xp[kRouterTokens];
+    double a[kRouterTokens];
+    for (int j = 0; j < kRouterTokens; ++j) {
+        xp[j] = x + (size_t) (t0 + j < T ? t0 + j : t0) * d;
+        a[j] = 0.0;
+    }
+    const int i1 = (int) ((long) (seg + 1) * d / kRouterSegs);
+    for (int i = (int) ((long) seg * d / kRouterSegs); i < i1; ++i) {
+        const double w = wt[(size_t) i * ne + e];
+        for (int j = 0; j < kRouterTokens; ++j) a[j] += w * (double) xp[j][i];
+    }
+    for (int j = 0; j < kRouterTokens; ++j)
+        if (t0 + j < T) part[((size_t) seg * T + t0 + j) * ne + e] = a[j];
+}
+
+__global__ void moe_router_sum(const double * part, int T, int ne, float * logits) {
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (size_t) T * ne) return;
+    double a = 0.0;
+    for (int seg = 0; seg < kRouterSegs; ++seg) a += part[(size_t) seg * T * ne + i];
+    logits[i] = (float) a;
+}
+
+// One block per token, one thread per expert. Rank by logit (ties to the lower index),
+// softmax over all experts, weights renormalized over the chosen k.
+__global__ void moe_topk(const float * logits, int ne, int k, int * sel_e, float * sel_w, float * margin) {
+    __shared__ float l[1024];
+    __shared__ float p[1024];
+    __shared__ float top_p[64];
+    __shared__ float edge[2];
+    __shared__ double sum;
+    __shared__ float wsum;
+    const int e = threadIdx.x, t = blockIdx.x;
+    const float me = logits[(size_t) t * ne + e];
+    l[e] = me;
+    __syncthreads();
+    int rank = 0;
+    for (int j = 0; j < ne; ++j) rank += (l[j] > me) || (l[j] == me && j < e);
+    if (rank == 0) edge[0] = me; // maximum
+    __syncthreads();
+    p[e] = expf(me - edge[0]);
+    __syncthreads();
+    if (e == 0) {
+        double s = 0;
+        for (int j = 0; j < ne; ++j) s += p[j];
+        sum = s;
+    }
+    __syncthreads();
+    const float pe = (float) (p[e] / sum);
+    if (rank < k) {
+        sel_e[t * k + rank] = e;
+        top_p[rank] = pe;
+    }
+    __syncthreads();
+    if (rank == k - 1) edge[0] = me;
+    if (rank == k) edge[1] = me;
+    if (e == 0) {
+        float s = 0;
+        for (int j = 0; j < k; ++j) s += top_p[j];
+        wsum = fmaxf(s, 6.103515625e-5f);
+    }
+    __syncthreads();
+    if (rank < k) sel_w[t * k + rank] = pe / wsum;
+    if (e == 0) margin[t] = k < ne ? edge[0] - edge[1] : 0.0f;
+}
+
+// Groups the T*k (token, expert) pairs by expert. One block, one thread per expert. Pairs
+// of an expert keep token order, so the layout is a pure function of the selections.
+__global__ void moe_group(const int * sel_e, int T, int k, int ne, int * pair_token, int * pair_of, ExpertGroup * groups, int * n_groups) {
+    __shared__ int cnt[1024];
+    __shared__ int off[1024];
+    __shared__ int goff[1024];
+    const int e = threadIdx.x, P = T * k;
+    int c = 0;
+    for (int q = 0; q < P; ++q) c += sel_e[q] == e;
+    cnt[e] = c;
+    __syncthreads();
+    if (e == 0) {
+        int o = 0, g = 0;
+        for (int j = 0; j < ne; ++j) {
+            off[j] = o;
+            goff[j] = g;
+            o += cnt[j];
+            g += (cnt[j] + kGroupMax - 1) / kGroupMax;
+        }
+        *n_groups = g;
+    }
+    __syncthreads();
+    if (c == 0) return;
+    int j = 0;
+    for (int q = 0; q < P; ++q)
+        if (sel_e[q] == e) {
+            pair_token[off[e] + j] = q / k;
+            pair_of[q] = off[e] + j;
+            ++j;
+        }
+    for (int gi = 0; gi * kGroupMax < c; ++gi) groups[goff[e] + gi] = ExpertGroup{e, off[e] + gi * kGroupMax, min(kGroupMax, c - gi * kGroupMax)};
+}
+
+// y[pair] = W[expert of the pair] * x[x_index[pair]] for all pairs of one group, on Tensor
+// Cores. See results/native_cuda/README.md (grouped_v4) for the layout and the k-slot
+// permutation. The launch has a fixed grid; blocks beyond the number of groups return.
+__global__ void moe_expert(const N4Tile * tiles, const uint32_t * lut_g, const __half * xh, const int * x_index, const ExpertGroup * groups,
+                           const int * n_groups, float * y, int rows, int cols, int tpb) {
+    __shared__ uint32_t lut[256];
+    if ((int) blockIdx.x >= *n_groups) return;
+    const ExpertGroup g = groups[blockIdx.x];
+    for (int i = threadIdx.x; i < 256; i += blockDim.x) lut[i] = lut_g[i];
+    __syncthreads();
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int ngrp = cols / 32, ntile = rows / 16;
+    const int tile_end = min((int) (blockIdx.y + 1) * tpb, ntile);
+    // token slots beyond g.count repeat slot 0; their output columns are not stored
+    const uint32_t * xb = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid < g.count ? gid : 0)] * cols) + 4 * tid;
+    const int n0 = 2 * tid, n1 = 2 * tid + 1;
+    for (int tile = blockIdx.y * tpb + warp; tile < tile_end; tile += blockDim.x / 32) {
+        const N4Tile * tp = tiles + ((size_t) g.expert * ntile + tile) * ngrp;
+        float t0 = 0, t1 = 0, t2 = 0, t3 = 0;
+        for (int grp = 0; grp < ngrp; ++grp) {
+            const uint32_t wa = tp[grp].w[lane], wb = tp[grp].w[32 + lane];
+            const float s0 = tp[grp].s[gid], s1 = tp[grp].s[8 + gid];
+            const uint32_t * xw = xb + grp * 16;
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            uint32_t a0 = lut[wa & 255], a1 = lut[wb & 255], a2 = lut[(wa >> 8) & 255], a3 = lut[(wb >> 8) & 255];
+            uint32_t b0 = xw[0], b1 = xw[1];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            a0 = lut[(wa >> 16) & 255], a1 = lut[(wb >> 16) & 255], a2 = lut[wa >> 24], a3 = lut[wb >> 24];
+            b0 = xw[2], b1 = xw[3];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            t0 += s0 * c0;
+            t1 += s0 * c1;
+            t2 += s1 * c2;
+            t3 += s1 * c3;
+        }
+        const int ra = tile * 16 + gid, rb = ra + 8;
+        if (n0 < g.count) {
+            y[(size_t) (g.first_pair + n0) * rows + ra] = t0;
+            y[(size_t) (g.first_pair + n0) * rows + rb] = t2;
+        }
+        if (n1 < g.count) {
+            y[(size_t) (g.first_pair + n1) * rows + ra] = t1;
+            y[(size_t) (g.first_pair + n1) * rows + rb] = t3;
+        }
+    }
+}
+
+// h = up * silu(gate), stored as float16 for the down projection
+__global__ void moe_act(const float * up, const float * gate, __half * h, size_t n) {
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float gt = gate[i];
+    h[i] = __float2half(up[i] * (gt / (1.0f + expf(-gt))));
+}
+
+// y[t] = sum over the token's k experts, in order of weight, of weight * down[pair]
+__global__ void moe_reduce(const float * dn, const int * pair_of, const float * sel_w, int k, int d, float * y) {
+    const int t = blockIdx.y;
+    const int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= d) return;
+    float a = 0;
+    for (int i = 0; i < k; ++i) a += sel_w[t * k + i] * dn[(size_t) pair_of[t * k + i] * d + j];
+    y[(size_t) t * d + j] = a;
+}
+
+ExpertMat upload_expert(const GTensor & t, size_t & total) {
+    if (!n4_supported(t.type)) throw std::runtime_error(t.name + ": encoding has no N4 form yet");
+    ExpertMat m;
+    m.cols = (int) t.dim(0);
+    m.rows = (int) t.dim(1);
+    const int ne = (int) t.dim(2), ngrp = m.cols / 32, ntile = m.rows / 16;
+    if (m.cols % 32 || m.rows % 16) throw std::runtime_error(t.name + ": shape not a multiple of the tile");
+    const N4Tensor n4 = to_n4(t, 0, t.elements());
+    std::vector<N4Tile> tiles((size_t) ne * ntile * ngrp);
+#pragma omp parallel for
+    for (int e = 0; e < ne; ++e)
+        for (int tl = 0; tl < ntile; ++tl)
+            for (int gr = 0; gr < ngrp; ++gr) {
+                N4Tile & tt = tiles[((size_t) e * ntile + tl) * ngrp + gr];
+                for (int r = 0; r < 16; ++r) {
+                    const size_t row = (size_t) e * m.rows + tl * 16 + r;
+                    memcpy(&tt.w[r * 4], &n4.codes[row * (m.cols / 2) + gr * 16], 16);
+                    tt.s[r] = n4.scales[row * (m.cols / 32) + gr];
+                }
+            }
+    m.tiles = dalloc<N4Tile>(tiles.size(), total);
+    ck(cudaMemcpy(m.tiles, tiles.data(), tiles.size() * sizeof(N4Tile), cudaMemcpyHostToDevice), "upload tiles");
+    uint32_t lut[256];
+    for (int i = 0; i < 256; ++i) {
+        const __half lo = __float2half((float) n4.table[i & 0xf]), hi = __float2half((float) n4.table[i >> 4]);
+        uint16_t a, b;
+        memcpy(&a, &lo, 2);
+        memcpy(&b, &hi, 2);
+        lut[i] = (uint32_t) a | ((uint32_t) b << 16);
+    }
+    m.lut = dalloc<uint32_t>(256, total);
+    ck(cudaMemcpy(m.lut, lut, sizeof(lut), cudaMemcpyHostToDevice), "upload lut");
+    return m;
+}
+
+} // namespace
+
+MoeWeights moe_upload(const Gguf & g, int layer) {
+    const std::string p = "blk." + std::to_string(layer) + ".";
+    MoeWeights w;
+    const GTensor & r = g.get(p + "ffn_gate_inp.weight");
+    if (r.type != GType::F32) throw std::runtime_error("router weights are expected in float32");
+    w.d = (int) r.dim(0);
+    w.ne = (int) r.dim(1);
+    w.k = (int) g.u64(g.str("general.architecture") + ".expert_used_count");
+    if (w.ne > 1024 || w.k > 64) throw std::runtime_error("expert counts beyond the kernel limits");
+    std::vector<float> rw((size_t) w.d * w.ne), rt(rw.size());
+    dequantize(r, 0, rw.size(), rw.data());
+    for (int e = 0; e < w.ne; ++e)
+        for (int i = 0; i < w.d; ++i) rt[(size_t) i * w.ne + e] = rw[(size_t) e * w.d + i];
+    w.router_t = dalloc<float>(rt.size(), w.bytes);
+    ck(cudaMemcpy(w.router_t, rt.data(), rt.size() * 4, cudaMemcpyHostToDevice), "upload router");
+    w.up = upload_expert(g.get(p + "ffn_up_exps.weight"), w.bytes);
+    w.gate = upload_expert(g.get(p + "ffn_gate_exps.weight"), w.bytes);
+    w.down = upload_expert(g.get(p + "ffn_down_exps.weight"), w.bytes);
+    w.nf = w.up.rows;
+    return w;
+}
+
+MoeWorkspace moe_workspace(const MoeWeights & w, int max_tokens) {
+    MoeWorkspace s;
+    s.max_tokens = max_tokens;
+    const size_t T = max_tokens, P = T * w.k;
+    s.max_groups = (int) std::min<size_t>(P, w.ne + P / kGroupMax);
+    s.xh = dalloc<__half>(T * w.d, s.bytes);
+    s.logits = dalloc<float>(T * w.ne, s.bytes);
+    s.router_part = dalloc<double>(kRouterSegs * T * w.ne, s.bytes);
+    s.sel_e = dalloc<int>(P, s.bytes);
+    s.sel_w = dalloc<float>(P, s.bytes);
+    s.margin = dalloc<float>(T, s.bytes);
+    s.pair_token = dalloc<int>(P, s.bytes);
+    s.pair_of = dalloc<int>(P, s.bytes);
+    s.ident = dalloc<int>(P, s.bytes);
+    s.groups = dalloc<ExpertGroup>(s.max_groups, s.bytes);
+    s.n_groups = dalloc<int>(1, s.bytes);
+    s.up = dalloc<float>(P * w.nf, s.bytes);
+    s.gate = dalloc<float>(P * w.nf, s.bytes);
+    s.hh = dalloc<__half>(P * w.nf, s.bytes);
+    s.dn = dalloc<float>(P * w.d, s.bytes);
+    std::vector<int> id(P);
+    for (size_t i = 0; i < P; ++i) id[i] = (int) i;
+    ck(cudaMemcpy(s.ident, id.data(), P * 4, cudaMemcpyHostToDevice), "upload ident");
+    return s;
+}
+
+// Optional per-kernel timing (synchronizes after every launch): for profiling only.
+double g_moe_prof[8];
+bool g_moe_prof_on = false;
+namespace {
+struct Tick {
+    int slot;
+    double t0 = 0;
+    static double now() {
+        timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        return ts.tv_sec + ts.tv_nsec * 1e-9;
+    }
+    explicit Tick(int s) : slot(s) {
+        if (g_moe_prof_on) t0 = now();
+    }
+    ~Tick() {
+        if (g_moe_prof_on) {
+            cudaDeviceSynchronize();
+            g_moe_prof[slot] += now() - t0;
+        }
+    }
+};
+} // namespace
+
+void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int T, float * d_y) {
+    if (T > s.max_tokens) throw std::runtime_error("moe_forward: more tokens than the workspace holds");
+    const int P = T * w.k;
+    const int groups = (int) std::min<size_t>(P, w.ne + P / kGroupMax);
+    const size_t nx = (size_t) T * w.d, nh = (size_t) P * w.nf;
+    {
+        Tick t(0);
+        to_half<<<(unsigned) ((nx + 255) / 256), 256>>>(d_x, (__half *) s.xh, nx);
+    }
+    {
+        Tick t(1);
+        moe_router<<<dim3((T + kRouterTokens - 1) / kRouterTokens, kRouterSegs), w.ne>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        moe_router_sum<<<(unsigned) (((size_t) T * w.ne + 255) / 256), 256>>>(s.router_part, T, w.ne, s.logits);
+    }
+    {
+        Tick t(2);
+        moe_topk<<<T, w.ne>>>(s.logits, w.ne, w.k, s.sel_e, s.sel_w, s.margin);
+    }
+    {
+        Tick t(3);
+        moe_group<<<1, w.ne>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups);
+    }
+    auto expert = [&](const ExpertMat & m, const void * xh, const int * index, float * y) {
+        const dim3 grid(groups, (m.rows / 16 + kExpertTiles - 1) / kExpertTiles);
+        moe_expert<<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+    };
+    {
+        Tick t(4);
+        expert(w.up, s.xh, s.pair_token, s.up);
+        expert(w.gate, s.xh, s.pair_token, s.gate);
+    }
+    {
+        Tick t(5);
+        moe_act<<<(unsigned) ((nh + 255) / 256), 256>>>(s.up, s.gate, (__half *) s.hh, nh);
+    }
+    {
+        Tick t(6);
+        expert(w.down, s.hh, s.ident, s.dn);
+    }
+    {
+        Tick t(7);
+        moe_reduce<<<dim3((w.d + 255) / 256, T), 256>>>(s.dn, s.pair_of, s.sel_w, w.k, w.d, d_y);
+    }
+    ck(cudaGetLastError(), "moe_forward");
+}
+
+} // namespace housho::native::cuda

@@ -1,2 +1,0 @@
-/usr/bin/ar qc libhousho.a CMakeFiles/housho.dir/src/inference/engine.cpp.o CMakeFiles/housho.dir/src/scheduler/scheduler.cpp.o CMakeFiles/housho.dir/src/telemetry/telemetry.cpp.o CMakeFiles/housho.dir/src/memory/memory.cpp.o CMakeFiles/housho.dir/src/agent/agent.cpp.o
-/usr/bin/ranlib libhousho.a

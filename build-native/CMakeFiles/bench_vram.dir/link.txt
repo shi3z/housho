@@ -1,1 +1,0 @@
-/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/bench_vram.dir/benchmarks/bench_vram.cpp.o -o bench_vram   -L/home/shi3z/llama.cpp/build/bin  -Wl,-rpath,/home/shi3z/llama.cpp/build/bin libhousho.a -lllama -lggml -lggml-base /usr/lib/x86_64-linux-gnu/libnvidia-ml.so -lpthread 

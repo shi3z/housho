@@ -93,3 +93,32 @@ Reading:
   float16 scales for IQ4_NL (its scales are float16 in the file; 4.5 bpw, same size as
   the file), and for IQ3_S one float16 per 256 columns plus a one-byte odd multiplier per
   32 columns (4.31 bpw, 39.6 GiB), or decoding the 3.44 bpw grid directly in the kernel.
+
+## Q8_0 dense product (`q8_dense_v1.txt`)
+
+`src/native/cuda/dense.cu`, used for the delta-net and attention projections, the mixers
+and the shared expert. Tiles of 16 rows x 32 columns (512 int8 codes + the 16 float16 block
+scales of the file: 8.5 bits per weight, same size as the file, lossless). The int8 code
+is exact in float16; the scale multiplies the float32 partial sum of each 32-column block.
+Up to 32 tokens share one read of the weights; the 8 warps of a block split the columns of
+one row tile and their partial sums are added in fixed order.
+
+| matrix | rows x cols | 1 token, ms | 64 tokens, ms | 128 tokens, ms | error vs float64, same float16 input | vs float32 input |
+|---|---|---|---|---|---|---|
+| attn_qkv | 10240 x 2560 | 0.036 | 0.145 | 0.286 | 1.3e-7 | 2.8e-4 |
+| attn_gate | 6144 x 2560 | 0.025 | 0.107 | 0.178 | 1.2e-7 | 2.7e-4 |
+| ssm_out | 2560 x 6144 | 0.026 | 0.083 | 0.162 | 1.3e-7 | 2.5e-4 |
+| ffn_up_shexp | 640 x 2560 | 0.011 | 0.017 | 0.027 | 1.0e-7 | 1.9e-4 |
+| hc_ffn_down | 320 x 10240 | 0.030 | 0.052 | 0.053 | 1.9e-7 | 3.0e-4 |
+
+The kernel's own error is 1e-7; the 2-3e-4 is the rounding of the activations to float16.
+Results are bitwise independent of the batch (about 1,250 token results per matrix compared
+with the token computed alone). At 64-128 tokens the large matrices run at about 7% of the
+card's Tensor Core peak: the per-lane table lookups and activation loads dominate, not the
+arithmetic. Not optimized further yet.
+
+## Whole expert block of a layer
+
+See `../moe_routing/README.md` (`moe_block_layer0.txt`): router, top-k, grouping, three
+expert products and the weighted sum on the GPU, checked against the CPU reference on real
+activations, with the measured routing distribution.

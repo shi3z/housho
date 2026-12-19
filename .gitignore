@@ -9,3 +9,7 @@ results/swe/*/memory/
 results/swe/**/__pycache__/
 results/swe/**/*.db
 results/.run_benchmarks.log
+results/moe_routing/*.ffn_in
+results/moe_routing/*.moe_out
+results/moe_routing/*.router_logits
+build-native/

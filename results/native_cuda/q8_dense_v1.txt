@@ -1,0 +1,56 @@
+
+blk.0.attn_qkv.weight: 10240 x 2560 Q8_0, 26.6 MiB on the GPU (26.6 MiB in the file)
+  max relative error vs float64: 1.28e-07 with the same float16 activations, 2.75e-04 vs float32 activations
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+   tokens  ms/launch     us/token   GB/s weights
+        1     0.0361        36.07          772.2
+        8     0.0452         5.65          616.0
+       16     0.0528         3.30          527.6
+       32     0.0730         2.28          381.3
+       64     0.1452         2.27          383.7
+      128     0.2860         2.23          389.5
+
+blk.0.attn_gate.weight: 6144 x 2560 Q8_0, 15.9 MiB on the GPU (15.9 MiB in the file)
+  max relative error vs float64: 1.19e-07 with the same float16 activations, 2.68e-04 vs float32 activations
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+   tokens  ms/launch     us/token   GB/s weights
+        1     0.0252        25.22          662.6
+        8     0.0363         4.54          459.8
+       16     0.0516         3.23          323.7
+       32     0.0721         2.25          231.7
+       64     0.1073         1.68          311.4
+      128     0.1780         1.39          375.5
+
+blk.0.ssm_out.weight: 2560 x 6144 Q8_0, 15.9 MiB on the GPU (15.9 MiB in the file)
+  max relative error vs float64: 1.27e-07 with the same float16 activations, 2.54e-04 vs float32 activations
+  batch invariance: 1288 token results in 20 random batches vs the token alone, bitwise: 0 differ
+   tokens  ms/launch     us/token   GB/s weights
+        1     0.0257        25.71          649.9
+        8     0.0348         4.35          480.3
+       16     0.0399         2.50          418.6
+       32     0.0567         1.77          294.6
+       64     0.0825         1.29          405.0
+      128     0.1617         1.26          413.4
+
+blk.0.ffn_up_shexp.weight: 640 x 2560 Q8_0, 1.7 MiB on the GPU (1.7 MiB in the file)
+  max relative error vs float64: 1.04e-07 with the same float16 activations, 1.93e-04 vs float32 activations
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+   tokens  ms/launch     us/token   GB/s weights
+        1     0.0112        11.22          155.1
+        8     0.0122         1.52          143.0
+       16     0.0128         0.80          135.7
+       32     0.0168         0.52          103.8
+       64     0.0169         0.26          206.3
+      128     0.0268         0.21          260.1
+
+blk.0.hc_ffn_down.weight: 320 x 10240 Q8_0, 3.3 MiB on the GPU (3.3 MiB in the file)
+  max relative error vs float64: 1.92e-07 with the same float16 activations, 2.96e-04 vs float32 activations
+  batch invariance: 997 token results in 20 random batches vs the token alone, bitwise: 0 differ
+   tokens  ms/launch     us/token   GB/s weights
+        1     0.0303        30.29          114.9
+        8     0.0351         4.39           99.1
+       16     0.0364         2.27           95.8
+       32     0.0518         1.62           67.2
+       64     0.0522         0.81          133.5
+      128     0.0527         0.41          264.4
+40

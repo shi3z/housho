@@ -1,0 +1,72 @@
+// GPU expert block (router, top-k, cross-agent grouping, expert products, weighted sum) of
+// one layer of Qwen3.8 Flash Next. Model-specific, no general graph. Everything from the
+// router input to the block output stays on the GPU; no value is read back by the host.
+//
+// Precision plan of this version (measured in docs/precision-sensitivity.md):
+//   router            float32 weights and input, float64 accumulation, fixed summation order
+//                     (32 segment sums added in order)
+//   expert selection  on the float32 logits, ties to the lower expert index
+//   expert products   weights exact (integer table value in float16, float32 scale),
+//                     activations rounded to float16, float32 accumulation on Tensor Cores
+// Every per-token result is computed by a code path that does not depend on which other
+// tokens are in the batch, so results are bitwise independent of batch composition
+// (checked by tests/native_cuda_moe_check).
+#pragma once
+
+#include "housho/native/gguf.h"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace housho::native::cuda {
+
+// 16 rows x 32 columns of 4-bit codes, row-major, low nibble first, then the 16 scales.
+struct N4Tile {
+    uint32_t w[64];
+    float s[16];
+};
+
+struct ExpertGroup {
+    int expert, first_pair, count; // count <= 8 pairs of one expert
+};
+
+struct ExpertMat {
+    N4Tile * tiles = nullptr; // [expert][rows/16][cols/32]
+    uint32_t * lut = nullptr; // 256: code byte -> two float16 table values
+    int rows = 0, cols = 0;
+};
+
+struct MoeWeights {
+    int d = 0, nf = 0, ne = 0, k = 0;
+    float * router_t = nullptr; // [d][ne], transposed so that expert threads read coalesced
+    ExpertMat up, gate, down;
+    size_t bytes = 0;
+};
+
+struct MoeWorkspace {
+    int max_tokens = 0, max_groups = 0;
+    void * xh = nullptr;         // float16 [T][d]
+    float * logits = nullptr;    // [T][ne]
+    double * router_part = nullptr; // [segments][T][ne] partial sums of the router
+    int * sel_e = nullptr;       // [T][k] experts in order of weight
+    float * sel_w = nullptr;     // [T][k] normalized weights
+    float * margin = nullptr;    // [T] logit gap between the last chosen expert and the first left out
+    int * pair_token = nullptr;  // [P] token of each pair, pairs sorted by (expert, token)
+    int * pair_of = nullptr;     // [T][k] pair index of each selection
+    int * ident = nullptr;       // [P] 0..P-1
+    ExpertGroup * groups = nullptr;
+    int * n_groups = nullptr;
+    float * up = nullptr;        // [P][nf]
+    float * gate = nullptr;      // [P][nf]
+    void * hh = nullptr;         // float16 [P][nf]
+    float * dn = nullptr;        // [P][d]
+    size_t bytes = 0;
+};
+
+MoeWeights moe_upload(const Gguf & g, int layer);
+MoeWorkspace moe_workspace(const MoeWeights & w, int max_tokens);
+// d_x, d_y: device float32 [T][d]. y is the weighted sum of the chosen experts (the shared
+// expert is not part of this block yet). Asynchronous: launches only.
+void moe_forward(const MoeWeights & w, MoeWorkspace & ws, const float * d_x, int T, float * d_y);
+
+} // namespace housho::native::cuda
