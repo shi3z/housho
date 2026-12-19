@@ -14,6 +14,8 @@
 #include "housho/engine.h"
 #include "housho/telemetry.h"
 
+#include "common.h"
+
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -29,45 +31,6 @@
 using namespace housho;
 namespace fs = std::filesystem;
 
-static std::string run_capture(const std::string & cmd) {
-    std::string out;
-    FILE * f = popen((cmd + " 2>&1").c_str(), "r");
-    if (!f) return out;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
-    pclose(f);
-    return out;
-}
-
-// Runs the hidden tests of stages 1..upto against a read-only view of the workspace. Returns passed/total per stage.
-static std::vector<std::pair<int, int>> evaluate(const std::string & image, const std::string & workspace, const std::string & hidden, int upto,
-                                                 std::string * log) {
-    std::vector<std::pair<int, int>> out;
-    for (int s = 1; s <= upto; ++s) {
-        const std::string cmd = "docker run --rm --network none --cap-drop ALL --memory 2g --pids-limit 256 -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/work "
-                                "--tmpfs /tmp:exec -v " + workspace + ":/work:ro -v " + hidden + ":/hidden:ro -w /hidden " + image +
-                                " timeout -s KILL 180 python3 -m unittest -v test_stage" + std::to_string(s);
-        const std::string r = run_capture(cmd);
-        int ok = 0, total = 0;
-        std::istringstream is(r);
-        std::string line;
-        while (std::getline(is, line)) {
-            const bool is_test = line.rfind("test_", 0) == 0 && line.find(" ... ") != std::string::npos;
-            if (!is_test) continue;
-            total++;
-            if (line.size() >= 2 && line.compare(line.size() - 2, 2, "ok") == 0) ok++;
-        }
-        // count the tests in the file, so that a suite that cannot even be imported scores 0 of N and not 0 of 0
-        int defined = 0;
-        std::ifstream f(hidden + "/test_stage" + std::to_string(s) + ".py");
-        while (std::getline(f, line)) defined += line.find("    def test_") == 0;
-        out.push_back({ok, std::max(total, defined)});
-        if (log) *log += "---- stage " + std::to_string(s) + " tests ----\n" + r + "\n";
-    }
-    return out;
-}
-
 struct Cond {
     char name;
     AgentConfig cfg;
@@ -75,7 +38,10 @@ struct Cond {
 
 int main(int argc, char ** argv) {
     std::string model, out_dir, conds = "A,B,C,D,E", image = "dust9b-runner:latest", swe_dir;
-    int stages = 6, budget = 12000, ctx_per_seq = 65536, seqs = 12, turns = 60;
+    int stages = 6, budget = 12000, ctx_per_seq = 65536, seqs = 12, turns = 60, workers = 0, max_tokens = 6000;
+    long stage_tokens = 0, stage_tools = 0;
+    double stage_seconds = 0;
+    std::string label, policy = "cp";
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char * n) { return !strcmp(argv[i], n) && i + 1 < argc; };
         if (is("--model")) model = argv[++i];
@@ -88,6 +54,13 @@ int main(int argc, char ** argv) {
         else if (is("--image")) image = argv[++i];
         else if (is("--turns")) turns = atoi(argv[++i]);
         else if (is("--swe")) swe_dir = argv[++i];
+        else if (is("--workers")) workers = atoi(argv[++i]);          // condition E: 0 = adaptive, N = fixed N places
+        else if (is("--stage-tokens")) stage_tokens = atol(argv[++i]); // budgets per stage, shared by all agents of a condition
+        else if (is("--stage-seconds")) stage_seconds = atof(argv[++i]);
+        else if (is("--stage-tools")) stage_tools = atol(argv[++i]);
+        else if (is("--max-tokens")) max_tokens = atoi(argv[++i]);
+        else if (is("--label")) label = argv[++i];
+        else if (is("--policy")) policy = argv[++i];                  // cp (critical path first) or fifo                    // name of this run in the results (default: the condition letter)
     }
     if (model.empty() || out_dir.empty() || swe_dir.empty()) {
         std::fprintf(stderr, "usage: %s --model <gguf> --swe <benchmarks/swe> --out <dir> [--conditions A,B,C,D,E] [--stages N]\n", argv[0]);
@@ -121,6 +94,7 @@ int main(int argc, char ** argv) {
     Scheduler sched(eng, sc);
     GpuMonitor gpu;
     gpu.start(200);
+    gpu.start_log(out_dir + "/telemetry_" + (label.empty() ? conds : label) + ".csv", 200, [&sched] { return sched.generated(); });
 
     std::vector<Cond> cs;
     for (char c : conds) {
@@ -128,7 +102,7 @@ int main(int argc, char ** argv) {
         AgentConfig a;
         a.persistent = true;
         a.max_turns = turns;
-        a.max_tokens = 6000;
+        a.max_tokens = max_tokens;
         a.can_spawn = false;
         a.context_budget = budget;
         a.keep_recent = budget / 4;
@@ -139,9 +113,7 @@ int main(int argc, char ** argv) {
             case 'D': a.engramer = true; break;
             case 'E':
                 a.can_spawn = true;
-                a.role = "You lead a small team. When a stage has independent parts (for example the implementation and its tests, or separate modules), "
-                         "start subagents for them with spawn_agent, keep working yourself, then collect them with join_agent and integrate. "
-                         "Give each subagent complete, self-contained instructions including file names and the agreed conventions.";
+                a.max_workers = workers;
                 break;
             default: std::fprintf(stderr, "unknown condition %c\n", c); return 2;
         }
@@ -155,18 +127,22 @@ int main(int argc, char ** argv) {
     std::vector<std::thread> threads;
     for (const Cond & cd : cs) {
         threads.emplace_back([&, cd] {
-            const std::string base = out_dir + "/" + std::string(1, cd.name);
+            const std::string base = out_dir + "/" + (label.empty() ? std::string(1, cd.name) : label);
             fs::remove_all(base);
             fs::create_directories(base + "/work");
             MemoryStore mem(base + "/memory");
             RuntimeConfig rc;
             rc.workspace = base + "/work";
             rc.sandbox_image = image;
+            rc.policy = policy == "fifo" ? Policy::Fifo : Policy::CriticalPath;
             Runtime rt(sched, mem, rc);
             AgentId id = 0;
             AgentResult prev;
             for (int s = 1; s <= stages; ++s) {
                 const auto ts = Clock::now();
+                const Stats sa = sched.stats();
+                rt.set_budget(stage_tokens, stage_seconds, stage_tools);
+                rt.reset_metrics();
                 AgentResult r;
                 if (s == 1) {
                     id = rt.spawn(0, stage_text[0], cd.cfg);
@@ -175,6 +151,9 @@ int main(int argc, char ** argv) {
                     r = rt.ask(id, stage_text[s - 1]);
                 }
                 const double stage_s = seconds_since(ts);
+                const Stats sb = sched.stats();
+                const RuntimeMetrics m = rt.metrics();
+                const long used_tokens = rt.generated_used(), used_tools = rt.tool_calls_used();
                 std::string log;
                 const auto scores = evaluate(image, rc.workspace, swe_dir + "/hidden", s, &log);
                 std::ofstream(base + "/eval_stage" + std::to_string(s) + ".log") << log;
@@ -187,18 +166,40 @@ int main(int argc, char ** argv) {
                     per += (k ? "," : "") + ("[" + std::to_string(scores[k].first) + "," + std::to_string(scores[k].second) + "]");
                 }
                 const MemoryStats ms = mem.stats();
-                char buf[2048];
+                const std::string name = label.empty() ? std::string(1, cd.name) : label;
+                char buf[8192];
                 std::snprintf(buf, sizeof(buf),
-                              "{\"condition\":\"%c\",\"stage\":%d,\"status\":\"%s\",\"passed\":%d,\"total\":%d,\"stage_passed\":%d,\"stage_total\":%d,\"per_stage\":[%s],"
-                              "\"stage_s\":%.1f,\"t_end_s\":%.1f,\"turns\":%d,\"tool_calls\":%d,\"mem_calls\":%d,\"compactions\":%d,\"subagents\":%d,"
+                              "{\"condition\":\"%s\",\"stage\":%d,\"status\":\"%s\",\"passed\":%d,\"total\":%d,\"stage_passed\":%d,\"stage_total\":%d,\"per_stage\":[%s],"
+                              "\"stage_s\":%.1f,\"t_end_s\":%.1f,\"turns\":%d,\"tool_calls\":%d,\"mem_calls\":%d,\"compactions\":%d,\"subagents\":%d,\"cutoffs\":%d,"
                               "\"generated_tokens\":%ld,\"prompt_tokens\":%ld,\"cached_tokens\":%ld,\"llm_s\":%.1f,\"tool_s\":%.1f,\"mem_s\":%.4f,"
-                              "\"mem_segments\":%llu,\"mem_bytes\":%llu,\"mem_searches\":%llu,\"mem_reads\":%llu,\"hint_proposed\":%llu,\"hint_used\":%llu}",
-                              cd.name, s, r.status.substr(0, 60).c_str(), ok, total, scores.back().first, scores.back().second, per.c_str(), stage_s, seconds_since(t0),
+                              "\"mem_segments\":%llu,\"mem_bytes\":%llu,\"mem_searches\":%llu,\"mem_reads\":%llu,\"hint_proposed\":%llu,\"hint_used\":%llu,"
+                              "\"stage_generated\":%ld,\"stage_tool_calls\":%ld,\"lead_generated\":%ld,\"worker_generated\":%ld,\"comm_tokens\":%ld,"
+                              "\"plans\":%d,\"plans_declined\":%d,\"tasks\":%d,\"tasks_done\":%d,\"tasks_failed\":%d,\"workers_peak\":%d,"
+                              "\"lead_wait_s\":%.1f,\"worker_s\":%.1f,\"rebuild_s\":%.1f,\"stage_tool_s\":%.1f,\"stage_mem_s\":%.4f,\"repeat_calls\":%d,"
+                              "\"ownership_refusals\":%d,\"files_by_several\":%d,\"gpu_busy_s\":%.1f,\"gpu_idle_s\":%.1f,\"stage_prefill\":%llu,"
+                              "\"stage_prefill_cached\":%llu,\"budget_tokens\":%ld,\"budget_s\":%.0f,\"budget_tools\":%ld,\"workers_setting\":%d,"
+                              "\"gpu_temp_c\":%u,\"vram_peak_mib\":%.0f,"
+                              "\"tok_code\":%.0f,\"tok_plan\":%.0f,\"tok_tool\":%.0f,\"tok_coord\":%.0f,\"tok_mem\":%.0f,\"tok_discard\":%.0f,\"tok_rewrite\":%.0f,"
+                              "\"failed_task_tokens\":%ld,\"syscalls\":%d,\"syscall_errors\":%d,\"forks\":%d,\"spawns\":%d,\"fork_inherited_tokens\":%ld,"
+                              "\"worker_prefill\":%ld,\"lock_waits\":%d,\"avg_batch_while_busy\":%.2f,\"avg_batch_over_wall\":%.2f,"
+                              "\"agent_s_ready\":%.1f,\"agent_s_running\":%.1f,\"agent_s_wait_io\":%.1f,\"agent_s_wait_child\":%.1f,\"agent_s_wait_memory\":%.2f,"
+                              "\"policy\":\"%s\"}",
+                              name.c_str(), s, r.status.substr(0, 60).c_str(), ok, total, scores.back().first, scores.back().second, per.c_str(), stage_s, seconds_since(t0),
                               r.turns - prev.turns, r.tool_calls - prev.tool_calls, r.mem_calls - prev.mem_calls, r.compactions - prev.compactions,
-                              r.subagents - prev.subagents, r.generated_tokens - prev.generated_tokens, r.prompt_tokens - prev.prompt_tokens,
+                              r.subagents - prev.subagents, r.cutoffs - prev.cutoffs, r.generated_tokens - prev.generated_tokens, r.prompt_tokens - prev.prompt_tokens,
                               r.cached_tokens - prev.cached_tokens, r.llm_s - prev.llm_s, r.tool_s - prev.tool_s, r.mem_s - prev.mem_s,
                               (unsigned long long) ms.segments, (unsigned long long) ms.bytes_on_disk, (unsigned long long) ms.searches, (unsigned long long) ms.reads,
-                              (unsigned long long) rt.predictor().proposals, (unsigned long long) rt.predictor().proposals_used);
+                              (unsigned long long) rt.predictor().proposals, (unsigned long long) rt.predictor().proposals_used,
+                              used_tokens, used_tools, m.lead_generated, m.worker_generated, m.comm_tokens, m.plans, m.plans_declined, m.tasks, m.tasks_done,
+                              m.tasks_failed, m.workers_peak, m.lead_wait_s, m.worker_s, m.rebuild_s, m.tool_s, m.mem_s, m.repeat_calls, m.ownership_refusals,
+                              m.files_touched_by_several, sb.busy_s - sa.busy_s, stage_s - (sb.busy_s - sa.busy_s),
+                              (unsigned long long) (sb.prefill_tokens - sa.prefill_tokens), (unsigned long long) (sb.cached_tokens - sa.cached_tokens),
+                              stage_tokens, stage_seconds, stage_tools, cd.cfg.max_workers, gpu.read().temperature_c, gpu.peak_process_used() / 1048576.0,
+                              m.tok_code, m.tok_plan, m.tok_tool, m.tok_coord, m.tok_mem, m.tok_discard, m.tok_rewrite, m.failed_task_tokens, m.syscalls, m.syscall_errors,
+                              m.forks, m.spawns, m.fork_inherited_tokens, m.worker_prefill, m.lock_waits,
+                              (sb.batch_time_s - sa.batch_time_s) / std::max(1e-9, sb.busy_s - sa.busy_s), (sb.batch_time_s - sa.batch_time_s) / std::max(1e-9, stage_s),
+                              m.state_s[0] + r.state_s[0] - prev.state_s[0], m.state_s[1] + r.state_s[1] - prev.state_s[1], m.state_s[2] + r.state_s[2] - prev.state_s[2],
+                              m.state_s[3] + r.state_s[3] - prev.state_s[3], m.state_s[4] + r.state_s[4] - prev.state_s[4], policy.c_str());
                 {
                     std::lock_guard<std::mutex> lk(out_mu);
                     jsonl << buf << std::endl;
@@ -231,10 +232,10 @@ int main(int argc, char ** argv) {
     }
     char buf[8192];
     std::snprintf(buf, sizeof(buf),
-                  "{\"summary\":true,\"conditions\":\"%s\",\"wall_s\":%.1f,\"busy_s\":%.1f,\"decode_tokens\":%llu,\"prefill_tokens\":%llu,\"cached_tokens\":%llu,"
+                  "{\"summary\":true,\"conditions\":\"%s\",\"label\":\"%s\",\"wall_s\":%.1f,\"busy_s\":%.1f,\"decode_tokens\":%llu,\"prefill_tokens\":%llu,\"cached_tokens\":%llu,"
                   "\"steps\":%llu,\"aggregate_tok_s_wall\":%.2f,\"tok_per_gpu_s\":%.2f,\"snapshot_hits\":%llu,\"forks\":%llu,\"vram_peak_mib\":%.0f,"
                   "\"passes_per_step\":%.3f,\"relocations\":%llu,\"gpu_temp_max_c\":%u,\"gpu_throttled_fraction\":%.3f,\"decode_width_steps_ms\":{%s}}",
-                  conds.c_str(), wall, st1.busy_s - st0.busy_s, (unsigned long long) (st1.decode_tokens - st0.decode_tokens),
+                  conds.c_str(), label.c_str(), wall, st1.busy_s - st0.busy_s, (unsigned long long) (st1.decode_tokens - st0.decode_tokens),
                   (unsigned long long) (st1.prefill_tokens - st0.prefill_tokens), (unsigned long long) (st1.cached_tokens - st0.cached_tokens),
                   (unsigned long long) (st1.steps - st0.steps), (st1.decode_tokens - st0.decode_tokens) / wall,
                   (st1.decode_tokens - st0.decode_tokens) / std::max(1e-9, st1.busy_s - st0.busy_s), (unsigned long long) (st1.snapshot_hits - st0.snapshot_hits),

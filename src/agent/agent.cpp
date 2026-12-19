@@ -9,6 +9,8 @@
 #include <fstream>
 #include <sstream>
 
+#include <nlohmann/json.hpp>
+
 namespace housho {
 
 namespace fs = std::filesystem;
@@ -57,16 +59,22 @@ struct Call {
 };
 
 // <tool_call>\n<function=name>\n<parameter=p>\nvalue\n</parameter>\n</function>\n</tool_call>
-static std::vector<Call> parse_calls(const std::string & text) {
+// A call whose closing tag is missing was cut off by the token limit: it is not returned (running half a
+// write_file would leave a truncated file) and *truncated is set.
+static std::vector<Call> parse_calls(const std::string & text, bool * truncated) {
     std::vector<Call> out;
+    *truncated = false;
     size_t pos = 0;
     for (;;) {
         const size_t f = text.find("<function=", pos);
         if (f == std::string::npos) break;
         const size_t gt = text.find('>', f);
         if (gt == std::string::npos) break;
-        size_t end = text.find("</function>", gt);
-        if (end == std::string::npos) end = text.size();          // cut off by the token limit: take what is there
+        const size_t end = text.find("</function>", gt);
+        if (end == std::string::npos) {
+            *truncated = true;
+            break;
+        }
         Call c;
         c.name = trim(text.substr(f + 10, gt - f - 10));
         size_t p = gt;
@@ -124,6 +132,13 @@ std::vector<std::pair<Addr, float>> AddressPredictor::predict(const std::string 
     return out;
 }
 
+size_t AddressPredictor::bytes() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    size_t n = 0;
+    for (const auto & kv : table_) n += kv.first.size() + 64 + kv.second.size() * 48;
+    return n;
+}
+
 size_t AddressPredictor::keys() const {
     std::lock_guard<std::mutex> lk(mu_);
     return table_.size();
@@ -144,14 +159,17 @@ Runtime::Runtime(Scheduler & sched, MemoryStore & mem, const RuntimeConfig & cfg
 Runtime::~Runtime() {
     std::vector<Agent *> all;
     {
-        std::lock_guard<std::mutex> lk(mu_);
+        std::lock_guard<std::recursive_mutex> lk(mu_);
         for (auto & kv : agents_) all.push_back(kv.second.get());
+        for (Task & t : tasks_)
+            if (t.state == TaskState::Pending) t.state = TaskState::Cancelled;
     }
     for (Agent * a : all) {
         a->cancel_ = true;
         std::lock_guard<std::mutex> lk(a->inbox_mu_);
         a->cv_.notify_all();
     }
+    task_cv_.notify_all();
     for (Agent * a : all) if (a->th_.joinable()) a->th_.join();
     if (!container_.empty()) {
         const std::string cmd = "docker kill " + container_ + " >/dev/null 2>&1";
@@ -165,7 +183,7 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
     for (const Tool & t : tools_) {
         if (t.name != name) continue;
         if (!cfg.memory_tools && t.name.rfind("mem_", 0) == 0) return nullptr;
-        if (!cfg.can_spawn && (t.name == "delegate" || t.name == "spawn_agent" || t.name == "join_agent")) return nullptr;
+        if (!cfg.can_spawn && (t.name == "spawn" || t.name == "fork" || t.name == "join" || t.name == "yield" || t.name == "cancel")) return nullptr;
         if (cfg_.sandbox_image.empty() && t.name == "run") return nullptr;
         return &t;
     }
@@ -204,11 +222,20 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
     if (cfg.memory_tools) {
         s += "\nYour active context is limited and is compacted from time to time. Everything you have seen or written is "
              "archived in persistent memory under stable addresses (#N). When you need an earlier requirement, decision, "
-             "file change or error, search memory (mem_search), read the hits (mem_read), walk around them (mem_prev, "
-             "mem_next, mem_trace) and search again with what you learned. Record decisions with mem_write and pin what "
-             "you must not lose with mem_pin. A search hit is a pointer, not a fact: read the segment before relying on it.";
+             "file change or error that is no longer in view, search memory (mem_search), read the hits (mem_read), walk around "
+             "them (mem_prev, mem_next, mem_trace) and search again with what you learned. Memory only holds what already "
+             "happened: at the start of a job it is empty, so do not search for things nobody told you. Record decisions with "
+             "mem_write and pin what you must not lose with mem_pin. A search hit is a pointer, not a fact: read the segment "
+             "before relying on it. The files themselves are always on disk: read_file is the way to see current code.";
     } else {
         s += "\nYour active context is limited and is compacted from time to time. Keep what you must not lose in your notes (set_notes).";
+    }
+    if (cfg.can_spawn) {
+        s += "\nYou can split a job among parallel workers. Decide the module layout and the interfaces first and write them down (set_notes). "
+             "Then post one fork per module that can be built and tested on its own, all in one reply, each with the files it owns, and build a part "
+             "yourself meanwhile. The runtime tracks the workers, keeps their files apart and brings you each result; never ask for status. "
+             "When nothing is left for you to do, call yield. When the results are in, run everything together and fix what does not fit. "
+             "Small or tightly coupled work is faster done yourself.";
     }
     if (!cfg.role.empty()) s += "\n\n" + cfg.role;
     s += "<|im_end|>\n";
@@ -287,7 +314,7 @@ AgentId Runtime::spawn(AgentId parent, const std::string & task, const AgentConf
     a->fut_ = a->done_.get_future().share();
     CtxId fork_from = -1;
     {
-        std::lock_guard<std::mutex> lk(mu_);
+        std::lock_guard<std::recursive_mutex> lk(mu_);
         auto it = agents_.find(parent);
         if (it != agents_.end()) {
             a->pins_ = it->second->pins_;                        // MEM_FORK: the child sees what the parent pinned
@@ -300,25 +327,23 @@ AgentId Runtime::spawn(AgentId parent, const std::string & task, const AgentConf
     return id;
 }
 
-AgentResult Runtime::join(AgentId id) {
-    std::shared_future<AgentResult> f;
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = agents_.find(id);
-        if (it == agents_.end()) {
-            AgentResult r;
-            r.status = "error: unknown agent";
-            return r;
-        }
-        f = it->second->fut_;
+std::shared_future<AgentResult> Runtime::future(AgentId id) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    auto it = agents_.find(id);
+    if (it == agents_.end()) {
+        std::promise<AgentResult> p;
+        AgentResult r;
+        r.status = "error: unknown agent";
+        p.set_value(r);
+        return p.get_future().share();
     }
-    return f.get();
+    return it->second->fut_;
 }
 
 AgentResult Runtime::ask(AgentId id, const std::string & text) {
     std::shared_future<AgentResult> f;
     {
-        std::lock_guard<std::mutex> lk(mu_);
+        std::unique_lock<std::recursive_mutex> lk(mu_);
         auto it = agents_.find(id);
         if (it == agents_.end()) {
             AgentResult r;
@@ -326,7 +351,10 @@ AgentResult Runtime::ask(AgentId id, const std::string & text) {
             return r;
         }
         Agent & a = *it->second;
-        a.fut_.wait();                                           // the previous request must have been answered
+        std::shared_future<AgentResult> prev = a.fut_;
+        lk.unlock();
+        prev.wait();                                             // the previous request must have been answered
+        lk.lock();
         std::lock_guard<std::mutex> lk2(a.inbox_mu_);
         a.done_ = std::promise<AgentResult>();
         a.fut_ = a.done_.get_future().share();
@@ -341,7 +369,7 @@ AgentResult Runtime::ask(AgentId id, const std::string & text) {
 void Runtime::close(AgentId id) {
     Agent * a = nullptr;
     {
-        std::lock_guard<std::mutex> lk(mu_);
+        std::lock_guard<std::recursive_mutex> lk(mu_);
         auto it = agents_.find(id);
         if (it == agents_.end()) return;
         a = it->second.get();
@@ -353,7 +381,7 @@ void Runtime::close(AgentId id) {
 }
 
 void Runtime::cancel(AgentId id) {
-    std::lock_guard<std::mutex> lk(mu_);
+    std::lock_guard<std::recursive_mutex> lk(mu_);
     auto it = agents_.find(id);
     if (it != agents_.end()) {
         it->second->cancel_ = true;
@@ -361,15 +389,821 @@ void Runtime::cancel(AgentId id) {
         std::lock_guard<std::mutex> lk2(it->second->inbox_mu_);
         it->second->cv_.notify_all();
     }
+    task_cv_.notify_all();
 }
 
 void Runtime::send(AgentId to, AgentId from, const std::string & text) {
     mem_.write(Kind::AgentMessage, from, 0, 0, "to agent " + std::to_string(to) + ": " + text);
-    std::lock_guard<std::mutex> lk(mu_);
+    std::lock_guard<std::recursive_mutex> lk(mu_);
     auto it = agents_.find(to);
     if (it == agents_.end()) return;
     std::lock_guard<std::mutex> lk2(it->second->inbox_mu_);
     it->second->inbox_ += "\n[message from agent " + std::to_string(from) + "]\n" + text + "\n";
+    met_.comm_tokens += (long) sched_.engine().tokenize(text).size();
+    task_cv_.notify_all();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// budgets and metrics
+// ---------------------------------------------------------------------------------------------------------------
+
+void Runtime::set_budget(long generated_tokens, double seconds, long tool_calls) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    gen_budget_ = generated_tokens;
+    tool_budget_ = tool_calls;
+    tools_used_ = 0;
+    time_budget_ = seconds;
+    gen_used_ = 0;
+    budget_t0_ = Clock::now();
+}
+
+bool Runtime::over_budget() const {
+    if (gen_budget_ > 0 && gen_used_.load() >= gen_budget_) return true;
+    if (tool_budget_ > 0 && tools_used_.load() >= tool_budget_) return true;
+    return time_budget_ > 0 && seconds_since(budget_t0_) >= time_budget_;
+}
+
+long Runtime::budget_tokens_left() const { return gen_budget_ > 0 ? std::max(0L, gen_budget_ - gen_used_.load()) : (1L << 40); }
+
+void Runtime::add_generated(long n, bool is_worker) {
+    gen_used_ += n;
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    (is_worker ? met_.worker_generated : met_.lead_generated) += n;
+}
+
+RuntimeMetrics Runtime::metrics() {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    RuntimeMetrics m = met_;
+    m.files_touched_by_several = 0;
+    for (const auto & kv : writers_) m.files_touched_by_several += kv.second.size() > 1;
+    return m;
+}
+
+void Runtime::reset_metrics() {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    met_ = RuntimeMetrics();
+    writers_.clear();
+}
+
+void Runtime::note_write(const std::string & rel_path, AgentId who) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    writers_[rel_path].insert(who);
+}
+
+std::string Runtime::relative(const std::string & abs) const {
+    if (abs.size() > cfg_.workspace.size() + 1 && abs.compare(0, cfg_.workspace.size(), cfg_.workspace) == 0) return abs.substr(cfg_.workspace.size() + 1);
+    return abs == cfg_.workspace ? "." : abs;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// task board
+// ---------------------------------------------------------------------------------------------------------------
+
+const char * to_string(TaskState s) {
+    switch (s) {
+        case TaskState::Pending: return "pending";
+        case TaskState::Running: return "running";
+        case TaskState::Done: return "done";
+        case TaskState::Failed: return "failed";
+        default: return "cancelled";
+    }
+}
+
+static bool active(const Task & t) { return t.state == TaskState::Pending || t.state == TaskState::Running; }
+
+// a/ covers a/b.py; equal paths cover each other
+static bool covers(const std::string & owner, const std::string & path) {
+    if (owner == path) return true;
+    if (!owner.empty() && owner.back() == '/') return path.compare(0, owner.size(), owner) == 0;
+    return false;
+}
+
+static bool overlap(const std::vector<std::string> & a, const std::vector<std::string> & b) {
+    for (const auto & x : a)
+        for (const auto & y : b)
+            if (covers(x, y) || covers(y, x)) return true;
+    return false;
+}
+
+static std::string join_str(const std::vector<std::string> & v, const char * sep = ", ") {
+    std::string o;
+    for (const auto & x : v) o += (o.empty() ? "" : sep) + x;
+    return o;
+}
+
+int Runtime::owner_of(const std::string & path, AgentId * worker) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    for (const Task & t : tasks_) {
+        if (!active(t)) continue;
+        for (const auto & f : t.files) {
+            if (covers(f, path)) {
+                if (worker) *worker = t.worker;
+                return t.id;
+            }
+        }
+    }
+    return 0;
+}
+
+std::vector<Task> Runtime::tasks() {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    return tasks_;
+}
+
+// How many workers a lead gets. A worker needs a sequence on the GPU (KV stream and recurrent state), and more
+// decoding agents than the scheduler's admission width would only queue.
+int Runtime::places(const Agent & lead, int plan_width) {
+    if (lead.config().max_workers > 0) return lead.config().max_workers;
+    const Stats st = sched_.stats();
+    int cap = sched_.engine().config().n_seq_max - st.live_contexts - st.parked_snapshots - 2;
+    if (st.width > 0) cap = std::min(cap, st.width - 1);
+    return std::max(0, std::min(plan_width, cap));
+}
+
+static long size_tokens(const std::string & size) {
+    if (size.empty()) return 6000;
+    const char c = (char) std::tolower((unsigned char) size[0]);
+    if (c == 's') return 2500;
+    if (c == 'l') return 12000;
+    if (std::isdigit((unsigned char) c)) return std::max(200L, atol(size.c_str()));
+    return 6000;
+}
+
+// Native entry for a whole plan. The tasks are staged exactly as if the lead had posted them one by one.
+std::string Runtime::plan(Agent & lead, const std::string & tasks_json) {
+    nlohmann::json j;
+    try {
+        j = nlohmann::json::parse(tasks_json);
+    } catch (const std::exception & e) {
+        return std::string("error: tasks is not valid JSON (") + e.what() + ")";
+    }
+    if (j.is_object() && j.contains("tasks")) j = j["tasks"];
+    if (!j.is_array() || j.empty()) return "error: tasks must be a non-empty JSON array of task objects";
+    for (const auto & o : j) {
+        if (!o.is_object()) return "error: every task must be a JSON object";
+        std::string files, after;
+        if (o.contains("files") && o["files"].is_array())
+            for (const auto & f : o["files"]) if (f.is_string()) files += f.get<std::string>() + " ";
+        if (o.contains("depends_on") && o["depends_on"].is_array())
+            for (const auto & d : o["depends_on"]) after += (d.is_string() ? d.get<std::string>() : d.dump()) + " ";
+        const std::string key = o.contains("id") ? (o["id"].is_string() ? o["id"].get<std::string>() : o["id"].dump()) : "";
+        std::string size = o.contains("size") ? (o["size"].is_string() ? o["size"].get<std::string>() : o["size"].dump()) : "";
+        const std::string r = stage(lead, key, o.value("instructions", ""), files, after, size, o.value("fork", false));
+        if (r.rfind("error", 0) == 0) {
+            std::lock_guard<std::recursive_mutex> lk(mu_);
+            for (auto it = tasks_.begin(); it != tasks_.end();) {
+                if (it->lead == lead.id() && it->staged) {
+                    if (it->held_ctx >= 0) sched_.release(it->held_ctx);
+                    it = tasks_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            return r;
+        }
+    }
+    return commit(lead);
+}
+
+std::string Runtime::plan(AgentId lead, const std::string & tasks_json) {
+    Agent * a = nullptr;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        auto it = agents_.find(lead);
+        if (it == agents_.end()) return "error: unknown agent";
+        a = it->second.get();
+    }
+    return plan(*a, tasks_json);
+}
+
+static std::vector<std::string> words(const std::string & s) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char ch : s) {
+        if (ch == ' ' || ch == ',' || ch == '\n' || ch == '\t' || ch == ';') {
+            if (!cur.empty()) out.push_back(cur);
+            cur.clear();
+        } else {
+            cur += ch;
+        }
+    }
+    if (!cur.empty()) out.push_back(cur);
+    return out;
+}
+
+std::string Runtime::stage(Agent & lead, const std::string & key_in, const std::string & instructions, const std::string & files, const std::string & after,
+                           const std::string & size, bool fork) {
+    Task t;
+    t.key = trim(key_in);
+    t.lead = lead.id();
+    t.instructions = trim(instructions);
+    t.title = t.key;
+    t.staged = true;
+    t.fork = fork;
+    if (t.key.empty() || t.key.size() > 40 || t.key.find(' ') != std::string::npos) return "error: id must be one short word";
+    if (t.instructions.size() < (fork ? 8u : 40u)) {
+        return fork ? "error: say in `do` which part of the job this worker does"
+                    : "error: a spawned worker starts with an empty context: `do` must be complete instructions (or use fork, whose worker inherits your context)";
+    }
+    for (const std::string & raw : words(files)) {
+        const bool dir = raw.back() == '/';
+        const std::string abs = resolve(raw);
+        if (abs.empty()) return "error: path outside the workspace: " + raw;
+        t.files.push_back(relative(abs) + (dir ? "/" : ""));
+    }
+    if (t.files.empty()) return "error: `files` must name the files or directories (ending in /) that the worker creates or edits";
+    t.after = words(after);
+    t.est_tokens = size_tokens(size);
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    for (const Task & o : tasks_) {
+        if (o.lead == lead.id() && o.key == t.key && (active(o) || o.staged)) return "error: a task with id " + t.key + " already exists";
+    }
+    t.id = tasks_.empty() ? 1 : tasks_.back().id + 1;
+    t.t_created = now();
+    if (fork) {
+        // the copy is taken now, while the lead's context ends with the turn that posted the task
+        const Stats st = sched_.stats();
+        if (sched_.engine().config().n_seq_max - st.live_contexts - st.parked_snapshots >= 2 && lead.ctx_ >= 0) {
+            t.held_ctx = sched_.create(lead.ctx_);
+            t.fork_sep = lead.sep_;
+        } else {
+            t.fork = false;                                      // no free sequence: the worker starts from the prefix instead
+        }
+    }
+    tasks_.push_back(std::move(t));
+    lead.staged_++;
+    return "ok";
+}
+
+// cp_tokens: predicted generation on the longest chain that starts at a task. Tasks are stored in an order in
+// which dependencies come first, so one backward pass is enough.
+void Runtime::compute_paths() {
+    for (Task & t : tasks_) t.cp_tokens = active(t) ? t.est_tokens : 0;
+    for (size_t i = tasks_.size(); i-- > 0;) {
+        const Task & t = tasks_[i];
+        if (!active(t)) continue;
+        for (int d : t.deps) {
+            for (Task & o : tasks_) {
+                if (o.id == d && active(o)) o.cp_tokens = std::max(o.cp_tokens, o.est_tokens + t.cp_tokens);
+            }
+        }
+    }
+}
+
+std::string Runtime::commit(Agent & lead) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    lead.staged_ = 0;
+    std::vector<size_t> fresh;
+    for (size_t i = 0; i < tasks_.size(); ++i) if (tasks_[i].lead == lead.id() && tasks_[i].staged) fresh.push_back(i);
+    if (fresh.empty()) return "";
+    auto drop_staged = [&] {
+        for (auto it = tasks_.begin(); it != tasks_.end();) {
+            if (it->lead == lead.id() && it->staged) {
+                if (it->held_ctx >= 0) sched_.release(it->held_ctx);
+                it = tasks_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    };
+    // dependencies by name, then an order for tasks that write the same files (also against tasks still running)
+    int sequenced = 0;
+    for (size_t i : fresh) {
+        Task & t = tasks_[i];
+        for (const std::string & key : t.after) {
+            const Task * dep = nullptr;
+            for (const Task & o : tasks_) if (o.lead == lead.id() && o.key == key && o.id != t.id) dep = &o;
+            if (!dep) {
+                const std::string k = t.key;
+                drop_staged();
+                return "error: task " + k + " is to run after " + key + ", but no task has that id. Nothing was started; post the tasks again.";
+            }
+            if (dep->id > t.id) {
+                const std::string k = t.key;
+                drop_staged();
+                return "error: task " + k + " is posted before " + key + ", which it waits for. Nothing was started; post the tasks in dependency order.";
+            }
+            t.deps.push_back(dep->id);
+        }
+    }
+    for (size_t a = 0; a < fresh.size(); ++a) {
+        Task & ta = tasks_[fresh[a]];
+        for (const Task & old : tasks_) {
+            if (!old.staged && active(old) && overlap(old.files, ta.files)) ta.deps.push_back(old.id);
+        }
+        for (size_t b = 0; b < a; ++b) {
+            const Task & tb = tasks_[fresh[b]];
+            if (overlap(ta.files, tb.files) && std::find(ta.deps.begin(), ta.deps.end(), tb.id) == ta.deps.end()) {
+                ta.deps.push_back(tb.id);
+                sequenced++;
+            }
+        }
+    }
+    // width: the most tasks of this turn that can ever run at the same time
+    std::map<int, int> level, per_level;
+    int width = 0;
+    for (size_t i : fresh) {
+        const Task & t = tasks_[i];
+        int lv = 0;
+        for (int d : t.deps) {
+            auto it = level.find(d);
+            bool still = false;
+            for (const Task & o : tasks_) still |= o.id == d && active(o);
+            if (it != level.end()) lv = std::max(lv, it->second + 1);
+            else if (still) lv = std::max(lv, 1);                // waits for a task of an earlier turn
+        }
+        level[t.id] = lv;
+        width = std::max(width, ++per_level[lv]);
+    }
+    met_.plans++;
+    const bool adaptive = lead.config().max_workers <= 0;
+    int running_already = 0;
+    for (const Task & o : tasks_) running_already += o.lead == lead.id() && !o.staged && active(o);
+    const int n_places = places(lead, width + running_already);
+    std::vector<std::string> keys;
+    for (size_t i : fresh) keys.push_back(tasks_[i].key);
+    // A worker costs a hand-over in both directions. It pays only when it runs beside something else: another
+    // worker, or the lead's own work. One task alone is still worth it if the lead keeps working meanwhile, so
+    // the adaptive rule declines only what cannot overlap at all: chains, and a GPU without room.
+    if (adaptive && width < 2 && fresh.size() > 1 && running_already == 0) {
+        met_.plans_declined++;
+        drop_staged();
+        return "Declined: these tasks would run one after another" + std::string(sequenced ? " (they write the same files)" : "") +
+               ", so workers would add hand-overs and save no time. Do the work yourself, in this order: " + join_str(keys, " -> ") + ".";
+    }
+    if (adaptive && n_places < 1) {
+        met_.plans_declined++;
+        drop_staged();
+        return "Declined: the GPU has no free place for a worker right now. Do the work yourself.";
+    }
+    lead_places_[lead.id()] = std::max(1, n_places);
+    met_.tasks += (int) fresh.size();
+    for (size_t i : fresh) {
+        tasks_[i].staged = false;
+        tasks_[i].est_tokens = (long) (tasks_[i].est_tokens * est_ratio_);
+        (tasks_[i].fork ? met_.forks : met_.spawns)++;
+    }
+    compute_paths();
+    dispatch();
+    return "Started " + std::to_string(fresh.size()) + (fresh.size() == 1 ? " task" : " tasks") + " (" + join_str(keys) + "), " +
+           std::to_string(lead_places_[lead.id()]) + (lead_places_[lead.id()] == 1 ? " worker" : " workers") + " at a time" +
+           (sequenced ? "; tasks that write the same files run one after another" : "") +
+           ". Results are delivered to you when workers finish. Keep working on files no task owns; when you have nothing left to do, call yield.";
+}
+
+std::string Runtime::result_block(const Task & t) const {
+    char head[200];
+    std::snprintf(head, sizeof(head), "[task %s: %s, agent %d, %.0f s, %ld tokens, %d turns]\n", t.key.c_str(), to_string(t.state), t.worker, t.t_end - t.t_start,
+                  t.result.generated_tokens, t.result.turns);
+    std::string s = head;
+    s += "status: " + t.result.status + "\n";
+    s += "files changed: " + (t.result.files_changed.empty() ? std::string("none") : join_str(t.result.files_changed)) + "\n";
+    s += "tests: " + (t.result.last_test.empty() ? std::string("not run") : t.result.last_test) + "\n";
+    std::string rep = trim(t.result.text);
+    if (rep.size() > 700) rep = rep.substr(0, 700) + " ...";
+    s += "report: " + (rep.empty() ? std::string("(none)") : rep) + "\n";
+    if (t.addr_first) s += "timeline: #" + std::to_string(t.addr_first) + " .. #" + std::to_string(t.addr_last) + "\n";
+    return s;
+}
+
+// Start a worker for every ready task while its lead has a free place, in the order the policy gives.
+// Called with mu_ held.
+void Runtime::dispatch() {
+    std::map<AgentId, int> running;
+    for (const Task & t : tasks_) running[t.lead] += t.state == TaskState::Running;
+    std::vector<size_t> order;
+    for (size_t i = 0; i < tasks_.size(); ++i) if (tasks_[i].state == TaskState::Pending && !tasks_[i].staged) order.push_back(i);
+    if (cfg_.policy == Policy::CriticalPath) {
+        compute_paths();
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return tasks_[a].cp_tokens > tasks_[b].cp_tokens; });
+    }
+    for (size_t idx : order) {
+        Task & t = tasks_[idx];
+        bool ready = true, dead = false;
+        std::string dep_results;
+        for (int d : t.deps) {
+            for (const Task & o : tasks_) {
+                if (o.id != d) continue;
+                if (o.state == TaskState::Failed || o.state == TaskState::Cancelled) dead = true;
+                else if (o.state != TaskState::Done) ready = false;
+                else if (o.lead == t.lead) dep_results += result_block(o);
+            }
+        }
+        if (dead || over_budget()) {
+            if (!dead && !over_budget()) continue;
+            t.state = TaskState::Cancelled;
+            t.result.status = dead ? "cancelled: a task it depends on did not finish" : "cancelled: the budget ran out before it could start";
+            t.t_start = t.t_end = now();
+            if (t.held_ctx >= 0) sched_.release(t.held_ctx);
+            t.held_ctx = -1;
+            met_.tasks_failed++;
+            continue;
+        }
+        if (!ready || running[t.lead] >= lead_places_[t.lead]) continue;
+        auto lit = agents_.find(t.lead);
+        if (lit == agents_.end()) continue;
+        Agent & lead = *lit->second;
+        AgentConfig wc = lead.cfg_;
+        wc.can_spawn = false;
+        wc.persistent = false;
+        wc.fork_parent = false;
+        wc.max_workers = 0;
+        wc.task = t.id;
+        wc.own_files = t.files;
+        // on the critical path first: the scheduler serves higher priorities first when room is short
+        wc.priority = lead.cfg_.priority + (cfg_.policy == Policy::CriticalPath ? 1 + (int) std::min<long>(40, t.cp_tokens / 2000) : 0);
+        std::string brief;
+        const std::string rules = "You may write only: " + join_str(t.files) + ". Everything else is read-only for you (file_lock can ask for one more file); "
+                                  "if another file needs a change, say so in your report. Test your part. Then reply with a report of at most three lines "
+                                  "(what works, what is unfinished, what the lead must know); the runtime records your changed files and test output itself.";
+        if (t.fork && t.held_ctx >= 0) {
+            wc.start_ctx = t.held_ctx;
+            wc.fork_sep = t.fork_sep;
+            wc.parent_request = lead.requests_.empty() ? 0 : lead.requests_.back();
+            brief = "[You are now worker `" + t.key + "`, a copy of the agent above with the same knowledge. Do only this part of the job: " + t.instructions +
+                    "\n" + rules + " You cannot start workers yourself.]";
+            met_.fork_inherited_tokens += sched_.length(t.held_ctx);
+            t.held_ctx = -1;
+        } else {
+            wc.role.clear();
+            brief = "You are a worker on one task of a larger job.\n\nTask " + t.key + ": " + t.instructions + "\n\n" + rules;
+            if (!lead.notes_.empty()) brief += "\n\nShared notes from the lead:\n" + lead.notes_;
+        }
+        if (!dep_results.empty()) brief += "\n\nResults of the tasks this one builds on:\n" + dep_results;
+        met_.comm_tokens += (long) sched_.engine().tokenize(brief).size();
+        t.state = TaskState::Running;
+        t.t_start = now();
+        t.worker = spawn(t.lead, brief, wc);
+        running[t.lead]++;
+        workers_running_++;
+        met_.workers_peak = std::max(met_.workers_peak, workers_running_);
+    }
+}
+
+void Runtime::on_worker_done(Agent & w) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    for (Task & t : tasks_) {
+        if (t.id != w.cfg_.task) continue;
+        t.result = w.res_;
+        t.result.files_changed.clear();
+        for (const auto & kv : w.files_) t.result.files_changed.push_back(kv.first);
+        if (t.state == TaskState::Running) t.state = w.res_.status.rfind("done", 0) == 0 ? TaskState::Done : TaskState::Failed;
+        t.t_end = now();
+        t.addr_first = w.turns_.empty() ? 0 : w.turns_.front();
+        t.addr_last = mem_.last_of(w.id());
+        if (t.state == TaskState::Done) {
+            met_.tasks_done++;
+            if (t.est_tokens > 0) {                              // learn how far predictions are off
+                const double ratio = std::min(4.0, std::max(0.25, (double) w.res_.generated_tokens / (double) t.est_tokens));
+                est_ratio_ = std::min(4.0, std::max(0.25, est_ratio_ * (0.7 + 0.3 * ratio)));
+            }
+        } else {
+            met_.tasks_failed++;
+            met_.failed_task_tokens += w.res_.generated_tokens;
+        }
+        met_.comm_tokens += (long) sched_.engine().tokenize(result_block(t)).size();
+        met_.worker_s += w.res_.wall_s;
+        met_.worker_prefill += w.res_.prompt_tokens - w.res_.cached_tokens;
+        workers_running_--;
+    }
+    for (auto it = locks_.begin(); it != locks_.end();) it = it->second == w.id() ? locks_.erase(it) : std::next(it);
+    dispatch();
+    task_cv_.notify_all();
+}
+
+std::string Runtime::board(AgentId lead, bool only_active) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    std::string s;
+    for (const Task & t : tasks_) {
+        if (t.lead != lead || (only_active && !active(t))) continue;
+        s += "  " + t.key + " [" + to_string(t.state) + (t.state == TaskState::Running ? ", agent " + std::to_string(t.worker) : "") + "] owns " + join_str(t.files);
+        if (!t.deps.empty()) {
+            std::vector<std::string> ks;
+            for (int d : t.deps)
+                for (const Task & o : tasks_)
+                    if (o.id == d) ks.push_back(o.key);
+            s += "; after " + join_str(ks);
+        }
+        if (!active(t) && !t.result.files_changed.empty()) s += "; changed " + join_str(t.result.files_changed);
+        s += "\n";
+    }
+    return s;
+}
+
+std::string Runtime::collect_finished(AgentId lead) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    std::string s;
+    for (Task & t : tasks_) {
+        if (t.lead != lead || active(t) || t.delivered) continue;
+        t.delivered = true;
+        s += result_block(t);
+    }
+    if (!s.empty()) {
+        bool left = false;
+        for (const Task & t : tasks_) left |= t.lead == lead && active(t);
+        s = "[results from your workers]\n" + s + (left ? "Other tasks are still running.\n" : "All tasks of your plan have finished: check the pieces together (run the tests) before you go on.\n");
+    }
+    return s;
+}
+
+bool Runtime::has_active_tasks(AgentId lead) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    for (const Task & t : tasks_)
+        if (t.lead == lead && active(t)) return true;
+    return false;
+}
+
+// join: blocks the calling agent's thread until the named task (or every task of the lead) has finished.
+// The agent has no job in the scheduler meanwhile, so it takes no place in the decode batch.
+void Runtime::wait_tasks(Agent & lead, bool all) {
+    const auto t0 = Clock::now();
+    const AgentState before = lead.state();
+    lead.set_state(AgentState::WaitChild);
+    {
+        std::unique_lock<std::recursive_mutex> lk(mu_);
+        auto undelivered = [&] {
+            for (const Task & t : tasks_)
+                if (t.lead == lead.id() && !active(t) && !t.delivered) return true;
+            return false;
+        };
+        task_cv_.wait(lk, [&] {
+            if (lead.cancelled() || over_budget()) return true;
+            const bool act = has_active_tasks(lead.id());
+            return all ? !act : (!act || undelivered());
+        });
+        const double dt = seconds_since(t0);
+        lead.res_.wait_s += dt;
+        met_.lead_wait_s += dt;
+    }
+    lead.set_state(before);
+}
+
+// yield / receive: blocks until something is waiting for the agent (a task result or a message), or until
+// nothing could arrive any more.
+void Runtime::wait_event(Agent & ag) {
+    const auto t0 = Clock::now();
+    const AgentState before = ag.state();
+    ag.set_state(AgentState::WaitChild);
+    {
+        std::unique_lock<std::recursive_mutex> lk(mu_);
+        task_cv_.wait(lk, [&] {
+            if (ag.cancelled() || over_budget()) return true;
+            {
+                std::lock_guard<std::mutex> lk2(ag.inbox_mu_);
+                if (!ag.inbox_.empty()) return true;
+            }
+            bool act = false;
+            for (const Task & t : tasks_) {
+                if (t.lead != ag.id()) continue;
+                if (!active(t) && !t.delivered) return true;
+                act |= active(t);
+            }
+            return !act;                                         // nobody left who would report to this agent
+        });
+        const double dt = seconds_since(t0);
+        ag.res_.wait_s += dt;
+        met_.lead_wait_s += dt;
+    }
+    ag.set_state(before);
+}
+
+std::string Runtime::take_inbox(Agent & ag) {
+    std::string s;
+    std::lock_guard<std::mutex> lk(ag.inbox_mu_);
+    s.swap(ag.inbox_);
+    return s;
+}
+
+AgentId Runtime::find_agent(Agent & from, const std::string & name_in) {
+    const std::string name = trim(name_in);
+    if (name == "lead" || name == "parent") return from.parent();
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    AgentId best = 0;
+    for (const Task & t : tasks_) {
+        if (t.key != name || t.state != TaskState::Running) continue;
+        if (t.lead == from.id() || t.lead == from.parent()) best = t.worker;     // an own worker, or a sibling
+    }
+    return best;
+}
+
+// Explicit lock on one file. Blocks while another agent holds the file, by a lock or because its running task owns
+// it, so conflicting edits are put in an order by the runtime and nobody has to ask again.
+std::string Runtime::lock_file(Agent & ag, const std::string & rel) {
+    const auto t0 = Clock::now();
+    std::unique_lock<std::recursive_mutex> lk(mu_);
+    auto holder = [&]() -> AgentId {
+        auto it = locks_.find(rel);
+        if (it != locks_.end() && it->second != ag.id()) return it->second;
+        for (const Task & t : tasks_) {
+            if (t.state != TaskState::Running || t.worker == ag.id()) continue;
+            for (const auto & f : t.files) if (covers(f, rel)) return t.worker;
+        }
+        return 0;
+    };
+    AgentId h = holder();
+    if (h) {
+        // would the holder be waiting for something this agent holds?
+        auto w = lock_wait_.find(h);
+        if (w != lock_wait_.end()) {
+            auto mine = locks_.find(w->second);
+            bool owns = mine != locks_.end() && mine->second == ag.id();
+            for (const auto & f : ag.config().own_files) owns |= covers(f, w->second);
+            if (owns) return "error: agent " + std::to_string(h) + " holds " + rel + " and is itself waiting for a file you hold. Finish and release yours first.";
+        }
+        met_.lock_waits++;
+        lock_wait_[ag.id()] = rel;
+        const AgentState before = ag.state();
+        ag.set_state(AgentState::WaitChild);
+        task_cv_.wait(lk, [&] { return ag.cancelled() || over_budget() || holder() == 0; });
+        ag.set_state(before);
+        lock_wait_.erase(ag.id());
+        met_.lock_wait_s += seconds_since(t0);
+        if (holder() != 0) return "error: could not get " + rel;
+    }
+    locks_[rel] = ag.id();
+    ag.locks_.insert(rel);
+    char b[64];
+    std::snprintf(b, sizeof(b), " (waited %.0f s)", seconds_since(t0));
+    return "locked " + rel + (h ? b : "");
+}
+
+std::string Runtime::unlock_file(Agent & ag, const std::string & rel) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    auto it = locks_.find(rel);
+    if (it == locks_.end() || it->second != ag.id()) return "error: you do not hold a lock on " + rel;
+    locks_.erase(it);
+    ag.locks_.erase(rel);
+    task_cv_.notify_all();
+    return "unlocked " + rel;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// agent control blocks
+// ---------------------------------------------------------------------------------------------------------------
+
+const char * to_string(AgentState s) {
+    static const char * names[] = {"READY", "RUNNING", "WAIT_IO", "WAIT_CHILD", "WAIT_MEMORY", "SUSPENDED", "COMPLETED", "FAILED"};
+    return names[(int) s];
+}
+
+void Runtime::record_state(AgentId id, AgentState s) {
+    std::lock_guard<std::mutex> lk(ev_mu_);
+    events_.push_back({now(), id, s});
+}
+
+std::vector<StateEvent> Runtime::events() {
+    std::lock_guard<std::mutex> lk(ev_mu_);
+    return events_;
+}
+
+void Agent::set_state(AgentState s) {
+    {
+        std::lock_guard<std::mutex> lk(state_mu_);
+        const AgentState old = state_.load();
+        if (old == s) return;
+        const auto t = Clock::now();
+        res_.state_s[(int) old] += std::chrono::duration<double>(t - state_since_).count();
+        state_since_ = t;
+        state_ = s;
+        acb_.state = s;
+    }
+    rt_.record_state(id_, s);
+}
+
+void Agent::account_states() {
+    std::lock_guard<std::mutex> lk(state_mu_);
+    const auto t = Clock::now();
+    res_.state_s[(int) state_.load()] += std::chrono::duration<double>(t - state_since_).count();
+    state_since_ = t;
+}
+
+// The agent's own thread writes what it knows into the control block; other threads only ever read the copy.
+void Agent::publish(int ctx_tokens) {
+    AgentControlBlock b;
+    b.id = id_;
+    b.parent = parent_;
+    b.task = cfg_.task;
+    b.state = state_.load();
+    b.ctx = ctx_;
+    b.ctx_tokens = ctx_tokens;
+    b.context_budget = cfg_.context_budget;
+    b.forked = cfg_.start_ctx >= 0;
+    b.compactions = res_.compactions;
+    b.pins.assign(pins_.begin(), pins_.end());
+    b.requests = requests_;
+    b.first_turn = turns_.empty() ? 0 : turns_.front();
+    b.last_turn = turns_.empty() ? 0 : turns_.back();
+    b.owned = cfg_.own_files;
+    b.locks.assign(locks_.begin(), locks_.end());
+    for (const auto & kv : files_) b.changed.push_back(kv.first);
+    b.tokens_used = res_.generated_tokens;
+    b.token_budget = cfg_.token_budget;
+    b.tools_used = res_.tool_calls;
+    b.tool_budget = cfg_.tool_budget;
+    b.priority = cfg_.priority;
+    b.pending_tool_results = pending_tools_.load();
+    b.notes = notes_;
+    // page table: everything that is not prefix, inherited or working memory is the live tail of turns
+    int fixed = 0;
+    for (ContextPage & pg : pages_) if (pg.kind != "turns") fixed += pg.tokens;
+    for (ContextPage & pg : pages_) {
+        if (pg.kind != "turns") continue;
+        pg.tokens = std::max(0, ctx_tokens - fixed);
+        pg.last = b.last_turn;
+    }
+    b.pages = pages_;
+    std::lock_guard<std::mutex> lk(state_mu_);
+    for (int i = 0; i < 8; ++i) b.state_s[i] = res_.state_s[i];
+    b.state = state_.load();
+    acb_ = std::move(b);
+}
+
+AgentControlBlock Runtime::acb(AgentId id, bool with_state_bytes) {
+    AgentControlBlock b;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        auto it = agents_.find(id);
+        if (it == agents_.end()) return b;
+        Agent & a = *it->second;
+        {
+            std::lock_guard<std::mutex> lk2(a.state_mu_);
+            b = a.acb_;
+            b.state = a.state_.load();
+        }
+        {
+            std::lock_guard<std::mutex> lk2(a.inbox_mu_);
+            b.pending_messages = a.inbox_.empty() ? 0 : 1;
+        }
+        // what the board knows: the agent's own task and the tasks it is waiting for
+        for (const Task & t : tasks_) {
+            if (t.id == b.task) {
+                b.task_key = t.key;
+                b.deps = t.deps;
+            }
+            if (t.lead == id) {
+                if (active(t)) b.children.push_back(t.id);
+                else if (!t.delivered) b.pending_child_results++;
+            }
+        }
+    }
+    if (b.ctx >= 0) {
+        const CtxInfo ci = sched_.info(b.ctx, with_state_bytes);
+        if (ci.valid) {
+            b.seq = ci.seq;
+            b.ctx_tokens = ci.length;
+            b.ctx_shared_tokens = ci.shared;
+            b.state_bytes = ci.state_bytes;
+        }
+    }
+    return b;
+}
+
+std::vector<AgentId> Runtime::agent_ids() {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    std::vector<AgentId> v;
+    for (const auto & kv : agents_) v.push_back(kv.first);
+    return v;
+}
+
+std::string Runtime::ps() {
+    std::string out = "  ID  PPID TASK         STATE        SEQ   CTX  SHARED  TOKENS  TOOLS PRI CHILD PEND  FILES\n";
+    for (AgentId id : agent_ids()) {
+        const AgentControlBlock b = acb(id);
+        char line[512];
+        std::string files;
+        for (const auto & f : b.owned) files += f + " ";
+        for (const auto & f : b.locks) files += "+" + f + " ";
+        std::snprintf(line, sizeof(line), "%4d %5d %-12s %-11s %4d %6d %6d %7ld %6ld %3d %5zu %4d  %s\n", b.id, b.parent, b.task_key.empty() ? "-" : b.task_key.c_str(),
+                      to_string(b.state), b.seq, b.ctx_tokens, b.ctx_shared_tokens, b.tokens_used, b.tools_used, b.priority, b.children.size(),
+                      b.pending_child_results + b.pending_messages + b.pending_tool_results, files.c_str());
+        out += line;
+    }
+    return out;
+}
+
+std::string Runtime::cancel_task(AgentId lead, const std::string & key) {
+    AgentId worker = 0;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        for (Task & t : tasks_) {
+            if (t.lead != lead || t.key != key || !active(t)) continue;
+            if (t.state == TaskState::Pending) {
+                t.state = TaskState::Cancelled;
+                if (t.held_ctx >= 0) sched_.release(t.held_ctx);
+                t.held_ctx = -1;
+                t.result.status = "cancelled by the lead";
+                t.delivered = true;
+                met_.tasks_failed++;
+                dispatch();
+                return "cancelled " + key + " before it started";
+            }
+            t.state = TaskState::Cancelled;
+            worker = t.worker;
+        }
+    }
+    if (!worker) return "error: no active task " + key;
+    cancel(worker);
+    return "cancelling " + key + " (agent " + std::to_string(worker) + ")";
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -385,13 +1219,79 @@ static std::string describe(const Segment & s, size_t chars) {
     return "#" + std::to_string(s.addr) + " [" + to_string(s.kind) + ", agent " + std::to_string(s.agent) + "]\n" + t;
 }
 
-// Start a new context: shared prefix (snapshot hit), working memory, the most recent turns as text.
+static std::string call_key(const Call & c) {
+    std::string k = c.name;
+    for (const auto & kv : c.args) k += "\x1f" + kv.first + "=" + kv.second;
+    return k;
+}
+
+// One archived segment as it is shown after a compaction. File contents are not repeated (the file is on disk),
+// tool calls are reduced to their name and target, results are cut.
+std::string Agent::digest(Addr addr, size_t budget_chars) const {
+    Segment s;
+    if (!rt_.mem().read(addr, &s)) return "";
+    const std::string tag = "#" + std::to_string(addr) + " ";
+    switch (s.kind) {
+        case Kind::ToolCall:
+            return "";                                           // already in the assistant turn's digest
+        case Kind::Assistant: {
+            bool cutoff = false;
+            const size_t tc = s.text.find("<tool_call>");
+            std::string prose = trim(tc == std::string::npos ? s.text : s.text.substr(0, tc));
+            if (prose.size() > 500) prose = prose.substr(0, 500) + " ...";
+            std::string out = tag + "you: " + prose;
+            for (const Call & c : parse_calls(s.text, &cutoff)) {
+                out += "\n   -> " + c.name + "(";
+                bool first = true;
+                for (const auto & kv : c.args) {
+                    if (kv.first == "content" || kv.first == "new_text" || kv.first == "old_text") continue;
+                    std::string v = kv.second.size() > 90 ? kv.second.substr(0, 90) + "..." : kv.second;
+                    for (char & ch : v) if (ch == '\n') ch = ' ';
+                    out += (first ? "" : ", ") + kv.first + "=" + v;
+                    first = false;
+                }
+                out += ")";
+            }
+            return out;
+        }
+        case Kind::FileChange: {
+            const size_t nl = s.text.find('\n');
+            const long lines = std::count(s.text.begin(), s.text.end(), '\n');
+            return tag + "   " + s.text.substr(0, nl) + (lines > 1 ? " (" + std::to_string(lines - 1) + " lines; read_file shows the current content)" : "");
+        }
+        case Kind::User:
+            return tag + "request: " + cut(s.text, std::min<size_t>(budget_chars, 3000));
+        case Kind::MemView:
+            return tag + "   memory: " + cut(s.text, std::min<size_t>(budget_chars, 700));
+        default:
+            return tag + "   result: " + cut(s.text, std::min<size_t>(budget_chars, 1500));
+    }
+}
+
+// Start a new physical context: shared prefix (snapshot hit), a working-memory page rendered from the control
+// block, a digest of the most recent turns. Nothing the runtime tracks (task, ownership, dependencies, budgets,
+// pending results) depends on what the model still has in view.
 void Agent::compact(const std::string & task) {
+    const auto t0 = Clock::now();
     Engine & eng = rt_.sched().engine();
     std::string body = "[Your context was compacted. ";
-    body += cfg_.memory_tools ? "Earlier turns are archived in memory: use mem_search and mem_read to recover details.]"
+    body += cfg_.memory_tools ? "Earlier turns are archived in memory (#addresses below): mem_read shows any of them in full.]"
                               : "Earlier turns are gone except for what is below.]";
-    body += "\n\n# Objective\n" + task;
+    if (parent_request_) {
+        Segment s;
+        if (rt_.mem().read(parent_request_, &s)) body += "\n\n# The job your lead is working on (you do one part of it)\n" + cut(s.text, 6000);
+    }
+    body += "\n\n# Current request\n" + task;
+    if (cfg_.memory_tools && requests_.size() > 1) {
+        body += "\n\n# Earlier requests (still binding; mem_read them when you need the exact wording)";
+        for (size_t i = 0; i + 1 < requests_.size(); ++i) {
+            Segment s;
+            if (!rt_.mem().read(requests_[i], &s)) continue;
+            std::string first = s.text.substr(0, 110);
+            for (char & ch : first) if (ch == '\n') ch = ' ';
+            body += "\n#" + std::to_string(requests_[i]) + ": " + first + " ...";
+        }
+    }
     if (!notes_.empty()) body += "\n\n# Your notes\n" + notes_;
     if (!pins_.empty()) {
         body += "\n\n# Pinned memory";
@@ -400,24 +1300,38 @@ void Agent::compact(const std::string & task) {
             if (rt_.mem().read(a, &s)) body += "\n" + describe(s, 1500);
         }
     }
+    if (!cfg_.own_files.empty() || !locks_.empty()) {
+        body += "\n\n# Files you may write\n" + join_str(cfg_.own_files);
+        for (const auto & l : locks_) body += " " + l + " (locked by you)";
+    }
+    if (!files_.empty()) {
+        body += "\n\n# Files you created or changed (they are on disk; read_file shows them)\n";
+        for (const auto & kv : files_) body += kv.first + (cfg_.memory_tools ? " (#" + std::to_string(kv.second) + ")" : "") + "\n";
+    }
+    if (cfg_.can_spawn) {
+        const std::string b = rt_.board(id_);
+        if (!b.empty()) body += "\n\n# Your workers (the runtime tracks them and delivers their results to you)\n" + b;
+    }
+    const size_t wm_chars = body.size();
     // newest turns that fit, oldest first
-    int budget = cfg_.keep_recent;
-    size_t first = turns_.size();
-    while (first > 0 && budget - turns_[first - 1].second >= 0) {
-        budget -= turns_[first - 1].second;
-        first--;
+    size_t budget = (size_t) cfg_.keep_recent * 3;
+    std::vector<std::string> recent;
+    Addr digest_first = 0;
+    for (size_t i = turns_.size(); i > 0 && budget > 200; --i) {
+        std::string d = digest(turns_[i - 1], budget);
+        if (d.empty()) continue;
+        if (d.size() > budget) break;
+        budget -= d.size();
+        recent.push_back(std::move(d));
+        digest_first = turns_[i - 1];
     }
-    if (first < turns_.size()) {
+    if (!recent.empty()) {
         body += "\n\n# Most recent activity (oldest first)";
-        for (size_t i = first; i < turns_.size(); ++i) {
-            Segment s;
-            if (rt_.mem().read(turns_[i].first, &s)) body += "\n" + describe(s, 6000);
-        }
+        for (size_t i = recent.size(); i > 0; --i) body += "\n" + recent[i - 1];
     }
-    body += "\n\nContinue the task from here.";
-    const CtxId old = ctx_;
+    body += "\n\nContinue the current request from here. Do not redo what the activity above shows as done.";
+    rt_.sched().release(ctx_);                                   // first: the new context can then take the same place
     ctx_ = rt_.sched().create();
-    rt_.sched().release(old);
     const std::string sys = rt_.system_prompt(cfg_);
     std::vector<Token> prompt = eng.tokenize(sys);
     const int n_sys = (int) prompt.size();
@@ -427,25 +1341,49 @@ void Agent::compact(const std::string & task) {
     p.max_tokens = 0;
     p.cache_prefix = n_sys;
     p.priority = cfg_.priority;
+    p.on_scheduled = [this] { set_state(AgentState::Running); };
+    set_state(AgentState::Ready);
     const GenResult r = rt_.sched().generate(ctx_, prompt, p).get();
     res_.prompt_tokens += r.n_prompt;
     res_.cached_tokens += r.n_prompt_cached;
     res_.compactions++;
+    recent_calls_.clear();                                       // what those calls returned is no longer in view
+    const int n_wm = (int) ((double) rest.size() * (double) wm_chars / (double) std::max<size_t>(1, body.size()));
+    pages_.clear();
+    pages_.push_back({"prefix", n_sys, 0, 0, true});
+    pages_.push_back({"working_memory", n_wm, 0, 0, false});
+    pages_.push_back({"digest", (int) rest.size() - n_wm, digest_first, turns_.empty() ? 0 : turns_.back(), false});
+    pages_.push_back({"turns", 0, 0, 0, false});
+    publish(n_sys + (int) rest.size());
+    const double dt = since(t0);
+    res_.rebuild_s += dt;
+    std::lock_guard<std::recursive_mutex> lk(rt_.mu_);
+    rt_.met_.rebuild_s += dt;
+}
+
+static bool is_syscall(const std::string & n) {
+    return n == "spawn" || n == "fork" || n == "join" || n == "yield" || n == "cancel" || n == "send" || n == "receive" || n == "file_lock" || n == "file_unlock";
 }
 
 void Agent::run(const std::string & first_task, CtxId fork_from) {
     const auto t0 = Clock::now();
+    const bool is_worker = cfg_.task >= 0;
     std::string task = first_task;                               // the request being worked on
+    parent_request_ = cfg_.parent_request;
     int turns_this = 0;
     bool delivered = false;
     auto deliver = [&] {
         res_.wall_s = since(t0);
+        account_states();
+        res_.files_changed.clear();
+        for (const auto & kv : files_) res_.files_changed.push_back(kv.first);
         if (!delivered) done_.set_value(res_);
         delivered = true;
     };
     // persistent agents: hand over the answer, then sleep until the next request
     auto next_request = [&]() -> bool {
         if (!cfg_.persistent) return false;
+        set_state(AgentState::Suspended);
         deliver();
         std::unique_lock<std::mutex> lk(inbox_mu_);
         cv_.wait(lk, [&] { return has_next_ || closing_ || cancel_.load(); });
@@ -463,102 +1401,211 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     std::string pending;
     int n_sys = 0;
     std::vector<Token> head;
-    if (fork_from >= 0) {
+    if (cfg_.start_ctx >= 0) {
+        // fork: the context is a copy of the parent's, taken when the task was posted
+        ctx_ = cfg_.start_ctx;
+        pending = cfg_.fork_sep + "<|im_start|>user\n" + task + "<|im_end|>\n";
+        pages_.push_back({"inherited", sch.length(ctx_), 0, 0, true});
+    } else if (fork_from >= 0) {
         ctx_ = sch.create(fork_from);
         pending = "<|im_end|>\n<|im_start|>user\n[You are now a subagent of that conversation. Do only the following and report back.]\n" + task + "<|im_end|>\n";
+        pages_.push_back({"inherited", sch.length(ctx_), 0, 0, true});
     } else {
         ctx_ = sch.create();
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
-        std::string brief = task;
-        if (parent_ > 0 && cfg_.memory_tools) {
-            brief += "\n\n[You are a subagent of agent " + std::to_string(parent_) + ". Its timeline ends at memory address #" +
-                     std::to_string(mem.last_of(parent_)) + "; read backwards from there with mem_read and mem_prev if you need its context.]";
-        }
-        pending = "<|im_start|>user\n" + brief + "<|im_end|>\n";
+        pending = "<|im_start|>user\n" + task + "<|im_end|>\n";
+        pages_.push_back({"prefix", n_sys, 0, 0, true});
     }
-    Addr last = mem.write(Kind::User, id_, 0, parent_ > 0 ? mem.last_of(parent_) : 0, task);
-    turns_.push_back({last, (int) (task.size() / 3) + 8});
+    Addr last = mem.write(Kind::User, id_, cfg_.task, parent_ > 0 ? mem.last_of(parent_) : 0, task);
+    turns_.push_back(last);
+    requests_.push_back(last);
+    pages_.push_back({"turns", 0, last, last, false});
+    publish(0);
 
-    std::string sep;          // what closes the previous assistant turn before the next message
+    // a new request for a persistent agent, after a final answer or after a stop
+    auto take_request = [&](bool append) {
+        last = mem.write(Kind::User, id_, cfg_.task, last, task);
+        turns_.push_back(last);
+        requests_.push_back(last);
+        const std::string msg = "<|im_start|>user\n" + task + "<|im_end|>\n";
+        pending = append ? pending + msg : msg;
+    };
+    // stop for a reason that is not the agent's own decision; workers of this agent are stopped with it
+    auto stopped = [&](const char * why) -> bool {
+        res_.status = why;
+        if (cfg_.can_spawn) {
+            for (const Task & t : rt_.tasks())
+                if (t.lead == id_ && (t.state == TaskState::Pending || t.state == TaskState::Running)) rt_.cancel_task(id_, t.key);
+            for (const Task & t : rt_.tasks())                   // no worker of this agent may still be touching the workspace
+                if (t.lead == id_ && t.worker > 0) rt_.future(t.worker).wait();
+            rt_.collect_finished(id_);
+        }
+        if (!next_request()) return false;
+        take_request(true);
+        return true;
+    };
+    auto add = [&](double RuntimeMetrics::* m, double AgentResult::* a, double n) {
+        res_.*a += n;
+        std::lock_guard<std::recursive_mutex> lk(rt_.mu_);
+        rt_.met_.*m += n;
+    };
+
     for (;;) {
         if (cancel_) { res_.status = "cancelled"; break; }
+        const bool own_budget = (cfg_.token_budget > 0 && res_.generated_tokens >= cfg_.token_budget) || (cfg_.tool_budget > 0 && res_.tool_calls >= cfg_.tool_budget);
+        if (rt_.over_budget() || own_budget) {
+            if (!stopped("budget")) break;
+            continue;
+        }
         if (turns_this >= cfg_.max_turns) {
-            res_.status = "max_turns";
-            if (!next_request()) break;
-            last = mem.write(Kind::User, id_, 0, last, task);
-            turns_.push_back({last, (int) (task.size() / 3) + 8});
-            pending += "<|im_start|>user\n" + task + "<|im_end|>\n";
+            if (!stopped("max_turns")) break;
         }
 
         std::vector<Token> prompt = head;
         head.clear();
-        const std::vector<Token> more = eng.tokenize(sep + pending + gen_prompt(cfg_));
+        const std::vector<Token> more = eng.tokenize(sep_ + pending + gen_prompt(cfg_));
         prompt.insert(prompt.end(), more.begin(), more.end());
         GenParams p;
-        p.max_tokens = cfg_.max_tokens;
+        long room = rt_.budget_tokens_left();
+        if (cfg_.token_budget > 0) room = std::min(room, cfg_.token_budget - res_.generated_tokens);
+        p.max_tokens = (int) std::min<long>(cfg_.max_tokens, std::max(16L, room));
         p.temperature = cfg_.temperature;
         p.seed = (uint64_t) id_ * 7919 + res_.turns;
         p.priority = cfg_.priority;
         p.cache_prefix = n_sys;
+        p.on_token = [this](Token) { return !rt_.over_budget(); };       // a budget ends a turn in the middle too
+        p.on_scheduled = [this] { set_state(AgentState::Running); };
         n_sys = 0;
         const auto tl = Clock::now();
+        set_state(AgentState::Ready);                            // wants the GPU; RUNNING once the scheduler takes it
         const GenResult r = sch.generate(ctx_, prompt, p).get();
+        set_state(AgentState::WaitIo);
         res_.llm_s += since(tl);
         res_.turns++;
         turns_this++;
+        const double n_gen = (double) r.tokens.size();
         res_.generated_tokens += (long) r.tokens.size();
         res_.prompt_tokens += r.n_prompt;
         res_.cached_tokens += r.n_prompt_cached;
+        rt_.add_generated((long) r.tokens.size(), is_worker);
         if (r.reason == StopReason::Error) { res_.status = "error: " + r.error; break; }
-        if (r.reason == StopReason::Cancelled) { res_.status = "cancelled"; break; }
+        if (r.reason == StopReason::Cancelled) {
+            add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+            res_.status = "cancelled";
+            break;
+        }
         const bool closed = r.reason == StopReason::Eog;
-        sep = closed ? "\n" : "<|im_end|>\n";
+        sep_ = closed ? "\n" : "<|im_end|>\n";
 
         std::vector<Token> toks = r.tokens;
         if (closed && !toks.empty()) toks.pop_back();
         const std::string full = eng.detokenize(toks);
         const size_t th = full.find("</think>");
         const std::string content = trim(th == std::string::npos ? full : full.substr(th + 8));
-        last = mem.write(Kind::Assistant, id_, 0, last, content.empty() ? full : content);
-        turns_.push_back({last, (int) r.tokens.size()});
+        last = mem.write(Kind::Assistant, id_, cfg_.task, last, content.empty() ? full : content);
+        turns_.push_back(last);
+        if (r.reason == StopReason::Callback) {                  // the budget ran out inside this turn: nothing of it is executed
+            add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+            pending.clear();
+            if (!stopped("budget")) break;
+            continue;
+        }
 
-        const std::vector<Call> calls = parse_calls(content);
-        std::string inbox;
-        {
-            std::lock_guard<std::mutex> lk(inbox_mu_);
-            inbox.swap(inbox_);
+        bool cut_call = false;
+        const std::vector<Call> calls = parse_calls(content, &cut_call);
+        // what the tokens of this turn were spent on, apportioned by characters
+        std::vector<double> call_chars(calls.size(), 0), code_chars(calls.size(), 0);
+        double calls_total = 0;
+        for (size_t i = 0; i < calls.size(); ++i) {
+            double n = 40 + calls[i].name.size();
+            for (const auto & kv : calls[i].args) n += 26 + kv.first.size() + kv.second.size();
+            if (calls[i].name == "write_file") code_chars[i] = (double) arg(calls[i].args, "content").size();
+            if (calls[i].name == "edit_file") code_chars[i] = (double) arg(calls[i].args, "new_text").size();
+            call_chars[i] = n;
+            calls_total += n;
+        }
+        const double all_chars = std::max(1.0, std::max((double) full.size(), calls_total));
+        const double per_char = n_gen / all_chars;
+        const double plan_tokens = n_gen - calls_total * per_char;
+
+        std::string inbox = rt_.take_inbox(*this);
+        if (cfg_.can_spawn) inbox += rt_.collect_finished(id_);
+        if (calls.empty() && inbox.empty() && !closed && !cancel_) {
+            // The turn ran into the token limit without a complete tool call. That is not an answer: say so and go on.
+            add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+            pending = std::string("<|im_start|>user\n") +
+                      (cut_call ? "[Your tool call was cut off by the output limit and was NOT executed. Repeat it in a smaller form: "
+                                  "write long files in several steps (a first part with write_file, then additions with edit_file), or split them into modules.]"
+                                : "[Your reply was cut off by the output limit before any tool call. Do not write long plans or code in prose: "
+                                  "act now with one tool call.]") +
+                      "<|im_end|>\n";
+            res_.cutoffs++;
+            if (res_.cutoffs_in_a_row++ < 3) {
+                if (cfg_.context_budget > 0 && sch.length(ctx_) > cfg_.context_budget) {
+                    compact(task);
+                    sep_.clear();
+                }
+                continue;
+            }
+            // three in a row: give up on this request rather than loop
+        } else {
+            add(&RuntimeMetrics::tok_plan, &AgentResult::tok_plan, std::max(0.0, plan_tokens));
+        }
+        res_.cutoffs_in_a_row = 0;
+        if (calls.empty() && inbox.empty() && cfg_.can_spawn && rt_.has_active_tasks(id_)) {
+            // A final answer while workers are still out. The answer has to wait for them: the runtime blocks the
+            // agent here and wakes it with the result, without a generated token.
+            rt_.wait_event(*this);
+            inbox = rt_.take_inbox(*this) + rt_.collect_finished(id_);
+            if (inbox.empty()) inbox = "[your workers were stopped]\n";
         }
         if (calls.empty() && inbox.empty()) {
             res_.text = content;
             res_.status = closed ? "done" : "done (turn hit the token limit)";
+            publish(sch.length(ctx_));
             if (!next_request()) break;
-            last = mem.write(Kind::User, id_, 0, last, task);
-            turns_.push_back({last, (int) (task.size() / 3) + 8});
-            pending = "<|im_start|>user\n" + task + "<|im_end|>\n";
+            take_request(false);
             continue;
         }
 
         std::string responses;
-        for (const Call & c : calls) {
+        pending_tools_ = (int) calls.size();
+        for (size_t ci = 0; ci < calls.size(); ++ci) {
+            const Call & c = calls[ci];
             std::string shown;
             for (const auto & kv : c.args) shown += "\n  " + kv.first + ": " + (kv.second.size() > 400 ? kv.second.substr(0, 400) + " ..." : kv.second);
-            const Addr a_call = mem.write(Kind::ToolCall, id_, 0, last, c.name + shown);
+            const Addr a_call = mem.write(Kind::ToolCall, id_, cfg_.task, last, c.name + shown);
             const Tool * tool = rt_.find_tool(c.name, cfg_);
+            const bool is_mem = c.name.rfind("mem_", 0) == 0;
+            const bool is_sys = is_syscall(c.name);
+            const bool is_write = c.name == "write_file" || c.name == "edit_file" || c.name == "delete_file";
+            const bool blocks = c.name == "join" || c.name == "yield" || c.name == "receive" || c.name == "file_lock";
+            set_state(is_mem ? AgentState::WaitMemory : AgentState::WaitIo);
             const auto tt = Clock::now();
-            std::string out;
-            std::string missing;
+            std::string out, missing;
+            bool repeat = false;
             if (tool) {
                 for (const ToolParam & tp : tool->params) {
                     if (tp.required && !c.args.count(tp.name)) missing += (missing.empty() ? "" : ", ") + tp.name;
                 }
             }
+            const std::string key = call_key(c);
+            const auto seen = recent_calls_.find(key);
             if (!tool) {
                 out = "error: unknown tool '" + c.name + "'";
             } else if (!missing.empty()) {
                 std::string got;
                 for (const auto & kv : c.args) got += (got.empty() ? "" : ", ") + kv.first;
                 out = "error: " + c.name + " needs the parameter(s) " + missing + "; this call had: " + (got.empty() ? "none" : got);
+            } else if (seen != recent_calls_.end() && !is_sys && (is_mem || rt_.workers_running() == 0)) {
+                // the same call again while nothing has changed: its result is already in view
+                out = "error: you already made exactly this call and nothing has changed since" +
+                      (cfg_.memory_tools ? " (its result is at #" + std::to_string(seen->second) + ")" : std::string()) + ". Use that result and take the next step.";
+                repeat = true;
+                res_.repeat_calls++;
+                std::lock_guard<std::recursive_mutex> lk(rt_.mu_);
+                rt_.met_.repeat_calls++;
             } else {
                 try {
                     out = tool->fn(c.args, *this);
@@ -567,40 +1614,135 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 }
             }
             const double dt = since(tt);
-            if (c.name.rfind("mem_", 0) == 0) { res_.mem_s += dt; res_.mem_calls++; } else { res_.tool_s += dt; }
+            if (is_mem) { res_.mem_s += dt; res_.mem_calls++; } else if (!blocks) { res_.tool_s += dt; }
+            const bool failed = out.rfind("error:", 0) == 0;
+            {
+                std::lock_guard<std::recursive_mutex> lk(rt_.mu_);
+                if (is_mem) rt_.met_.mem_s += dt; else if (!blocks) rt_.met_.tool_s += dt;
+                if (is_sys) {
+                    rt_.met_.syscalls++;
+                    rt_.met_.syscall_errors += failed;
+                }
+            }
+            if (is_sys) {
+                res_.syscalls++;
+                res_.syscall_errors += failed;
+            }
             res_.tool_calls++;
-            const bool is_test = c.name == "run" && (out.find("passed") != std::string::npos || out.find("failed") != std::string::npos || out.find("FAILED") != std::string::npos);
-            const Kind kind = out.rfind("error:", 0) == 0 ? Kind::Error : c.name == "write_file" || c.name == "edit_file" ? Kind::FileChange : is_test ? Kind::TestResult : Kind::ToolResult;
-            // memory tool output is a view of the archive: do not archive it again
-            Addr a_res = 0;
-            if (c.name.rfind("mem_", 0) != 0) {
-                a_res = mem.write(kind, id_, 0, a_call, c.name == "write_file" ? "wrote " + arg(c.args, "path") + "\n" + arg(c.args, "content") : out);
-                turns_.push_back({a_res, (int) (std::min<size_t>(out.size(), (size_t) cfg_.tool_output_chars) / 3) + 16});
+            rt_.add_tool_call();
+            pending_tools_--;
+            // tokens of this call by purpose
+            const double t_call = call_chars[ci] * per_char, t_code = code_chars[ci] * per_char;
+            if (repeat) {
+                add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, t_call);
+            } else if (is_sys) {
+                add(&RuntimeMetrics::tok_coord, &AgentResult::tok_coord, t_call);
+            } else if (is_mem) {
+                add(&RuntimeMetrics::tok_mem, &AgentResult::tok_mem, t_call);
+            } else {
+                add(&RuntimeMetrics::tok_code, &AgentResult::tok_code, t_code);
+                add(&RuntimeMetrics::tok_tool, &AgentResult::tok_tool, t_call - t_code);
+            }
+            const bool is_test = c.name == "run" && (arg(c.args, "command").find("test") != std::string::npos);
+            const Kind kind = failed ? Kind::Error : is_mem ? Kind::MemView : is_write ? Kind::FileChange : is_test ? Kind::TestResult : Kind::ToolResult;
+            const Addr a_res = mem.write(kind, id_, cfg_.task, a_call, c.name == "write_file" && !failed ? "wrote " + arg(c.args, "path") + "\n" + arg(c.args, "content") : out);
+            turns_.push_back(a_res);
+            if (is_write && !failed) {
+                const std::string rel = rt_.relative(rt_.resolve(arg(c.args, "path")));
+                if (c.name == "write_file") {
+                    // a whole file written a second time by the same agent replaces work it had already done
+                    if (!written_whole_.insert(rel).second) add(&RuntimeMetrics::tok_rewrite, &AgentResult::tok_rewrite, t_code);
+                }
+                files_[rel] = a_res;
+                rt_.note_write(rel, id_);
+                recent_calls_.clear();                           // the world changed: earlier results may be stale
+            } else if (c.name == "run" || is_sys || c.name == "set_notes") {
+                recent_calls_.clear();
+            } else if (!failed) {
+                recent_calls_[key] = a_res;
+            }
+            if (is_test) {
+                const size_t n = out.size();
+                std::string tail = n > 300 ? out.substr(n - 300) : out;
+                const size_t nl = out.find('\n');
+                res_.last_test = out.substr(0, nl) + "; " + trim(tail.substr(tail.rfind('\n', tail.size() > 2 ? tail.size() - 2 : 0) + 1));
             }
             if ((int) out.size() > cfg_.tool_output_chars) {
                 out = cut(out, (size_t) cfg_.tool_output_chars);
-                if (a_res && cfg_.memory_tools) out += "\n[full output archived at #" + std::to_string(a_res) + "]";
+                if (cfg_.memory_tools) out += "\n[full output archived at #" + std::to_string(a_res) + "]";
             }
             responses += "\n<tool_response>\n" + out + "\n</tool_response>";
         }
-        if (!inbox.empty()) responses += (responses.empty() ? "\n" : "\n\n") + trim(inbox);
+        pending_tools_ = 0;
+        if (staged_ > 0) {
+            // the tasks posted in this turn are looked at as one graph and started
+            const std::string started = rt_.commit(*this);
+            const Addr a_c = mem.write(started.rfind("error", 0) == 0 ? Kind::Error : Kind::Plan, id_, cfg_.task, last, started);
+            turns_.push_back(a_c);
+            responses += "\n<tool_response>\n" + started + "\n</tool_response>";
+        }
+        if (cut_call) responses += "\n<tool_response>\nerror: a later tool call in your reply was cut off by the output limit and was not executed\n</tool_response>";
+        if (cfg_.can_spawn) {
+            const std::string fin = rt_.collect_finished(id_);  // workers that finished while the tools ran
+            if (!fin.empty()) {
+                inbox += fin;
+                recent_calls_.clear();
+            }
+        }
+        inbox += rt_.take_inbox(*this);
+        if (!inbox.empty()) {
+            const Addr a_in = mem.write(Kind::AgentMessage, id_, cfg_.task, last, trim(inbox));
+            turns_.push_back(a_in);
+            responses += (responses.empty() ? "\n" : "\n\n") + trim(inbox);
+        }
         pending = "<|im_start|>user" + responses + "<|im_end|>\n";
 
-        if (cfg_.context_budget > 0 && sch.length(ctx_) + (int) (pending.size() / 3) > cfg_.context_budget) {
-            // the pending tool responses are already archived as turns: the compacted context shows them as recent activity
+        const int len = sch.length(ctx_);
+        publish(len);
+        if (cfg_.context_budget > 0 && len + (int) (pending.size() / 3) > cfg_.context_budget) {
+            // what is pending is already archived: the compacted context shows it as recent activity
             compact(task);
             pending.clear();
-            sep.clear();
+            sep_.clear();
         }
     }
     if (ctx_ >= 0) sch.release(ctx_);
-    mem.write(Kind::Note, id_, 0, last, "agent " + std::to_string(id_) + " finished: " + res_.status + "\n" + res_.text);
+    ctx_ = -1;
+    res_.wall_s = since(t0);
+    set_state(res_.status.rfind("done", 0) == 0 ? AgentState::Completed : AgentState::Failed);
+    publish(0);
+    mem.write(Kind::Note, id_, cfg_.task, last, "agent " + std::to_string(id_) + " finished: " + res_.status + "\n" + res_.text);
+    {
+        std::lock_guard<std::recursive_mutex> lk(rt_.mu_);
+        for (int i = 0; i < 8; ++i) rt_.met_.state_s[i] += res_.state_s[i];
+    }
+    if (is_worker) rt_.on_worker_done(*this);
     deliver();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // built-in tools
 // ---------------------------------------------------------------------------------------------------------------
+
+// May this agent write `rel`? A worker writes what its task owns and what it has locked; nobody writes what a
+// running task of another agent owns or what another agent has locked.
+static std::string write_refusal(Runtime & rt, Agent & ag, const std::string & rel, int * refusals) {
+    if (ag.locks().count(rel)) return "";
+    if (ag.config().task >= 0) {
+        for (const auto & f : ag.config().own_files)
+            if (covers(f, rel)) return "";
+        (*refusals)++;
+        return "error: your task owns only " + join_str(ag.config().own_files) + ". If you must change " + rel + ", take it with file_lock first; otherwise name the needed change in your report.";
+    }
+    AgentId w = 0;
+    const int owner = rt.owner_of(rel, &w);
+    if (!owner) return "";
+    (*refusals)++;
+    std::string key;
+    for (const Task & t : rt.tasks())
+        if (t.id == owner) key = t.key;
+    return "error: " + rel + " belongs to task " + key + " until it finishes. Work on something else; file_lock waits for it if you need this file next.";
+}
 
 void Runtime::builtin_tools() {
     add_tool({"read_file", "Read a text file from the workspace.",
@@ -623,9 +1765,16 @@ void Runtime::builtin_tools() {
               }});
     add_tool({"write_file", "Create or overwrite a text file in the workspace with the given content.",
               {{"path", "string", "File path"}, {"content", "string", "Full new content of the file"}},
-              [this](const ToolArgs & a, Agent &) -> std::string {
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
                   const std::string p = resolve(arg(a, "path"));
                   if (p.empty()) return "error: path is outside the workspace";
+                  int refused = 0;
+                  const std::string no = write_refusal(*this, ag, relative(p), &refused);
+                  if (!no.empty()) {
+                      std::lock_guard<std::recursive_mutex> lk(mu_);
+                      met_.ownership_refusals += refused;
+                      return no;
+                  }
                   std::error_code ec;
                   fs::create_directories(fs::path(p).parent_path(), ec);
                   std::ofstream f(p, std::ios::binary);
@@ -637,9 +1786,16 @@ void Runtime::builtin_tools() {
               }});
     add_tool({"edit_file", "Replace one exact occurrence of old_text with new_text in a file.",
               {{"path", "string", "File path"}, {"old_text", "string", "Exact text to replace; must occur once"}, {"new_text", "string", "Replacement"}},
-              [this](const ToolArgs & a, Agent &) -> std::string {
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
                   const std::string p = resolve(arg(a, "path"));
                   if (p.empty()) return "error: path is outside the workspace";
+                  int refused = 0;
+                  const std::string no = write_refusal(*this, ag, relative(p), &refused);
+                  if (!no.empty()) {
+                      std::lock_guard<std::recursive_mutex> lk(mu_);
+                      met_.ownership_refusals += refused;
+                      return no;
+                  }
                   std::ifstream f(p, std::ios::binary);
                   if (!f) return "error: cannot open " + arg(a, "path");
                   std::stringstream ss;
@@ -654,10 +1810,26 @@ void Runtime::builtin_tools() {
                   g << s;
                   return "edited " + arg(a, "path");
               }});
+    add_tool({"delete_file", "Delete a file of the workspace.", {{"path", "string", "File path"}},
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
+                  const std::string p = resolve(arg(a, "path"));
+                  if (p.empty()) return "error: path is outside the workspace";
+                  int refused = 0;
+                  const std::string no = write_refusal(*this, ag, relative(p), &refused);
+                  if (!no.empty()) {
+                      std::lock_guard<std::recursive_mutex> lk(mu_);
+                      met_.ownership_refusals += refused;
+                      return no;
+                  }
+                  std::error_code ec;
+                  if (!fs::is_regular_file(p, ec)) return "error: no such file " + arg(a, "path");
+                  fs::remove(p, ec);
+                  return ec ? "error: cannot delete " + arg(a, "path") : "deleted " + arg(a, "path");
+              }});
     add_tool({"list_dir", "List files under a directory of the workspace (recursive, up to 300 entries).",
               {{"path", "string", "Directory, default the workspace root", false}},
               [this](const ToolArgs & a, Agent &) -> std::string {
-                  const std::string p = resolve(arg(a, "path", "."));
+                  const std::string p = resolve(arg(a, "path", ".").empty() ? "." : arg(a, "path", "."));
                   if (p.empty()) return "error: path is outside the workspace";
                   std::vector<std::string> names;
                   std::error_code ec;
@@ -678,20 +1850,23 @@ void Runtime::builtin_tools() {
                   auto r = shell(arg(a, "command"), atoi(arg(a, "timeout", std::to_string(cfg_.run_timeout_s)).c_str()));
                   return "exit status " + std::to_string(r.first) + "\n" + r.second;
               }});
-    add_tool({"set_notes", "Replace your working notes. Notes survive context compaction; keep them short and current.",
+    add_tool({"set_notes", "Replace your working notes. Notes survive context compaction and are given to your workers; keep them short and current "
+                           "(conventions, interfaces, decisions, what is left to do).",
               {{"text", "string", "The complete new notes"}},
-              [](const ToolArgs & a, Agent & ag) -> std::string {
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
+                  std::lock_guard<std::recursive_mutex> lk(mu_);
                   ag.notes() = arg(a, "text");
                   return "notes saved";
               }});
 
     // ---- memory ----
+    const int searchable = ~(1 << (int) Kind::MemView);
     add_tool({"mem_search", "Search archived memory (all agents, all earlier context). Returns addresses with snippets; read a hit with mem_read before relying on it.",
               {{"query", "string", "Words to look for"},
                {"kind", "string", "Optional filter: user, assistant, tool_call, tool_result, plan, decision, file_change, error, test_result, agent_message, note", false},
                {"k", "integer", "Number of hits, default 8", false}},
-              [this](const ToolArgs & a, Agent & ag) -> std::string {
-                  int mask = -1;
+              [this, searchable](const ToolArgs & a, Agent & ag) -> std::string {
+                  int mask = searchable & ((1 << (int) Kind::COUNT) - 1);
                   Kind kd;
                   if (!arg(a, "kind").empty()) {
                       if (!kind_from_string(arg(a, "kind"), &kd)) return "error: unknown kind";
@@ -722,7 +1897,7 @@ void Runtime::builtin_tools() {
                       }
                       if (!extra.empty()) out += "Addresses read after similar searches before (hints, not matches):\n" + extra;
                   }
-                  return out.empty() ? "no hits; try other words" : out;
+                  return out.empty() ? "no hits: nothing like that is in memory. Do not search again for it; work from the request and the files." : out;
               }});
     auto show = [this](Addr addr, Agent & ag, bool learn) -> std::string {
         Segment s;
@@ -780,31 +1955,82 @@ void Runtime::builtin_tools() {
               [this](const ToolArgs & a, Agent & ag) -> std::string {
                   Kind kd = Kind::Note;
                   kind_from_string(arg(a, "kind", "note"), &kd);
-                  const Addr addr = mem_.write(kd, ag.id(), 0, mem_.last_of(ag.id()), arg(a, "text"));
+                  if (kd == Kind::MemView) kd = Kind::Note;
+                  const Addr addr = mem_.write(kd, ag.id(), ag.config().task, mem_.last_of(ag.id()), arg(a, "text"));
                   return "recorded at #" + std::to_string(addr);
               }});
 
-    // ---- subagents ----
-    add_tool({"delegate", "Give a self-contained subtask to a subagent and wait for its report.", {{"task", "string", "Complete instructions for the subtask"}},
+    // ---- system calls: agents, messages, locks ----
+    const char * spawn_files = "Files or directories (ending in /) the worker creates or edits, separated by spaces. It owns them until it finishes.";
+    const char * spawn_after = "Ids of tasks that must finish first, separated by spaces";
+    const char * spawn_size = "Expected amount of work: S, M or L";
+    add_tool({"fork", "Start a worker that is a copy of you: it knows everything in your context, so `do` only names its part. Returns at once; "
+                      "the result is delivered to you when the worker finishes. Post all parts of a split in one reply.",
+              {{"id", "string", "Short name of the task, one word"}, {"do", "string", "Which part of the job this worker does, in a sentence or two"},
+               {"files", "string", spawn_files}, {"after", "string", spawn_after, false}, {"size", "string", spawn_size, false}},
               [this](const ToolArgs & a, Agent & ag) -> std::string {
-                  AgentConfig c = ag.config();
-                  c.can_spawn = false;
-                  const AgentId id = spawn(ag.id(), arg(a, "task"), c);
-                  const AgentResult r = join(id);
-                  return "subagent " + std::to_string(id) + " (" + r.status + ", timeline ends at #" + std::to_string(mem_.last_of(id)) + "):\n" + r.text;
+                  return stage(ag, arg(a, "id"), arg(a, "do"), arg(a, "files"), arg(a, "after"), arg(a, "size"), true);
               }});
-    add_tool({"spawn_agent", "Start a subagent on a self-contained subtask without waiting. Returns its id; collect the report with join_agent.",
-              {{"task", "string", "Complete instructions for the subtask"}},
+    add_tool({"spawn", "Start a worker with an empty context for a self-contained task: `do` must hold complete instructions. Returns at once; "
+                       "the result is delivered to you when the worker finishes.",
+              {{"id", "string", "Short name of the task, one word"}, {"do", "string", "Complete instructions: interfaces, conventions, how to test"},
+               {"files", "string", spawn_files}, {"after", "string", spawn_after, false}, {"size", "string", spawn_size, false}},
               [this](const ToolArgs & a, Agent & ag) -> std::string {
-                  AgentConfig c = ag.config();
-                  c.can_spawn = false;
-                  return "started subagent " + std::to_string(spawn(ag.id(), arg(a, "task"), c));
+                  return stage(ag, arg(a, "id"), arg(a, "do"), arg(a, "files"), arg(a, "after"), arg(a, "size"), false);
               }});
-    add_tool({"join_agent", "Wait for a subagent started with spawn_agent and return its report.", {{"id", "integer", "Subagent id"}},
-              [this](const ToolArgs & a, Agent &) -> std::string {
-                  const AgentId id = atoi(arg(a, "id").c_str());
-                  const AgentResult r = join(id);
-                  return "subagent " + std::to_string(id) + " (" + r.status + ", timeline ends at #" + std::to_string(mem_.last_of(id)) + "):\n" + r.text;
+    add_tool({"join", "Sleep until one task has finished (id) or all your tasks have (no id), and get the results.", {{"id", "string", "Task id", false}},
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
+                  const std::string key = trim(arg(a, "id"));
+                  if (key.empty()) {
+                      wait_tasks(ag, true);
+                  } else {
+                      bool known = false;
+                      for (const Task & t : tasks()) known |= t.lead == ag.id() && t.key == key;
+                      if (!known) return "error: no task with id " + key;
+                      for (;;) {
+                          bool act = false;
+                          for (const Task & t : tasks()) act |= t.lead == ag.id() && t.key == key && (t.state == TaskState::Pending || t.state == TaskState::Running);
+                          if (!act || ag.cancelled() || over_budget()) break;
+                          wait_tasks(ag, false);
+                          const std::string fin = collect_finished(ag.id());
+                          if (!fin.empty()) return fin;          // something finished: show it; join again for the rest
+                      }
+                  }
+                  const std::string fin = collect_finished(ag.id());
+                  return fin.empty() ? "nothing new: no task is running" : fin;
+              }});
+    add_tool({"yield", "Sleep until the next result or message arrives. Use it when you have nothing left to do yourself.", {},
+              [this](const ToolArgs &, Agent & ag) -> std::string {
+                  wait_event(ag);
+                  const std::string fin = collect_finished(ag.id());
+                  return fin.empty() ? (has_active_tasks(ag.id()) ? "woken" : "nothing to wait for: no task is running") : fin;
+              }});
+    add_tool({"cancel", "Stop a task that is no longer needed.", {{"id", "string", "Task id"}},
+              [this](const ToolArgs & a, Agent & ag) -> std::string { return cancel_task(ag.id(), trim(arg(a, "id"))); }});
+    add_tool({"send", "Send a short message to another agent: `lead` (the agent you work for) or the id of a running task.",
+              {{"to", "string", "lead, or a task id"}, {"text", "string", "The message"}},
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
+                  const AgentId to = find_agent(ag, arg(a, "to"));
+                  if (to <= 0) return "error: nobody to send to under '" + arg(a, "to") + "'";
+                  send(to, ag.id(), arg(a, "text"));
+                  return "sent";
+              }});
+    add_tool({"receive", "Get the messages waiting for you.", {},
+              [this](const ToolArgs &, Agent & ag) -> std::string {
+                  const std::string in = take_inbox(ag);
+                  return in.empty() ? "no messages" : trim(in);
+              }});
+    add_tool({"file_lock", "Take the right to write one file that you do not own. Sleeps until whoever holds it has finished with it.", {{"path", "string", "File path"}},
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
+                  const std::string p = resolve(arg(a, "path"));
+                  if (p.empty()) return "error: path is outside the workspace";
+                  return lock_file(ag, relative(p));
+              }});
+    add_tool({"file_unlock", "Give a locked file back.", {{"path", "string", "File path"}},
+              [this](const ToolArgs & a, Agent & ag) -> std::string {
+                  const std::string p = resolve(arg(a, "path"));
+                  if (p.empty()) return "error: path is outside the workspace";
+                  return unlock_file(ag, relative(p));
               }});
 }
 

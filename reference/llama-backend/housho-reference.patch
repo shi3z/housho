@@ -1,0 +1,1169 @@
+diff --git a/ggml/src/ggml-cuda/mmq.cu b/ggml/src/ggml-cuda/mmq.cu
+index 7fb440148..ff467e55a 100644
+--- a/ggml/src/ggml-cuda/mmq.cu
++++ b/ggml/src/ggml-cuda/mmq.cu
+@@ -82,6 +82,75 @@ static void ggml_cuda_mul_mat_q_switch_type(ggml_backend_cuda_context & ctx, con
+     }
+ }
+ 
++// [HOUSHO] expert routing statistics, see HOUSHO_EXPERT_DUMP below
++#include <map>
++#include <mutex>
++#include <string>
++#include <vector>
++#include <cstdio>
++#include <cstdlib>
++
++namespace {
++struct housho_expert_stats {
++    long calls = 0, tokens = 0, distinct = 0, max_load = 0;
++    std::map<int, long> load_hist;            // tokens routed to one expert in one call -> number of (call, expert) pairs
++    std::vector<long> per_expert;             // cumulative tokens per expert
++};
++struct housho_expert_dump {
++    std::string path;
++    std::mutex mu;
++    std::map<std::pair<std::string, int>, housho_expert_stats> by;   // (tensor name, tokens in the batch)
++    ~housho_expert_dump() {
++        if (path.empty()) return;
++        FILE * f = fopen(path.c_str(), "w");
++        if (!f) return;
++        for (auto & kv : by) {
++            const housho_expert_stats & st = kv.second;
++            fprintf(f, "{\"tensor\":\"%s\",\"batch_tokens\":%d,\"calls\":%ld,\"routed\":%ld,\"distinct_experts_mean\":%.3f,\"max_load\":%ld,\"load_hist\":{",
++                    kv.first.first.c_str(), kv.first.second, st.calls, st.tokens, st.calls ? (double) st.distinct / st.calls : 0.0, st.max_load);
++            bool first = true;
++            for (auto & h : st.load_hist) {
++                fprintf(f, "%s\"%d\":%ld", first ? "" : ",", h.first, h.second);
++                first = false;
++            }
++            fprintf(f, "},\"per_expert\":[");
++            for (size_t i = 0; i < st.per_expert.size(); ++i) fprintf(f, "%s%ld", i ? "," : "", st.per_expert[i]);
++            fprintf(f, "]}\n");
++        }
++        fclose(f);
++    }
++};
++housho_expert_dump & housho_dump() {
++    static housho_expert_dump d;
++    return d;
++}
++bool housho_expert_dump_enabled() {
++    static const bool on = [] {
++        const char * e = getenv("HOUSHO_EXPERT_DUMP");
++        if (e && *e) housho_dump().path = e;
++        return e && *e;
++    }();
++    return on;
++}
++void housho_expert_dump_record(const char * name, int n_tokens, int n_used, const std::vector<int32_t> & bounds) {
++    housho_expert_dump & d = housho_dump();
++    std::lock_guard<std::mutex> lk(d.mu);
++    housho_expert_stats & st = d.by[{name, n_tokens}];
++    const int n_expert = (int) bounds.size() - 1;
++    if (st.per_expert.empty()) st.per_expert.assign(n_expert, 0);
++    st.calls++;
++    st.tokens += (long) n_tokens * n_used;
++    for (int e = 0; e < n_expert; ++e) {
++        const int n = bounds[e + 1] - bounds[e];
++        if (n <= 0) continue;
++        st.distinct++;
++        st.load_hist[n]++;
++        st.per_expert[e] += n;
++        if (n > st.max_load) st.max_load = n;
++    }
++}
++}  // namespace
++
+ void ggml_cuda_mul_mat_q(
+         ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst) {
+     GGML_ASSERT(        src1->type == GGML_TYPE_F32);
+@@ -202,6 +271,15 @@ void ggml_cuda_mul_mat_q(
+         CUDA_CHECK(cudaGetLastError());
+     }
+ 
++    // [HOUSHO] instrumentation only: with HOUSHO_EXPERT_DUMP=<file> the routing of every MoE matmul is copied to
++    // the host (one synchronisation per call, so do not benchmark with it) and summarised at exit.
++    if (housho_expert_dump_enabled()) {
++        std::vector<int32_t> bounds(ne02 + 1);
++        CUDA_CHECK(cudaMemcpyAsync(bounds.data(), expert_bounds.get(), (ne02 + 1) * sizeof(int32_t), cudaMemcpyDeviceToHost, stream));
++        CUDA_CHECK(cudaStreamSynchronize(stream));
++        housho_expert_dump_record(src0->name, (int) ne12, (int) n_expert_used, bounds);
++    }
++
+     const size_t nbytes_src1_q8_1 = ne12*n_expert_used*ne10_padded * y_block_size/y_values_per_block +
+         ggml_cuda_mmq_get_J_max(src0->type, fallback, cc, ne11) * sizeof(block_q8_1_mmq);
+     ggml_cuda_pool_alloc<char> src1_q8_1(ctx.pool(), nbytes_src1_q8_1);
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index c978b4421..bc6d8db38 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -1481,7 +1481,17 @@ void mul_mat_q_switch_J(ggml_backend_cuda_context & ctx, const mmq_args & args,
+     int J_best        = 0;
+     int ntiles_J_best = INT_MAX;
+ 
+-    for (int J = 8; J <= 128 && ntiles_J_best > 1; J += 8) {
++    // [HOUSHO] MoE path (ids_dst set): ncols_max is the token count, an upper bound on what one expert can receive,
++    // but an expert typically receives one or two tokens. A tile as wide as the bound spends its dot products on
++    // columns that do not exist. HOUSHO_MMQ_ID_J caps the tile width for this path; more tiles per expert are then
++    // launched and the ones past an expert's token count return at once.
++    static const int id_J_cap = [] {
++        const char * e = getenv("HOUSHO_MMQ_ID_J");
++        return e ? atoi(e) : 0;
++    }();
++    const int J_limit = args.ids_dst != nullptr && id_J_cap >= 8 ? id_J_cap : 128;
++
++    for (int J = 8; J <= J_limit && ntiles_J_best > 1; J += 8) {
+         const ggml_cuda_mmq_config config = ggml_cuda_mmq_get_config(type, J, fallback, cc);
+         if (config.type == GGML_TYPE_COUNT) {
+             continue;
+diff --git a/include/llama.h b/include/llama.h
+index 84313cfd7..d0a2cadae 100644
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -745,6 +745,19 @@ extern "C" {
+     // Copy all tokens that belong to the specified sequence to another sequence
+     // p0 < 0 : [0,  p1]
+     // p1 < 0 : [p0, inf)
++    // [HOUSHO_KV_PAGED] cells of the attention cache held by `seq_id` (-1: by any sequence):
++    // n_private are referenced by one sequence, n_shared by several. bytes_per_cell is the
++    // size of one cell over all layers, attention and indexer keys together.
++    // Returns false when the memory of the context has no attention cache of that kind.
++#define LLAMA_HOUSHO_KV_PAGED 1
++    LLAMA_API bool llama_housho_kv_stats(
++            const struct llama_context * ctx,
++                          llama_seq_id   seq_id,
++                              uint32_t * n_private,
++                              uint32_t * n_shared,
++                              uint32_t * n_cells_total,
++                                size_t * bytes_per_cell);
++
+     LLAMA_API void llama_memory_seq_cp(
+             llama_memory_t mem,
+               llama_seq_id seq_id_src,
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 97fe39b7b..8427f8436 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -7,6 +7,8 @@
+ #include "llama-batch.h"
+ #include "llama-io.h"
+ #include "llama-memory.h"
++#include "llama-memory-hybrid-idx.h"
++#include "llama-kv-cache.h"
+ #include "llama-mmap.h"
+ #include "llama-model.h"
+ #include "llama-ext.h"
+@@ -4214,3 +4216,44 @@ llama_memory_breakdown llama_get_memory_breakdown(const struct llama_context * c
+ llama_context * llama_get_ctx_other(struct llama_context * ctx) {
+     return ctx->get_cparams().ctx_other;
+ }
++
++// [HOUSHO_KV_PAGED]
++bool llama_housho_kv_stats(
++        const struct llama_context * ctx,
++        llama_seq_id seq_id,
++        uint32_t * n_private,
++        uint32_t * n_shared,
++        uint32_t * n_cells_total,
++        size_t * bytes_per_cell) {
++    if (!ctx) {
++        return false;
++    }
++
++    const auto * hyb = dynamic_cast<const llama_memory_hybrid_idx *>(ctx->get_memory());
++    if (!hyb) {
++        return false;
++    }
++
++    const llama_kv_cache * attn = hyb->get_mem_attn();
++    const llama_kv_cache * idx  = hyb->get_mem_idx();
++
++    uint32_t np = 0;
++    uint32_t ns = 0;
++    attn->page_stats(seq_id, np, ns);
++
++    const size_t n_total = (size_t) attn->get_size()*attn->get_n_stream();
++
++    if (n_private)     { *n_private     = np; }
++    if (n_shared)      { *n_shared      = ns; }
++    if (n_cells_total) { *n_cells_total = (uint32_t) n_total; }
++
++    if (bytes_per_cell) {
++        size_t bytes = attn->housho_kv_bytes();
++        if (idx) {
++            bytes += idx->housho_kv_bytes();
++        }
++        *bytes_per_cell = n_total > 0 ? bytes/n_total : 0;
++    }
++
++    return true;
++}
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index 8fca8e1bc..9e001cf05 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -1087,7 +1087,10 @@ void llm_graph_input_mem_hybrid::set_input(const llama_ubatch * ubatch) {
+     mctx->get_attn()->set_input_k_idxs(inp_attn->self_k_idxs, ubatch);
+     mctx->get_attn()->set_input_v_idxs(inp_attn->self_v_idxs, ubatch);
+ 
+-    mctx->get_attn()->set_input_kq_mask(inp_attn->self_kq_mask, ubatch, cparams.causal_attn);
++    // [HOUSHO_KV_PAGED] a graph that attends through page tables leaves this mask out
++    if (inp_attn->self_kq_mask && inp_attn->self_kq_mask->buffer) {
++        mctx->get_attn()->set_input_kq_mask(inp_attn->self_kq_mask, ubatch, cparams.causal_attn);
++    }
+ 
+     if (inp_attn->self_k_rot) {
+         mctx->get_attn()->set_input_k_rot(inp_attn->self_k_rot);
+diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
+index f815cd766..7925ecad6 100644
+--- a/src/llama-kv-cache.cpp
++++ b/src/llama-kv-cache.cpp
+@@ -366,6 +366,8 @@ llama_kv_cache::llama_kv_cache(
+ }
+ 
+ void llama_kv_cache::clear(bool data) {
++    pt_drop(-1);
++
+     for (uint32_t s = 0; s < n_stream; ++s) {
+         v_cells[s].reset();
+         v_heads[s] = 0;
+@@ -399,6 +401,17 @@ bool llama_kv_cache::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
+         auto & cells = v_cells[seq_to_stream[seq_id]];
+         auto & head  = v_heads[seq_to_stream[seq_id]];
+ 
++        // [HOUSHO_KV_PAGED] unmap the range; the cells themselves stay if others hold them
++        if (!pt_frozen && (size_t) seq_id < pt_ok.size() && pt_ok[seq_id]) {
++            auto & tab = pt_tab[seq_id];
++            for (size_t p = (size_t) p0; p < tab.size() && (llama_pos) p < p1; ++p) {
++                tab[p] = -1;
++            }
++            while (!tab.empty() && tab.back() < 0) {
++                tab.pop_back();
++            }
++        }
++
+         uint32_t new_head = cells.size();
+ 
+         for (uint32_t i = 0; i < cells.size(); ++i) {
+@@ -418,6 +431,8 @@ bool llama_kv_cache::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
+             head = new_head;
+         }
+     } else {
++        pt_drop(-1);
++
+         // match any sequence
+         for (uint32_t s = 0; s < n_stream; ++s) {
+             auto & cells = v_cells[s];
+@@ -477,19 +492,42 @@ void llama_kv_cache::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, ll
+             p1 = std::numeric_limits<llama_pos>::max();
+         }
+ 
++        // [HOUSHO_KV_PAGED] a fork inside one stream copies the page table and no K/V data:
++        // the cells of the source gain a second owner and are never written again
++        const bool dst_empty = cells.seq_pos_max(seq_id_dst) < 0;
++
+         for (uint32_t i = 0; i < cells.size(); ++i) {
+             if (!cells.pos_in(i, p0, p1)) {
+                 continue;
+             }
+ 
+-            if (cells.seq_has(i, seq_id_src)) {
++            if (cells.seq_has(i, seq_id_src) && !cells.seq_has(i, seq_id_dst)) {
+                 cells.seq_add(i, seq_id_dst);
+             }
+         }
+ 
++        if (dst_empty && (size_t) seq_id_src < pt_ok.size() && pt_ok[seq_id_src]) {
++            const auto & src = pt_tab[seq_id_src];
++            auto       & dst = pt_tab[seq_id_dst];
++
++            dst.assign(src.begin(), src.begin() + std::min<size_t>(src.size(), (size_t) p1));
++            for (size_t p = 0; p < dst.size() && (llama_pos) p < p0; ++p) {
++                dst[p] = -1;
++            }
++            while (!dst.empty() && dst.back() < 0) {
++                dst.pop_back();
++            }
++
++            pt_ok[seq_id_dst] = 1;
++        } else {
++            pt_drop(seq_id_dst);
++        }
++
+         return;
+     }
+ 
++    pt_drop(seq_id_dst);
++
+     // cross-stream sequence copies require to copy the actual buffer data
+ 
+     bool is_full = true;
+@@ -540,6 +578,8 @@ void llama_kv_cache::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, ll
+ }
+ 
+ void llama_kv_cache::seq_keep(llama_seq_id seq_id) {
++    pt_drop(-1);
++
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+@@ -567,6 +607,8 @@ void llama_kv_cache::seq_keep(llama_seq_id seq_id) {
+ }
+ 
+ void llama_kv_cache::seq_add(llama_seq_id seq_id, llama_pos p0, llama_pos p1, llama_pos shift) {
++    pt_drop(seq_id);
++
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+@@ -617,6 +659,8 @@ void llama_kv_cache::seq_add(llama_seq_id seq_id, llama_pos p0, llama_pos p1, ll
+ }
+ 
+ void llama_kv_cache::seq_div(llama_seq_id seq_id, llama_pos p0, llama_pos p1, int d) {
++    pt_drop(seq_id);
++
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+@@ -763,6 +807,8 @@ llama_kv_cache::slot_info_vec_t llama_kv_cache::prepare(const std::vector<llama_
+ 
+     bool success = true;
+ 
++    pt_frozen = true;
++
+     for (const auto & ubatch : ubatches) {
+         // only find a suitable slot for the ubatch. don't modify the cells yet
+         const auto sinfo_new = find_slot(ubatch, false);
+@@ -806,6 +852,8 @@ llama_kv_cache::slot_info_vec_t llama_kv_cache::prepare(const std::vector<llama_
+         }
+     }
+ 
++    pt_frozen = false;
++
+     if (!success) {
+         return {};
+     }
+@@ -814,6 +862,10 @@ llama_kv_cache::slot_info_vec_t llama_kv_cache::prepare(const std::vector<llama_
+ }
+ 
+ bool llama_kv_cache::update(llama_context * lctx, bool do_shift, const stream_copy_info & sc_info) {
++    if (do_shift) {
++        pt_drop(-1);
++    }
++
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return true;
+@@ -1125,6 +1177,8 @@ void llama_kv_cache::apply_ubatch(const slot_info & sinfo, const llama_ubatch &
+                 seq_pos_max_rm[seq_id] = std::max(seq_pos_max_rm[seq_id], pos);
+ 
+                 cells.rm(idx);
++
++                pt_drop(seq_id);
+             }
+ 
+             cells.pos_set(idx, ubatch.pos[i]);
+@@ -1138,7 +1192,25 @@ void llama_kv_cache::apply_ubatch(const slot_info & sinfo, const llama_ubatch &
+             }
+ 
+             for (int32_t s = 0; s < ubatch.n_seq_id[i]; s++) {
+-                cells.seq_add(idx, ubatch.seq_id[i][s]);
++                const llama_seq_id seq_id = ubatch.seq_id[i][s];
++
++                cells.seq_add(idx, seq_id);
++
++                // [HOUSHO_KV_PAGED] map the new position; a position that is already
++                // mapped means the caller rewrote history, so the table is rebuilt
++                if (!pt_frozen && (size_t) seq_id < pt_ok.size() && pt_ok[seq_id]) {
++                    auto & tab = pt_tab[seq_id];
++                    const llama_pos p = ubatch.pos[i];
++
++                    if (p >= 0 && (size_t) p >= tab.size()) {
++                        tab.resize((size_t) p + 1, -1);
++                        tab[p] = (int32_t) idx;
++                    } else if (p >= 0 && tab[p] < 0) {
++                        tab[p] = (int32_t) idx;
++                    } else {
++                        pt_ok[seq_id] = 0;
++                    }
++                }
+             }
+         }
+     }
+@@ -1233,6 +1305,78 @@ const llama_kv_cells & llama_kv_cache::get_cells(llama_seq_id seq_id) const {
+     return v_cells[seq_to_stream[seq_id]];
+ }
+ 
++void llama_kv_cache::pt_drop(llama_seq_id seq_id) const {
++    if (pt_frozen) {
++        return;
++    }
++
++    if (seq_id < 0) {
++        std::fill(pt_ok.begin(), pt_ok.end(), 0);
++    } else if ((size_t) seq_id < pt_ok.size()) {
++        pt_ok[seq_id] = 0;
++    }
++}
++
++const std::vector<int32_t> & llama_kv_cache::page_table(llama_seq_id seq_id) const {
++    GGML_ASSERT(seq_id >= 0 && (size_t) seq_id < seq_to_stream.size());
++
++    if (pt_tab.size() < seq_to_stream.size()) {
++        pt_tab.resize(seq_to_stream.size());
++        pt_ok.resize(seq_to_stream.size(), 0);
++    }
++
++    auto & tab = pt_tab[seq_id];
++
++    if (!pt_ok[seq_id]) {
++        const auto & cells = v_cells[seq_to_stream[seq_id]];
++
++        tab.clear();
++
++        const llama_pos pos_max = cells.seq_pos_max(seq_id);
++        if (pos_max >= 0) {
++            tab.assign((size_t) pos_max + 1, -1);
++
++            for (uint32_t i = 0; i < cells.size(); ++i) {
++                if (!cells.is_empty(i) && cells.seq_has(i, seq_id)) {
++                    const llama_pos p = cells.pos_get(i);
++                    if (p >= 0 && p <= pos_max) {
++                        tab[p] = (int32_t) i;
++                    }
++                }
++            }
++        }
++
++        pt_ok[seq_id] = 1;
++    }
++
++    return tab;
++}
++
++void llama_kv_cache::page_stats(llama_seq_id seq_id, uint32_t & n_private, uint32_t & n_shared) const {
++    n_private = 0;
++    n_shared  = 0;
++
++    for (uint32_t s = 0; s < n_stream; ++s) {
++        if (seq_id >= 0 && seq_to_stream[seq_id] != s) {
++            continue;
++        }
++
++        const auto & cells = v_cells[s];
++
++        for (uint32_t i = 0; i < cells.size(); ++i) {
++            if (cells.is_empty(i) || (seq_id >= 0 && !cells.seq_has(i, seq_id))) {
++                continue;
++            }
++
++            if (cells.seq_count(i) > 1) {
++                n_shared++;
++            } else {
++                n_private++;
++            }
++        }
++    }
++}
++
+ uint32_t llama_kv_cache::get_n_kv(const slot_info & sinfo) const {
+     uint32_t result = 0;
+ 
+@@ -2038,6 +2182,8 @@ void llama_kv_cache::state_write(llama_io_write_i & io, llama_seq_id seq_id, lla
+ }
+ 
+ void llama_kv_cache::state_read(llama_io_read_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) {
++    pt_drop(-1);
++
+     // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
+     if (other) {
+         return;
+diff --git a/src/llama-kv-cache.h b/src/llama-kv-cache.h
+index f00ec2137..b0c122aa0 100644
+--- a/src/llama-kv-cache.h
++++ b/src/llama-kv-cache.h
+@@ -168,6 +168,17 @@ public:
+ 
+     const llama_kv_cells & get_cells(llama_seq_id seq_id) const;
+ 
++    // [HOUSHO_KV_PAGED] logical page table of a sequence: entry p is the physical cell
++    // that holds position p, or -1. Kept up to date by the calls that change cells and
++    // rebuilt by one scan when a call cannot update it in place.
++    const std::vector<int32_t> & page_table(llama_seq_id seq_id) const;
++
++    // cells referenced by exactly one sequence / by several, and by `seq_id` (-1: any)
++    void page_stats(llama_seq_id seq_id, uint32_t & n_private, uint32_t & n_shared) const;
++
++    // bytes of the K and V buffers over all layers and streams
++    size_t housho_kv_bytes() const { return size_k_bytes() + size_v_bytes(); }
++
+     //
+     // graph_build API
+     //
+@@ -283,6 +294,15 @@ private:
+     // maps from a sequence id to a stream id
+     std::vector<uint32_t> seq_to_stream;
+ 
++    // [HOUSHO_KV_PAGED] see page_table()
++    mutable std::vector<std::vector<int32_t>> pt_tab;
++    mutable std::vector<uint8_t>              pt_ok;
++
++    // prepare() places ubatches and then puts the cells back; the tables sit still meanwhile
++    bool pt_frozen = false;
++
++    void pt_drop(llama_seq_id seq_id) const; // -1 drops every table
++
+     // pending stream copies that will be applied during the next update
+     stream_copy_info sc_info;
+ 
+diff --git a/src/llama-memory-hybrid-idx.cpp b/src/llama-memory-hybrid-idx.cpp
+index e7f6e565d..6850728b7 100644
+--- a/src/llama-memory-hybrid-idx.cpp
++++ b/src/llama-memory-hybrid-idx.cpp
+@@ -511,6 +511,14 @@ static std::vector<uint32_t> llama_memory_hybrid_idx_ns(const llama_kv_cache::sl
+     return res;
+ }
+ 
++static bool housho_idx_copy_fix() {
++    static const bool on = [] {
++        const char * e = getenv("HOUSHO_IDX_COPY_FIX");
++        return e == nullptr || atoi(e) != 0;
++    }();
++    return on;
++}
++
+ llama_memory_hybrid_idx_context::llama_memory_hybrid_idx_context(llama_memory_status status) :
+     llama_memory_hybrid_context(status) {}
+ 
+@@ -523,7 +531,9 @@ llama_memory_hybrid_idx_context::llama_memory_hybrid_idx_context(
+                   llama_context * lctx,
+                            bool   optimize) :
+     llama_memory_hybrid_context(mem, lctx, optimize),
+-    mem(mem) {}
++    mem(mem),
++    ctx_idx_upd(mem->get_mem_idx() == nullptr || !housho_idx_copy_fix() ? nullptr :
++        mem->get_mem_idx()->init_update(lctx, optimize)) {}
+ 
+ llama_memory_hybrid_idx_context::llama_memory_hybrid_idx_context(
+         llama_memory_hybrid_idx * mem,
+@@ -550,6 +560,10 @@ bool llama_memory_hybrid_idx_context::next() {
+ bool llama_memory_hybrid_idx_context::apply() {
+     bool res = llama_memory_hybrid_context::apply();
+ 
++    if (ctx_idx_upd && ctx_idx_upd->get_status() == LLAMA_MEMORY_STATUS_SUCCESS) {
++        res = res & ctx_idx_upd->apply();
++    }
++
+     if (ctx_idx) {
+         res = res & ctx_idx->apply();
+     }
+@@ -674,3 +688,168 @@ void llama_memory_hybrid_idx_context::set_input_qsa(
+         }
+     }
+ }
++
++//
++// [HOUSHO_KV_PAGED]
++//
++
++bool llama_memory_hybrid_idx_context::paged() const {
++    static const bool enabled = [] {
++        const char * e = getenv("HOUSHO_KV_PAGED");
++        return e != nullptr && atoi(e) != 0;
++    }();
++
++    // only batch contexts carry the indexer context; the reserve passes build the stock graph
++    return enabled && mem != nullptr && ctx_idx != nullptr && mem->get_mem_attn()->get_n_stream() == 1;
++}
++
++uint32_t llama_memory_hybrid_idx_context::paged_n_pos(const llama_ubatch & ubatch) const {
++    GGML_ASSERT(mem != nullptr);
++
++    const llama_kv_cache * attn = mem->get_mem_attn();
++
++    llama_pos pos_max = 0;
++
++    for (uint32_t i = 0; i < ubatch.n_tokens; ++i) {
++        const auto & cells = attn->get_cells(ubatch.seq_id[i][0]);
++
++        pos_max = std::max(pos_max, cells.seq_pos_max(ubatch.seq_id[i][0]));
++        pos_max = std::max(pos_max, ubatch.pos[i]);
++
++        // one lookup per sequence is enough when the tokens are grouped
++        if (ubatch.n_seq_tokens > 1) {
++            i += ubatch.n_seq_tokens - 1;
++        }
++    }
++
++    // padded like n_kv, so the block count and the graph shape change rarely; the extra
++    // block leaves room for the placeholders of an incomplete tail (see set_input_paged)
++    return GGML_PAD((uint32_t) pos_max + 1 + 8, 256u);
++}
++
++void llama_memory_hybrid_idx_context::set_input_paged(
++        ggml_tensor * pos_cell,
++        ggml_tensor * cell_blk,
++        ggml_tensor * blk_pos,
++        ggml_tensor * bias,
++        ggml_tensor * mask,
++        const llama_ubatch * ubatch,
++        uint32_t ratio) const {
++    GGML_ASSERT(ratio > 0);
++    GGML_ASSERT(mem != nullptr);
++    GGML_ASSERT(ggml_backend_buffer_is_host(pos_cell->buffer));
++
++    const llama_kv_cache * attn = mem->get_mem_attn();
++
++    const int64_t n_pos    = pos_cell->ne[0];
++    const int64_t n_grp    = pos_cell->ne[1];
++    const int64_t n_tokens = ubatch->n_tokens;
++    const int64_t r        = ratio;
++
++    GGML_ASSERT(n_pos % r == 0);
++    GGML_ASSERT(n_tokens % n_grp == 0);
++
++    const int64_t n_blocks = n_pos/r;
++    const int64_t n_tps    = n_tokens/n_grp;
++
++    const bool with_mask = mask != nullptr && mask->buffer != nullptr;
++    const bool with_blk  = cell_blk != nullptr && cell_blk->buffer != nullptr;
++
++    int32_t * dst_pos_cell = (int32_t *) pos_cell->data;
++    int32_t * dst_cell_blk = with_blk  ? (int32_t *) cell_blk->data : nullptr;
++    float   * dst_bias     = with_blk  ? (float   *) bias->data     : nullptr;
++    float   * dst_mask     = with_mask ? (float   *) mask->data     : nullptr;
++
++    if (blk_pos != nullptr && blk_pos->buffer != nullptr) {
++        int32_t * dst_blk_pos = (int32_t *) blk_pos->data;
++
++        for (int64_t sec = 0; sec < 4; ++sec) {
++            for (int64_t g = 0; g < n_grp; ++g) {
++                for (int64_t b = 0; b < n_blocks; ++b) {
++                    dst_blk_pos[sec*(n_blocks*n_grp) + g*n_blocks + b] = (int32_t) (b*r);
++                }
++            }
++        }
++    }
++
++    static const bool exact_blocks = [] {
++        // off by default: the stock path spends the unused tail places on single positions,
++        // and until that is checked against the original model the paged path does the same
++        const char * e = getenv("HOUSHO_QSA_EXACT_BLOCKS");
++        return e != nullptr && atoi(e) != 0;
++    }();
++
++    std::vector<uint8_t> complete(n_blocks);
++
++    for (int64_t g = 0; g < n_grp; ++g) {
++        const llama_seq_id seq_id = ubatch->seq_id[g*n_tps][0];
++        const auto & tab = attn->page_table(seq_id);
++
++        const int64_t n_map = std::min<int64_t>(n_pos, (int64_t) tab.size());
++
++        int32_t * cur_pos_cell = dst_pos_cell + g*n_pos;
++
++        for (int64_t p = 0; p < n_pos; ++p) {
++            cur_pos_cell[p] = p < n_map && tab[p] >= 0 ? tab[p] : 0;
++        }
++
++        auto mapped = [&](int64_t p) {
++            return p < n_map && tab[p] >= 0;
++        };
++
++        // a block is pooled only when all of its positions are mapped
++        for (int64_t b = 0; b < n_blocks; ++b) {
++            bool all = true;
++            for (int64_t k = 0; k < r && all; ++k) {
++                all = mapped(b*r + k);
++            }
++            complete[b] = all;
++        }
++
++        if (with_blk) {
++            int32_t * cur_cell_blk = dst_cell_blk + g*n_pos;
++
++            for (int64_t p = 0; p < n_pos; ++p) {
++                cur_cell_blk[p] = complete[p/r] ? (int32_t) (p/r) : 0;
++            }
++        }
++
++        for (int64_t ii = 0; ii < n_tps; ++ii) {
++            const int64_t i = g*n_tps + ii;
++
++            GGML_ASSERT(ubatch->seq_id[i][0] == seq_id && "paged attention needs the tokens grouped by sequence");
++
++            const llama_pos q          = ubatch->pos[i];
++            const llama_pos tail_start = (q + 1)/r*r;
++
++            if (with_blk) {
++                float * cur_bias = dst_bias + i*n_pos;
++
++                for (int64_t p = 0; p < n_pos; ++p) {
++                    float v = -INFINITY;
++
++                    if (p <= q && mapped(p)) {
++                        v = p >= tail_start ? 1e9f : (complete[p/r] ? 0.0f : -INFINITY);
++                    } else if (exact_blocks && p > q && p < tail_start + r - 1) {
++                        // The budget is indexer_top_k positions in whole blocks plus r - 1 for
++                        // the tail. A tail shorter than r - 1 would hand its unused places to
++                        // single positions of one more block, chosen among equal scores by
++                        // whatever order the top-k happens to use. Placeholders after the
++                        // query take those places instead; the causal mask hides them.
++                        v = 1e9f;
++                    }
++
++                    cur_bias[p] = v;
++                }
++            }
++
++            if (with_mask) {
++                float * cur_mask = dst_mask + i*n_pos;
++
++                for (int64_t p = 0; p < n_pos; ++p) {
++                    cur_mask[p] = p <= q && mapped(p) ? 0.0f : -INFINITY;
++                }
++            }
++        }
++    }
++}
+diff --git a/src/llama-memory-hybrid-idx.h b/src/llama-memory-hybrid-idx.h
+index a17e18420..7017e7ae7 100644
+--- a/src/llama-memory-hybrid-idx.h
++++ b/src/llama-memory-hybrid-idx.h
+@@ -170,6 +170,20 @@ public:
+     void set_input_qsa(ggml_tensor * cell_blk, ggml_tensor * blk_cells, ggml_tensor * blk_pos,
+                        ggml_tensor * bias, const llama_ubatch * ubatch, uint32_t ratio) const;
+ 
++    // [HOUSHO_KV_PAGED] the same inputs in the position space of each sequence, for a cache
++    // whose cells are a pool shared by every sequence (one stream). A sequence is a group
++    // of n_seq_tokens tokens in the ubatch; entry p of its page table is the cell of position p.
++    //   pos_cell I32 [n_pos, G]        cell of each position, 0 where the position is unmapped
++    //   cell_blk I32 [n_pos, G]        block of each position, 0 where the block is incomplete
++    //   blk_pos  I32 [4*n_pos/ratio*G] mrope position rows of each block's first token
++    //   bias     F32 [n_pos, n_tokens/G, G]    as in set_input_qsa
++    //   mask     F32 [n_pos, n_tokens/G, 1, G] causal mask, skipped when left out of the graph
++    bool     paged() const;
++    uint32_t paged_n_pos(const llama_ubatch & ubatch) const;
++    void     set_input_paged(ggml_tensor * pos_cell, ggml_tensor * cell_blk, ggml_tensor * blk_pos,
++                             ggml_tensor * bias, ggml_tensor * mask,
++                             const llama_ubatch * ubatch, uint32_t ratio) const;
++
+ private:
+     const llama_memory_hybrid_idx * mem = nullptr;
+ 
+@@ -180,6 +194,12 @@ private:
+     // null unless the model has an indexer and this is a batch context
+     const llama_memory_context_ptr ctx_idx;
+ 
++    // [HOUSHO] update context of the indexer cache. Without it the stream copies that
++    // seq_cp queues on the indexer cache were never carried out, so a copied sequence kept
++    // whatever indexer keys its stream held before and chose its blocks by them.
++    // HOUSHO_IDX_COPY_FIX=0 restores that behaviour for comparison.
++    const llama_memory_context_ptr ctx_idx_upd;
++
+     // mirrors the base class's ubatch cursor, which is private there
+     size_t i_cur = 0;
+ };
+diff --git a/src/models/models.h b/src/models/models.h
+index b22367fb0..67ddf83d4 100644
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -2308,6 +2308,33 @@ struct llama_model_qwen4exp : public llama_model_base {
+                             int * sections,
+                             int   il);
+ 
++        // [HOUSHO_KV_PAGED] attention through per-sequence page tables over a shared cell pool
++        struct paged_inputs {
++            ggml_tensor * pos_cell = nullptr; // I32 [n_pos, G]
++            ggml_tensor * cell_blk = nullptr; // I32 [n_pos, G]
++            ggml_tensor * blk_pos  = nullptr; // I32 [4*n_blocks*G]
++            ggml_tensor * bias     = nullptr; // F32 [n_pos, n_tps, G]
++            ggml_tensor * mask     = nullptr; // F32 [n_pos, n_tps, 1, G]
++            int64_t n_pos = 0;
++            int64_t n_grp = 0;
++            int64_t ratio = 0;
++        };
++        paged_inputs paged;
++
++        void build_paged_inputs(const llama_memory_hybrid_idx_context * mctx_hyb);
++
++        ggml_tensor * build_layer_attn_paged(
++              llm_graph_input_attn_kv * inp_attn,
++  const llama_memory_hybrid_idx_context * mctx_hyb,
++                    ggml_tensor * cur,
++                    ggml_tensor * q_cur,
++                    ggml_tensor * k_cur,
++                    ggml_tensor * v_cur,
++                    ggml_tensor * inp_pos,
++                            int * sections,
++                          float   kq_scale,
++                            int   il);
++
+         // dense self-attention restricted to the cells that top_k names
+         ggml_tensor * build_attn_qsa(
+         llm_graph_input_attn_kv * inp,
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index c43871099..f7a3ff081 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -281,6 +281,10 @@ llama_model_qwen4exp::graph::graph(const llama_model & model, const llm_graph_pa
+     ggml_tensor * inp_pos     = build_inp_pos();
+     ggml_tensor * inp_out_ids = build_inp_out_ids();
+ 
++    if (mctx_hyb->paged()) {
++        build_paged_inputs(mctx_hyb);
++    }
++
+     // the wide residual starts as hc identical copies of the embedding
+     ggml_tensor * res_hc = ggml_repeat_4d(ctx0,
+             ggml_reshape_3d(ctx0, inpL, n_embd, 1, n_tokens),
+@@ -593,6 +597,270 @@ ggml_tensor * llama_model_qwen4exp::graph::build_attn_qsa(
+     return cur;
+ }
+ 
++// [HOUSHO_KV_PAGED]
++//
++// The attention cache is one pool of cells shared by every sequence. A cell holds the K/V
++// of one token and is never rewritten while a sequence refers to it, so a fork only adds
++// an owner to the cells of its parent. What differs per sequence is the page table: the
++// cell that holds each of its positions. All the tables the sparse attention needs are
++// therefore laid out by position, and the cells are reached through the page table:
++//
++//   indexer   block b of a sequence is positions [b*r, (b+1)*r); its members are gathered
++//             from the pool by page table, so two sequences never meet in one block
++//   top-k     runs over positions, not over cells of the pool
++//   attention gathers K/V of the chosen positions. With one new token per sequence and a
++//             context longer than the budget, that is the top-k cells only ("sparse");
++//             otherwise the whole mapped context of the sequence once per layer ("group"),
++//             which a prefill chunk shares among all of its tokens.
++class llm_graph_input_paged : public llm_graph_input_i {
++public:
++    llm_graph_input_paged(const llama_memory_hybrid_idx_context * mctx, uint32_t ratio) :
++        mctx(mctx), ratio(ratio) {}
++    virtual ~llm_graph_input_paged() = default;
++
++    void set_input(const llama_ubatch * ubatch) override {
++        mctx->set_input_paged(pos_cell, cell_blk, blk_pos, bias, mask, ubatch, ratio);
++    }
++
++    ggml_tensor * pos_cell = nullptr;
++    ggml_tensor * cell_blk = nullptr;
++    ggml_tensor * blk_pos  = nullptr;
++    ggml_tensor * bias     = nullptr;
++    ggml_tensor * mask     = nullptr;
++
++    const llama_memory_hybrid_idx_context * mctx;
++    const uint32_t ratio;
++};
++
++void llama_model_qwen4exp::graph::build_paged_inputs(const llama_memory_hybrid_idx_context * mctx_hyb) {
++    int64_t r = 0;
++    for (int il = 0; il < n_layer; ++il) {
++        if (!hparams.is_recr(il)) {
++            r = hparams.dsv4_compress_ratios[il];
++            break;
++        }
++    }
++    GGML_ASSERT(r > 0 && "paged attention needs the block-sparse indexer");
++
++    GGML_ASSERT(ubatch.equal_seqs() && "paged attention needs equal splits");
++
++    const int64_t n_grp = ubatch.n_seqs;
++    GGML_ASSERT(n_grp > 0 && n_tokens % n_grp == 0);
++
++    const int64_t n_tps    = n_tokens/n_grp;
++    const int64_t n_pos    = mctx_hyb->paged_n_pos(ubatch);
++    const int64_t n_blocks = n_pos/r;
++
++    auto inp = std::make_unique<llm_graph_input_paged>(mctx_hyb, (uint32_t) r);
++
++    inp->pos_cell = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, n_pos, n_grp);
++    inp->cell_blk = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, n_pos, n_grp);
++    inp->blk_pos  = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, 4*n_blocks*n_grp);
++    inp->bias     = ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, n_pos, n_tps, n_grp);
++    inp->mask     = ggml_new_tensor_4d(ctx0, GGML_TYPE_F32, n_pos, n_tps, 1, n_grp);
++
++    ggml_set_input(inp->pos_cell);
++    ggml_set_input(inp->cell_blk);
++    ggml_set_input(inp->blk_pos);
++    ggml_set_input(inp->bias);
++    ggml_set_input(inp->mask);
++
++    paged.pos_cell = inp->pos_cell;
++    paged.cell_blk = inp->cell_blk;
++    paged.blk_pos  = inp->blk_pos;
++    paged.bias     = inp->bias;
++    paged.mask     = inp->mask;
++    paged.n_pos    = n_pos;
++    paged.n_grp    = n_grp;
++    paged.ratio    = r;
++
++    res->add_input(std::move(inp));
++}
++
++ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_paged(
++        llm_graph_input_attn_kv *               inp,
++        const llama_memory_hybrid_idx_context * mctx_hyb,
++        ggml_tensor *                           cur,
++        ggml_tensor *                           q_cur,
++        ggml_tensor *                           k_cur,
++        ggml_tensor *                           v_cur,
++        ggml_tensor *                           inp_pos,
++        int *                                   sections,
++        float                                   kq_scale,
++        int                                     il) {
++    const llama_kv_cache_context * mctx_idx = mctx_hyb->get_idx();
++    const llama_kv_cache_context * mctx_cur = inp->mctx;
++
++    const int64_t idx_dim  = hparams.indexer_head_size;
++    const int64_t n_idx_h  = hparams.indexer_n_head;
++    const int64_t r        = paged.ratio;
++    const int64_t n_pos    = paged.n_pos;
++    const int64_t n_grp    = paged.n_grp;
++    const int64_t n_tps    = n_tokens/n_grp;
++    const int64_t n_blocks = n_pos/r;
++
++    static const int force_sparse = [] {
++        const char * e = getenv("HOUSHO_KV_PAGED_SPARSE");
++        return e ? atoi(e) : -1; // -1: choose by the amount gathered
++    }();
++
++    ggml_tensor * pos_cell_flat = ggml_reshape_1d(ctx0, paged.pos_cell, n_pos*n_grp);
++
++    //
++    // indexer: one score per (position, query), in the position space of each sequence
++    //
++
++    // the indexer cache takes the slot layout of the attention cache, so the write
++    // indices of the attention keys address it as well
++    ggml_tensor * k_raw = build_lora_mm(model.layers[il].index_k_proj, cur);
++    k_raw = ggml_reshape_3d(ctx0, k_raw, idx_dim, 1, n_tokens);
++    cb(k_raw, "indexer_k_raw", il);
++
++    ggml_build_forward_expand(gf, mctx_idx->cpy_k(ctx0, k_raw, inp->get_k_idxs(), il));
++
++    ggml_tensor * ik_pool = mctx_idx->get_k(ctx0, il); // [idx_dim, 1, n_kv, 1]
++    GGML_ASSERT(ik_pool->ne[1] == 1 && ik_pool->ne[3] == 1);
++    ik_pool = ggml_view_2d(ctx0, ik_pool, idx_dim, ik_pool->ne[2], ik_pool->nb[2], 0);
++
++    // position p of group g is member p%r of block p/r, so the page table is the member list
++    ggml_tensor * members = ggml_get_rows(ctx0, ik_pool, pos_cell_flat);
++    members = ggml_reshape_4d(ctx0, members, idx_dim, r, n_blocks, n_grp);
++
++    ggml_tensor * pooled = nullptr;
++    for (int64_t i = 0; i < r; ++i) {
++        ggml_tensor * slice = ggml_cont(ctx0,
++                ggml_view_3d(ctx0, members, idx_dim, n_blocks, n_grp,
++                        members->nb[2], members->nb[3], i*members->nb[1]));
++        pooled = pooled ? ggml_add(ctx0, pooled, slice) : slice;
++    }
++    pooled = ggml_scale(ctx0, pooled, 1.0f/(float) r);
++    cb(pooled, "indexer_k_pooled", il);
++
++    pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, 1, n_blocks*n_grp);
++    pooled = build_norm(pooled, model.layers[il].index_k_norm, nullptr, LLM_NORM_RMS, il);
++    pooled = ggml_rope_multi(ctx0, pooled, paged.blk_pos, nullptr,
++            n_rot, sections, rope_type, n_ctx_orig, freq_base, freq_scale,
++            ext_factor, attn_factor, beta_fast, beta_slow);
++    pooled = ggml_reshape_3d(ctx0, pooled, idx_dim, n_blocks, n_grp);
++    cb(pooled, "indexer_k", il);
++
++    ggml_tensor * iq = build_lora_mm(model.layers[il].index_q_proj, cur);
++    iq = ggml_reshape_3d(ctx0, iq, idx_dim, n_idx_h, n_tokens);
++    iq = build_norm(iq, model.layers[il].index_q_norm, nullptr, LLM_NORM_RMS, il);
++    iq = ggml_rope_multi(ctx0, iq, inp_pos, nullptr,
++            n_rot, sections, rope_type, n_ctx_orig, freq_base, freq_scale,
++            ext_factor, attn_factor, beta_fast, beta_slow);
++    cb(iq, "indexer_q", il);
++
++    ggml_tensor * score = ggml_mul_mat(ctx0, pooled,
++            ggml_reshape_3d(ctx0, ggml_cont(ctx0, iq), idx_dim, n_idx_h*n_tps, n_grp));
++    score = ggml_reshape_4d(ctx0, score, n_blocks, n_idx_h, n_tps, n_grp);
++    score = ggml_relu(ctx0, score);
++    score = ggml_cont(ctx0, ggml_permute(ctx0, score, 1, 0, 2, 3));
++    score = ggml_sum_rows(ctx0, score);
++    score = ggml_reshape_3d(ctx0, score, n_blocks, n_tps, n_grp);
++    cb(score, "indexer_score", il);
++
++    ggml_tensor * expanded = ggml_get_rows(ctx0,
++            ggml_cont(ctx0, ggml_permute(ctx0, score, 1, 0, 2, 3)), paged.cell_blk);
++    expanded = ggml_cont(ctx0, ggml_permute(ctx0, expanded, 1, 0, 2, 3));
++    expanded = ggml_add(ctx0, expanded, paged.bias); // [n_pos, n_tps, n_grp]
++    cb(expanded, "indexer_score_tokens", il);
++
++    const int64_t width = std::min<int64_t>(n_pos, (int64_t) hparams.indexer_top_k + r - 1);
++
++    ggml_tensor * top_k = ggml_cont(ctx0, ggml_top_k(ctx0, expanded, width)); // I32 [width, n_tps, n_grp]
++    cb(top_k, "indexer_top_k", il);
++
++    //
++    // attention
++    //
++
++    if (inp->self_k_rot) {
++        q_cur = llama_mul_mat_hadamard(ctx0, q_cur, inp->self_k_rot);
++        k_cur = llama_mul_mat_hadamard(ctx0, k_cur, inp->self_k_rot);
++    }
++
++    if (inp->self_v_rot) {
++        v_cur = llama_mul_mat_hadamard(ctx0, v_cur, inp->self_v_rot);
++    }
++
++    ggml_build_forward_expand(gf, q_cur);
++    ggml_build_forward_expand(gf, v_cur);
++    ggml_build_forward_expand(gf, k_cur);
++
++    ggml_build_forward_expand(gf, mctx_cur->cpy_k(ctx0, k_cur, inp->get_k_idxs(), il));
++    ggml_build_forward_expand(gf, mctx_cur->cpy_v(ctx0, v_cur, inp->get_v_idxs(), il));
++
++    ggml_tensor * k_pool = mctx_cur->get_k(ctx0, il); // [n_embd_head, n_head_kv, n_kv, 1]
++    ggml_tensor * v_pool = mctx_cur->get_v(ctx0, il);
++
++    GGML_ASSERT(k_pool->ne[3] == 1 && v_pool->ne[3] == 1);
++    GGML_ASSERT(v_pool->nb[1] <= v_pool->nb[2] && "paged attention needs the V cache stored row-wise (flash attention on)");
++
++    const int64_t hd_k = k_pool->ne[0];
++    const int64_t hd_v = v_pool->ne[0];
++    const int64_t nh   = k_pool->ne[1];
++
++    ggml_tensor * k_rows = ggml_view_2d(ctx0, k_pool, hd_k*nh, k_pool->ne[2], k_pool->nb[2], 0);
++    ggml_tensor * v_rows = ggml_view_2d(ctx0, v_pool, hd_v*nh, v_pool->ne[2], v_pool->nb[2], 0);
++
++    // gathering the top-k cells of every query pays off once that is less than the context
++    const bool sparse = force_sparse >= 0 ? (force_sparse != 0 && width < n_pos) : (n_tps*width < n_pos);
++
++    ggml_tensor * k_sel  = nullptr;
++    ggml_tensor * v_sel  = nullptr;
++    ggml_tensor * m_sel  = nullptr;
++
++    if (sparse) {
++        // chosen positions -> cells, through the page table of the query's own sequence
++        ggml_tensor * cells = ggml_get_rows(ctx0,
++                ggml_reshape_3d(ctx0, paged.pos_cell, 1, n_pos, n_grp),
++                ggml_reshape_2d(ctx0, top_k, width*n_tps, n_grp));       // I32 [1, width*n_tps, n_grp]
++        cells = ggml_reshape_1d(ctx0, cells, width*n_tokens);
++
++        // a chosen position is attended to if the causal mask lets the query see it; the
++        // top-k also returns placeholders and, in a short context, positions with no score
++        ggml_tensor * m = ggml_get_rows(ctx0,
++                ggml_reshape_3d(ctx0, paged.mask, 1, n_pos, n_tokens),
++                ggml_reshape_2d(ctx0, top_k, width, n_tokens));          // F32 [1, width, n_tokens]
++        m_sel = ggml_reshape_4d(ctx0, m, width, 1, 1, n_tokens);
++
++        k_sel = ggml_reshape_4d(ctx0, ggml_get_rows(ctx0, k_rows, cells), hd_k, nh, width, n_tokens);
++        v_sel = ggml_reshape_4d(ctx0, ggml_get_rows(ctx0, v_rows, cells), hd_v, nh, width, n_tokens);
++    } else {
++        // the mask of the dense path, by position: -inf everywhere, opened at the top-k
++        // positions, and the causal mask on top
++        ggml_tensor * m_all = ggml_fill(ctx0, paged.mask, -INFINITY);
++        m_all = ggml_view_4d(ctx0, m_all, 1, n_pos, n_tps, n_grp, m_all->nb[0], m_all->nb[1], m_all->nb[2], 0);
++
++        ggml_tensor * zeros = ggml_new_tensor_4d(ctx0, GGML_TYPE_F32, 1, width, n_tps, n_grp);
++        zeros = ggml_fill(ctx0, zeros, 0.0f);
++
++        ggml_tensor * m = ggml_set_rows(ctx0, m_all, zeros, top_k);
++        m = ggml_view_4d(ctx0, m, n_pos, n_tps, 1, n_grp, m->nb[2], m->nb[3], m->nb[3], 0);
++        m_sel = ggml_add(ctx0, m, paged.mask);
++
++        k_sel = ggml_reshape_4d(ctx0, ggml_get_rows(ctx0, k_rows, pos_cell_flat), hd_k, nh, n_pos, n_grp);
++        v_sel = ggml_reshape_4d(ctx0, ggml_get_rows(ctx0, v_rows, pos_cell_flat), hd_v, nh, n_pos, n_grp);
++    }
++
++    if (cparams.flash_attn) {
++        m_sel = ggml_cast(ctx0, m_sel, GGML_TYPE_F16);
++    }
++
++    cb(k_sel, sparse ? "paged_k_sparse" : "paged_k_group", il);
++
++    ggml_tensor * out = build_attn_mha(q_cur, k_sel, v_sel, nullptr, m_sel, nullptr, nullptr, kq_scale, il);
++    cb(out, "kqv_out", il);
++
++    if (inp->self_v_rot) {
++        out = llama_mul_mat_hadamard(ctx0, out, inp->self_v_rot);
++    }
++
++    return out;
++}
++
+ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn(
+         llm_graph_input_attn_kv * inp,
+         const llama_memory_hybrid_idx_context * mctx_hyb,
+@@ -604,7 +872,10 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn(
+     GGML_ASSERT(n_embd_head == hparams.n_embd_head_k());
+ 
+     // indexer reads the same block input as q/k/v; no cache or no ratio means dense
+-    const bool qsa = mctx_hyb->get_idx() != nullptr && hparams.dsv4_compress_ratios[il] > 0;
++    const bool qsa = mctx_hyb->get_idx() != nullptr && hparams.dsv4_compress_ratios[il] > 0 && paged.pos_cell == nullptr;
++
++    GGML_ASSERT((paged.pos_cell == nullptr || hparams.dsv4_compress_ratios[il] == paged.ratio) &&
++            "paged attention expects one compress ratio for every attention layer");
+ 
+     ggml_tensor * top_k = qsa ? build_qsa_top_k(mctx_hyb, cur, inp_pos, sections, il) : nullptr;
+ 
+@@ -658,7 +929,9 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn(
+ 
+     const float kq_scale = hparams.f_attention_scale == 0.0f ? 1.0f / sqrtf(float(n_embd_head)) : hparams.f_attention_scale;
+ 
+-    if (top_k) {
++    if (paged.pos_cell) {
++        cur = build_layer_attn_paged(inp, mctx_hyb, cur, Qcur, Kcur, Vcur, inp_pos, sections, kq_scale, il);
++    } else if (top_k) {
+         cur = build_attn_qsa(inp, Qcur, Kcur, Vcur, top_k, kq_scale, il);
+     } else {
+         cur = build_attn(inp,
+@@ -797,7 +1070,17 @@ ggml_tensor * llama_model_qwen4exp::graph::build_layer_attn_linear(
+     // gated normalization, as self.norm(core_attn_out, z) in the reference
+     ggml_tensor * attn_out_norm = build_norm_gated(output, model.layers[il].ssm_norm, z_2d, il);
+ 
+-    ggml_tensor * final_output = ggml_reshape_3d(ctx0, attn_out_norm, head_v_dim * num_v_heads, n_seq_tokens, n_seqs);
++    // [HOUSHO] With one token per sequence the 3-D shape {d, 1, n_seqs} reaches the CUDA backend as n_seqs channels
++    // of one column each, and the output projection then runs as n_seqs matrix-vector products that each read the
++    // whole weight matrix. Flattened to {d, n_seq_tokens * n_seqs} it is one matrix-matrix product over all
++    // sequences. The result is reshaped to 2-D below either way. HOUSHO_GDN_FLAT_OUT=1 selects the flat form.
++    static const bool flat_out = [] {
++        const char * e = getenv("HOUSHO_GDN_FLAT_OUT");
++        return e && atoi(e) != 0;
++    }();
++    ggml_tensor * final_output = flat_out
++        ? ggml_reshape_2d(ctx0, attn_out_norm, head_v_dim * num_v_heads, n_seq_tokens * n_seqs)
++        : ggml_reshape_3d(ctx0, attn_out_norm, head_v_dim * num_v_heads, n_seq_tokens, n_seqs);
+     cb(final_output, "final_output", il);
+ 
+     cur = build_lora_mm(model.layers[il].ssm_out, final_output, model.layers[il].ssm_out_s);
+@@ -928,6 +1211,24 @@ void llm_graph_input_ple::set_input(const llama_ubatch * ubatch) {
+         snap[seq] = std::move(padded);
+     }
+ 
++    // [HOUSHO] The history of a sequence continues where its own tokens in this ubatch
++    // begin, which is index 0 only for the first sequence. Measuring from the start of the
++    // ubatch gave every other sequence an EOS-padded window (or the wrong predecessor) on
++    // each call: with one token per sequence, all but the first lost their n-gram context.
++    // HOUSHO_PLE_FIX=0 restores that behaviour for comparison.
++    static const bool ple_fix = [] {
++        const char * e = getenv("HOUSHO_PLE_FIX");
++        return e == nullptr || atoi(e) != 0;
++    }();
++
++    // tokens of the same sequence directly before token i in this ubatch
++    std::vector<int64_t> run(n_tokens, 0);
++    for (int64_t i = 1; i < n_tokens; ++i) {
++        if (ubatch->seq_id[i - 1][0] == ubatch->seq_id[i][0] && ubatch->pos[i - 1] == ubatch->pos[i] - 1) {
++            run[i] = run[i - 1] + 1;
++        }
++    }
++
+     for (int64_t i = 0; i < n_tokens; ++i) {
+         const llama_seq_id seq = ubatch->seq_id[i][0];
+         const llama_pos    pos = ubatch->pos[i];
+@@ -940,8 +1241,8 @@ void llm_graph_input_ple::set_input(const llama_ubatch * ubatch) {
+             if (j >= 0 && ubatch->seq_id[j][0] == seq && ubatch->pos[j] == pos - s) {
+                 return tok_of(j);
+             }
+-            // s - i positions before this ubatch started, most recent last
+-            const int64_t back = s - i;
++            // positions before this sequence's tokens in the ubatch started, most recent last
++            const int64_t back = s - (ple_fix ? run[i] : i);
+             const int64_t k    = (int64_t) hist.size() - back;
+             if (back > 0 && k >= 0 && k < (int64_t) hist.size() && pos - s >= 0) {
+                 return hist[k];

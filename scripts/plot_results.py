@@ -119,7 +119,7 @@ def fig_latency():
 
 
 def fig_vram():
-    rows = load("scaling_fork_j8.jsonl")
+    rows = load("vram_by_agents.jsonl")
     if not rows:
         return
     gib = 1024.0 ** 3
@@ -140,7 +140,7 @@ def fig_vram():
         ax.annotate("%.1f" % ctx[i], (i, model[i] + ctx[i] / 2), ha="center", va="center", color="white", fontsize=8)
     ax.set_xticks(x)
     ax.set_xticklabels([str(r["agents"]) for r in rows])
-    ax.set_xlabel("concurrent agents (context sized for agents + snapshots, %d tokens each)" % (rows[-1]["n_ctx"] // max(1, rows[-1]["agents"] + 2)))
+    ax.set_xlabel("concurrent agents (each with a context of %d tokens)" % (rows[-1]["n_ctx"] // max(1, rows[-1]["agents"] + 2)))
     ax.set_ylabel("GiB")
     ax.set_ylim(0, 92)
     ax.grid(axis="x", visible=False)

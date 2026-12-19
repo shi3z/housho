@@ -37,6 +37,7 @@ struct Scheduler::Job {
     std::promise<GenResult> promise;
     GenResult r;
     Clock::time_point t_submit, t_last;
+    bool admitted = false;
     bool scheduled = false;
     bool prefill_only = false;              // max_tokens == 0 and nothing forced: only put the prompt in memory
     size_t forced_i = 0;
@@ -338,6 +339,29 @@ int Scheduler::length(CtxId id) {
     return call([this, id] { Ctx & c = at(id); return c.len + (int) c.n_pending(); });
 }
 
+CtxInfo Scheduler::info(CtxId id, bool with_state_bytes) {
+    return call([this, id, with_state_bytes] {
+        CtxInfo o;
+        auto it = ctxs_.find(id);
+        if (it == ctxs_.end()) return o;
+        const Ctx & c = *it->second;
+        o.valid = true;
+        o.seq = c.seq;
+        o.evaluated = c.len;
+        o.length = c.len + (int) c.n_pending();
+        // the nearest span to the tail that something else also points at: it and everything before it is shared
+        for (const std::shared_ptr<Span> * sp = &c.tail; *sp; sp = &(*sp)->parent) {
+            if (sp->use_count() > 1) { o.shared = (*sp)->base + (int) (*sp)->toks.size(); break; }
+        }
+        o.has_job = c.job != nullptr;
+        o.admitted = c.job && c.job->admitted;
+        o.decoding = c.decoding;
+        o.paused = c.paused;
+        if (with_state_bytes && c.seq >= 0) o.state_bytes = eng_.seq_state_bytes(c.seq);
+        return o;
+    });
+}
+
 std::vector<Token> Scheduler::history(CtxId id) {
     return call([this, id] { return collect(at(id)); });
 }
@@ -345,6 +369,12 @@ std::vector<Token> Scheduler::history(CtxId id) {
 Stats Scheduler::stats() {
     return call([this] {
         Stats s = st_;
+        s.width = current_width();
+        for (const auto & kv : ctxs_) s.waiting_jobs += kv.second->job && !kv.second->job->admitted;
+        if (fit_n_ > 4 && fit_n_ * fit_sxx_ - fit_sx_ * fit_sx_ > 1e-6) {
+            s.fit_b_ms = (fit_n_ * fit_sxy_ - fit_sx_ * fit_sy_) / (fit_n_ * fit_sxx_ - fit_sx_ * fit_sx_);
+            s.fit_a_ms = (fit_sy_ - s.fit_b_ms * fit_sx_) / fit_n_;
+        }
         s.live_contexts = (int) ctxs_.size();
         s.parked_snapshots = (int) snaps_.size();
         s.cells_unique = cells_->load();
@@ -411,7 +441,11 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     const int n_vocab = eng_.n_vocab();
     const auto now = Clock::now();
 
-    if (j.p.capture_topk > 0) {
+    if (j.p.capture_topk < 0) {
+        StepCapture cap;
+        cap.logits.assign(logits, logits + n_vocab);
+        j.r.capture.push_back(std::move(cap));
+    } else if (j.p.capture_topk > 0) {
         const int k = std::min(j.p.capture_topk, n_vocab);
         std::vector<int> idx(n_vocab);
         for (int i = 0; i < n_vocab; ++i) idx[i] = i;
@@ -442,6 +476,7 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     j.t_last = now;
     j.r.tokens.push_back(t);
     st_.decode_tokens++;
+    generated_.fetch_add(1, std::memory_order_relaxed);
 
     // the emitted token is part of the logical history whether or not the job continues
     c.pending.clear();
@@ -479,7 +514,7 @@ void Scheduler::defragment() {
     std::vector<Ctx *> act;
     for (auto & kv : ctxs_) {
         Ctx & c = *kv.second;
-        if (c.job && !c.paused && (c.decoding || c.n_pending() > 0)) act.push_back(&c);
+        if (c.job && c.job->admitted && !c.paused && (c.decoding || c.n_pending() > 0)) act.push_back(&c);
     }
     if (act.size() < 2) { frag_steps_ = 0; return; }
     std::sort(act.begin(), act.end(), [](const Ctx * a, const Ctx * b) { return a->seq < b->seq; });
@@ -521,7 +556,52 @@ void Scheduler::defragment() {
     frag_steps_ = cfg_.defrag_after - 1;                         // if another gap remains, close it on the next step
 }
 
+int Scheduler::current_width() const {
+    int w = cfg_.max_active > 0 ? cfg_.max_active : 0;
+    if (cfg_.target_itl_ms > 0) {
+        int fit = 8;                                             // until the fit has data: a cautious start
+        const double den = fit_n_ * fit_sxx_ - fit_sx_ * fit_sx_;
+        if (fit_n_ > 4 && den > 1e-6) {
+            const double b = (fit_n_ * fit_sxy_ - fit_sx_ * fit_sy_) / den;
+            const double a = (fit_sy_ - b * fit_sx_) / fit_n_;
+            fit = b > 1e-3 ? (int) ((cfg_.target_itl_ms - a) / b) : eng_.config().n_seq_max;
+        } else if (fit_n_ > 0) {
+            // one width seen so far: probe upwards while the observed step is under the target
+            const double mean_y = fit_sy_ / fit_n_, mean_x = fit_sx_ / fit_n_;
+            fit = mean_y < cfg_.target_itl_ms ? (int) mean_x + 4 : std::max(1, (int) mean_x - 2);
+        }
+        fit = std::max(1, std::min(fit, eng_.config().n_seq_max));
+        w = w > 0 ? std::min(w, fit) : fit;
+    }
+    return w;
+}
+
 bool Scheduler::step() {
+    // admission: fill the free places in priority order, oldest first
+    {
+        const int width = current_width();
+        int running = 0;
+        std::vector<Ctx *> waiting;
+        for (auto & kv : ctxs_) {
+            Ctx & c = *kv.second;
+            if (!c.job) continue;
+            if (c.job->admitted) running += c.paused ? 0 : 1;
+            else if (!c.paused) waiting.push_back(&c);
+        }
+        if (width <= 0) {
+            for (Ctx * c : waiting) c->job->admitted = true;
+        } else if (running < width && !waiting.empty()) {
+            std::sort(waiting.begin(), waiting.end(), [](const Ctx * a, const Ctx * b) {
+                if (a->job->p.priority != b->job->p.priority) return a->job->p.priority > b->job->p.priority;
+                return a->job->t_submit < b->job->t_submit;
+            });
+            for (Ctx * c : waiting) {
+                if (running >= width) break;
+                c->job->admitted = true;
+                running++;
+            }
+        }
+    }
     defragment();
     std::vector<Engine::Item> items;
     struct Part { Ctx * c; int first; int n; };
@@ -534,10 +614,18 @@ bool Scheduler::step() {
     std::vector<Ctx *> pre, order;
     for (auto & kv : ctxs_) order.push_back(kv.second.get());
     std::sort(order.begin(), order.end(), [](const Ctx * a, const Ctx * b) { return a->seq < b->seq; });
+    Ctx * only = nullptr;                                        // deterministic mode: the one context of this pass
+    if (cfg_.deterministic) {
+        for (Ctx * cp : order) {
+            if (!cp->job || cp->paused || !cp->job->admitted || (!cp->decoding && cp->n_pending() == 0)) continue;
+            if (!only || cp->last_served < only->last_served || (cp->last_served == only->last_served && cp->id < only->id)) only = cp;
+        }
+    }
     for (Ctx * cp : order) {
         Ctx & c = *cp;
         c.logits_item = -1;
-        if (!c.job || c.paused) continue;
+        if (!c.job || c.paused || !c.job->admitted) continue;
+        if (cfg_.deterministic && cp != only) continue;
         if (c.decoding) {
             c.logits_item = (int) items.size();
             parts.push_back({&c, (int) items.size(), 1});
@@ -557,6 +645,7 @@ bool Scheduler::step() {
         });
         int budget = std::min(n_batch - (int) items.size(), n_decode > 0 ? cfg_.prefill_chunk : n_batch);
         if (cfg_.prefill_max > 0) budget = std::min(budget, cfg_.prefill_max);
+        if (cfg_.deterministic) budget = std::min(budget, cfg_.prefill_chunk - pre.front()->len % cfg_.prefill_chunk);
         if (eng_.config().kv_unified) {
             int64_t room = (int64_t) eng_.config().n_ctx - cfg_.kv_reserve - cells_->load() - n_decode;
             while (room < std::min<int64_t>(budget, 32) && evict_snapshot()) {
@@ -594,6 +683,7 @@ bool Scheduler::step() {
                 if (!c->job->scheduled) {
                     c->job->scheduled = true;
                     c->job->r.t_queue = seconds_since(c->job->t_submit);
+                    if (c->job->p.on_scheduled) c->job->p.on_scheduled();
                 }
             }
         }
@@ -619,6 +709,7 @@ bool Scheduler::step() {
     const double dur = seconds_since(t_start);
     st_.steps++;
     st_.busy_s += dur;
+    st_.batch_time_s += dur * n_decode;
     tick_++;
 
     if (rc != 0) {
@@ -673,6 +764,14 @@ bool Scheduler::step() {
         on_logits(*with_logits[i], eng_.logits(with_logits[i]->logits_item), picked[i]);
     }
     const double dur_post = seconds_since(t_start) - dur;
+    if (n_prefill == 0 && n_decode > 0 && n_runs == 1) {         // pure decode steps feed the step-time fit
+        const double decay = 0.995, x = n_decode, y = (dur + dur_post) * 1e3;
+        fit_n_ = fit_n_ * decay + 1;
+        fit_sx_ = fit_sx_ * decay + x;
+        fit_sy_ = fit_sy_ * decay + y;
+        fit_sxx_ = fit_sxx_ * decay + x * x;
+        fit_sxy_ = fit_sxy_ * decay + x * y;
+    }
     for (const Part & p : parts) {
         if (p.c->job && p.c->job->prefill_only && p.c->n_pending() == 0) finish(*p.c, StopReason::MaxTokens);
     }

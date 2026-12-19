@@ -21,6 +21,7 @@ using Addr = uint64_t;                       // stable virtual address of a segm
 
 enum class Kind : uint8_t {
     User, Assistant, ToolCall, ToolResult, Plan, Decision, FileChange, Error, TestResult, AgentMessage, Note,
+    MemView,                             // what a memory tool showed an agent: kept for its own digest, never searched
     COUNT
 };
 const char * to_string(Kind k);

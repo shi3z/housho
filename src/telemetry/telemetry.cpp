@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 
 namespace housho {
 
@@ -19,6 +20,7 @@ GpuMonitor::GpuMonitor(int device) {
 GpuMonitor::~GpuMonitor() {
     run_ = false;
     if (th_.joinable()) th_.join();
+    stop_log();
     if (ok_) nvmlShutdown();
 }
 
@@ -32,12 +34,18 @@ GpuMemory GpuMonitor::read() const {
         m.used = mem.used;
     }
     nvmlUtilization_t u;
-    if (nvmlDeviceGetUtilizationRates(d, &u) == NVML_SUCCESS) m.util_percent = u.gpu;
+    if (nvmlDeviceGetUtilizationRates(d, &u) == NVML_SUCCESS) {
+        m.util_percent = u.gpu;
+        m.mem_util_percent = u.memory;
+    }
     unsigned v = 0;
     if (nvmlDeviceGetTemperature(d, NVML_TEMPERATURE_GPU, &v) == NVML_SUCCESS) m.temperature_c = v;
     if (nvmlDeviceGetClockInfo(d, NVML_CLOCK_SM, &v) == NVML_SUCCESS) m.sm_clock_mhz = v;
+    if (nvmlDeviceGetClockInfo(d, NVML_CLOCK_MEM, &v) == NVML_SUCCESS) m.mem_clock_mhz = v;
+    if (nvmlDeviceGetPowerUsage(d, &v) == NVML_SUCCESS) m.power_mw = v;
     unsigned long long reasons = 0;
     if (nvmlDeviceGetCurrentClocksThrottleReasons(d, &reasons) == NVML_SUCCESS) {
+        m.throttle_reasons = reasons;
         m.throttled = (reasons & ~(unsigned long long) nvmlClocksThrottleReasonGpuIdle) != 0;
     }
     unsigned n = 64;
@@ -67,6 +75,52 @@ void GpuMonitor::start(int period_ms) {
             std::this_thread::sleep_for(std::chrono::milliseconds(period_ms));
         }
     });
+}
+
+std::string throttle_reason_names(unsigned long long mask) {
+    static const struct { unsigned long long bit; const char * name; } R[] = {
+        {nvmlClocksThrottleReasonApplicationsClocksSetting, "app_clocks"}, {nvmlClocksThrottleReasonSwPowerCap, "sw_power_cap"},
+        {nvmlClocksThrottleReasonHwSlowdown, "hw_slowdown"},              {nvmlClocksThrottleReasonSyncBoost, "sync_boost"},
+        {nvmlClocksThrottleReasonSwThermalSlowdown, "sw_thermal"},        {nvmlClocksThrottleReasonHwThermalSlowdown, "hw_thermal"},
+        {nvmlClocksThrottleReasonHwPowerBrakeSlowdown, "hw_power_brake"}, {nvmlClocksThrottleReasonDisplayClockSetting, "display_clock"},
+    };
+    std::string out;
+    for (const auto & r : R) {
+        if (mask & r.bit) out += (out.empty() ? "" : "|") + std::string(r.name);
+    }
+    return out.empty() ? "none" : out;
+}
+
+void GpuMonitor::start_log(const std::string & csv_path, int period_ms, std::function<uint64_t()> tokens) {
+    if (!ok_ || log_run_) return;
+    log_run_ = true;
+    log_th_ = std::thread([this, csv_path, period_ms, tokens] {
+        FILE * f = fopen(csv_path.c_str(), "w");
+        if (!f) return;
+        fprintf(f, "t_s,temp_c,sm_clock_mhz,mem_clock_mhz,power_w,gpu_util,mem_util,throttle,vram_used_mib,vram_process_mib,tok_s\n");
+        const auto t0 = std::chrono::steady_clock::now();
+        auto next = t0;
+        uint64_t last_tok = tokens ? tokens() : 0;
+        double last_t = 0;
+        while (log_run_) {
+            next += std::chrono::milliseconds(period_ms);
+            std::this_thread::sleep_until(next);
+            const GpuMemory m = read();
+            const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            const uint64_t tok = tokens ? tokens() : 0;
+            fprintf(f, "%.3f,%u,%u,%u,%.1f,%u,%u,%s,%.0f,%.0f,%.1f\n", t, m.temperature_c, m.sm_clock_mhz, m.mem_clock_mhz, m.power_mw / 1000.0, m.util_percent,
+                    m.mem_util_percent, throttle_reason_names(m.throttle_reasons).c_str(), m.used / 1048576.0, m.process_used / 1048576.0,
+                    (double) (tok - last_tok) / std::max(1e-6, t - last_t));
+            last_tok = tok;
+            last_t = t;
+        }
+        fclose(f);
+    });
+}
+
+void GpuMonitor::stop_log() {
+    log_run_ = false;
+    if (log_th_.joinable()) log_th_.join();
 }
 
 void GpuMonitor::reset_peak() {

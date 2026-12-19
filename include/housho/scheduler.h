@@ -50,9 +50,10 @@ struct GenParams {
     int      priority    = 0;        // larger is served first when prefill room is short
     std::vector<Token> stop_tokens;
     std::vector<Token> forced;       // teacher forcing: emit these tokens instead of sampling
-    int      capture_topk = 0;
+    int      capture_topk = 0;       // > 0: keep the k largest logits of every position; < 0: keep all logits (ids empty)
     int      cache_prefix = 0;       // park a reusable snapshot after this many tokens of the prompt (0: none)
     std::function<bool(Token)> on_token;   // scheduler thread; return false to stop
+    std::function<void()> on_scheduled;    // scheduler thread; the job entered a batch for the first time
 };
 
 struct GenResult {
@@ -76,6 +77,29 @@ struct SchedConfig {
     int  max_snapshots    = 16;      // parked prefix snapshots kept before LRU eviction
     int  kv_reserve       = 64;      // cells kept free in the unified buffer
     bool trace            = false;   // keep one record per step (benchmarks)
+    // Dynamic admission. A job is admitted when fewer than the current width are running, in priority order, and
+    // then runs to its end; the others wait outside the batch. max_active fixes the width (0: no fixed limit).
+    // target_itl_ms > 0 makes the width adaptive: the scheduler fits step time = a + b * width from its own steps
+    // and admits as many jobs as keep one step (the time between two tokens of an agent) under the target.
+    int   max_active     = 0;
+    float target_itl_ms  = 0;
+    // Deterministic mode (verification, not production). Every forward pass carries one context only: a single
+    // token when it decodes, or a prefill chunk cut at fixed absolute positions (multiples of prefill_chunk and the
+    // snapshot boundary). The arithmetic of a context then does not depend on what else is running, so its logits
+    // must be bit-identical to the same operations run alone; any difference is a state-management bug (KV copy,
+    // relocation, snapshot, recurrent state) and not floating-point ordering. Throughput is that of one stream.
+    bool  deterministic  = false;
+};
+
+// Where a context lives, for the agent control block.
+struct CtxInfo {
+    bool   valid = false;
+    int    seq = -1;                 // backend sequence (KV stream and recurrent state slot)
+    int    length = 0;               // tokens of the logical history
+    int    evaluated = 0;            // of which are in the KV stream
+    int    shared = 0;               // tokens of the history that other contexts or snapshots also reference
+    size_t state_bytes = 0;          // serialized size of the sequence state (KV, indexer keys, recurrent state)
+    bool   has_job = false, admitted = false, decoding = false, paused = false;
 };
 
 struct StepRecord {
@@ -94,10 +118,14 @@ struct Stats {
     uint64_t cached_tokens = 0;      // prompt tokens served from prefix snapshots or forks
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
+    int      width = 0;              // admission width in force (0: unlimited)
+    int      waiting_jobs = 0;       // jobs held outside the batch by admission control
+    double   fit_a_ms = 0, fit_b_ms = 0;   // fitted step time = a + b * decoding agents
     uint64_t runs = 0;               // sum over steps of the runs of consecutive sequence ids (1 per step is ideal)
     uint64_t relocations = 0;        // sequences moved to another id to close a gap
     double   relocation_s = 0;
     double   busy_s = 0;             // time inside decode calls
+    double   batch_time_s = 0;       // sum over steps of decoding agents x step time (average batch = this / busy_s)
     int      live_contexts = 0;      // excluding parked snapshots
     int      parked_snapshots = 0;
     int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)
@@ -125,11 +153,13 @@ public:
     void resume(CtxId id);
 
     int length(CtxId id);                       // tokens of the logical history (evaluated + pending)
+    CtxInfo info(CtxId id, bool with_state_bytes = false);
     std::vector<Token> history(CtxId id);       // the logical history itself
 
     Stats stats();
     std::vector<StepRecord> drain_trace();
     Engine & engine() { return eng_; }
+    uint64_t generated() const { return generated_.load(std::memory_order_relaxed); }   // lock-free, for telemetry
 
 private:
     struct Span;
@@ -165,6 +195,9 @@ private:
     std::set<int> free_seqs_;        // contexts take the lowest id, parked snapshots the highest
     // A sequence that was the source of a copy is only removed after the next forward pass has run: the backend
     // applies copies lazily, and a source removed before that leaves the copy incomplete.
+    std::atomic<uint64_t> generated_{0};
+    double fit_n_ = 0, fit_sx_ = 0, fit_sy_ = 0, fit_sxx_ = 0, fit_sxy_ = 0;   // decayed sums for the step-time fit
+    int current_width() const;
     std::vector<int> pending_rm_;
     bool copies_pending_ = false;
     void copy_seq(int src, int dst);

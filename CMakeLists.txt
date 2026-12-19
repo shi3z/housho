@@ -25,7 +25,7 @@ add_library(housho STATIC
   src/agent/agent.cpp
 )
 target_include_directories(housho PUBLIC include
-  PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/src ${LLAMA_DIR}/ggml/include ${NVML_INCLUDE})
+  PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/src ${LLAMA_DIR}/ggml/include ${LLAMA_DIR}/vendor ${NVML_INCLUDE})
 target_link_directories(housho PUBLIC ${LLAMA_LIB_DIR})
 target_link_libraries(housho PUBLIC llama ggml ggml-base ${NVML_LIB} pthread)
 target_compile_options(housho PRIVATE -Wall -Wextra)
@@ -54,3 +54,29 @@ target_link_libraries(bench_swe housho)
 
 add_executable(probe_copy tests/probe_copy.cpp)
 target_link_libraries(probe_copy housho)
+
+add_executable(correctness_matrix tests/correctness_matrix.cpp)
+target_link_libraries(correctness_matrix housho)
+
+add_executable(bench_vram benchmarks/bench_vram.cpp)
+target_link_libraries(bench_vram housho)
+target_include_directories(bench_vram PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/src ${LLAMA_DIR}/ggml/include)
+
+add_executable(bench_projects benchmarks/bench_projects.cpp)
+target_link_libraries(bench_projects housho)
+
+add_executable(bench_dag benchmarks/bench_dag.cpp)
+target_link_libraries(bench_dag housho)
+target_include_directories(bench_dag PRIVATE ${LLAMA_DIR}/vendor)
+
+# Shared physical KV pool against uncached runs; links the backend only, runs on the CPU.
+add_executable(test_paged_kv tests/test_paged_kv.cpp)
+target_include_directories(test_paged_kv PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
+target_link_directories(test_paged_kv PRIVATE ${LLAMA_LIB_DIR})
+target_link_libraries(test_paged_kv llama ggml ggml-base pthread)
+
+# First operation at which a batched run departs from a solo run; links the backend only.
+add_executable(trace_divergence tests/trace_divergence.cpp)
+target_include_directories(trace_divergence PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
+target_link_directories(trace_divergence PRIVATE ${LLAMA_LIB_DIR})
+target_link_libraries(trace_divergence llama ggml ggml-base pthread)

@@ -1,0 +1,6 @@
+ggml_backend_cuda_buffer_type_alloc_buffer: allocating 1498.50 MiB on device 0: cudaMalloc failed: out of memory
+alloc_tensor_range: failed to allocate CUDA0 buffer of size 1571291136
+llama_init_from_model: failed to initialize the context: failed to allocate buffer for rs cache
+warning: 30	../sysdeps/unix/sysv/linux/wait4.c: No such file or directory
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  housho: cannot create context

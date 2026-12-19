@@ -8,3 +8,4 @@ results/swe_run*/
 results/swe/*/memory/
 results/swe/**/__pycache__/
 results/swe/**/*.db
+results/.run_benchmarks.log

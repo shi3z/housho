@@ -17,7 +17,9 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <mutex>
 #include <string>
+#include <thread>
 
 using namespace housho;
 
@@ -63,7 +65,9 @@ static std::vector<int> parse_list(const char * s) {
 int main(int argc, char ** argv) {
     std::string model, out_path, share = "none";
     std::vector<int> agents = {1, 2, 4, 8, 16, 32};
-    int gen = 256, prefix_tokens = 1024, unified = 1, n_ctx = 0, prefill_chunk = 256, repeats = 1, same_task = 0, cool_c = 0;
+    int gen = 256, prefix_tokens = 1024, unified = 1, n_ctx = 0, prefill_chunk = 256, repeats = 1, same_task = 0, cool_c = 0, max_active = 0, sustain_s = 0, deterministic = 0;
+    float target_itl = 0;
+    std::string log_path;
     for (int i = 1; i < argc; ++i) {
         auto arg = [&](const char * name) { return !std::strcmp(argv[i], name) && i + 1 < argc; };
         if (arg("--model")) model = argv[++i];
@@ -78,6 +82,11 @@ int main(int argc, char ** argv) {
         else if (arg("--cool")) cool_c = std::atoi(argv[++i]);
         else if (arg("--same-task")) same_task = std::atoi(argv[++i]);   // diagnostic: identical sequences
         else if (arg("--out")) out_path = argv[++i];
+        else if (arg("--log")) log_path = argv[++i];                     // 200 ms telemetry CSV for the whole run
+        else if (arg("--sustain")) sustain_s = std::atoi(argv[++i]);     // keep N agents busy for this many seconds (agents restart)
+        else if (arg("--max-active")) max_active = std::atoi(argv[++i]); // fixed admission width
+        else if (arg("--target-itl")) target_itl = (float) std::atof(argv[++i]);   // adaptive admission width
+        else if (arg("--deterministic")) deterministic = std::atoi(argv[++i]);
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
     if (model.empty()) {
@@ -94,9 +103,9 @@ int main(int argc, char ** argv) {
     EngineConfig ec;
     ec.model_path = model;
     ec.kv_unified = unified != 0;
-    ec.n_seq_max = max_agents + 2;
+    ec.n_seq_max = max_agents + (sustain_s > 0 ? 6 : 2);
     const int per_seq = prefix_tokens + 256 + gen + 64;
-    ec.n_ctx = n_ctx > 0 ? n_ctx : per_seq * (max_agents + 2);
+    ec.n_ctx = n_ctx > 0 ? n_ctx : per_seq * ec.n_seq_max;
     const auto t_load = Clock::now();
     Engine eng(ec);
     const double load_s = seconds_since(t_load);
@@ -106,7 +115,11 @@ int main(int argc, char ** argv) {
     SchedConfig sc;
     sc.trace = true;
     sc.prefill_chunk = prefill_chunk;
+    sc.max_active = max_active;
+    sc.target_itl_ms = target_itl;
+    sc.deterministic = deterministic != 0;
     Scheduler sch(eng, sc);
+    if (!log_path.empty()) gpu.start_log(log_path, 200, [&sch] { return sch.generated(); });
 
     const std::vector<Token> prefix = eng.tokenize(shared_prefix(prefix_tokens));
     std::fprintf(stderr, "model loaded in %.1f s; prefix %zu tokens; n_ctx %d; unified %d; share %s\n",
@@ -132,6 +145,7 @@ int main(int argc, char ** argv) {
         }
         sch.drain_trace();
         gpu.reset_peak();
+        const unsigned temp_start = gpu.read().temperature_c;
         const Stats s0 = sch.stats();
 
         // optional one-time prefix work, timed separately
@@ -145,6 +159,100 @@ int main(int argc, char ** argv) {
             if (share == "snapshot") p.cache_prefix = (int) prefix.size();
             sch.generate(parent, prefix, p).get();
             t_prefix = seconds_since(t);
+        }
+
+        if (sustain_s > 0) {
+            // Sustained load: n agents, each restarting from the shared prefix as soon as it has produced --gen
+            // tokens, for --sustain seconds. Throughput is read from the generated-token counter once a second, so
+            // the cold start and the thermal equilibrium of the same run can be reported side by side.
+            const auto t_run = Clock::now();
+            std::atomic<bool> stop{false};
+            std::mutex mu;
+            std::vector<float> itl, per_agent;
+            long turns = 0;
+            std::vector<std::thread> th;
+            for (int i = 0; i < n; ++i) {
+                th.emplace_back([&, i] {
+                    int k = 0;
+                    while (!stop.load()) {
+                        const std::string task = std::string("<|im_start|>user\nTask ") + std::to_string(i + 1 + 8 * k) + ": " + TASKS[(i + k) % 8] + "<|im_end|>\n<|im_start|>assistant\n";
+                        std::vector<Token> t = eng.tokenize(task);
+                        GenParams p;
+                        p.max_tokens = gen;
+                        p.on_token = [&stop](Token) { return !stop.load(); };
+                        CtxId c;
+                        if (share == "fork") {
+                            c = sch.create(parent);
+                        } else {
+                            c = sch.create();
+                            std::vector<Token> full = prefix;
+                            full.insert(full.end(), t.begin(), t.end());
+                            t.swap(full);
+                            if (share == "snapshot") p.cache_prefix = (int) prefix.size();
+                        }
+                        const GenResult r = sch.generate(c, t, p).get();
+                        sch.release(c);
+                        k++;
+                        double dt = 0;
+                        for (float x : r.itl_ms) dt += x;
+                        std::lock_guard<std::mutex> lk(mu);
+                        itl.insert(itl.end(), r.itl_ms.begin(), r.itl_ms.end());
+                        if (dt > 0) per_agent.push_back((float) (r.itl_ms.size() / (dt / 1e3)));
+                        turns++;
+                    }
+                });
+            }
+            struct Sec { double t; uint64_t tok; unsigned temp, clock, power; bool throttled; int width; };
+            std::vector<Sec> secs;
+            while (seconds_since(t_run) < sustain_s) {
+                const GpuMemory g = gpu.read();
+                secs.push_back({seconds_since(t_run), sch.generated(), g.temperature_c, g.sm_clock_mhz, g.power_mw, g.throttled, sch.stats().width});
+                std::this_thread::sleep_for(std::chrono::seconds(1));
+            }
+            const GpuMemory g_end = gpu.read();
+            secs.push_back({seconds_since(t_run), sch.generated(), g_end.temperature_c, g_end.sm_clock_mhz, g_end.power_mw, g_end.throttled, sch.stats().width});
+            stop = true;
+            for (auto & t : th) t.join();
+            const Stats s1 = sch.stats();
+            auto window = [&](double a, double b, double * temp, double * clock, double * thr, double * power) {
+                size_t i0 = 0, i1 = secs.size() - 1;
+                while (i0 + 1 < secs.size() && secs[i0].t < a) i0++;
+                while (i1 > i0 && secs[i1].t > b) i1--;
+                double st = 0, sc2 = 0, sth = 0, sp = 0;
+                for (size_t i = i0; i <= i1; ++i) { st += secs[i].temp; sc2 += secs[i].clock; sth += secs[i].throttled; sp += secs[i].power / 1e3; }
+                const double m = (double) (i1 - i0 + 1);
+                *temp = st / m; *clock = sc2 / m; *thr = sth / m; *power = sp / m;
+                return i1 > i0 ? (double) (secs[i1].tok - secs[i0].tok) / (secs[i1].t - secs[i0].t) : 0.0;
+            };
+            const double T = secs.back().t;
+            double te[3], cl[3], th_[3], pw[3];
+            const double first = window(5, std::min(35.0, T), &te[0], &cl[0], &th_[0], &pw[0]);       // after the spawn transient
+            const double last = window(std::max(0.0, T - 60), T, &te[1], &cl[1], &th_[1], &pw[1]);
+            const double all = window(0, T, &te[2], &cl[2], &th_[2], &pw[2]);
+            const std::vector<StepRecord> tr = sch.drain_trace();
+            std::vector<float> step_ms;
+            for (const StepRecord & r : tr) if (r.n_prefill == 0 && r.n_decode > 0) step_ms.push_back(r.dur_ms + r.post_ms);
+            char buf[4096];
+            std::snprintf(buf, sizeof(buf),
+                "{\"sustained\":true,\"agents\":%d,\"share\":\"%s\",\"gen\":%d,\"prefix_tokens\":%zu,\"duration_s\":%.1f,\"turns\":%ld,"
+                "\"tok_s_first30\":%.2f,\"tok_s_last60\":%.2f,\"tok_s_all\":%.2f,"
+                "\"temp_first30_c\":%.1f,\"temp_last60_c\":%.1f,\"temp_start_c\":%u,\"sm_clock_first30_mhz\":%.0f,\"sm_clock_last60_mhz\":%.0f,"
+                "\"throttled_first30\":%.3f,\"throttled_last60\":%.3f,\"power_first30_w\":%.0f,\"power_last60_w\":%.0f,"
+                "\"per_agent_tok_s_p50\":%.2f,\"itl_ms_p50\":%.2f,\"itl_ms_p95\":%.2f,\"itl_ms_p99\":%.2f,\"step_ms_p50\":%.2f,"
+                "\"width\":%d,\"max_active\":%d,\"target_itl_ms\":%.0f,\"fit_a_ms\":%.2f,\"fit_b_ms\":%.3f,"
+                "\"cells_unique\":%lld,\"cells_logical\":%lld,\"vram_loaded_mib\":%.0f,\"vram_peak_mib\":%.0f,\"mmq_id_j\":%d,\"n_ctx\":%d,\"memory_breakdown\":%s}",
+                n, share.c_str(), gen, prefix.size(), T, turns, first, last, all, te[0], te[1], secs.front().temp, cl[0], cl[1], th_[0], th_[1], pw[0], pw[1],
+                percentile(per_agent, 0.5), percentile(itl, 0.5), percentile(itl, 0.95), percentile(itl, 0.99), percentile(step_ms, 0.5),
+                s1.width, max_active, target_itl, s1.fit_a_ms, s1.fit_b_ms, (long long) s1.cells_unique, (long long) s1.cells_logical,
+                loaded.process_used / 1048576.0, gpu.peak_process_used() / 1048576.0, std::getenv("HOUSHO_MMQ_ID_J") ? std::atoi(std::getenv("HOUSHO_MMQ_ID_J")) : 0, ec.n_ctx, mb.c_str());
+            std::puts(buf);
+            std::fflush(stdout);
+            if (!out_path.empty()) {
+                std::ofstream f(out_path, std::ios::app);
+                f << buf << "\n";
+            }
+            if (parent >= 0) sch.release(parent);
+            continue;
         }
 
         const auto t_spawn = Clock::now();
@@ -224,7 +332,7 @@ int main(int argc, char ** argv) {
             "\"cells_unique\":%lld,\"cells_logical\":%lld,"
             "\"vram_idle_mib\":%.0f,\"vram_loaded_mib\":%.0f,\"vram_peak_mib\":%.0f,\"vram_after_mib\":%.0f,\"gpu_util_mean\":%.1f,"
             "\"post_ms_p50\":%.2f,\"gpu_temp_max_c\":%u,\"gpu_sm_clock_min_mhz\":%u,\"gpu_throttled_fraction\":%.3f,\"mmq_id_j\":%d,"
-            "\"tok_per_gpu_s\":%.2f,\"n_ctx\":%d,\"memory_breakdown\":%s}",
+            "\"tok_per_gpu_s\":%.2f,\"n_ctx\":%d,\"width\":%d,\"max_active\":%d,\"target_itl_ms\":%.0f,\"itl_ms_p99\":%.2f,\"temp_start_c\":%u,\"memory_breakdown\":%s}",
             n, share.c_str(), unified, gen, prefix.size(), rep, errors,
             out_tok, wall, out_tok / wall,
             steady_t > 0 ? steady_tok / steady_t : 0.0, steady_t, steady_steps, percentile(step_ms_full, 0.5), percentile(step_ms_full, 0.95),
@@ -235,8 +343,8 @@ int main(int argc, char ** argv) {
             prefill_ms > 0 ? pre_tok / (prefill_ms / 1e3) : 0.0, mixed_steps, mixed_steps ? mixed_ms / mixed_steps : 0.0, t_prefix, spawn_s,
             (long long) s1.cells_unique, (long long) s1.cells_logical,
             idle.used / 1048576.0, loaded.process_used / 1048576.0, gpu.peak_process_used() / 1048576.0, after.process_used / 1048576.0, gpu.mean_util(),
-            percentile(post_ms_full, 50), gpu.max_temperature(), gpu.min_sm_clock(), gpu.throttled_fraction(), std::getenv("HOUSHO_MMQ_ID_J") ? std::atoi(std::getenv("HOUSHO_MMQ_ID_J")) : 0,
-            out_tok / (s1.busy_s - s0.busy_s), ec.n_ctx, mb.c_str());
+            percentile(post_ms_full, 0.5), gpu.max_temperature(), gpu.min_sm_clock(), gpu.throttled_fraction(), std::getenv("HOUSHO_MMQ_ID_J") ? std::atoi(std::getenv("HOUSHO_MMQ_ID_J")) : 0,
+            out_tok / (s1.busy_s - s0.busy_s), ec.n_ctx, s1.width, max_active, target_itl, percentile(itl, 0.99), temp_start, mb.c_str());
         std::puts(buf);
         std::fflush(stdout);
         if (!out_path.empty()) {

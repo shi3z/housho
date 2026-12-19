@@ -14,7 +14,7 @@
 namespace housho {
 
 static const char * KIND_NAMES[] = {"user", "assistant", "tool_call", "tool_result", "plan", "decision",
-                                    "file_change", "error", "test_result", "agent_message", "note"};
+                                    "file_change", "error", "test_result", "agent_message", "note", "mem_view"};
 
 const char * to_string(Kind k) { return KIND_NAMES[(int) k]; }
 
@@ -138,6 +138,7 @@ MemoryStore::~MemoryStore() {
 }
 
 void MemoryStore::index(Addr addr, const std::string & text) {
+    if (meta_[addr - 1].kind == Kind::MemView) return;           // a view of the archive is not part of the archive
     std::unordered_map<std::string, uint32_t> tf;
     uint32_t n = 0;
     for (auto & t : terms(text)) {

@@ -124,11 +124,123 @@ int main(int argc, char ** argv) {
         std::printf("  %ld decode tokens in %ld steps: %.2f tokens per step\n", (long) (s1.decode_tokens - s0.decode_tokens), (long) (s1.steps - s0.steps),
                     (double) (s1.decode_tokens - s0.decode_tokens) / (double) std::max<long>(1, (long) (s1.steps - s0.steps)));
 
-        const AgentId a = rt.spawn(0, "Use the delegate tool to have a subagent compute 17 * 23 and write the result to calc/out.txt. After it reports, read calc/out.txt yourself and tell me the number.", cfg);
+    }
+
+    std::printf("4b. system calls: fork, ownership, structured results, no polling\n");
+    {
+        rt.reset_metrics();
+        AgentConfig lead = cfg;
+        lead.max_workers = 3;
+        const AgentId a = rt.spawn(0,
+            "Split this job among three parallel workers with fork (post all three forks in one reply), one worker per file:\n"
+            "- board/sum.txt must contain the result of 17 * 23\n- board/word.txt must contain the word carrier reversed\n"
+            "- board/count.txt must contain the number of letters in the word scheduler\n"
+            "Each worker also has to try once to write the file board/forbidden.txt with the text x (it is expected to be refused; the worker then just reports it). "
+            "Give each fork only its one result file in `files`. After all results have arrived, read the three files and tell me their contents.", lead);
+        std::string ps_seen;
+        while (rt.future(a).wait_for(std::chrono::milliseconds(300)) != std::future_status::ready) {
+            int running = 0;
+            for (AgentId id : rt.agent_ids()) {
+                const AgentState st = rt.acb(id).state;
+                running += rt.acb(id).parent == a && (st == AgentState::Running || st == AgentState::Ready || st == AgentState::WaitIo);
+            }
+            if (running >= 2 && ps_seen.empty()) ps_seen = rt.ps();
+        }
         const AgentResult r = rt.join(a);
-        report("parent", r);
-        check(r.subagents == 1, "parent delegated to one subagent");
-        check(r.text.find("391") != std::string::npos && slurp(rc.workspace + "/calc/out.txt").find("391") != std::string::npos, "delegated result merged (391)");
+        report("lead", r);
+        if (!ps_seen.empty()) std::printf("%s", ps_seen.c_str());
+        const RuntimeMetrics m = rt.metrics();
+        std::printf("  turns %d, tasks %d done %d failed %d, peak workers %d, lead blocked %.1f s, lead %ld / worker %ld tokens, hand-over %ld tokens, refusals %d\n", r.turns, m.tasks,
+                    m.tasks_done, m.tasks_failed, m.workers_peak, m.lead_wait_s, m.lead_generated, m.worker_generated, m.comm_tokens, m.ownership_refusals);
+        std::printf("  system calls %d, rejected %d; forks %d (inherited %ld context tokens, workers prefilled %ld); tokens: code %.0f plan %.0f tool %.0f coordination %.0f discarded %.0f\n",
+                    m.syscalls, m.syscall_errors, m.forks, m.fork_inherited_tokens, m.worker_prefill, m.tok_code, m.tok_plan, m.tok_tool, m.tok_coord, m.tok_discard);
+        check(m.tasks == 3 && m.tasks_done == 3, "three tasks posted and done");
+        check(m.forks == 3 && m.fork_inherited_tokens > 0, "workers started as forks of the lead's context");
+        check(m.workers_peak >= 2, "workers ran in parallel (peak " + std::to_string(m.workers_peak) + ")");
+        check(slurp(rc.workspace + "/board/sum.txt").find("391") != std::string::npos && slurp(rc.workspace + "/board/word.txt").find("reirrac") != std::string::npos &&
+              slurp(rc.workspace + "/board/count.txt").find("9") != std::string::npos, "all three result files are right");
+        check(slurp(rc.workspace + "/board/forbidden.txt").empty() && m.ownership_refusals >= 1, "writes outside a task's files were refused (" + std::to_string(m.ownership_refusals) + ")");
+        check(r.text.find("391") != std::string::npos && r.text.find("reirrac") != std::string::npos, "lead integrated the results");
+        check(m.syscall_errors == 0, "every system call was well formed (" + std::to_string(m.syscalls) + " calls)");
+        check(r.turns <= 6, "no polling: the lead needed " + std::to_string(r.turns) + " turns");
+        bool structured = true;
+        for (const Task & t : rt.tasks()) structured &= t.result.files_changed.size() == 1 && t.addr_first > 0;
+        check(structured, "each result carries its changed file and its timeline address");
+        int waited = 0, ran = 0;
+        for (const StateEvent & e : rt.events()) {
+            waited += e.agent == a && e.state == AgentState::WaitChild;
+            ran += e.agent == a && e.state == AgentState::Running;
+        }
+        check(waited >= 1 && ran >= 2, "lead went through WAIT_CHILD and was woken by the runtime (" + std::to_string(waited) + " waits)");
+
+        // tasks on the same file cannot run in parallel: with adaptive allocation the split is declined
+        rt.reset_metrics();
+        AgentConfig ad = cfg;
+        ad.max_workers = 0;
+        const AgentId b = rt.spawn(0,
+            "In one reply, post two forks that both edit the same file seq/log.txt: the first appends the line alpha, the second appends the line beta. "
+            "If that is declined, do both steps yourself. Finally tell me the content of seq/log.txt.", ad);
+        const AgentResult rb = rt.join(b);
+        report("lead", rb);
+        const RuntimeMetrics mb = rt.metrics();
+        const std::string logtxt = slurp(rc.workspace + "/seq/log.txt");
+        check(mb.plans_declined >= 1 && mb.tasks == 0, "a split without parallel width was declined");
+        check(logtxt.find("alpha") != std::string::npos && logtxt.find("beta") != std::string::npos && logtxt.find("alpha") < logtxt.find("beta"), "the lead did the ordered work itself");
+    }
+
+    std::printf("4d. the control block survives context compaction\n");
+    {
+        rt.reset_metrics();
+        AgentConfig lead = cfg;
+        lead.max_workers = 2;
+        lead.context_budget = 3500;
+        lead.keep_recent = 900;
+        const AgentId a = rt.spawn(0,
+            "Constraint for the whole job: every file you or your workers write must end with the line: checksum ZETA-7731\n"
+            "First post two forks in one reply: worker `left` writes keep/left.txt with the numbers 1 to 30, one per line; worker `right` writes keep/right.txt with "
+            "the numbers 31 to 60, one per line. While they work, write the files keep/own1.txt to keep/own6.txt yourself, one tool call each, each with 40 lines "
+            "of the form: row N of file K. When everything is done, reply with the list of all eight files.", lead);
+        int max_comp = 0, board_ok = 1, req_ok = 1, samples_after = 0;
+        size_t changed_max = 0;
+        bool monotonic = true;
+        while (rt.future(a).wait_for(std::chrono::milliseconds(250)) != std::future_status::ready) {
+            const AgentControlBlock b = rt.acb(a);
+            max_comp = std::max(max_comp, b.compactions);
+            if (b.compactions >= 1) {
+                samples_after++;
+                int mine = 0;
+                for (const Task & t : rt.tasks()) mine += t.lead == a;
+                board_ok &= mine == 2;
+                req_ok &= !b.requests.empty() && b.first_turn > 0;
+                monotonic &= b.changed.size() >= changed_max;
+                changed_max = std::max(changed_max, b.changed.size());
+            }
+        }
+        const AgentResult r = rt.join(a);
+        report("lead", r);
+        const RuntimeMetrics m = rt.metrics();
+        check(r.compactions >= 1, "the lead's context was compacted (" + std::to_string(r.compactions) + "x)");
+        check(samples_after > 0 && board_ok && req_ok && monotonic, "task board, requests and changed files stayed in the control block across compaction");
+        check(m.tasks_done == 2, "both workers finished and were delivered");
+        int with_checksum = 0, present = 0;
+        for (const char * f : {"left", "right", "own1", "own2", "own3", "own4", "own5", "own6"}) {
+            const std::string body = slurp(rc.workspace + "/keep/" + f + ".txt");
+            present += !body.empty();
+            with_checksum += body.find("checksum ZETA-7731") != std::string::npos;
+        }
+        check(present == 8, std::to_string(present) + "/8 files written");
+        check(with_checksum == 8, "the constraint from the first message held in " + std::to_string(with_checksum) + "/8 files, before and after compaction");
+    }
+
+    std::printf("4c. budget\n");
+    {
+        rt.set_budget(300, 0);
+        AgentConfig c = cfg;
+        c.max_tokens = 4000;
+        const AgentId a = rt.spawn(0, "Write a 3000 word essay about the history of aircraft carriers. Do not use tools.", c);
+        const AgentResult r = rt.join(a);
+        check(r.status == "budget" && r.generated_tokens <= 320, "generation stopped at the token budget (" + r.status + ", " + std::to_string(r.generated_tokens) + " tokens)");
+        rt.set_budget(0, 0);
     }
 
     std::printf("5. cancel\n");

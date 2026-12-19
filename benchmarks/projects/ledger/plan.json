@@ -1,0 +1,18 @@
+[
+ {"id": "money", "size": "S", "files": ["ledger/__init__.py", "ledger/money.py", "tests/test_money.py"], "depends_on": [],
+  "instructions": "{SPEC}\n\nYour part: create the package file ledger/__init__.py (empty) and the module ledger/money.py exactly as specified, with unit tests in tests/test_money.py."},
+ {"id": "book", "size": "M", "files": ["ledger/book.py", "tests/test_book.py"], "depends_on": ["money"],
+  "instructions": "{SPEC}\n\nYour part: the module ledger/book.py exactly as specified, with unit tests in tests/test_book.py. ledger/money.py already exists."},
+ {"id": "csvio", "size": "M", "files": ["ledger/csvio.py", "tests/test_csvio.py"], "depends_on": ["book"],
+  "instructions": "{SPEC}\n\nYour part: the module ledger/csvio.py exactly as specified, with unit tests in tests/test_csvio.py. ledger/money.py and ledger/book.py already exist: read them first."},
+ {"id": "report", "size": "M", "files": ["ledger/report.py", "tests/test_report.py"], "depends_on": ["book"],
+  "instructions": "{SPEC}\n\nYour part: the module ledger/report.py exactly as specified, with unit tests in tests/test_report.py. ledger/money.py and ledger/book.py already exist: read them first."},
+ {"id": "integration", "size": "S", "files": ["tests/test_integration.py"], "depends_on": ["csvio", "report"],
+  "instructions": "{SPEC}\n\nYour part: all four modules exist. Write tests/test_integration.py with an end-to-end test (build a book, dump it to CSV, load it again, compare the monthly report of both), run the whole test suite and report any failing behaviour of the modules precisely."},
+ {"id": "readme", "size": "S", "files": ["README.md"], "depends_on": [],
+  "instructions": "{SPEC}\n\nYour part: write README.md for this library: what it is, the four modules with one usage example each (taken from the specification above), and how to run the tests. Do not write any code file."},
+ {"id": "examples", "size": "S", "files": ["examples/"], "depends_on": [],
+  "instructions": "{SPEC}\n\nYour part: write examples/sample.csv, a valid ledger CSV in the specified format with at least twelve entries over three accounts and five months (include one memo with a comma and one with double quotes), and examples/NOTES.md that explains what the sample shows. Do not write any Python file."},
+ {"id": "style", "size": "S", "files": ["docs/"], "depends_on": [],
+  "instructions": "{SPEC}\n\nYour part: write docs/ERRORS.md, a reference of every error the specified library raises: one table per module with the function, the condition and the exception with its message format. Do not write any code file."}
+]

@@ -1,10 +1,28 @@
 // Agent runtime: agents are threads of the same process that share one Scheduler (and so one model instance),
-// one MemoryStore and one tool box. An agent owns a logical context, never a model.
+// one MemoryStore, one workspace and one task board. An agent owns a logical context, never a model.
 //
 // Context discipline. Everything an agent sees or writes is archived in the MemoryStore as it happens. The active
 // context is bounded: when it passes `context_budget` tokens the agent starts a new context that holds the shared
-// system prefix (served from a parked snapshot), a working-memory block (objective, notes, pinned segments) and
-// the most recent turns. Older turns stay reachable through the memory tools by address.
+// system prefix (served from a parked snapshot), a working-memory block (objective, notes, pins, the files it
+// changed, the task board) and a digest of the most recent turns. Older turns stay reachable by address.
+//
+// Division of labour. The model decides what to build and how to split it. Everything that a program can do
+// deterministically is done by the runtime and never costs a generated token: agent state, task ids and
+// dependencies, the order in which ready tasks start, delivery of results, file ownership and locks, budgets.
+//
+// Every agent has a control block (AgentControlBlock), the counterpart of a process control block: identity, state,
+// the task it works on and what that task waits for, the pages of its physical context, where its KV stream and
+// recurrent state live, its memory references, the files it owns, its budgets and what is waiting to be delivered
+// to it. The block lives in the runtime; context compaction rebuilds the model's view from it, not the reverse.
+//
+// States: READY (wants the GPU), RUNNING (in the decode batch), WAIT_IO (a tool runs), WAIT_CHILD (blocked on
+// tasks or messages), WAIT_MEMORY (a memory operation runs), SUSPENDED (no request), COMPLETED, FAILED. Only READY
+// and RUNNING agents have a job in the scheduler, so a waiting agent never occupies a place in the batch.
+//
+// System calls are short structured commands in the model's own tool-call syntax: spawn, fork, join, yield,
+// cancel, send, receive, file_lock, file_unlock and the mem_* family. spawn starts a worker from the shared system
+// prefix; fork starts one as a copy of the caller's context (KV stream and recurrent state copied on the device,
+// history shared by reference), so the child already knows the job and needs one sentence of instruction.
 #pragma once
 
 #include "housho/memory.h"
@@ -45,32 +63,153 @@ struct AgentConfig {
     std::string role;                    // appended to the shared system prompt (keep it identical across agents
                                          // that should share a prefix snapshot)
     int   context_budget = 12000;        // tokens; 0 = never compact (conventional long-context agent)
-    int   keep_recent    = 3000;         // tokens of recent turns carried over verbatim at compaction
-    int   max_turns      = 80;
+    int   keep_recent    = 3000;         // tokens of recent-turn digest carried over at compaction
+    int   max_turns      = 80;           // per request; a safety stop, the real limits are the runtime's budgets
     int   max_tokens     = 3000;         // per turn
     float temperature    = 0.0f;
     std::string reasoning = "low";       // "off", "low", "medium", "xhigh" (the model's reasoning effort)
     bool  memory_tools   = true;         // mem_* tools and archive hints
     bool  engramer       = false;        // address prediction from access history
-    bool  can_spawn      = true;
+    bool  can_spawn      = true;         // may post task plans (lead)
+    int   max_workers    = 0;            // workers a plan of this agent may run at once; 0 = decided by the runtime
     bool  fork_parent    = false;        // subagent starts as a fork of the parent's context, not from the prefix
     int   tool_output_chars = 6000;      // longer tool output is cut in context; the full text stays in memory
     int   priority       = 0;
     bool  persistent     = false;        // after its final answer the agent waits for Runtime::ask instead of ending
+    long  token_budget   = 0;            // generated tokens this agent may spend (0: only the runtime's budget applies)
+    long  tool_budget    = 0;            // tool calls this agent may make (0: likewise)
+    CtxId start_ctx      = -1;           // set by the runtime: a context forked for this agent, ready to continue
+    std::string fork_sep;                // set by the runtime: what closes the forked history before the next message
+    Addr  parent_request = 0;            // set by the runtime: the request the forking parent was working on
+    // set by the runtime for workers
+    int   task            = -1;          // the task this agent works on
+    std::vector<std::string> own_files;  // the only paths it may write (a trailing '/' means a directory)
 };
 
 struct AgentResult {
     std::string text;                    // final answer
-    std::string status;                  // "done", "max_turns", "cancelled", "error: ..."
+    std::string status;                  // "done", "max_turns", "budget", "cancelled", "error: ..."
     int turns = 0, tool_calls = 0, compactions = 0, mem_calls = 0, subagents = 0;
+    int cutoffs = 0, cutoffs_in_a_row = 0;   // turns that hit max_tokens without a complete tool call
+    int repeat_calls = 0;                // tool calls refused because the same call had just been made
     long generated_tokens = 0, prompt_tokens = 0, cached_tokens = 0;
     double wall_s = 0, tool_s = 0, mem_s = 0, llm_s = 0;
+    double wait_s = 0;                   // blocked waiting for tasks of other agents
+    double rebuild_s = 0;                // rebuilding the context after compaction
+    std::vector<std::string> files_changed;
+    std::string last_test;               // tail of the last test run, with its exit status
+    // Generated tokens by what they were spent on (a turn's tokens are apportioned by characters):
+    //   code     content written to files          plan     reasoning and prose
+    //   tool     other tool calls (read, run)      coord    spawn, fork, join, yield, send, receive, cancel, locks
+    //   mem      memory operations                 discard  turns cut off or stopped, calls refused as repeats
+    // rewrite is the part of `code` that replaced a file the same agent had already written in full.
+    double tok_code = 0, tok_plan = 0, tok_tool = 0, tok_coord = 0, tok_mem = 0, tok_discard = 0, tok_rewrite = 0;
+    int syscalls = 0, syscall_errors = 0;    // coordination calls made, and of those rejected as malformed
+    double state_s[8] = {};              // seconds spent in each AgentState
 };
+
+enum class Policy { CriticalPath, Fifo };
 
 struct RuntimeConfig {
     std::string workspace;               // directory the file tools and the sandbox work in
     std::string sandbox_image;           // docker image for the `run` tool; empty disables `run`
     int run_timeout_s = 120;
+    // Which ready task starts first when there are more ready tasks than places, and which agent the scheduler
+    // serves first: CriticalPath orders by the predicted generation still depending on a task (its own plus the
+    // longest chain behind it); Fifo starts tasks in the order they were posted and gives all agents equal priority.
+    Policy policy = Policy::CriticalPath;
+    int project = 0;                     // label only: which project this runtime belongs to (benchmarks)
+};
+
+// ---- agent control block ----------------------------------------------------------------------------------------
+
+enum class AgentState { Ready, Running, WaitIo, WaitChild, WaitMemory, Suspended, Completed, Failed };
+const char * to_string(AgentState s);
+
+struct ContextPage {                     // one stretch of an agent's physical context
+    std::string kind;                    // "prefix", "inherited", "working_memory", "digest", "turns"
+    int  tokens = 0;
+    Addr first = 0, last = 0;            // the archived segments it renders (0: not from the archive)
+    bool shared = false;                 // held by other contexts or a parked snapshot as well
+};
+
+struct AgentControlBlock {
+    AgentId id = 0, parent = 0;
+    int task = -1;                       // task id on the board, -1 for an agent that was not started for a task
+    std::string task_key;
+    AgentState state = AgentState::Ready;
+    std::vector<int> deps;               // tasks its task waited for
+    std::vector<int> children;           // tasks it posted that are not finished
+    // context
+    std::vector<ContextPage> pages;      // page table of the physical context
+    CtxId ctx = -1;
+    int seq = -1;                        // backend sequence: KV stream and recurrent-state slot
+    int ctx_tokens = 0, ctx_shared_tokens = 0, context_budget = 0;
+    size_t state_bytes = 0;              // serialized KV + recurrent state of the sequence
+    bool forked = false;                 // started as a copy of its parent's context
+    int compactions = 0;
+    // memory
+    std::vector<Addr> pins, requests;
+    Addr first_turn = 0, last_turn = 0;
+    // files
+    std::vector<std::string> owned, locks, changed;
+    // budgets
+    long tokens_used = 0, token_budget = 0, tools_used = 0, tool_budget = 0;
+    int priority = 0;
+    // delivery
+    int pending_tool_results = 0, pending_child_results = 0, pending_messages = 0;
+    double state_s[8] = {};
+    std::string notes;
+};
+
+struct StateEvent {
+    double t;                            // seconds since the runtime started
+    AgentId agent;
+    AgentState state;
+};
+
+// ---- task board -------------------------------------------------------------------------------------------------
+
+enum class TaskState { Pending, Running, Done, Failed, Cancelled };
+const char * to_string(TaskState s);
+
+struct Task {
+    int id = 0;
+    std::string key;                     // the name the lead gave it
+    std::string title, instructions;
+    std::vector<std::string> files;      // owned while the task is pending or running
+    std::vector<int> deps;               // task ids, including the ones added for overlapping files
+    AgentId lead = 0, worker = 0;
+    TaskState state = TaskState::Pending;
+    bool delivered = false;              // result already shown to the lead
+    double t_created = 0, t_start = 0, t_end = 0;
+    AgentResult result;                  // of the worker
+    Addr addr_first = 0, addr_last = 0;  // the worker's timeline in memory
+    std::vector<std::string> after;      // ids it was posted to run after
+    bool staged = false;                 // posted in the lead's current turn, not committed yet
+    bool fork = false;                   // the worker is a copy of the lead's context
+    CtxId held_ctx = -1;                 // the forked context while the task waits for its dependencies
+    std::string fork_sep;
+    long est_tokens = 0;                 // predicted generation
+    long cp_tokens = 0;                  // predicted generation on the longest chain from this task to the end
+};
+
+// What the runtime measured about coordination, summed since the last reset_metrics().
+struct RuntimeMetrics {
+    long lead_generated = 0, worker_generated = 0;
+    long comm_tokens = 0;                // briefs given to workers plus results handed back
+    int plans = 0, plans_declined = 0, tasks = 0, tasks_done = 0, tasks_failed = 0;
+    int workers_peak = 0;
+    double lead_wait_s = 0, worker_s = 0, rebuild_s = 0, tool_s = 0, mem_s = 0;
+    int repeat_calls = 0, ownership_refusals = 0, lock_waits = 0;
+    double lock_wait_s = 0;
+    double tok_code = 0, tok_plan = 0, tok_tool = 0, tok_coord = 0, tok_mem = 0, tok_discard = 0, tok_rewrite = 0;
+    long failed_task_tokens = 0;         // generated by workers whose task failed or was cancelled
+    int syscalls = 0, syscall_errors = 0, forks = 0, spawns = 0;
+    long fork_inherited_tokens = 0;      // context tokens children received by fork, without prefill
+    long worker_prefill = 0;             // prompt tokens workers evaluated themselves
+    double state_s[8] = {};              // agent-seconds by state, agents that have ended or reported
+    int files_touched_by_several = 0;    // files written by more than one agent (duplicated or conflicting work)
 };
 
 // Learns which archived addresses get read after which queries, and proposes addresses for a new query.
@@ -80,6 +219,7 @@ public:
     void observe(const std::string & query, Addr addr);
     std::vector<std::pair<Addr, float>> predict(const std::string & query, int k) const;
     size_t keys() const;
+    size_t bytes() const;                // rough size of the table in RAM
     uint64_t proposals = 0, proposals_used = 0;   // bookkeeping for the ablation: proposed vs. then read
 private:
     mutable std::mutex mu_;
@@ -95,7 +235,11 @@ public:
     std::set<Addr> & pins() { return pins_; }
     std::string & notes() { return notes_; }
     AgentResult & result() { return res_; }
-    Addr last_search_cause = 0;
+    std::map<std::string, Addr> & files() { return files_; }
+    bool cancelled() const { return cancel_.load(); }
+    AgentState state() const { return state_.load(); }
+    const std::set<std::string> & locks() const { return locks_; }   // own thread only
+    void set_state(AgentState s);        // any thread
     std::string last_query;              // for the address predictor
     std::set<Addr> proposed;
 
@@ -104,14 +248,21 @@ private:
     Agent(Runtime & rt, AgentId id, AgentId parent, const AgentConfig & cfg) : rt_(rt), id_(id), parent_(parent), cfg_(cfg) {}
     void run(const std::string & task, CtxId fork_from);
     void compact(const std::string & task);
+    std::string digest(Addr addr, size_t budget_chars) const;
+    void account_states();               // add the time in the current state to the result
+    void publish(int ctx_tokens);        // own thread: refresh the control block
+
 
     Runtime & rt_;
     AgentId id_, parent_;
     AgentConfig cfg_;
     CtxId ctx_ = -1;
     std::set<Addr> pins_;
-    std::string notes_;                  // the agent's own working notes (mem_write kind=plan/decision land here too)
-    std::vector<std::pair<Addr, int>> turns_;   // archived turn addresses with their token counts, oldest first
+    std::string notes_;
+    std::vector<Addr> turns_;            // archived segments of this agent's conversation, oldest first
+    std::vector<Addr> requests_;         // the requests it was given (persistent agents)
+    std::map<std::string, Addr> files_;  // files it changed -> address of the last change
+    std::map<std::string, Addr> recent_calls_;   // tool calls made since the last change of anything
     AgentResult res_;
     std::atomic<bool> cancel_{false};
     std::thread th_;
@@ -122,6 +273,18 @@ private:
     std::condition_variable cv_;         // with inbox_mu_: the next request of a persistent agent
     std::string next_task_;
     bool has_next_ = false, closing_ = false;
+    std::atomic<AgentState> state_{AgentState::Ready};
+    std::mutex state_mu_;
+    Clock::time_point state_since_ = Clock::now();
+    std::vector<ContextPage> pages_;
+    std::string sep_;                    // what closes the previous assistant turn before the next message
+    std::string current_request_;
+    Addr parent_request_ = 0;
+    std::set<std::string> written_whole_;    // files this agent wrote with write_file
+    std::set<std::string> locks_;
+    std::atomic<int> pending_tools_{0};
+    AgentControlBlock acb_;              // guarded by state_mu_
+    int staged_ = 0;
 };
 
 class Runtime {
@@ -129,15 +292,62 @@ public:
     Runtime(Scheduler & sched, MemoryStore & mem, const RuntimeConfig & cfg);
     ~Runtime();
 
-    // Starts an agent on its own thread. parent = 0 for a top-level agent.
+    // Starts an agent on its own thread and returns at once. parent = 0 for a top-level agent.
     AgentId spawn(AgentId parent, const std::string & task, const AgentConfig & cfg);
-    AgentResult join(AgentId id);                                      // result of the request in progress
+    std::shared_future<AgentResult> future(AgentId id);                // result of the request in progress
+    AgentResult join(AgentId id) { return future(id).get(); }
     // Persistent agents: give the next request in the same conversation and wait for its answer. Counters in the
     // result are cumulative over the agent's life.
     AgentResult ask(AgentId id, const std::string & text);
     void close(AgentId id);
     void cancel(AgentId id);
     void send(AgentId to, AgentId from, const std::string & text);     // delivered at the recipient's next turn
+
+    // ---- control blocks ----
+    AgentControlBlock acb(AgentId id, bool with_state_bytes = false);
+    std::vector<AgentId> agent_ids();
+    std::string ps();                                                  // one line per agent, like ps(1)
+    std::vector<StateEvent> events();                                  // every state transition so far
+    double now() const { return seconds_since(t0_); }
+
+    // ---- task board ----
+    // Native entry: registers a whole plan (JSON array of tasks) for `lead` and starts what can start. Used by
+    // programs that already have a task graph; the model posts tasks one by one with spawn and fork instead.
+    std::string plan(Agent & lead, const std::string & tasks_json);
+    std::string plan(AgentId lead, const std::string & tasks_json);
+    // One task posted by the lead in its current turn; nothing starts until commit().
+    std::string stage(Agent & lead, const std::string & key, const std::string & instructions, const std::string & files,
+                      const std::string & after, const std::string & size, bool fork);
+    // End of the lead's turn: checks the staged tasks as a graph, decides places, starts what is ready.
+    std::string commit(Agent & lead);
+    // File locks: blocks while another agent holds the path. Returns "" or an error text.
+    std::string lock_file(Agent & ag, const std::string & rel_path);
+    std::string unlock_file(Agent & ag, const std::string & rel_path);
+    // Blocks until a message for `ag` or a result of one of its tasks is waiting, or nobody is left who could send one.
+    void wait_event(Agent & ag);
+    std::string take_inbox(Agent & ag);
+    AgentId find_agent(Agent & from, const std::string & name);        // "lead", "parent" or a task key
+    std::string board(AgentId lead, bool only_active = false);
+    std::string collect_finished(AgentId lead);                        // results not yet shown to the lead
+    bool has_active_tasks(AgentId lead);
+    void wait_tasks(Agent & lead, bool all);                           // blocks the lead's thread, not the GPU
+    std::string cancel_task(AgentId lead, const std::string & key);
+    // who may write `path` right now: 0 if nobody owns it, else the owning task's id (and its worker)
+    int owner_of(const std::string & path, AgentId * worker = nullptr);
+    std::vector<Task> tasks();
+    int workers_running() { std::lock_guard<std::recursive_mutex> lk(mu_); return workers_running_; }
+
+    // ---- budgets: shared by every agent of this runtime ----
+    void set_budget(long generated_tokens, double seconds, long tool_calls = 0);   // 0 = unlimited; restarts the clock and the counts
+    bool over_budget() const;
+    long budget_tokens_left() const;
+    void add_generated(long n, bool is_worker);
+    void add_tool_call() { tools_used_++; }
+    long generated_used() const { return gen_used_.load(); }
+    long tool_calls_used() const { return tools_used_.load(); }
+
+    RuntimeMetrics metrics();
+    void reset_metrics();
 
     void add_tool(Tool t);
     std::string system_prompt(const AgentConfig & cfg) const;          // the shared prefix text
@@ -150,20 +360,45 @@ public:
     // sandboxed shell in the workspace; returns exit status and combined output
     std::pair<int, std::string> shell(const std::string & command, int timeout_s);
     std::string resolve(const std::string & path) const;               // workspace-confined absolute path, or ""
+    std::string relative(const std::string & abs) const;
+    void note_write(const std::string & rel_path, AgentId who);
 
 private:
     friend class Agent;
     void builtin_tools();
     const Tool * find_tool(const std::string & name, const AgentConfig & cfg) const;
+    void dispatch();                                                   // start workers for ready tasks (mu_ held)
+    void compute_paths();                                              // est_tokens -> cp_tokens over the task graph
+    void record_state(AgentId id, AgentState s);
+    void on_worker_done(Agent & worker);
+    int places(const Agent & lead, int plan_width);
+    std::string result_block(const Task & t) const;
 
     Scheduler & sched_;
     MemoryStore & mem_;
     RuntimeConfig cfg_;
     AddressPredictor predictor_;
     std::vector<Tool> tools_;
-    std::mutex mu_;
+    std::recursive_mutex mu_;
+    std::condition_variable_any task_cv_;
     std::map<AgentId, std::unique_ptr<Agent>> agents_;
+    std::map<AgentId, int> lead_places_;
+    std::vector<Task> tasks_;
+    std::map<std::string, std::set<AgentId>> writers_;                 // file -> agents that wrote it
+    std::map<std::string, AgentId> locks_;                             // explicit file locks
+    std::map<AgentId, std::string> lock_wait_;                         // agent -> path it is blocked on
+    std::vector<StateEvent> events_;
+    std::mutex ev_mu_;
+    Clock::time_point t0_ = Clock::now();
+    double est_ratio_ = 1.0;                                           // actual / predicted generation of finished tasks
+    RuntimeMetrics met_;
+    int workers_running_ = 0;
     std::atomic<AgentId> next_id_{1};
+    std::atomic<long> gen_used_{0};
+    std::atomic<long> tools_used_{0};
+    long gen_budget_ = 0, tool_budget_ = 0;
+    double time_budget_ = 0;
+    Clock::time_point budget_t0_ = Clock::now();
     std::string container_;              // sandbox container name, started lazily
     std::mutex sandbox_mu_;
 };
