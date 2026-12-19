@@ -243,3 +243,23 @@ One attention layer with 2,300 positions of context: 2.77 ms at 1 token, 6.3 ms 
 
 Whole-model results (GPU vs CPU reference on three texts, cold and sustained throughput,
 VRAM) are in `docs/native-cuda-engine.md`; raw output and GPU telemetry in `model/`.
+
+## Memory layout, state, prefill, agents (2026-12-19/20)
+
+Described in [docs/native-memory-and-agents.md](../../docs/native-memory-and-agents.md).
+
+| files | what |
+|---|---|
+| `moe_block_iq3s_direct.txt`, `moe_block_iq3s_expanded.txt` | IQ3_S read as stored (3.4375 bpw) against the 4-bit expansion: bitwise equal outputs, sizes, kernel times |
+| `v2/check_code.txt` | whole model with the new defaults against the CPU reference |
+| `state/study_*.txt`, `state/control_*.txt` | stored-state precision: float16, bfloat16, int8, a one-bit control; 6,144 / 4,096 tokens of code, English, Japanese |
+| `state/fork_test_f16_shared.txt`, `state/fork_latency.txt` | fork with shared state snapshots: bitwise test, latency and bytes copied |
+| `ple/row_reuse.txt`, `ple/emb_compare.txt` | per-layer-embedding rows: reuse statistics, three upload modes |
+| `attn/layer3_long_serial.txt`, `attn/layer3_long_chunked.txt`, `attn/nsys_kernels_*.csv` | attention layer at 2,300 positions before and after the chunked value sum, Nsight kernel summaries |
+| `prefill/prefill_test.txt` | prompt evaluation in runs of 7 to 1,024 tokens, bitwise comparison with single steps |
+| `agents/bench_resident_*.txt`, `agents/sustained128.txt`, `agents/sustained128_gpu.log` | 64-256 logical agents with tool waits; 6-minute run with temperature log |
+| `agents/bench_roundrobin_v1.txt`, `agents/bench_lru.txt`, `agents/superseded/` | failed scheduling variants (thrashing, unnecessary evictions), kept |
+| `quality/probe_*.txt`, `quality/probe_*.tsv` | retrieval and multi-hop questions with float32 and float16 state, two seeds |
+| `agent_runtime/` | the runtime's own tests (`test_correctness`, `test_agent`) on the native engine |
+| `sched/` | `bench_scaling` on the native engine: time to first token, inter-token latency, prefill and decode rates |
+| `tokenizer/check.txt` | native tokenizer against the reference tokenizer |

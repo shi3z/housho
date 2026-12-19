@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <clocale>
+#include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -89,30 +90,47 @@ int Engine::decode(const std::vector<Item> & items) {
     QwenGpu & gpu = *n.gpu;
     if ((int) items.size() > n.max_tokens) return -100;
     if (items.empty()) return 0;
-    // The native engine keeps positions itself: the items of a sequence must be consecutive
-    // in the batch and continue the sequence where it stands.
-    std::vector<int32_t> tokens(items.size());
-    std::vector<int> slots(items.size());
-    std::vector<char> want(items.size());
-    int n_out = 0;
-    long new_positions = 0, runs = 0;
-    for (size_t i = 0; i < items.size(); ++i) {
+    // The native engine keeps positions itself and wants the tokens of a sequence next to
+    // each other. The scheduler may hand a sequence's prompt out in several parts of one
+    // batch (equal shares, then the remainder), so items are grouped by sequence here, in
+    // order of first appearance; within a sequence positions must continue where it stands.
+    const size_t N = items.size();
+    std::vector<int> group_of_seq(cfg_.n_seq_max, -1), next_pos(cfg_.n_seq_max, 0);
+    std::vector<std::vector<int>> groups;
+    for (size_t i = 0; i < N; ++i) {
         const Item & it = items[i];
         if (it.seq < 0 || it.seq >= cfg_.n_seq_max) return -2;
-        const bool first = i == 0 || items[i - 1].seq != it.seq;
-        const int expect = first ? gpu.position(it.seq) : items[i - 1].pos + 1;
-        if (it.pos != expect) return -3;
+        int & gi = group_of_seq[it.seq];
+        if (gi < 0) {
+            gi = (int) groups.size();
+            groups.emplace_back();
+            next_pos[it.seq] = gpu.position(it.seq);
+        }
+        if (it.pos != next_pos[it.seq]) {
+            std::fprintf(stderr, "native decode: item %zu of %zu, sequence %d at position %d, expected %d (engine position %d)\n", i, N, it.seq, it.pos,
+                         next_pos[it.seq], gpu.position(it.seq));
+            return -3;
+        }
         if (it.pos >= n_ctx_seq()) return 1;
-        tokens[i] = it.token, slots[i] = it.seq, want[i] = it.want_logits;
-        n_out += it.want_logits;
-        ++new_positions;
-        runs += first;
+        ++next_pos[it.seq];
+        groups[gi].push_back((int) i);
     }
+    std::vector<int32_t> tokens(N);
+    std::vector<int> slots(N);
+    std::vector<char> want(N);
+    n.out_row.assign(N, -1);
+    int n_out = 0;
+    size_t k = 0;
+    for (const auto & grp : groups)
+        for (int i : grp) {
+            const Item & it = items[i];
+            tokens[k] = it.token, slots[k] = it.seq, want[k] = it.want_logits;
+            if (it.want_logits) n.out_row[i] = n_out++;
+            ++k;
+        }
     // room: every new position may need a page slot; each run may copy one shared page
+    const long new_positions = (long) N, runs = (long) groups.size();
     if ((new_positions + n.page_len - 1) / n.page_len + 2 * runs > gpu.kv_pages_free()) return 1;
-    n.out_row.assign(items.size(), -1);
-    for (size_t i = 0, r = 0; i < items.size(); ++i)
-        if (want[i]) n.out_row[i] = (int) r++;
     n.logits.assign(n_out, {});
     try {
         gpu.decode(tokens, slots, want, &n.argmax, nullptr);

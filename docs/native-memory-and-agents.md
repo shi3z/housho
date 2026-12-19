@@ -324,4 +324,29 @@ one native step that carries the decoding agents' tokens and prompt runs of othe
 greedy choices are made on the GPU and logits are read back only when a job samples or
 captures them. `seq_copy` is a native fork (shared pages, shared state snapshot).
 
-AGENT_RUNTIME_STATUS
+Run with the real model (`results/native_cuda/agent_runtime/`):
+
+* `test_correctness_native`: all checks pass. Fork, nested fork, prefix snapshots and 12
+  concurrent forks give logits identical to clean runs (0 top-1 mismatches, maximum
+  logit difference 0.0000 at every compared position); a fork evaluates no tokens and
+  allocates no K/V storage (2,149 tokens held once for 14,341 logical tokens).
+* `test_agent_native` (file tools, persistent memory across agents, context compaction,
+  six concurrent subagents, lead with forked workers and WAIT_CHILD, token budget,
+  cancel): all checks pass in the third run.
+  * Runs 1 and 2 failed three to four checks. One worker of three ended with
+    `decode failed (-3)`: the scheduler hands a sequence's prompt out in two parts of one
+    batch when several prompts share a step, and the adapter required a sequence's tokens
+    to be adjacent. The adapter now groups a batch by sequence. This was an adapter bug,
+    not a model or state-format effect (the float32-state run failed the same way).
+  * The compaction scenario (a fact must survive 18 compactions through memory) failed
+    in run 1 (float16), in the float32 run, and passed in runs 2 and 3 (float16). With
+    one sample each this says nothing about the state format; the scenario depends on
+    the path the model takes.
+* The same test on the old backend passes after the shared-source edits.
+
+Not done: the software-development benchmark on the native engine (section 10), sampling
+on the GPU (sampled jobs read 248,320 logits back per token), a host tier for K/V pages,
+graceful degradation when K/V pages run out (a job is ended with "KV cache is full"),
+and the Engramer page predictor on native page tables. The old backend therefore remains
+in the repository until the benchmark has been repeated.
+
