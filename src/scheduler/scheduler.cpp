@@ -1,0 +1,592 @@
+#include "housho/scheduler.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace housho {
+
+const char * to_string(StopReason r) {
+    switch (r) {
+        case StopReason::None:      return "none";
+        case StopReason::Eog:       return "eog";
+        case StopReason::MaxTokens: return "max_tokens";
+        case StopReason::StopToken: return "stop_token";
+        case StopReason::Callback:  return "callback";
+        case StopReason::ForcedEnd: return "forced_end";
+        case StopReason::Cancelled: return "cancelled";
+        case StopReason::Error:     return "error";
+    }
+    return "?";
+}
+
+// A run of tokens owned by one or more contexts. `cells` counts the tokens held by live spans, which is the number
+// of KV cells in use when the backend shares cells between forked sequences.
+struct Scheduler::Span {
+    std::shared_ptr<Span> parent;
+    int base = 0;                           // absolute position of toks[0]
+    std::vector<Token> toks;
+    std::shared_ptr<std::atomic<int64_t>> cells;
+
+    ~Span() { cells->fetch_sub((int64_t) toks.size()); }
+};
+
+struct Scheduler::Job {
+    GenParams p;
+    std::promise<GenResult> promise;
+    GenResult r;
+    Clock::time_point t_submit, t_last;
+    bool scheduled = false;
+    bool prefill_only = false;              // max_tokens == 0 and nothing forced: only put the prompt in memory
+    size_t forced_i = 0;
+    std::mt19937_64 rng;
+};
+
+struct Scheduler::Ctx {
+    CtxId id = 0;
+    int seq = -1;
+    std::shared_ptr<Span> tail;             // history chain; null when empty
+    int len = 0;                            // evaluated tokens (the backend's n_past)
+    std::vector<Token> pending;             // logical history not yet evaluated
+    size_t pend_i = 0;
+    bool decoding = false;                  // pending holds exactly the sampled token to feed next
+    bool paused = false;
+    int snapshot_at = -1;                   // absolute position at which to park a snapshot
+    int logits_item = -1;                   // index in the current batch
+    uint64_t last_served = 0;
+    std::unique_ptr<Job> job;
+
+    size_t n_pending() const { return pending.size() - pend_i; }
+};
+
+struct Scheduler::Snapshot {
+    int seq = -1;
+    std::shared_ptr<Span> tail;
+    int len = 0;
+    uint64_t hash = 0;
+    uint64_t last_use = 0;
+    uint64_t hits = 0;
+};
+
+static inline uint64_t mix(uint64_t h, Token t) {
+    h ^= (uint64_t) (uint32_t) t + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    return h;
+}
+
+Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), cfg_(cfg) {
+    cells_ = std::make_shared<std::atomic<int64_t>>(0);
+    for (int s = eng_.config().n_seq_max - 1; s >= 0; --s) {
+        free_seqs_.push_back(s);
+    }
+    t0_ = Clock::now();
+    thread_ = std::thread([this] { loop(); });
+}
+
+Scheduler::~Scheduler() {
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        stop_ = true;
+    }
+    cv_.notify_all();
+    thread_.join();
+    for (auto & kv : ctxs_) {
+        if (kv.second->job) finish(*kv.second, StopReason::Cancelled);
+    }
+}
+
+template <class F> auto Scheduler::call(F && f) -> decltype(f()) {
+    using R = decltype(f());
+    auto task = std::make_shared<std::packaged_task<R()>>(std::forward<F>(f));
+    auto fut = task->get_future();
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        cmds_.push_back([task] { (*task)(); });
+    }
+    cv_.notify_all();
+    return fut.get();
+}
+
+void Scheduler::post(std::function<void()> f) {
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        cmds_.push_back(std::move(f));
+    }
+    cv_.notify_all();
+}
+
+Scheduler::Ctx & Scheduler::at(CtxId id) {
+    auto it = ctxs_.find(id);
+    if (it == ctxs_.end()) throw std::runtime_error("housho: unknown context " + std::to_string(id));
+    return *it->second;
+}
+
+int Scheduler::alloc_seq() {
+    if (free_seqs_.empty() && !evict_snapshot()) {
+        throw std::runtime_error("housho: out of sequences (n_seq_max)");
+    }
+    int s = free_seqs_.back();
+    free_seqs_.pop_back();
+    return s;
+}
+
+bool Scheduler::evict_snapshot() {
+    if (snaps_.empty()) return false;
+    auto it = std::min_element(snaps_.begin(), snaps_.end(),
+                               [](const auto & a, const auto & b) { return a->last_use < b->last_use; });
+    eng_.seq_remove((*it)->seq);
+    free_seqs_.push_back((*it)->seq);
+    snaps_.erase(it);
+    st_.snapshot_evictions++;
+    return true;
+}
+
+std::vector<Token> Scheduler::collect(const Ctx & c) const {
+    std::vector<Token> out(c.len);
+    for (const Span * s = c.tail.get(); s; s = s->parent.get()) {
+        const int n = std::min<int>((int) s->toks.size(), c.len - s->base);
+        if (n > 0) std::copy(s->toks.begin(), s->toks.begin() + n, out.begin() + s->base);
+    }
+    out.insert(out.end(), c.pending.begin() + c.pend_i, c.pending.end());
+    return out;
+}
+
+// Append one evaluated token to the history of c: in place when the tail span is exclusively ours and ends at our
+// length, otherwise on a new span (copy on write).
+void Scheduler::append(Ctx & c, Token t) {
+    if (!c.tail || c.tail.use_count() > 1 || c.tail->base + (int) c.tail->toks.size() != c.len) {
+        auto s = std::make_shared<Span>();
+        s->parent = c.tail;
+        s->base = c.len;
+        s->cells = cells_;
+        c.tail = std::move(s);
+    }
+    c.tail->toks.push_back(t);
+    cells_->fetch_add(1);
+    c.len++;
+}
+
+// The id is handed out at once and the fork itself runs at the next step boundary, in call order with every other
+// command. A context that could not be created (no free sequence, unknown parent) is simply absent: jobs sent to
+// it fail with "unknown context".
+CtxId Scheduler::create(CtxId parent) {
+    const CtxId id = next_id_.fetch_add(1);
+    post([this, id, parent] {
+        auto c = std::make_unique<Ctx>();
+        c->id = id;
+        try {
+            if (parent >= 0) {
+                Ctx & p = at(parent);
+                c->seq = alloc_seq();
+                if (p.len > 0) {
+                    eng_.seq_copy(p.seq, c->seq);
+                }
+                c->tail = p.tail;
+                c->len = p.len;
+                c->pending.assign(p.pending.begin() + p.pend_i, p.pending.end());
+                st_.forks++;
+                st_.cached_tokens += p.len;
+            } else {
+                c->seq = alloc_seq();
+            }
+        } catch (const std::exception & e) {
+            fprintf(stderr, "housho: create failed: %s\n", e.what());
+            return;
+        }
+        ctxs_[id] = std::move(c);
+    });
+    return id;
+}
+
+void Scheduler::release(CtxId id) {
+    post([this, id] {
+        auto it = ctxs_.find(id);
+        if (it == ctxs_.end()) return;
+        Ctx & c = *it->second;
+        if (c.job) finish(c, StopReason::Cancelled);
+        eng_.seq_remove(c.seq);
+        free_seqs_.push_back(c.seq);
+        ctxs_.erase(it);
+    });
+}
+
+void Scheduler::park_snapshot(Ctx & c) {
+    for (const auto & s : snaps_) {
+        if (s->len == c.len && s->tail == c.tail) return;      // already parked
+    }
+    while ((int) snaps_.size() >= cfg_.max_snapshots) evict_snapshot();
+    if (free_seqs_.empty()) return;                             // no room: skip, the prompt still runs
+    auto s = std::make_unique<Snapshot>();
+    s->seq = free_seqs_.back();
+    free_seqs_.pop_back();
+    eng_.seq_copy(c.seq, s->seq);
+    s->tail = c.tail;
+    s->len = c.len;
+    uint64_t h = 0;
+    Ctx tmp;
+    tmp.tail = c.tail;
+    tmp.len = c.len;
+    for (Token t : collect(tmp)) h = mix(h, t);
+    s->hash = h;
+    s->last_use = ++tick_;
+    snaps_.push_back(std::move(s));
+}
+
+// Longest parked snapshot whose history is a proper prefix of `prompt`: copy it into the (empty) context.
+bool Scheduler::try_reuse(Ctx & c, const std::vector<Token> & prompt) {
+    if (snaps_.empty()) return false;
+    std::vector<uint64_t> h(prompt.size() + 1, 0);
+    for (size_t i = 0; i < prompt.size(); ++i) h[i + 1] = mix(h[i], prompt[i]);
+    Snapshot * best = nullptr;
+    for (auto & s : snaps_) {
+        if (s->len < (int) prompt.size() && h[s->len] == s->hash && (!best || s->len > best->len)) {
+            Ctx tmp;
+            tmp.tail = s->tail;
+            tmp.len = s->len;
+            const std::vector<Token> toks = collect(tmp);
+            if (std::equal(toks.begin(), toks.end(), prompt.begin())) best = s.get();
+        }
+    }
+    if (!best) return false;
+    eng_.seq_copy(best->seq, c.seq);
+    c.tail = best->tail;
+    c.len = best->len;
+    best->last_use = ++tick_;
+    best->hits++;
+    return true;
+}
+
+std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> prompt, GenParams params) {
+    auto job_sp = std::make_shared<std::unique_ptr<Job>>(std::make_unique<Job>());
+    std::shared_future<GenResult> fut = (*job_sp)->promise.get_future().share();
+    (*job_sp)->t_submit = Clock::now();
+    post([this, id, job_sp, prompt = std::move(prompt), params = std::move(params)]() mutable {
+        std::unique_ptr<Job> job = std::move(*job_sp);
+        job->rng.seed(params.seed);
+        job->r.n_prompt = (int) prompt.size();
+        auto it = ctxs_.find(id);
+        if (it == ctxs_.end() || it->second->job) {
+            job->r.reason = StopReason::Error;
+            job->r.error = it == ctxs_.end() ? "unknown context" : "context is busy";
+            job->promise.set_value(job->r);
+            return;
+        }
+        Ctx & c = *it->second;
+        const bool fresh = c.len == 0 && c.n_pending() == 0;
+        int base = c.len + (int) c.n_pending();
+        if (fresh && !prompt.empty()) {
+            if (try_reuse(c, prompt)) {
+                job->r.n_prompt_cached = c.len;
+                st_.snapshot_hits++;
+                st_.cached_tokens += c.len;
+                prompt.erase(prompt.begin(), prompt.begin() + c.len);
+            } else {
+                st_.snapshot_misses++;
+            }
+        }
+        c.pending.erase(c.pending.begin(), c.pending.begin() + c.pend_i);
+        c.pend_i = 0;
+        c.pending.insert(c.pending.end(), prompt.begin(), prompt.end());
+        c.decoding = false;
+        c.snapshot_at = params.cache_prefix > 0 ? base + params.cache_prefix : -1;
+        if (c.snapshot_at >= 0 && c.snapshot_at <= c.len) c.snapshot_at = -1;
+        job->p = std::move(params);
+        job->prefill_only = job->p.max_tokens <= 0 && job->p.forced.empty();
+        c.job = std::move(job);
+        if (c.pending.empty()) {
+            finish(c, StopReason::Error, "nothing to evaluate: empty prompt on an empty context");
+        } else if (!eng_.config().kv_unified && c.len + (int) c.pending.size() + c.job->p.max_tokens > eng_.n_ctx_seq()) {
+            finish(c, StopReason::Error, "prompt and max_tokens exceed the per-sequence context");
+        }
+    });
+    return fut;
+}
+
+void Scheduler::cancel(CtxId id) {
+    post([this, id] {
+        auto it = ctxs_.find(id);
+        if (it != ctxs_.end() && it->second->job) finish(*it->second, StopReason::Cancelled);
+    });
+}
+
+void Scheduler::pause(CtxId id)  { call([this, id] { auto it = ctxs_.find(id); if (it != ctxs_.end()) it->second->paused = true; }); }
+void Scheduler::resume(CtxId id) { post([this, id] { auto it = ctxs_.find(id); if (it != ctxs_.end()) it->second->paused = false; }); }
+
+int Scheduler::length(CtxId id) {
+    return call([this, id] { Ctx & c = at(id); return c.len + (int) c.n_pending(); });
+}
+
+std::vector<Token> Scheduler::history(CtxId id) {
+    return call([this, id] { return collect(at(id)); });
+}
+
+Stats Scheduler::stats() {
+    return call([this] {
+        Stats s = st_;
+        s.live_contexts = (int) ctxs_.size();
+        s.parked_snapshots = (int) snaps_.size();
+        s.cells_unique = cells_->load();
+        s.cells_logical = 0;
+        for (const auto & kv : ctxs_) s.cells_logical += kv.second->len;
+        for (const auto & sn : snaps_) s.cells_logical += sn->len;
+        return s;
+    });
+}
+
+std::vector<StepRecord> Scheduler::drain_trace() {
+    std::lock_guard<std::mutex> lk(trace_mu_);
+    std::vector<StepRecord> out;
+    out.swap(trace_);
+    return out;
+}
+
+void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
+    Job & j = *c.job;
+    j.r.reason = why;
+    j.r.error = err;
+    j.r.t_total = seconds_since(j.t_submit);
+    c.decoding = false;
+    c.snapshot_at = -1;
+    j.promise.set_value(std::move(j.r));
+    c.job.reset();
+}
+
+static Token sample(const float * logits, int n_vocab, const GenParams & p, std::mt19937_64 & rng) {
+    if (p.temperature <= 0.0f) {
+        return (Token) (std::max_element(logits, logits + n_vocab) - logits);
+    }
+    const int k = std::max(1, std::min(p.top_k, n_vocab));
+    std::vector<int> idx(n_vocab);
+    for (int i = 0; i < n_vocab; ++i) idx[i] = i;
+    std::partial_sort(idx.begin(), idx.begin() + k, idx.end(), [&](int a, int b) { return logits[a] > logits[b]; });
+    std::vector<double> pr(k);
+    double sum = 0;
+    for (int i = 0; i < k; ++i) {
+        pr[i] = std::exp((double) (logits[idx[i]] - logits[idx[0]]) / p.temperature);
+        sum += pr[i];
+    }
+    int keep = k;
+    if (p.top_p < 1.0f) {
+        double acc = 0;
+        for (int i = 0; i < k; ++i) {
+            acc += pr[i] / sum;
+            if (acc >= p.top_p) { keep = i + 1; break; }
+        }
+    }
+    double tot = 0;
+    for (int i = 0; i < keep; ++i) tot += pr[i];
+    double u = std::uniform_real_distribution<double>(0.0, tot)(rng);
+    for (int i = 0; i < keep; ++i) {
+        u -= pr[i];
+        if (u <= 0) return idx[i];
+    }
+    return idx[keep - 1];
+}
+
+// A context that asked for logits got them: pick its next token and decide whether the job goes on.
+void Scheduler::on_logits(Ctx & c, const float * logits) {
+    Job & j = *c.job;
+    const int n_vocab = eng_.n_vocab();
+    const auto now = Clock::now();
+
+    if (j.p.capture_topk > 0) {
+        const int k = std::min(j.p.capture_topk, n_vocab);
+        std::vector<int> idx(n_vocab);
+        for (int i = 0; i < n_vocab; ++i) idx[i] = i;
+        std::partial_sort(idx.begin(), idx.begin() + k, idx.end(), [&](int a, int b) { return logits[a] > logits[b]; });
+        StepCapture cap;
+        for (int i = 0; i < k; ++i) {
+            cap.ids.push_back(idx[i]);
+            cap.logits.push_back(logits[idx[i]]);
+        }
+        j.r.capture.push_back(std::move(cap));
+    }
+
+    Token t;
+    const bool forced = !j.p.forced.empty();
+    if (forced) {
+        t = j.p.forced[j.forced_i++];
+    } else {
+        t = sample(logits, n_vocab, j.p, j.rng);
+    }
+
+    if (j.r.tokens.empty()) {
+        j.r.ttft = std::chrono::duration<double>(now - j.t_submit).count();
+    } else {
+        j.r.itl_ms.push_back(std::chrono::duration<float, std::milli>(now - j.t_last).count());
+    }
+    j.t_last = now;
+    j.r.tokens.push_back(t);
+    st_.decode_tokens++;
+
+    // the emitted token is part of the logical history whether or not the job continues
+    c.pending.clear();
+    c.pend_i = 0;
+    c.pending.push_back(t);
+
+    StopReason why = StopReason::None;
+    if (forced && j.forced_i >= j.p.forced.size()) {
+        why = StopReason::ForcedEnd;
+    } else if (!forced && !j.p.ignore_eog && eng_.is_eog(t)) {
+        why = StopReason::Eog;
+    } else if (std::find(j.p.stop_tokens.begin(), j.p.stop_tokens.end(), t) != j.p.stop_tokens.end()) {
+        why = StopReason::StopToken;
+    } else if ((int) j.r.tokens.size() >= j.p.max_tokens) {
+        why = StopReason::MaxTokens;
+    }
+    if (j.p.on_token && !j.p.on_token(t) && why == StopReason::None) {
+        why = StopReason::Callback;
+    }
+    if (why != StopReason::None) {
+        finish(c, why);
+    } else {
+        c.decoding = true;
+    }
+}
+
+// One batch: the next token of every decoding context, then prefill chunks in priority order.
+bool Scheduler::step() {
+    std::vector<Engine::Item> items;
+    struct Part { Ctx * c; int first; int n; };
+    std::vector<Part> parts;
+    const int n_batch = eng_.config().n_batch;
+
+    // Decoders go first, in increasing sequence id: with per-sequence KV streams the backend only packs a run of
+    // consecutive sequence ids into one forward pass, so the order of the batch decides how many passes it takes.
+    int n_decode = 0;
+    std::vector<Ctx *> pre, order;
+    for (auto & kv : ctxs_) order.push_back(kv.second.get());
+    std::sort(order.begin(), order.end(), [](const Ctx * a, const Ctx * b) { return a->seq < b->seq; });
+    for (Ctx * cp : order) {
+        Ctx & c = *cp;
+        c.logits_item = -1;
+        if (!c.job || c.paused) continue;
+        if (c.decoding) {
+            c.logits_item = (int) items.size();
+            parts.push_back({&c, (int) items.size(), 1});
+            items.push_back({c.pending[c.pend_i], c.len, c.seq, true});
+            n_decode++;
+        } else if (c.n_pending() > 0) {
+            pre.push_back(&c);
+        }
+    }
+
+    int n_prefill = 0;
+    if (!pre.empty()) {
+        std::sort(pre.begin(), pre.end(), [](const Ctx * a, const Ctx * b) {
+            if (a->job->p.priority != b->job->p.priority) return a->job->p.priority > b->job->p.priority;
+            if (a->last_served != b->last_served) return a->last_served < b->last_served;
+            return a->id < b->id;
+        });
+        int budget = std::min(n_batch - (int) items.size(), n_decode > 0 ? cfg_.prefill_chunk : n_batch);
+        if (cfg_.prefill_max > 0) budget = std::min(budget, cfg_.prefill_max);
+        if (eng_.config().kv_unified) {
+            int64_t room = (int64_t) eng_.config().n_ctx - cfg_.kv_reserve - cells_->load() - n_decode;
+            while (room < std::min<int64_t>(budget, 32) && evict_snapshot()) {
+                room = (int64_t) eng_.config().n_ctx - cfg_.kv_reserve - cells_->load() - n_decode;
+            }
+            budget = (int) std::max<int64_t>(0, std::min<int64_t>(budget, room));
+            if (budget == 0 && n_decode == 0) {
+                // nothing can make room: the largest waiting prompt cannot be served
+                finish(*pre.front(), StopReason::Error, "KV cache is full");
+                return true;
+            }
+        }
+        // equal shares first, then hand the remainder out in order
+        int share = std::max(1, budget / (int) pre.size());
+        for (int pass = 0; pass < 2 && budget > 0; ++pass) {
+            for (Ctx * c : pre) {
+                if (budget <= 0) break;
+                int already = 0;
+                for (const Part & p : parts) if (p.c == c) already += p.n;
+                int left = (int) c->n_pending() - already;
+                if (c->snapshot_at > c->len + already) left = std::min(left, c->snapshot_at - c->len - already);
+                else if (c->snapshot_at == c->len + already && already > 0) left = 0;   // stop at the snapshot boundary
+                int n = std::min({left, budget, pass == 0 ? share : budget});
+                if (n <= 0) continue;
+                const int first = (int) items.size();
+                for (int i = 0; i < n; ++i) {
+                    const size_t pi = c->pend_i + already + i;
+                    const bool last = pi + 1 == c->pending.size() && !c->job->prefill_only;
+                    items.push_back({c->pending[pi], c->len + already + i, c->seq, last});
+                    if (last) c->logits_item = (int) items.size() - 1;
+                }
+                parts.push_back({c, first, n});
+                budget -= n;
+                n_prefill += n;
+                if (!c->job->scheduled) {
+                    c->job->scheduled = true;
+                    c->job->r.t_queue = seconds_since(c->job->t_submit);
+                }
+            }
+        }
+    }
+
+    if (items.empty()) return false;
+
+    const auto t_start = Clock::now();
+    int rc = eng_.decode(items);
+    while (rc == 1 && evict_snapshot()) {
+        rc = eng_.decode(items);
+    }
+    const double dur = seconds_since(t_start);
+    st_.steps++;
+    st_.busy_s += dur;
+    tick_++;
+
+    if (rc != 0) {
+        // fail the context with the most tokens in this batch; the others retry on the next step
+        Part * worst = &parts[0];
+        for (Part & p : parts) if (p.n > worst->n) worst = &p;
+        finish(*worst->c, StopReason::Error, rc == 1 ? "KV cache is full" : "decode failed (" + std::to_string(rc) + ")");
+        return true;
+    }
+
+    for (const Part & p : parts) {
+        Ctx & c = *p.c;
+        for (int i = 0; i < p.n; ++i) {
+            append(c, items[p.first + i].token);
+        }
+        c.pend_i += p.n;
+        c.last_served = tick_;
+        if (c.snapshot_at == c.len) {
+            park_snapshot(c);
+            c.snapshot_at = -1;
+        }
+    }
+    st_.prefill_tokens += n_prefill;
+    // contexts may be finished inside on_logits, so walk a copy of the pointers
+    std::vector<Ctx *> with_logits;
+    for (const Part & p : parts) {
+        if (p.c->logits_item >= p.first && p.c->logits_item < p.first + p.n) with_logits.push_back(p.c);
+    }
+    for (Ctx * c : with_logits) {
+        on_logits(*c, eng_.logits(c->logits_item));
+    }
+    for (const Part & p : parts) {
+        if (p.c->job && p.c->job->prefill_only && p.c->n_pending() == 0) finish(*p.c, StopReason::MaxTokens);
+    }
+
+    if (cfg_.trace) {
+        std::lock_guard<std::mutex> lk(trace_mu_);
+        trace_.push_back({seconds_since(t0_), (float) (dur * 1e3), n_decode, n_prefill});
+    }
+    return true;
+}
+
+void Scheduler::loop() {
+    for (;;) {
+        std::deque<std::function<void()>> cmds;
+        {
+            std::unique_lock<std::mutex> lk(mu_);
+            if (stop_) return;
+            cmds.swap(cmds_);
+        }
+        for (auto & f : cmds) f();
+        if (!step()) {
+            std::unique_lock<std::mutex> lk(mu_);
+            cv_.wait(lk, [this] { return stop_ || !cmds_.empty(); });
+        }
+    }
+}
+
+}  // namespace housho

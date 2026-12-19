@@ -1,0 +1,168 @@
+// Scheduler: continuous batching over one Engine, plus the logical execution contexts that agents run in.
+//
+// A context (CtxId) is a lightweight logical sequence: its token history, its place in the backend's sequence
+// memory and, while it is generating, one job. Contexts never own a model. Every decode call of the process is made
+// by the scheduler thread, which packs the next token of every decoding context and chunks of every prefilling
+// context into one batch.
+//
+// Prefix sharing. The token history of a context is a chain of reference-counted spans. fork() makes the child point
+// at the parent's chain and asks the backend to copy the sequence: with a unified KV buffer that copy only tags the
+// existing attention cells and the recurrent tail state with one more sequence id, so no KV data moves and none is
+// duplicated. After the fork, each side appends to spans of its own (copy on write at token granularity). Recurrent
+// layers have a state only at the tail of a sequence, so a shared prefix is always a whole history up to a fork
+// point, never an arbitrary sub-range; parked snapshots keep such fork points alive for later prompts.
+#pragma once
+
+#include "housho/engine.h"
+#include "housho/types.h"
+
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <random>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+namespace housho {
+
+enum class StopReason { None, Eog, MaxTokens, StopToken, Callback, ForcedEnd, Cancelled, Error };
+const char * to_string(StopReason r);
+
+struct StepCapture {             // top-k logits of one generated position (tests and memory research)
+    std::vector<Token> ids;
+    std::vector<float> logits;
+};
+
+struct GenParams {
+    int      max_tokens  = 256;
+    float    temperature = 0.0f;     // 0: greedy
+    float    top_p       = 1.0f;
+    int      top_k       = 64;       // candidates kept before top_p when temperature > 0
+    uint64_t seed        = 0;
+    bool     ignore_eog  = false;    // benchmarks: keep generating through end-of-turn tokens
+    int      priority    = 0;        // larger is served first when prefill room is short
+    std::vector<Token> stop_tokens;
+    std::vector<Token> forced;       // teacher forcing: emit these tokens instead of sampling
+    int      capture_topk = 0;
+    int      cache_prefix = 0;       // park a reusable snapshot after this many tokens of the prompt (0: none)
+    std::function<bool(Token)> on_token;   // scheduler thread; return false to stop
+};
+
+struct GenResult {
+    std::vector<Token> tokens;
+    StopReason reason = StopReason::None;
+    std::string error;
+    int    n_prompt        = 0;      // prompt tokens of this call
+    int    n_prompt_cached = 0;      // of which were served by a parked prefix snapshot
+    double t_queue   = 0;            // submit -> first batch that carried this job
+    double ttft      = 0;            // submit -> first generated token
+    double t_total   = 0;            // submit -> done
+    std::vector<float> itl_ms;       // inter-token latencies after the first token
+    std::vector<StepCapture> capture;
+};
+
+struct SchedConfig {
+    int  prefill_chunk    = 256;     // prefill tokens admitted per step while any context is decoding
+    int  prefill_max      = 0;       // cap on prefill tokens per step even when nothing decodes (0: n_batch)
+    int  max_snapshots    = 16;      // parked prefix snapshots kept before LRU eviction
+    int  kv_reserve       = 64;      // cells kept free in the unified buffer
+    bool trace            = false;   // keep one record per step (benchmarks)
+};
+
+struct StepRecord {
+    double t;                        // seconds since scheduler start, at step end
+    float  dur_ms;
+    int    n_decode;
+    int    n_prefill;
+};
+
+struct Stats {
+    uint64_t steps = 0;
+    uint64_t decode_tokens = 0;      // generated tokens
+    uint64_t prefill_tokens = 0;     // prompt tokens evaluated
+    uint64_t cached_tokens = 0;      // prompt tokens served from prefix snapshots or forks
+    uint64_t forks = 0;
+    uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
+    double   busy_s = 0;             // time inside decode calls
+    int      live_contexts = 0;      // excluding parked snapshots
+    int      parked_snapshots = 0;
+    int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)
+    int64_t  cells_logical = 0;      // sum of context lengths (what independent caches would hold)
+};
+
+class Scheduler {
+public:
+    Scheduler(Engine & engine, const SchedConfig & cfg = {});
+    ~Scheduler();
+
+    // New empty context, or a fork of `parent` (same logical history, shared prefix memory).
+    // create, release, generate, cancel and resume never wait for the scheduler: they are queued and applied in call
+    // order at the next step boundary, so spawning many agents costs one boundary, not one per agent.
+    // Callbacks run on the scheduler thread and may call these, but not the waiting calls (pause, length, history,
+    // stats).
+    CtxId create(CtxId parent = -1);
+    void  release(CtxId id);
+
+    // Append `prompt` to the context and generate. One job per context at a time.
+    std::shared_future<GenResult> generate(CtxId id, std::vector<Token> prompt, GenParams params = {});
+
+    void cancel(CtxId id);
+    void pause(CtxId id);
+    void resume(CtxId id);
+
+    int length(CtxId id);                       // tokens of the logical history (evaluated + pending)
+    std::vector<Token> history(CtxId id);       // the logical history itself
+
+    Stats stats();
+    std::vector<StepRecord> drain_trace();
+    Engine & engine() { return eng_; }
+
+private:
+    struct Span;
+    struct Job;
+    struct Ctx;
+    struct Snapshot;
+
+    template <class F> auto call(F && f) -> decltype(f());   // run on the scheduler thread and wait
+    void post(std::function<void()> f);                      // run on the scheduler thread, do not wait
+    void loop();
+    bool step();
+    void finish(Ctx & c, StopReason why, const std::string & err = "");
+    void on_logits(Ctx & c, const float * logits);
+    void append(Ctx & c, Token t);
+    int  alloc_seq();
+    bool evict_snapshot();
+    void park_snapshot(Ctx & c);
+    bool try_reuse(Ctx & c, const std::vector<Token> & prompt);
+    std::vector<Token> collect(const Ctx & c) const;
+    Ctx & at(CtxId id);
+
+    Engine & eng_;
+    SchedConfig cfg_;
+    std::thread thread_;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<std::function<void()>> cmds_;
+    bool stop_ = false;
+
+    // scheduler thread only
+    std::unordered_map<CtxId, std::unique_ptr<Ctx>> ctxs_;
+    std::vector<std::unique_ptr<Snapshot>> snaps_;
+    std::vector<int> free_seqs_;
+    std::atomic<CtxId> next_id_{1};
+    uint64_t tick_ = 0;
+    std::shared_ptr<std::atomic<int64_t>> cells_;
+    Clock::time_point t0_;
+    Stats st_;
+
+    std::mutex trace_mu_;
+    std::vector<StepRecord> trace_;
+};
+
+}  // namespace housho
