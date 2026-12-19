@@ -73,6 +73,33 @@ Two options matter on the real checkpoint:
    expert set. This is a property of the llama.cpp CPU path, measured here; the native
    engine keeps activations in floating point and does not copy it.
 
+## Context memory and fork (native, CPU)
+
+`src/native/context.cpp` holds attention keys, values and indexer keys in fixed-size
+physical pages counted by reference; each sequence reaches them through its own page table.
+A fork copies the page table and the recurrent state; no key or value is copied. Appending
+to a shared, partly filled last page first copies that page (copy on write). Recurrent
+state (delta-net state, convolution windows, PLE window) is held by value per sequence and
+is never shared.
+
+`tests/native_fork_test.cpp` compares every checked step of a forked sequence with a fresh
+sequence fed the same tokens from position 0. The requirement is bitwise equality. Tiny
+model, 5 seeds x 2000 random step/fork/release transitions plus fixed cases (fork inside a
+page, at a page boundary, beyond the indexer budget, nested fork with the ancestors
+released): 0 failures in about 450 comparisons per seed
+(`results/native/fork_test_tiny_cpu.txt`). Not yet run on the real checkpoint.
+
+## N4 weight layout (native, CPU)
+
+IQ4_NL, IQ4_XS and IQ3_S all decode to `scale(group of 32) * table[4-bit code]`.
+`src/native/layout.cpp` re-arranges them into a code plane, a scale plane and a 16-entry
+table. `tests/native_layout_test.cpp` finds the decoded values bitwise equal to the GGUF
+decoding on 8 tensors x 8.4M values of the real checkpoint
+(`results/native/n4_layout_check_real.txt`). With a float32 scale plane IQ3_S grows from
+31.6 to 45.9 GiB over the whole checkpoint; a compact scale plane (float16 per 256 plus
+4 bits per 32, as in the file) would keep it lossless at about 4.2 bits per weight. Which
+of the two the GPU kernels use is open until they are measured.
+
 ## Limits of what has been checked
 
 * Random token strings up to 24 positions on the real checkpoint (CPU only), so the
