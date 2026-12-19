@@ -1,0 +1,17 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+loaded on the GPU in 173 s; 4 slots, up to 224 positions each, 32 pages
+VRAM allocated by the engine:
+  compute workspace                               0.014 GiB
+  positional pages (K, V, indexer keys) + tables    0.053 GiB
+  recurrent state (PLE history), all slots        0.001 GiB
+  recurrent state (delta-net), all slots          0.438 GiB
+  weights: expert matrices                       63.477 GiB
+  weights: other layer weights                    3.665 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  68.629 GiB
+
+whole-model fork test, 160 positions, fork at 85 into two children, nested fork of a child at 122
+  logit vectors (248320 values each) of the text-following child, the nested fork and the parent compared bitwise with the unforked run: 189 compared, 0 differ
+  the diverging child differs from the text's logits at 75 of 75 steps (as it should)
+  pages shared right after the fork 2 of 2; copies on write 3; pages held by the nested fork after the others were released 3; after release 0

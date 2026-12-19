@@ -86,11 +86,13 @@ equal indexer scores).
 | dense kernels: about 1,250 token results per matrix in random batches vs alone | 0 differ |
 | each of layers 0-7: 5 copies of a sequence in different slots, started 0/1/3/7/20 steps apart, batched in another order (480 results per layer; 11,500 for the 2,300-position runs) | 0 differ |
 | attention layers: fork inside a page into two children; one child and the parent continue the text, the other child diverges (118 results at 96 positions, 400 at 2,300) | 0 differ from the unforked run |
+| whole model (`model/fork_test.txt`): fork at position 85 into two children, nested fork of a child at 122, parent continues after its children; 189 logit vectors of 248,320 values | 0 differ from the unforked run (the diverging child differs at 75/75 steps; 3 copies on write; pool returns to 0 pages) |
+| whole model: a sequence re-run in a slot after release | bitwise equal |
 | router logits vs CPU reference, 477 positions | bitwise equal |
 
-Not yet tested: whole-model fork with all layers (the driver implements it: recurrent state
-copied, page tables shared), pause/resume, removal of sequences in the middle of a run on
-the whole model, contexts beyond 2,300 positions against the reference.
+Not yet tested: pause/resume to host memory, whole-model batches where sequences join and
+leave in the middle of a run (tested per layer only), contexts beyond 2,300 positions
+against the reference.
 
 ## Context memory and fork
 

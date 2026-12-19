@@ -36,7 +36,7 @@ static void log_softmax(const float * l, int n, std::vector<double> & lp) {
 int main(int argc, char ** argv) {
     if (argc < 3) return 2;
     int N = 1 << 30, n_layers = -1, B = 0, S = 0;
-    bool fork = false, no_cpu = false;
+    bool fork = false, no_cpu = false, fork_test = false;
     std::vector<int> Bs;
     for (int i = 3; i < argc; ++i) {
         const std::string a = argv[i];
@@ -55,6 +55,7 @@ int main(int argc, char ** argv) {
         }
         else if (a == "--fork") fork = true;
         else if (a == "--no-cpu") no_cpu = true;
+        else if (a == "--fork-test") fork_test = true;
     }
     std::vector<int32_t> toks;
     {
@@ -64,7 +65,7 @@ int main(int argc, char ** argv) {
     }
     N = (int) toks.size();
     Gguf g(argv[1]);
-    const int slots = std::max(B, 1), max_pos = N + S + 64;
+    const int slots = fork_test ? 4 : std::max(B, 1), max_pos = N + S + 64;
     const int pages = slots * ((max_pos + 63) / 64) + 16;
     QwenGpu gpu(g, slots, slots, max_pos, pages, n_layers);
     const QwenConfig & c = gpu.config();
@@ -73,6 +74,49 @@ int main(int argc, char ** argv) {
     fflush(stdout);
     const int V = c.n_vocab;
 
+    if (fork_test) {
+        // Whole-model fork: the logits of forked sequences must equal, bit for bit, those of
+        // one sequence that was never forked.
+        const int F = N / 2 + 5; // inside a page
+        std::vector<std::vector<float>> solo(N);
+        std::vector<int32_t> am;
+        for (int p = 0; p < N; ++p) gpu.step({toks[p]}, {0}, &am, &solo[p]);
+        gpu.release(0);
+        std::vector<float> lg;
+        for (int p = 0; p < F; ++p) gpu.step({toks[p]}, {0}, &am, &lg);
+        long cmp = 0, bad = 0, diverged = 0;
+        bad += memcmp(lg.data(), solo[F - 1].data(), (size_t) V * 4) != 0, ++cmp; // rerun after release reproduces the run
+        gpu.fork(0, 1);
+        gpu.fork(0, 2);
+        const int shared = gpu.kv().pages_shared(1), used = gpu.kv().pages_in_use();
+        const int G = F + (N - F) / 2;
+        for (int p = F; p < N; ++p) {
+            // slot 1 continues the text, slot 2 gets other tokens; batch order is not slot order
+            std::vector<int32_t> tk = {toks[(p * 5 + 3) % N], toks[p]};
+            std::vector<int> sl = {2, 1};
+            if (p == G) gpu.fork(1, 3); // nested fork of a child
+            if (p >= G) tk.push_back(toks[p]), sl.push_back(3);
+            gpu.step(tk, sl, &am, &lg);
+            bad += memcmp(&lg[(size_t) V], solo[p].data(), (size_t) V * 4) != 0, ++cmp;
+            diverged += memcmp(&lg[0], solo[p].data(), (size_t) V * 4) != 0;
+            if (p >= G) bad += memcmp(&lg[(size_t) 2 * V], solo[p].data(), (size_t) V * 4) != 0, ++cmp;
+        }
+        const long cow = gpu.kv().copies_on_write();
+        gpu.release(1); // the parent continues after its children wrote past the fork point and one was released
+        for (int p = F; p < N; ++p) {
+            gpu.step({toks[p]}, {0}, &am, &lg);
+            bad += memcmp(lg.data(), solo[p].data(), (size_t) V * 4) != 0, ++cmp;
+        }
+        gpu.release(0), gpu.release(2);
+        const int held = gpu.kv().pages_in_use();
+        gpu.release(3);
+        printf("\nwhole-model fork test, %d positions, fork at %d into two children, nested fork of a child at %d\n", N, F, G);
+        printf("  logit vectors (%d values each) of the text-following child, the nested fork and the parent compared bitwise with the unforked run: %ld compared, %ld differ\n", V, cmp, bad);
+        printf("  the diverging child differs from the text's logits at %ld of %d steps (as it should)\n", diverged, N - F);
+        printf("  pages shared right after the fork %d of %d; copies on write %ld; pages held by the nested fork after the others were released %d; after release %d\n", shared,
+               used, cow, held, gpu.kv().pages_in_use());
+        return bad != 0;
+    }
     if (B == 0) {
         std::unique_ptr<QwenRef> ref;
         QwenState st;
