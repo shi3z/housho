@@ -9,8 +9,9 @@
 // Recurrent state policy:
 //   RUNNING, READY                      state on the GPU (READY agents beyond the batch
 //                                       are prefetched, most urgent first)
-//   WAIT_IO, WAIT_CHILD, SUSPENDED      state stays on the GPU for `evict_after` seconds,
-//                                       then goes to pinned host memory, asynchronously
+//   WAIT_IO, WAIT_CHILD, SUSPENDED      state stays on the GPU for at least `evict_after`
+//                                       seconds; after that it goes to pinned host memory,
+//                                       asynchronously, when a buffer is needed
 //   waiting with a known wake-up time   brought back `prefetch_ahead` seconds before it
 //   WAIT_CHILD                          brought back when its last child is about to end
 //                                       (the runtime announces it with expect_wake)
@@ -42,8 +43,13 @@ struct SchedulerPolicy {
     double evict_after = 2.0;     // seconds of waiting before a state leaves the GPU
     double prefetch_ahead = 0.25; // seconds before an expected wake-up
     int keep_free = 0;            // state buffers kept free for wake-ups and forks
-    int low_water = 1 << 30;      // timed evictions happen only while fewer buffers than this are free
     bool proactive = true;        // false: no evictions or prefetches by the scheduler
+    // More READY agents than state buffers: agents whose state is on the GPU keep running;
+    // one that has waited `quantum` seconds without its state replaces the resident that
+    // ran longest, at most `swaps_per_step` per step (each swap moves two states over PCIe).
+    double quantum = 2.0;
+    int swaps_per_step = 2;
+    bool resident_first = true;   // false: plain round robin (thrashes when READY > buffers)
 };
 
 struct SchedulerStats {

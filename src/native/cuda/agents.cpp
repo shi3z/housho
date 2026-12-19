@@ -89,23 +89,57 @@ std::vector<int> AgentScheduler::step(double now, std::vector<int32_t> * out) {
     std::vector<int> ready;
     for (size_t i = 0; i < acb_.size(); ++i)
         if (acb_[i].state == AgentState::READY || acb_[i].state == AgentState::RUNNING) ready.push_back((int) i);
-    std::stable_sort(ready.begin(), ready.end(), [&](int a, int b) {
+    auto by_age = [&](int a, int b) {
         if (acb_[a].priority != acb_[b].priority) return acb_[a].priority > acb_[b].priority;
         return acb_[a].ready_since < acb_[b].ready_since;
-    });
-    std::vector<int> run(ready.begin(), ready.begin() + std::min<size_t>(ready.size(), (size_t) batch_));
+    };
+    std::stable_sort(ready.begin(), ready.end(), by_age);
+    std::vector<int> run;
+    if (!p_.resident_first) {
+        run.assign(ready.begin(), ready.begin() + std::min<size_t>(ready.size(), (size_t) batch_));
+    } else {
+        // 1. agents that can run without moving a state: resident ones, and new ones while buffers are free
+        // 2. a few that have waited a quantum for a buffer take the place of residents
+        std::vector<int> have, lack;
+        int free_bufs = gpu_.state_buffers_free();
+        for (int id : ready) {
+            if (gpu_.resident(id)) have.push_back(id);
+            else if (free_bufs > 0) have.push_back(id), --free_bufs;
+            else lack.push_back(id);
+        }
+        int swaps = 0;
+        for (int id : lack)
+            if (swaps < p_.swaps_per_step && now - acb_[id].ready_since >= p_.quantum) run.push_back(id), ++swaps;
+        for (int id : have)
+            if ((int) run.size() < batch_) run.push_back(id);
+        // residents left out of the step are the ones the engine evicts for the newcomers
+    }
     if (run.empty()) return run;
     for (int id : run) stats_.stalls += gpu_.on_host(id);
 
     if (p_.proactive) {
-        // 1. states of agents that have waited long enough leave the GPU, unless a wake-up is near
-        for (size_t i = 0; i < acb_.size(); ++i) {
-            const Acb & a = acb_[i];
-            const bool waiting = a.state == AgentState::WAIT_IO || a.state == AgentState::WAIT_CHILD || a.state == AgentState::SUSPENDED;
-            if (!waiting || !gpu_.resident((int) i)) continue;
-            const bool wake_soon = a.wake_at >= 0 && a.wake_at - now < p_.evict_after;
-            if (now - a.since >= p_.evict_after && !wake_soon && gpu_.state_buffers_free() < p_.low_water) {
-                gpu_.evict((int) i);
+        // 1. When this step and the wake-ups that are due need more buffers than are free, the
+        //    states of agents that have waited longest (at least evict_after, no wake-up
+        //    near) leave the GPU. Nothing is evicted without such a need.
+        {
+            int need = -gpu_.state_buffers_free() + p_.keep_free;
+            for (int id : run) need += !gpu_.resident(id);
+            for (size_t i = 0; i < acb_.size(); ++i) {
+                const Acb & a = acb_[i];
+                const bool waiting = a.state == AgentState::WAIT_IO || a.state == AgentState::WAIT_CHILD || a.state == AgentState::SUSPENDED;
+                need += waiting && !gpu_.resident((int) i) && a.wake_at >= 0 && a.wake_at - now <= p_.prefetch_ahead;
+            }
+            std::vector<std::pair<double, int>> cand;
+            for (size_t i = 0; i < acb_.size() && need > 0; ++i) {
+                const Acb & a = acb_[i];
+                const bool waiting = a.state == AgentState::WAIT_IO || a.state == AgentState::WAIT_CHILD || a.state == AgentState::SUSPENDED;
+                if (!waiting || !gpu_.resident((int) i)) continue;
+                const bool wake_soon = a.wake_at >= 0 && a.wake_at - now < p_.evict_after;
+                if (now - a.since >= p_.evict_after && !wake_soon) cand.emplace_back(a.since, (int) i);
+            }
+            std::sort(cand.begin(), cand.end());
+            for (size_t k = 0; k < cand.size() && need > 0; ++k, --need) {
+                gpu_.evict(cand[k].second);
                 ++stats_.proactive_evictions;
             }
         }

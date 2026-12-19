@@ -1,0 +1,18 @@
+engine: 64 logical agents, 64 tokens per step, 64 state buffers on the GPU (58.6 MiB each, float16 matrices), context limit 768, loaded in 61 s
+  compute workspace                               0.165 GiB
+  positional pages (K, V, indexer keys) + tables    1.371 GiB
+  recurrent state, GPU buffers (float16 matrices)    3.661 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  65.288 GiB
+workload: prompt 32 tokens (per agent), bursts of 32..96 generated tokens, tool waits exponential with mean 8.0 s (50% announce their duration), policy pressure, 90 s per row
+GPU before: 55, 77.19 W, 68029 MiB, 0x0000000000000000
+
+ agents |  running    ready  waiting   on GPU |     tok/s gen tok/s |   evict  reload   stall  copies | d2h MiB/s h2d MiB/s rows MiB/s |   p50 ms   p95 ms | GPU after (C, W, MiB, throttle)
+     32 |     10.0      0.0     22.0     32.0 |     194.3     182.9 |       0       0       0       0 |       0.0       0.0       0.8 |     50.6     65.6 | 73, 214.31 W, 68031 MiB, 0x0000000000000000
+     64 |     29.0      0.0     35.0     56.7 |     335.3     312.5 |      85      77      41       0 |      55.3      50.1       1.4 |     84.0    112.6 | 84, 182.17 W, 68031 MiB, 0x0000000000000020
+
+pinned host memory allocated for evicted states: 0.46 GiB
+exit 0

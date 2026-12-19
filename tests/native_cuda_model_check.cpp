@@ -148,11 +148,12 @@ int main(int argc, char ** argv) {
                 p += n;
                 bad += memcmp(lg.data(), solo[p - 1].data(), (size_t) V * 4) != 0, ++cmp;
             }
-            printf("  runs of %3d tokens: %.2f s (%.1f tokens/s; token by token %.1f tokens/s)\n", chunk, t_nolog, N / t_nolog, N / t_single);
+            printf("  runs of %4d tokens: %.2f s (%.1f tokens/s; token by token %.1f tokens/s)\n", chunk, t_nolog, N / t_nolog, N / t_single);
+            fflush(stdout);
             gpu.release(1);
         }
         // mixed step: a prompt run, single-token decoding of another sequence and a second run, in one step; then they swap roles
-        const int A = N / 2, Bn = N / 3;
+        const int A = N - 300, Bn = std::min(N / 3, 500);
         for (int p = 0; p < A; ++p) gpu.step({toks[p]}, {2}, &am);       // slot 2: decoded token by token up to A
         {
             std::vector<int32_t> tk;

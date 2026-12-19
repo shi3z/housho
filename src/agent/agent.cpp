@@ -848,6 +848,7 @@ void Runtime::on_worker_done(Agent & w) {
         t.result.files_changed.clear();
         for (const auto & kv : w.files_) t.result.files_changed.push_back(kv.first);
         if (t.state == TaskState::Running) t.state = w.res_.status.rfind("done", 0) == 0 ? TaskState::Done : TaskState::Failed;
+        if (t.state == TaskState::Failed) std::fprintf(stderr, "task %s failed: %s\n", t.key.c_str(), w.res_.status.c_str());
         t.t_end = now();
         t.addr_first = w.turns_.empty() ? 0 : w.turns_.front();
         t.addr_last = mem_.last_of(w.id());

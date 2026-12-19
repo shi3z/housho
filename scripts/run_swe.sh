@@ -11,6 +11,7 @@
 set -u
 MODEL=${1:?model}; OUT=${2:?out dir}; shift 2
 BIN=${BIN:-build-hb}
+EXE=${EXE:-bench_swe}            # bench_swe_native with BIN=build-native runs the same benchmark on the native engine
 COOL=${COOL:-65}
 STAGES=${STAGES:-6}
 TOK=${STAGE_TOKENS:-40000}; SEC=${STAGE_SECONDS:-1200}; TOOLS=${STAGE_TOOLS:-200}
@@ -26,7 +27,7 @@ for L in "$@"; do
         *)   echo "unknown label $L"; exit 2 ;;
     esac
     echo "== $L ($ARGS)"
-    $BIN/bench_swe --model "$MODEL" --swe benchmarks/swe --out "$OUT" --label "$L" $ARGS --stages "$STAGES" --budget 10000 \
+    $BIN/$EXE --model "$MODEL" --swe benchmarks/swe --out "$OUT" --label "$L" $ARGS --stages "$STAGES" --budget 10000 \
         --stage-tokens "$TOK" --stage-seconds "$SEC" --stage-tools "$TOOLS" >> "$OUT/stdout.log" 2> "$OUT/stderr_$L.log"
     echo "   exit $?"
 done

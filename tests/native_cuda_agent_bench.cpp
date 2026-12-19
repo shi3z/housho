@@ -94,7 +94,8 @@ int main(int argc, char ** argv) {
     for (int N : agent_counts) {
         SchedulerPolicy pol;
         pol.proactive = policy != "lru";
-        pol.low_water = policy == "pressure" ? o.max_tokens / 2 + 1 : 1 << 30;
+        pol.resident_first = policy != "roundrobin";
+        if (policy == "roundrobin") pol.proactive = false;
         AgentScheduler sched(gpu, o.n_slots, o.max_tokens, pol);
         std::mt19937 rng(1234 + N);
         std::exponential_distribution<double> wait_d(1.0 / wait_mean);

@@ -1,0 +1,22 @@
+engine: 256 logical agents, 128 tokens per step, 128 state buffers on the GPU (58.6 MiB each, float16 matrices), context limit 768, loaded in 61 s
+  compute workspace                               0.302 GiB
+  positional pages (K, V, indexer keys) + tables    5.484 GiB
+  recurrent state, GPU buffers (float16 matrices)    7.321 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  73.199 GiB
+workload: prompt 32 tokens (per agent), bursts of 32..96 generated tokens, tool waits exponential with mean 8.0 s (50% announce their duration), policy lru, 60 s per row
+GPU before: 72, 100.46 W, 76135 MiB, 0x0000000000000000
+
+ agents |  running    ready  waiting   on GPU |     tok/s gen tok/s |   evict  reload   stall  copies | d2h MiB/s h2d MiB/s rows MiB/s |   p50 ms   p95 ms | GPU after (C, W, MiB, throttle)
+     32 |     10.1      0.0     21.9     32.0 |     197.0     179.9 |       0       0       0       0 |       0.0       0.0       0.8 |     49.5     76.5 | 84, 200.94 W, 76137 MiB, 0x0000000000000020
+     64 |     28.9      0.0     35.1     64.0 |     320.1     286.0 |       0       0       0       0 |       0.0       0.0       1.3 |     87.3    125.2 | 84, 130.37 W, 76137 MiB, 0x0000000000000020
+     96 |     58.0      0.0     38.0     96.0 |     413.3     362.1 |       0       0       0       0 |       0.0       0.0       1.7 |    131.6    187.3 | 84, 172.10 W, 76137 MiB, 0x0000000000000020
+    128 |     83.2      0.0     44.8    128.0 |     457.6     389.4 |       0       0       0       0 |       0.0       0.0       1.8 |    169.6    236.8 | 84, 174.34 W, 76137 MiB, 0x0000000000000020
+    192 |    128.0     61.5      2.5    128.0 |     214.3     112.5 |    6161    6097    6097       0 |    5983.0    5920.9       0.9 |    607.8    618.1 | 84, 222.33 W, 76143 MiB, 0x0000000000000020
+    256 |    128.0    128.0      0.0    128.0 |     128.1       0.0 |    7680    7552    7552       0 |    7378.2    7255.2       0.5 |   1012.6   1019.3 | 83, 305.42 W, 76151 MiB, 0x0000000000000004
+
+pinned host memory allocated for evicted states: 7.38 GiB
+exit 0

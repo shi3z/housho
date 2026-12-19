@@ -1,0 +1,6 @@
+state: float16 matrices; 48 cases, 240 records each, prompts up to 3728 tokens, seed 2
+  retrieval  16 / 16 correct
+  two-hop    14 / 16 correct
+  three-hop  0 / 16 correct
+  total      30 / 48 correct, 296.3 s
+exit 0

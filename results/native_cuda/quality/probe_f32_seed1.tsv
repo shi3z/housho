@@ -1,0 +1,48 @@
+0	retrieval	20239	1	20239
+1	two-hop	55762	0	16405
+2	three-hop	506	0	267
+3	retrieval	13461	1	13461
+4	two-hop	35195	1	35195
+5	three-hop	736	0	To find the room where the manager of the manager of Vabek Jovinduv works, we follow these steps
+6	retrieval	35265	1	35265
+7	two-hop	83851	1	83851
+8	three-hop	870	0	To find the room where the manager of the manager of Vasun Suwenvin works, we follow these steps:
+9	retrieval	35923	1	35923
+10	two-hop	13787	1	13787
+11	three-hop	554	0	534
+12	retrieval	74780	1	74780
+13	two-hop	20934	1	20934
+14	three-hop	902	0	300
+15	retrieval	43983	1	43983
+16	two-hop	33932	1	33932
+17	three-hop	183	0	508
+18	retrieval	50516	1	50516
+19	two-hop	94795	0	87934
+20	three-hop	826	0	To find the room number, we need to trace the management chain for Bewen Tarallix:  1. 
+21	retrieval	65009	1	65009
+22	two-hop	83929	1	83929
+23	three-hop	824	0	255
+24	retrieval	20250	1	20250
+25	two-hop	89651	1	89651
+26	three-hop	526	0	824
+27	retrieval	41256	1	41256
+28	two-hop	65897	1	65897
+29	three-hop	968	0	101
+30	retrieval	90022	1	90022
+31	two-hop	30965	1	30965
+32	three-hop	849	0	307
+33	retrieval	56866	1	56866
+34	two-hop	73659	1	73659
+35	three-hop	387	0	362
+36	retrieval	12116	1	12116
+37	two-hop	62843	1	62843
+38	three-hop	856	0	957
+39	retrieval	34670	1	34670
+40	two-hop	84476	1	84476
+41	three-hop	703	0	436
+42	retrieval	29247	1	29247
+43	two-hop	45365	1	45365
+44	three-hop	490	0	To find the room where the manager of the manager of Misun Talixgar works, we follow these steps:  
+45	retrieval	21147	1	21147
+46	two-hop	26422	1	26422
+47	three-hop	468	0	590

@@ -1,0 +1,35 @@
+1. batching (kv_unified=1)
+  [PASS] solo run repeated: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] batched seq 0: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] batched seq 1: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] batched seq 2: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] batched seq 3: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] concurrent prefill finished
+2. fork (exact)
+  [PASS] references released
+  [PASS] parent prefilled 1016 tokens
+  [PASS] fork evaluated no tokens
+  [PASS] fork allocated no KV cells (unique 1016, logical 2032)
+  [PASS] child after fork vs clean:           40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] parent after the child diverged:     40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] child history is prefix + its own tokens
+  [PASS] grandchild after ancestors released: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] all KV cells returned after release
+3. prefix snapshot (exact)
+  [PASS] populating run (uncached): 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] one snapshot parked
+  [PASS] second prompt reused 1016 cached tokens
+  [PASS] only the new suffix was prefilled
+  [PASS] snapshot hit vs clean: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] different prefix is not served from the snapshot
+3b. concurrent forks
+  [PASS] fork A, decoded with fork B: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  [PASS] fork B, decoded with fork A: 40 positions, top-1 mismatches 0, |dlogit| mean 0.0000 max 0.0000
+  (while 12 forks run: 2149 tokens held once for 14341 logical tokens)
+  [PASS] 12 forks asked 12 different questions at once: correct together 11/12, solo 11/12, identical text 12/12
+4. lifecycle
+  [PASS] paused context generates nothing
+  [PASS] cancel returns the tokens produced so far
+  [PASS] context is reusable after cancel
+ALL PASSED (0 failed)
+exit 0

@@ -1,0 +1,21 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+loaded on the GPU in 61 s; 1 slots, up to 2264 positions each, 52 pages
+VRAM allocated by the engine:
+  compute workspace                               1.243 GiB
+  positional pages (K, V, indexer keys) + tables    0.264 GiB
+  recurrent state, GPU buffers (float16 matrices)    0.229 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  61.826 GiB
+
+prefill test, 2200 tokens
+  runs of    7 tokens: 14.45 s (152.3 tokens/s; token by token 25.7 tokens/s)
+  runs of   64 tokens: 4.22 s (521.0 tokens/s; token by token 25.7 tokens/s)
+  runs of  128 tokens: 3.51 s (626.2 tokens/s; token by token 25.7 tokens/s)
+  runs of  256 tokens: 3.17 s (694.1 tokens/s; token by token 25.7 tokens/s)
+  runs of  512 tokens: 3.01 s (730.2 tokens/s; token by token 25.7 tokens/s)
+  runs of 1024 tokens: 2.95 s (746.0 tokens/s; token by token 25.7 tokens/s)
+  logit vectors at run ends (runs of 7 to 1024 tokens and steps mixing runs with single tokens) compared bitwise with token-by-token evaluation: 391 compared, 0 differ
+exit 0
