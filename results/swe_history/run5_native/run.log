@@ -1,0 +1,6 @@
+sandbox image present
+== C (--conditions C --seqs 4 --ctx-per-seq 24576)
+   exit 0
+== E (--conditions E --workers 0 --seqs 24 --ctx-per-seq 20480)
+   exit 0
+== E4 (--conditions E --workers 4 --seqs 24 --ctx-per-seq 20480)
