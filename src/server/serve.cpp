@@ -112,7 +112,7 @@ json result_json(Server & S, Session & s) {
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
         {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
-        {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branch_generated", r.branch_generated},
+        {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
         {"branch_inherited", r.branch_inherited}, {"branch_s", r.branch_s}, {"branch_adopted", r.branch_adopted}, {"context_budget", r.context_budget}, {"mem_calls", r.mem_calls}, {"cutoffs", r.cutoffs},
         {"repeat_calls", m.repeat_calls}, {"llm_s", r.llm_s}, {"exec_s", s.exec_s}, {"exec_calls", s.exec_calls}, {"lead_wait_s", m.lead_wait_s},
         {"tok_code", m.tok_code}, {"tok_plan", m.tok_plan}, {"tok_tool", m.tok_tool}, {"tok_coord", m.tok_coord}, {"tok_mem", m.tok_mem},
@@ -192,6 +192,8 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.stall_turns = o.value("stall_turns", 0);
     ac.thought_branches = o.value("thought_branches", 0);
     ac.branch_share_state = o.value("branch_share_state", true);
+    ac.verifier_search = o.value("verifier_search", false);
+    ac.branch_stall_turns = o.value("branch_stall_turns", 8);
     ac.branch_temperature = o.value("branch_temperature", 0.7f);
     ac.memory_tools = o.value("memory_tools", true);
     ac.engramer = o.value("engramer", false);
@@ -417,7 +419,7 @@ int main(int argc, char ** argv) {
         s->options = o;
         const int agents = o.value("agents", 1);
         // a thought fork needs a place per branch and one for the kept state
-        s->places = std::min(S.capacity, (agents == 1 ? 1 : agents > 1 ? agents : 5) + (o.value("thought_branches", 0) > 1 ? o.value("thought_branches", 0) + 1 : 0));
+        s->places = std::min(S.capacity, (agents == 1 ? 1 : agents > 1 ? agents : 5) + (o.value("thought_branches", 0) > 1 ? o.value("thought_branches", 0) * (o.value("verifier_search", false) ? 2 : 1) + 1 : 0));
         {
             std::lock_guard<std::mutex> lk(S.mu);
             S.sessions[s->id] = s;

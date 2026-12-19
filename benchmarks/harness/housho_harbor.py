@@ -14,6 +14,7 @@ Modes (docs/benchmark-methodology.md):
     C      B + virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection)
     D      C + agentic search over the archived context (mem_* tools)
     T2, T4, T8, T16   D + thought fork into that many branches (inference state inherited, one workspace copy each)
+    V2, V4, V8, V16   T + verifier-guided search (branches without progress end early; restarts are told what failed)
     I2, I4, I8, I16   as T, but the branches start without the inherited state (control: independent agents)
     N2, N4, N8, N16   D + up to that many cooperating agents (task board);  NA: the runtime decides how many
 """
@@ -38,6 +39,7 @@ MODES = {
 }
 for _n in (2, 4, 8, 16):
     MODES[f"T{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, **VIRTUAL)
+    MODES[f"V{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, verifier_search=True, **VIRTUAL)
     MODES[f"I{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, branch_share_state=False, **VIRTUAL)
     MODES[f"N{_n}"] = dict(agents=_n, memory_tools=True, **VIRTUAL)
 

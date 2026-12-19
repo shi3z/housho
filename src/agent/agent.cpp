@@ -455,37 +455,39 @@ std::string Runtime::fs_list(const std::string & abs) {
 std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & history_tail, const std::string & request, int n, bool share) {
     const auto t0 = Clock::now();
     const std::string ws = cfg_.workspace;
-    struct Branch { AgentId id = 0; std::string dir; AgentResult res; bool done = false, stopped = false; int verify = -1; std::string verdict; long fails = 0; };
+    struct Branch { AgentId id = 0; std::string dir; AgentResult res; bool done = false, stopped = false, pruned = false; int verify = -1; std::string verdict; long fails = 0; };
     std::vector<Branch> br(n);
     const int inherited = share ? sched_.length(from) : 0;
     // every branch gets its own copy of the workspace
-    for (int k = 0; k < n; ++k) {
-        br[k].dir = branch_dir(k);
+    auto prepare_dir_fwd = [&](int k) { br[k].dir = branch_dir(k); };
+    for (int k = 0; k < n; ++k) prepare_dir_fwd(k);
+    auto prepare_dir = [&](const std::string & dir) {
         if (cfg_.remote_exec) {
-            cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir) + " && mkdir -p " + sh_quote(br[k].dir) + " && cp -a " + sh_quote(ws) + "/. " + sh_quote(br[k].dir) + "/", 600);
+            cfg_.remote_exec("rm -rf " + sh_quote(dir) + " && mkdir -p " + sh_quote(dir) + " && cp -a " + sh_quote(ws) + "/. " + sh_quote(dir) + "/", 600);
         } else {
             std::error_code ec;
-            fs::remove_all(br[k].dir, ec);
-            fs::create_directories(br[k].dir, ec);
+            fs::remove_all(dir, ec);
+            fs::create_directories(dir, ec);
             for (const auto & e : fs::directory_iterator(ws, ec)) {
                 const std::string name = e.path().filename().string();
                 if (name == ".housho-branches" || name == ".housho-memory") continue;
-                fs::copy(e.path(), fs::path(br[k].dir) / name, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+                fs::copy(e.path(), fs::path(dir) / name, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
             }
         }
-    }
-    for (int k = 0; k < n; ++k) {
+    };
+    auto start = [&](int k, const std::string & hint) {
         AgentConfig c = lead.cfg_;
         c.can_spawn = false;
         c.persistent = false;
         c.thought_branches = 0;
+        c.stall_turns = 0;                                       // the runtime watches a branch's progress from outside
         c.root = br[k].dir;
         c.branch_of = lead.id_;
         c.priority = lead.cfg_.priority;
         if (k > 0) c.temperature = lead.cfg_.branch_temperature;
         const std::string where = cfg_.remote_exec ? " Your copy of the workspace is " + br[k].dir + " (commands start there; use relative paths)." : "";
-        std::string note = "[Runtime: from here on you are one of " + std::to_string(n) + " independent attempts at the current request. Each attempt has its own "
-                           "copy of the workspace; the best verified one is kept." + where + " Complete the request, test it, then give your final report.]";
+        std::string note = "[Runtime: from here on you are one of several independent attempts at the current request. Each attempt has its own "
+                           "copy of the workspace; the best verified one is kept." + where + hint + " Complete the request, test it, then give your final report.]";
         std::string task;
         if (share) {
             c.start_ctx = sched_.create(from);
@@ -496,7 +498,8 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
             task = request + "\n\n" + note;
         }
         br[k].id = spawn(lead.id_, task, c);
-    }
+    };
+    for (int k = 0; k < n; ++k) { prepare_dir(br[k].dir); start(k, ""); }
     {
         std::lock_guard<std::recursive_mutex> lk(mu_);
         met_.forks += share ? n : 0;
@@ -526,28 +529,68 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         }
     };
     // wait for the branches; the first one that is done and verified ends the others
-    int left = n;
+    int left = n, restarts = 0;
     bool have_winner = false;
+    std::string failures;                                        // what ended or failed so far, for branches started later
     while (left > 0) {
-        for (int k = 0; k < n; ++k) {
+        for (int k = 0; k < (int) br.size(); ++k) {
             if (br[k].done) continue;
             auto f = future(br[k].id);
-            if (f.wait_for(std::chrono::milliseconds(left == 1 ? 1000 : 200)) != std::future_status::ready) continue;
+            if (f.wait_for(std::chrono::milliseconds(left == 1 ? 1000 : 200)) != std::future_status::ready) {
+                // verifier search: a branch that has stopped changing anything is not worth its share of the GPU
+                if (lead.cfg_.verifier_search && !br[k].stopped && !have_winner) {
+                    int stall = 0;
+                    {
+                        std::lock_guard<std::recursive_mutex> lk(mu_);
+                        stall = agents_[br[k].id]->live_stall_.load();
+                    }
+                    if (stall >= lead.cfg_.branch_stall_turns) {
+                        br[k].stopped = br[k].pruned = true;
+                        cancel(br[k].id);
+                        lead.res_.branches_pruned++;
+                    }
+                }
+                continue;
+            }
             br[k].res = f.get();
             br[k].done = true;
             left--;
-            if (br[k].stopped) continue;
-            verify(br[k]);
-            if (br[k].verify == 0 && br[k].res.status.rfind("done", 0) == 0 && !have_winner) {
+            if (br[k].stopped && !br[k].pruned) continue;
+            if (!br[k].pruned) verify(br[k]);
+            if (!br[k].pruned && br[k].verify == 0 && br[k].res.status.rfind("done", 0) == 0 && !have_winner) {
                 have_winner = true;
-                for (int j = 0; j < n; ++j)
-                    if (!br[j].done) { br[j].stopped = true; cancel(br[j].id); lead.res_.branches_stopped++; }
+                for (int j = 0; j < (int) br.size(); ++j)
+                    if (!br[j].done && !br[j].stopped) { br[j].stopped = true; cancel(br[j].id); lead.res_.branches_stopped++; }
+                continue;
+            }
+            if (!lead.cfg_.verifier_search || have_winner) continue;
+            // this branch did not produce a verified result: say why, and try once more from the fork point
+            std::string why;
+            {
+                std::lock_guard<std::recursive_mutex> lk(mu_);
+                const Agent & a = *agents_[br[k].id];
+                for (size_t i = a.failed_.size() > 3 ? a.failed_.size() - 3 : 0; i < a.failed_.size(); ++i) why += "\n  - " + a.failed_[i].what + " -> " + a.failed_[i].error;
+            }
+            failures += "\n- an attempt " + std::string(br[k].pruned ? "stopped making progress" : "ended (" + br[k].res.status + ") without passing: " + br[k].verdict) + why;
+            if (restarts < n && !lead.cancel_ && !over_budget()) {
+                restarts++;
+                Branch nb;
+                nb.dir = branch_dir((int) br.size());
+                br.push_back(nb);
+                const int k2 = (int) br.size() - 1;
+                prepare_dir(br[k2].dir);
+                start(k2, " Earlier attempts and how they ended (do not repeat their approach unchanged):" + cut(failures, 3000));
+                left++;
+                lead.res_.branches++;
+                lead.res_.branches_restarted++;
+                lead.res_.branch_inherited += inherited;
             }
         }
         if (lead.cancel_ || over_budget()) {
-            for (int j = 0; j < n; ++j) if (!br[j].done && !br[j].stopped) { br[j].stopped = true; cancel(br[j].id); }
+            for (size_t j = 0; j < br.size(); ++j) if (!br[j].done && !br[j].stopped) { br[j].stopped = true; cancel(br[j].id); }
         }
     }
+    n = (int) br.size();
     // best: verified, then finished by itself, then fewer failing tests, then fewer tokens
     int best = -1;
     auto better = [&](const Branch & a, const Branch & b) {
@@ -597,7 +640,7 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
     for (int k = 0; k < n; ++k) {
         lead.res_.branch_generated += br[k].res.generated_tokens;
         if (k == best) continue;
-        out += "\nBranch " + std::to_string(k) + ": " + (br[k].stopped ? "stopped early (another branch was verified first)" : br[k].res.status + ", " + br[k].verdict);
+        out += "\nBranch " + std::to_string(k) + ": " + (br[k].pruned ? "ended early (no progress)" : br[k].stopped ? "stopped early (another branch was verified first)" : br[k].res.status + ", " + br[k].verdict);
     }
     out += "\nCheck the result yourself (run the tests) and go on from there; do not redo what is done.]";
     lead.res_.branch_adopted = best;
@@ -1614,6 +1657,7 @@ static uint64_t fnv(const std::string & t) {
 
 void Agent::note_progress() {
     turns_since_progress_ = 0;
+    live_stall_ = 0;
     window_calls_.clear();
 }
 
@@ -2309,6 +2353,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         const int len = sch.length(ctx_);
         publish(len);
         turns_since_progress_++;
+        live_stall_ = turns_since_progress_;
         if (cfg_.stall_turns > 0 && cfg_.context_budget > 0 && turns_since_progress_ >= cfg_.stall_turns && rt_.workers_running() == 0) {
             // No file changed and no test outcome changed for a while: the turns since then are not worth their
             // place in the context. Rebuild it from the runtime's state and say what was observed.
