@@ -30,8 +30,11 @@ namespace {
 std::map<std::string, std::vector<float>> g_cap;
 bool cb_eval(struct ggml_tensor * t, bool ask, void *) {
     const char * name = ggml_get_name(t);
-    const bool want = name && (strncmp(name, "l_last-", 7) == 0 || strncmp(name, "indexer_top_k-", 14) == 0 ||
-                               strncmp(name, "indexer_score-", 14) == 0);
+    static const std::string dbg_sfx = getenv("NRC_DEBUG_LAYER") ? std::string("-") + getenv("NRC_DEBUG_LAYER") : std::string();
+    const size_t nl = name ? strlen(name) : 0;
+    const bool dbg = !dbg_sfx.empty() && nl > dbg_sfx.size() && dbg_sfx == name + nl - dbg_sfx.size();
+    const bool want = name && (dbg || strncmp(name, "ffn_moe_", 8) == 0 || strncmp(name, "ffn_out", 7) == 0 || strncmp(name, "ffn_inp", 7) == 0 ||strncmp(name, "l_last-", 7) == 0 || strncmp(name, "indexer_top_k-", 14) == 0 ||
+                               strncmp(name, "indexer_score-", 14) == 0 || strncmp(name, "ffn_moe_topk-", 13) == 0);
     if (ask) return want;
     if (want && ggml_is_contiguous(t)) {
         std::vector<float> v(ggml_nelements(t));
@@ -57,7 +60,8 @@ int main(int argc, char ** argv) {
     }
     int N = 64, seed = 1;
     double tol = 2e-3;
-    bool lowest_first = false, verbose = false, f16 = true; // the backend caches in float16
+    int debug_layer = -1;
+    bool teacher = false, per_layer = false, lowest_first = false, verbose = false, f16 = true; // the backend caches in float16
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
         auto next = [&] { return i + 1 < argc ? argv[++i] : ""; };
@@ -66,6 +70,10 @@ int main(int argc, char ** argv) {
         else if (a == "--tol") tol = atof(next());
         else if (a == "--lowest-first") lowest_first = true;
         else if (a == "-v") verbose = true;
+        else if (a == "--per-layer") per_layer = true;
+        else if (a == "--teacher") teacher = true;
+        else if (a == "--debug-layer") debug_layer = atoi(next());
+        else if (a == "--backend-rounding") QwenRef::emulate_backend_rounding(true);
         else if (a == "--f32-cache") f16 = false;
     }
 
@@ -99,11 +107,11 @@ int main(int argc, char ** argv) {
     std::vector<float> logits(c.n_vocab);
     QwenTrace trace;
 
-    double worst_logit = 0, worst_hidden = 0;
+    double worst_logit = 0, worst_hidden = 0, worst_gdn = 0, worst_attn = 0, worst_ple = 0;
+    int n_expert_sets = 0, expert_diff = 0;
     int bad = 0, top1_same = 0, first_bad_pos = -1, first_bad_layer = -1;
     for (int p = 0; p < N; ++p) {
         const llama_token tok = 2 + (llama_token) (rng() % (c.n_vocab - 2));
-        ref.step(st, tok, logits.data(), &trace);
 
         llama_batch b = llama_batch_init(1, 0, 1);
         b.token[0] = tok;
@@ -119,6 +127,17 @@ int main(int argc, char ** argv) {
         }
         llama_batch_free(b);
         const float * rl = llama_get_logits_ith(ctx, 0);
+
+        std::vector<std::vector<float>> forced(c.n_layer);
+        if (teacher)
+            for (int il = 0; il < c.n_layer; ++il) {
+                auto it = g_cap.find("l_last-" + std::to_string(il));
+                if (it != g_cap.end()) forced[il] = it->second;
+            }
+        trace.teacher = teacher ? &forced : nullptr;
+        trace.debug_layer = debug_layer;
+        trace.debug.clear();
+        ref.step(st, tok, logits.data(), &trace);
 
         double dl = 0;
         int ia = 0, ib = 0;
@@ -141,7 +160,105 @@ int main(int argc, char ** argv) {
             }
             dh /= std::max(scale, 1e-9);
             dh_max = std::max(dh_max, dh);
+            (c.is_recurrent[il] ? worst_gdn : worst_attn) = std::max(c.is_recurrent[il] ? worst_gdn : worst_attn, dh);
+            if (c.is_ple[il]) worst_ple = std::max(worst_ple, dh);
+            if (per_layer) printf("  pos %d layer %2d (%s): hidden rel diff %.3e\n", p, il, c.is_recurrent[il] ? "gdn " : "attn", dh);
             if (dh > tol && layer_bad < 0) layer_bad = il;
+        }
+        for (int il = 0; il < c.n_layer; ++il) {
+            auto it = g_cap.find("ffn_moe_topk-" + std::to_string(il));
+            if (it == g_cap.end()) continue;
+            std::vector<int> a(trace.experts[il]), b2(it->second.begin(), it->second.end());
+            std::sort(a.begin(), a.end());
+            std::sort(b2.begin(), b2.end());
+            n_expert_sets++;
+            if (a != b2) {
+                expert_diff++;
+                if (per_layer) printf("  pos %d layer %d: expert sets differ\n", p, il);
+            }
+        }
+        if (debug_layer >= 0) {
+            const std::string sfx = "-" + std::to_string(debug_layer);
+            for (auto & [nm, v] : g_cap)
+                if (false) {
+                    double mx = 0;
+                    for (float x : v) mx = std::max(mx, (double) std::fabs(x));
+                    printf("  backend %-28s n=%zu max|x|=%.4g\n", nm.c_str(), v.size(), mx);
+                }
+            // every native intermediate against every backend tensor of the same size
+            if (const char * dp = getenv("NRC_DUMP")) {
+                FILE * f = fopen(dp, "wb");
+                fwrite(trace.debug["mix_in"].data(), sizeof(float), trace.debug["mix_in"].size(), f);
+                fclose(f);
+            }
+            for (auto & [nn, nv] : trace.debug) {
+                if (nn.find(':') != std::string::npos) continue;
+                std::string best = "(no backend tensor of this size)";
+                double bd = 1e30, mx = 0;
+                for (float x : nv) mx = std::max(mx, (double) std::fabs(x));
+                for (auto & [bn, bv] : g_cap) {
+                    if (bv.size() != nv.size() || bn.compare(bn.size() - sfx.size(), sfx.size(), sfx) != 0) continue;
+                    double dd = 0;
+                    for (size_t j = 0; j < nv.size(); ++j) dd = std::max(dd, (double) std::fabs(nv[j] - bv[j]));
+                    if (dd < bd) { bd = dd; best = bn; }
+                }
+                printf("  native %-16s max %.3e  closest backend tensor %-28s max|d|=%.3e\n", nn.c_str(), mx, best.c_str(), bd);
+                if (g_cap.count(best)) {
+                    auto & bv = g_cap[best];
+                    int cnt = 0;
+                    std::string where;
+                    for (size_t j = 0; j < nv.size(); ++j)
+                        if (std::fabs(nv[j] - bv[j]) > 1e-5 * mx) {
+                            if (cnt++ < 12) where += " " + std::to_string(j);
+                        }
+                    if (nn == "gdn_qkv") {
+                        printf("      first values  native :");
+                        for (int j = 0; j < 6; ++j) printf(" %.7f", nv[j]);
+                        printf("\n      first values  backend:");
+                        for (int j = 0; j < 6; ++j) printf(" %.7f", bv[j]);
+                        printf("\n");
+                    }
+                    printf("      %d of %zu elements differ by more than 1e-5 of the maximum; first:%s\n", cnt, nv.size(), where.c_str());
+                }
+            }
+            auto topk = g_cap.find("ffn_moe_topk" + sfx);
+            auto cmp = [&](const char * bname, const char * nname, int width) {
+                auto it = g_cap.find(std::string(bname) + sfx);
+                if (it == g_cap.end() || topk == g_cap.end()) return;
+                for (size_t i = 0; i < topk->second.size(); ++i) {
+                    const int e = (int) topk->second[i];
+                    auto nt = trace.debug.find(std::string(nname) + ":" + std::to_string(e));
+                    if (nt == trace.debug.end()) { printf("  %s expert %d not chosen natively\n", nname, e); continue; }
+                    double dmax = 0, mx = 0;
+                    for (int j = 0; j < width; ++j) {
+                        dmax = std::max(dmax, (double) std::fabs(it->second[i * width + j] - nt->second[j]));
+                        mx = std::max(mx, (double) std::fabs(nt->second[j]));
+                    }
+                    printf("  %-8s expert %3d: max|d|=%.3e of max %.3e\n", nname, e, dmax, mx);
+                }
+            };
+            cmp("ffn_moe_up", "up", c.n_ff_exp);
+            cmp("ffn_moe_up", "up_f32", c.n_ff_exp);
+            cmp("ffn_moe_up", "up_q8_0", c.n_ff_exp);
+            cmp("ffn_moe_up", "up_q8_k", c.n_ff_exp);
+            cmp("ffn_moe_up", "up_bf16", c.n_ff_exp);
+            cmp("ffn_moe_gate", "gate", c.n_ff_exp);
+            cmp("ffn_moe_down", "down", c.n_embd);
+            auto rl2 = g_cap.find("ffn_moe_logits" + sfx);
+            if (rl2 != g_cap.end()) {
+                double dmax = 0;
+                for (int j = 0; j < c.n_expert; ++j) dmax = std::max(dmax, (double) std::fabs(rl2->second[j] - trace.debug["router_logits"][j]));
+                printf("  router logits: max|d|=%.3e\n", dmax);
+            }
+            auto mo = g_cap.find("ffn_moe_out" + sfx);
+            if (mo != g_cap.end()) {
+                double dmax = 0, mx = 0;
+                for (int j = 0; j < c.n_embd; ++j) {
+                    dmax = std::max(dmax, (double) std::fabs(mo->second[j] - trace.debug["moe_out"][j]));
+                    mx = std::max(mx, (double) std::fabs(mo->second[j]));
+                }
+                printf("  moe_out: max|d|=%.3e of max %.3e\n", dmax, mx);
+            }
         }
         worst_logit = std::max(worst_logit, dl);
         worst_hidden = std::max(worst_hidden, dh_max);
@@ -178,6 +295,9 @@ int main(int argc, char ** argv) {
     printf("\n%d tokens: logits max|d|=%.3e, hidden relative max=%.3e, top-1 equal %d/%d, positions over tol %d", N, worst_logit, worst_hidden,
            top1_same, N, bad);
     if (first_bad_pos >= 0) printf(" (first at position %d, layer %d)", first_bad_pos, first_bad_layer);
+    printf("\nexpert sets that differ: %d of %d", expert_diff, n_expert_sets);
+    printf("\nworst per-layer relative difference: delta-net layers %.3e, attention layers %.3e, PLE layer %.3e%s", worst_gdn, worst_attn, worst_ple,
+           teacher ? " (teacher forced: each layer starts from the backend's residual)" : "");
     printf("\nstate of the sequence after %d tokens: %.1f KiB\n%s\n", N, st.bytes() / 1024.0, bad == 0 ? "NATIVE REFERENCE MATCHES" : "MISMATCH");
     llama_free(ctx);
     llama_model_free(model);

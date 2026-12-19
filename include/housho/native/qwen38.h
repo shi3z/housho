@@ -15,6 +15,7 @@
 #include "housho/native/gguf.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -74,6 +75,11 @@ struct QwenTrace {
     std::vector<std::vector<float>> scores;   // per attention layer, indexer score of each complete block
     std::vector<std::vector<int>> experts;    // per layer, chosen experts in order of weight
     std::vector<std::vector<float>> hidden;   // per layer, the wide residual after the layer
+    // Teacher forcing: when set, the residual after layer i is replaced by teacher[i] once
+    // it has been recorded in `hidden`, so that differences do not carry into later layers.
+    const std::vector<std::vector<float>> * teacher = nullptr;
+    int debug_layer = -1;                     // intermediates of this layer go to `debug`
+    std::map<std::string, std::vector<float>> debug;
 };
 
 enum class TailFill {
@@ -91,6 +97,10 @@ class QwenRef {
 
     // Evaluates one token at state.pos, advances the state, writes n_vocab logits.
     void step(QwenState & st, int32_t token, float * logits, QwenTrace * trace = nullptr) const;
+
+    // For comparisons only: round activations before products with quantized weights the
+    // way the llama.cpp CPU backend does. Process-wide.
+    static void emulate_backend_rounding(bool on);
 
     TailFill tail_fill = TailFill::WholeBlocks;
 

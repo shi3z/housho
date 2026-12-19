@@ -94,3 +94,6 @@ add_executable(native_ref_check tests/native_ref_check.cpp)
 target_include_directories(native_ref_check PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
 target_link_directories(native_ref_check PRIVATE ${LLAMA_LIB_DIR})
 target_link_libraries(native_ref_check housho_native llama ggml ggml-base pthread)
+
+add_executable(native_gguf_dump tests/native_gguf_dump.cpp)
+target_link_libraries(native_gguf_dump housho_native)

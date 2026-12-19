@@ -1,0 +1,25 @@
+# native_ref_check on the real checkpoint (Qwen3.8 Flash Next UD-IQ4_XS), CPU, random tokens, seed 2, 24 positions
+
+## options: --teacher --backend-rounding
+24 tokens: logits max|d|=5.245e-06, hidden relative max=3.888e-02, top-1 equal 24/24, positions over tol 0
+expert sets that differ: 6 of 1152
+worst per-layer relative difference: delta-net layers 2.806e-03, attention layers 3.888e-02, PLE layer 2.240e-03 (teacher forced: each layer starts from the backend's residual)
+state of the sequence after 24 tokens: 116568.0 KiB
+
+## options: --teacher
+24 tokens: logits max|d|=4.990e-01, hidden relative max=1.036e-01, top-1 equal 24/24, positions over tol 24 (first at position 0, layer -1)
+expert sets that differ: 123 of 1152
+worst per-layer relative difference: delta-net layers 1.036e-01, attention layers 8.035e-02, PLE layer 3.810e-02 (teacher forced: each layer starts from the backend's residual)
+state of the sequence after 24 tokens: 116568.0 KiB
+
+## options: --backend-rounding
+24 tokens: logits max|d|=2.841e+00, hidden relative max=4.096e-01, top-1 equal 22/24, positions over tol 24 (first at position 0, layer -1)
+expert sets that differ: 587 of 1152
+worst per-layer relative difference: delta-net layers 4.096e-01, attention layers 3.809e-01, PLE layer 3.742e-02
+state of the sequence after 24 tokens: 116568.0 KiB
+
+## options: (none: free running, float activations)
+24 tokens: logits max|d|=3.248e+00, hidden relative max=6.941e-01, top-1 equal 20/24, positions over tol 24 (first at position 0, layer -1)
+expert sets that differ: 673 of 1152
+worst per-layer relative difference: delta-net layers 5.292e-01, attention layers 6.941e-01, PLE layer 4.295e-02
+state of the sequence after 24 tokens: 116568.0 KiB

@@ -36,9 +36,67 @@ struct Mat {
         return tmp.data();
     }
 
+    // The reference backend multiplies quantized weights with activations that it first
+    // rounds to 8 bits (blocks of 32 or 256 with one scale each) or to bfloat16. The native
+    // engine keeps activations in floating point. To tell that rounding apart from a real
+    // difference, the comparison test can ask for the same rounding here.
+    static bool & emulate_act_quant() {
+        static bool on = false;
+        return on;
+    }
+    void round_like_backend(std::vector<float> & x) const { round_as(x, t->type); }
+    static void round_as(std::vector<float> & x, GType type) {
+        const int n = (int) x.size();
+        auto blocks = [&](int bs, bool k_style) {
+            for (int b = 0; b + bs <= n; b += bs) {
+                float amax = 0, mx = 0;
+                for (int i = 0; i < bs; ++i)
+                    if (std::fabs(x[b + i]) > amax) {
+                        amax = std::fabs(x[b + i]);
+                        mx = x[b + i];
+                    }
+                if (amax == 0) continue;
+                if (k_style) {
+                    const float iscale = -127.0f / mx;
+                    for (int i = 0; i < bs; ++i) x[b + i] = std::min(127.0f, std::nearbyint(iscale * x[b + i])) / iscale;
+                } else {
+                    const float d = amax / 127.0f, id = 127.0f / amax;
+                    const float ds = f16_round(d);
+                    for (int i = 0; i < bs; ++i) x[b + i] = std::nearbyint(x[b + i] * id) * ds;
+                }
+            }
+        };
+        switch (type) {
+            case GType::Q8_0: case GType::IQ4_NL: if (n % 32 == 0) blocks(32, false); break;
+            case GType::Q6_K: case GType::IQ4_XS: case GType::IQ3_S: if (n % 256 == 0) blocks(256, true); break;
+            case GType::BF16:
+                for (auto & v : x) {
+                    uint32_t u;
+                    memcpy(&u, &v, 4);
+                    u = (u + (0x7fff + ((u >> 16) & 1))) & 0xffff0000u;
+                    memcpy(&v, &u, 4);
+                }
+                break;
+            default: break;
+        }
+    }
+    static float f16_round(float f) {
+        int e;
+        const float m = std::frexp(f, &e); // f = m * 2^e, 0.5 <= |m| < 1
+        if (f == 0) return f;
+        if (e < -13) return std::ldexp(std::nearbyint(std::ldexp(f, 24)), -24); // subnormal float16
+        return std::ldexp(std::nearbyint(std::ldexp(m, 11)), e - 11);
+    }
+
     // y[0..n_out) = W x, for the matrix with index `mat` of a 3-D tensor
-    void mul(const float * x, float * y, int64_t mat = 0) const {
-        std::vector<float> tmp;
+    void mul(const float * x_in, float * y, int64_t mat = 0) const {
+        std::vector<float> tmp, xq;
+        const float * x = x_in;
+        if (emulate_act_quant() && t->type != GType::F32) {
+            xq.assign(x_in, x_in + n_in);
+            round_like_backend(xq);
+            x = xq.data();
+        }
         for (int j = 0; j < n_out; ++j) {
             const float * r = row(mat * n_out + j, tmp);
             double acc = 0;
@@ -253,6 +311,8 @@ QwenRef::QwenRef(const std::string & path) : gguf_(path), cfg_(QwenConfig::from(
 
 QwenRef::~QwenRef() = default;
 
+void QwenRef::emulate_backend_rounding(bool on) { Mat::emulate_act_quant() = on; }
+
 QwenState QwenRef::new_state() const {
     const auto & c = cfg_;
     QwenState st;
@@ -403,6 +463,8 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
 
         std::vector<float> cur, inject, block(d);
         hc_mix(L.hc_attn_norm, L.hc_attn_down, L.hc_attn_up, &L.hc_attn_inject, cur, inject);
+        if (trace && trace->debug_layer == il) trace->debug["mix_in"] = cur;
+        if (trace && trace->debug_layer == il) trace->debug["mix_inject"] = inject;
 
         if (c.is_recurrent[il]) {
             // ---- gated delta net
@@ -413,6 +475,10 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
             L.gate.mul(cur.data(), z.data());
             L.beta.mul(cur.data(), beta.data());
             L.alpha.mul(cur.data(), alpha.data());
+            if (trace && trace->debug_layer == il) trace->debug["gdn_qkv"] = qkv;
+            if (trace && trace->debug_layer == il) trace->debug["gdn_z"] = z;
+            if (trace && trace->debug_layer == il) trace->debug["gdn_beta_raw"] = beta;
+            if (trace && trace->debug_layer == il) trace->debug["gdn_alpha_raw"] = alpha;
 
             // causal depthwise conv over the last K inputs, then silu
             std::vector<float> co(cd);
@@ -426,6 +492,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
             if (K > 1) memcpy(&S.conv[(size_t) (K - 2) * cd], qkv.data(), sizeof(float) * cd);
 
             float * q = co.data();
+            if (trace && trace->debug_layer == il) trace->debug["gdn_conv_silu"] = co;
             float * k = co.data() + kd;
             float * v = co.data() + 2 * kd;
             for (int h = 0; h < Hk; ++h) {
@@ -458,11 +525,14 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                 }
             }
             // gated norm: rms over each head, weight, sigmoid of the gate projection
+            if (trace && trace->debug_layer == il) trace->debug["gdn_o_raw"] = o;
             for (int h = 0; h < Hv; ++h) {
                 rms_norm(&o[(size_t) h * Sd], Sd, c.eps);
                 for (int j = 0; j < Sd; ++j) o[(size_t) h * Sd + j] *= L.norm[j] * sigmoid(z[(size_t) h * Sd + j]);
             }
             L.out.mul(o.data(), block.data());
+            if (trace && trace->debug_layer == il) trace->debug["gdn_o_gated"] = o;
+            if (trace && trace->debug_layer == il) trace->debug["gdn_out"] = block;
         } else {
             // ---- block-sparse attention
             const int hd = c.head_dim, nh = c.n_head, nkv = c.n_head_kv, r = c.compress_ratio[il];
@@ -580,10 +650,13 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
 
         // ---- feed forward: top-k of n_expert experts plus a gated shared expert
         hc_mix(L.hc_ffn_norm, L.hc_ffn_down, L.hc_ffn_up, &L.hc_ffn_inject, cur, inject);
+        if (trace && trace->debug_layer == il) trace->debug["ffn_mix_in"] = cur;
+        if (trace && trace->debug_layer == il) trace->debug["res_after_mixer"] = res;
         {
             const int ne = c.n_expert, nu = c.n_expert_used, nf = c.n_ff_exp;
             std::vector<float> lg(ne);
             L.gate_inp.mul(cur.data(), lg.data());
+            if (trace && trace->debug_layer == il) trace->debug["router_logits"] = lg;
             const float mx = *std::max_element(lg.begin(), lg.end());
             double sum = 0;
             for (auto & x : lg) {
@@ -604,10 +677,32 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
                 if (trace) trace->experts[il].push_back(e);
                 L.up_exps.mul(cur.data(), up.data(), e);
                 L.gate_exps.mul(cur.data(), gt.data(), e);
+                if (trace && trace->debug_layer == il) {
+                    // the same product with the activation rounded in each of the backend's ways
+                    const bool was = Mat::emulate_act_quant();
+                    Mat::emulate_act_quant() = false;
+                    const std::pair<const char *, GType> variants[] = {{"f32", GType::F32}, {"q8_0", GType::Q8_0}, {"q8_k", GType::Q6_K}, {"bf16", GType::BF16}};
+                    for (auto & [vn, vt] : variants) {
+                        std::vector<float> xr(cur), yr(nf);
+                        Mat::round_as(xr, vt);
+                        L.up_exps.mul(xr.data(), yr.data(), e);
+                        trace->debug[std::string("up_") + vn + ":" + std::to_string(e)] = yr;
+                    }
+                    Mat::emulate_act_quant() = was;
+                }
+                if (trace && trace->debug_layer == il) {
+                    trace->debug["up:" + std::to_string(e)] = up;
+                    trace->debug["gate:" + std::to_string(e)] = gt;
+                }
                 for (int j = 0; j < nf; ++j) up[j] *= silu(gt[j]);
                 L.down_exps.mul(up.data(), dn.data(), e);
+                if (trace && trace->debug_layer == il) trace->debug["down:" + std::to_string(e)] = dn;
                 const float wgt = lg[e] / wsum;
                 for (int j = 0; j < d; ++j) block[j] += wgt * dn[j];
+            }
+            if (trace && trace->debug_layer == il) {
+                trace->debug["moe_out"] = block;
+                trace->debug["ffn_in"] = cur;
             }
             const int nfs = c.n_ff_shexp;
             std::vector<float> sup(nfs), sgt(nfs);
@@ -622,6 +717,7 @@ void QwenRef::step(QwenState & st, int32_t token, float * logits, QwenTrace * tr
         }
         hc_combine(block, inject);
         if (trace) trace->hidden[il] = res;
+        if (trace && trace->teacher && (size_t) il < trace->teacher->size() && (*trace->teacher)[il].size() == res.size()) res = (*trace->teacher)[il];
     }
 
     // the final mixer is the output norm
