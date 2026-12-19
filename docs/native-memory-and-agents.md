@@ -281,7 +281,7 @@ single tokens and runs of others, are bitwise equal to token-by-token evaluation
 vectors compared, 0 differ.
 
 Not done: a chunkwise or parallel-scan formulation of the delta rule (the sequential
-walk is exact and already leaves the delta rule a minor part of a run), runs of 2,048
+walk is exact; its share of a run's time has not been profiled yet), runs of 2,048
 tokens (workspace sized for 1,024 in the test), reuse of K/V reads across the queries of
 a run.
 
