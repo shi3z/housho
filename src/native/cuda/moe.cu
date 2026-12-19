@@ -222,6 +222,63 @@ __global__ void moe_expert(const uint8_t * tiles, const uint32_t * lut_g, const 
     }
 }
 
+// The same product for expert matrices stored as Q8_0 (the down projection of a few
+// layers). Tile: 16 rows x 32 int8 codes row-major, then the 16 float16 block scales
+// (544 bytes, 8.5 bits per weight as in the file). k-slot permutation as in dense.cu.
+constexpr int kTileQ8 = 544;
+__global__ void moe_expert_q8(const uint8_t * tiles, const __half * xh, const int * x_index, const ExpertGroup * groups, const int * n_groups, float * y, int rows,
+                              int cols, int tpb) {
+    __shared__ uint16_t lut[256];
+    if ((int) blockIdx.x >= *n_groups) return;
+    const ExpertGroup g = groups[blockIdx.x];
+    for (int i = threadIdx.x; i < 256; i += blockDim.x) lut[i] = __half_as_ushort(__float2half((float) (int8_t) i));
+    __syncthreads();
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int ngrp = cols / 32, ntile = rows / 16;
+    const int tile_end = min((int) (blockIdx.y + 1) * tpb, ntile);
+    const uint32_t * xb = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid < g.count ? gid : 0)] * cols) + 2 * tid;
+    const int n0 = 2 * tid, n1 = 2 * tid + 1;
+    for (int tile = blockIdx.y * tpb + warp; tile < tile_end; tile += blockDim.x / 32) {
+        const uint8_t * tp = tiles + ((size_t) g.expert * ntile + tile) * ngrp * kTileQ8;
+        float t0 = 0, t1 = 0, t2 = 0, t3 = 0;
+        for (int grp = 0; grp < ngrp; ++grp, tp += kTileQ8) {
+            const uint32_t * wp = (const uint32_t *) tp;
+            const uint32_t wa0 = wp[gid * 8 + tid], wa1 = wp[gid * 8 + 4 + tid];
+            const uint32_t wb0 = wp[(gid + 8) * 8 + tid], wb1 = wp[(gid + 8) * 8 + 4 + tid];
+            const __half * sc = (const __half *) (tp + 512);
+            const float s0 = __half2float(sc[gid]), s1 = __half2float(sc[gid + 8]);
+            const uint32_t * xw = xb + grp * 16;
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            uint32_t a0 = (uint32_t) lut[wa0 & 255] | ((uint32_t) lut[(wa0 >> 8) & 255] << 16), a1 = (uint32_t) lut[wb0 & 255] | ((uint32_t) lut[(wb0 >> 8) & 255] << 16);
+            uint32_t a2 = (uint32_t) lut[(wa0 >> 16) & 255] | ((uint32_t) lut[wa0 >> 24] << 16), a3 = (uint32_t) lut[(wb0 >> 16) & 255] | ((uint32_t) lut[wb0 >> 24] << 16);
+            uint32_t b0 = xw[0], b1 = xw[1];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            a0 = (uint32_t) lut[wa1 & 255] | ((uint32_t) lut[(wa1 >> 8) & 255] << 16), a1 = (uint32_t) lut[wb1 & 255] | ((uint32_t) lut[(wb1 >> 8) & 255] << 16);
+            a2 = (uint32_t) lut[(wa1 >> 16) & 255] | ((uint32_t) lut[wa1 >> 24] << 16), a3 = (uint32_t) lut[(wb1 >> 16) & 255] | ((uint32_t) lut[wb1 >> 24] << 16);
+            b0 = xw[8], b1 = xw[9];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            t0 += s0 * c0;
+            t1 += s0 * c1;
+            t2 += s1 * c2;
+            t3 += s1 * c3;
+        }
+        const int ra = tile * 16 + gid, rb = ra + 8;
+        if (n0 < g.count) {
+            y[(size_t) (g.first_pair + n0) * rows + ra] = t0;
+            y[(size_t) (g.first_pair + n0) * rows + rb] = t2;
+        }
+        if (n1 < g.count) {
+            y[(size_t) (g.first_pair + n1) * rows + ra] = t1;
+            y[(size_t) (g.first_pair + n1) * rows + rb] = t3;
+        }
+    }
+}
+
 // h = up * silu(gate), stored as float16 for the down projection
 __global__ void moe_act(const float * up, const float * gate, __half * h, size_t n) {
     const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
@@ -241,12 +298,32 @@ __global__ void moe_reduce(const float * dn, const int * pair_of, const float * 
 }
 
 ExpertMat upload_expert(const GTensor & t, size_t & total) {
-    if (!n4_supported(t.type)) throw std::runtime_error(t.name + ": encoding has no N4 form yet");
     ExpertMat m;
     m.cols = (int) t.dim(0);
     m.rows = (int) t.dim(1);
     const int ne = (int) t.dim(2), ngrp = m.cols / 32, ntile = m.rows / 16;
     if (m.cols % 32 || m.rows % 16) throw std::runtime_error(t.name + ": shape not a multiple of the tile");
+    if (t.type == GType::Q8_0) {
+        // Q8_0 block: float16 scale, 32 int8 codes; blocks run along a row
+        m.kind = 2;
+        std::vector<uint8_t> tiles((size_t) ne * ntile * ngrp * kTileQ8);
+#pragma omp parallel for
+        for (int e = 0; e < ne; ++e)
+            for (int tl = 0; tl < ntile; ++tl)
+                for (int gr = 0; gr < ngrp; ++gr) {
+                    uint8_t * tt = &tiles[(((size_t) e * ntile + tl) * ngrp + gr) * kTileQ8];
+                    for (int r = 0; r < 16; ++r) {
+                        const uint8_t * blk = t.data + (((size_t) e * m.rows + tl * 16 + r) * ngrp + gr) * 34;
+                        memcpy(tt + 512 + r * 2, blk, 2);
+                        memcpy(tt + r * 32, blk + 2, 32);
+                    }
+                }
+        m.bytes = tiles.size();
+        m.tiles = dalloc<uint8_t>(tiles.size(), total);
+        ck(cudaMemcpy(m.tiles, tiles.data(), tiles.size(), cudaMemcpyHostToDevice), "upload tiles");
+        return m;
+    }
+    if (!n4_supported(t.type)) throw std::runtime_error(t.name + ": expert encoding is not supported");
     const N4Tensor n4 = to_n4(t, 0, t.elements());
     m.kind = n4.mult.empty() ? 0 : 1;
     if (m.kind == 1 && m.cols % 256) throw std::runtime_error(t.name + ": row length is not a multiple of the 256-value block");
@@ -385,7 +462,8 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     auto expert = [&](const ExpertMat & m, const void * xh, const int * index, float * y) {
         const dim3 grid(groups, (m.rows / 16 + kExpertTiles - 1) / kExpertTiles);
-        if (m.kind == 0) moe_expert<0><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        if (m.kind == 2) moe_expert_q8<<<grid, kExpertWarps * 32>>>(m.tiles, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else if (m.kind == 0) moe_expert<0><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
         else moe_expert<1><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
     };
     {

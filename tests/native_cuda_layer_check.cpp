@@ -89,7 +89,7 @@ int main(int argc, char ** argv) {
     RecState st;
     AttnWs aws;
     if (rec) rw = rec_upload(g, c, layer), st = rec_state(rw, Tmax);
-    else aw = attn_upload(g, c, layer), aws = attn_workspace(aw, Tmax);
+    else aw = attn_upload(g, c, layer), aws = attn_workspace(aw, Tmax, N);
     const MoeWeights & moe = rec ? rw.moe : aw.moe;
     LayerWs ws = layer_workspace(c, moe, Tmax);
     int n_attn = 0;
@@ -117,9 +117,10 @@ int main(int argc, char ** argv) {
             for (int sl = 0; sl < Tmax; ++sl) kv.release(sl);
         }
     };
+    int max_pos = 0;
     auto forward = [&](int T) {
         if (rec) rec_forward(rw, ws, st, d_slots, d_res, T);
-        else attn_forward(aw, ws, aws, kv.dev(), d_slots, d_pos, d_res, T);
+        else attn_forward(aw, ws, aws, kv.dev(), d_slots, d_pos, d_res, T, max_pos);
     };
     // one step: token i of the batch is position pos[i] of the text in slot slot[i]
     // (src: take the input of another position instead, to make a sequence diverge)
@@ -138,6 +139,7 @@ int main(int argc, char ** argv) {
         CK(cudaMemcpy(d_res, xb.data(), xb.size() * 4, cudaMemcpyHostToDevice));
         CK(cudaMemcpy(d_slots, slot.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
         CK(cudaMemcpy(d_pos, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
+        max_pos = *std::max_element(pos.begin(), pos.end());
         forward(T);
         out.resize((size_t) T * hcd);
         CK(cudaMemcpy(out.data(), d_res, out.size() * 4, cudaMemcpyDeviceToHost));

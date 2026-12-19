@@ -26,6 +26,7 @@ namespace housho::native::cuda {
 //   kind 0 (IQ4_NL)          tile = codes + 16 float16 scales                  288 bytes, 4.5 bits/weight
 //   kind 1 (IQ3_S, IQ4_XS)   8 tiles of (codes + 16 int8 multipliers), then the
 //                            16 float16 scales of the 256-column block        2208 bytes, 4.3125 bits/weight
+//   kind 2 (Q8_0)            tile = 512 int8 codes + 16 float16 scales          544 bytes, 8.5 bits/weight
 // The float32 scale used by the kernel is float16 * multiplier, the same product the
 // decoder of the file format forms.
 struct ExpertGroup {

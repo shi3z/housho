@@ -81,7 +81,9 @@ struct AttnLayerW {
 };
 
 struct AttnWs {
-    int max_tokens = 0, max_vis = 0;
+    int max_tokens = 0, max_vis = 0, nb_max = 0;
+    float *iqraw = nullptr, *iq = nullptr; // indexer query heads [T][idx_heads][idx_dim]
+    float * score = nullptr;              // [T][nb_max] indexer score of each complete block
     float *qfull = nullptr, *kcur = nullptr, *vcur = nullptr, *ik = nullptr, *q = nullptr, *qgate = nullptr;
     float * sc = nullptr;  // [T][n_head][max_vis] scores, then attention weights
     int * vis = nullptr;   // [T][max_vis] attended positions, ascending
@@ -91,10 +93,11 @@ struct AttnWs {
 };
 
 AttnLayerW attn_upload(const Gguf & g, const QwenConfig & c, int layer);
-AttnWs attn_workspace(const AttnLayerW & w, int max_tokens);
+AttnWs attn_workspace(const AttnLayerW & w, int max_tokens, int max_positions);
 // d_pos: device int [T], the position of each token in its sequence. The caller has
-// appended that position to the slot (KvManager::append) before the call.
-void attn_forward(const AttnLayerW & w, LayerWs & ws, AttnWs & aw, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T);
+// appended that position to the slot (KvManager::append) before the call. max_pos: the
+// largest of the positions (block selection runs only when some token needs it).
+void attn_forward(const AttnLayerW & w, LayerWs & ws, AttnWs & aw, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos);
 // Workspace shared by both layer types, sized from the model.
 LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_tokens);
 
