@@ -1,5 +1,5 @@
-// One recurrent layer on the GPU against the native CPU reference, with the recurrent
-// state carried on the GPU across the positions of a text.
+// One layer (recurrent or attention) on the GPU against the native CPU reference, with
+// the recurrent state or the positional rows carried on the GPU across a text.
 //
 // The dump (tests/native_moe_dump --hidden N) holds the residual after each of the first
 // N layers at every position. The layer under test gets the reference residual of the
@@ -82,30 +82,63 @@ int main(int argc, char ** argv) {
     }
 
     double t0 = now();
-    RecLayerW w = rec_upload(g, c, layer);
+    const bool rec = c.is_recurrent[layer];
     const int Tmax = 128;
-    LayerWs ws = layer_workspace(w, Tmax);
-    RecState st = rec_state(w, Tmax);
-    printf("layer %d (recurrent): weights %.3f GiB, workspace for %d tokens %.3f GiB, state %.4f GiB per sequence, loaded in %.1f s\n", layer,
-           w.bytes / 1073741824.0, Tmax, ws.bytes / 1073741824.0, st.bytes / 1073741824.0 / Tmax, now() - t0);
+    RecLayerW rw;
+    AttnLayerW aw;
+    RecState st;
+    AttnWs aws;
+    if (rec) rw = rec_upload(g, c, layer), st = rec_state(rw, Tmax);
+    else aw = attn_upload(g, c, layer), aws = attn_workspace(aw, Tmax);
+    const MoeWeights & moe = rec ? rw.moe : aw.moe;
+    LayerWs ws = layer_workspace(c, moe, Tmax);
+    int n_attn = 0;
+    for (int i = 0; i < c.n_layer; ++i) n_attn += !c.is_recurrent[i];
+    // pages for every slot at full length, plus spares for copies on write
+    const int page_len = 64, pages_per_seq = (N + page_len - 1) / page_len;
+    KvManager kv(n_attn, c.head_dim * c.n_head_kv, c.idx_dim, rec ? 1 : std::min(Tmax * pages_per_seq + 64, 4096), Tmax, N, page_len);
+    printf("layer %d (%s): weights %.3f GiB, workspace for %d tokens %.3f GiB, loaded in %.1f s\n", layer, rec ? "recurrent" : "attention",
+           (rec ? rw.bytes : aw.bytes) / 1073741824.0, Tmax, (ws.bytes + aws.bytes) / 1073741824.0, now() - t0);
+    if (rec) printf("recurrent state %.2f MiB per sequence\n", st.bytes / 1048576.0 / Tmax);
+    else printf("positional rows %.1f KiB per position for all %d attention layers (float16), page of %d positions %.2f MiB\n",
+                kv.page_bytes() / 1024.0 / page_len, n_attn, page_len, kv.page_bytes() / 1048576.0);
     printf("%d positions\n", N);
 
     float * d_res;
-    int * d_slots;
+    int *d_slots, *d_pos;
     CK(cudaMalloc(&d_res, (size_t) Tmax * hcd * 4));
     CK(cudaMalloc(&d_slots, Tmax * 4));
+    CK(cudaMalloc(&d_pos, Tmax * 4));
     auto reset = [&] {
-        CK(cudaMemset(st.conv, 0, (size_t) st.n_slots * (w.K - 1) * w.cd() * 4));
-        CK(cudaMemset(st.s, 0, (size_t) st.n_slots * w.Hv * w.Sd * w.Sd * 4));
+        if (rec) {
+            CK(cudaMemset(st.conv, 0, (size_t) st.n_slots * (rw.K - 1) * rw.cd() * 4));
+            CK(cudaMemset(st.s, 0, (size_t) st.n_slots * rw.Hv * rw.Sd * rw.Sd * 4));
+        } else {
+            for (int sl = 0; sl < Tmax; ++sl) kv.release(sl);
+        }
     };
-    // one step: token i of the batch is position pos[i] of the text in state slot slot[i]
-    auto step = [&](const std::vector<int> & pos, const std::vector<int> & slot, std::vector<float> & out, std::vector<int> * sel) {
+    auto forward = [&](int T) {
+        if (rec) rec_forward(rw, ws, st, d_slots, d_res, T);
+        else attn_forward(aw, ws, aws, kv.dev(), d_slots, d_pos, d_res, T);
+    };
+    // one step: token i of the batch is position pos[i] of the text in slot slot[i]
+    // (src: take the input of another position instead, to make a sequence diverge)
+    auto step = [&](const std::vector<int> & pos, const std::vector<int> & slot, std::vector<float> & out, std::vector<int> * sel, const std::vector<int> * src = nullptr) {
         const int T = (int) pos.size();
         std::vector<float> xb((size_t) T * hcd);
-        for (int i = 0; i < T; ++i) memcpy(&xb[(size_t) i * hcd], &in[(size_t) pos[i] * hcd], (size_t) hcd * 4);
+        for (int i = 0; i < T; ++i) memcpy(&xb[(size_t) i * hcd], &in[(size_t) (src ? (*src)[i] : pos[i]) * hcd], (size_t) hcd * 4);
+        if (!rec)
+            for (int i = 0; i < T; ++i) {
+                if (kv.length(slot[i]) != pos[i]) {
+                    fprintf(stderr, "slot %d is at %d, not %d\n", slot[i], kv.length(slot[i]), pos[i]);
+                    exit(1);
+                }
+                kv.append(slot[i]);
+            }
         CK(cudaMemcpy(d_res, xb.data(), xb.size() * 4, cudaMemcpyHostToDevice));
         CK(cudaMemcpy(d_slots, slot.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
-        rec_forward(w, ws, st, d_slots, d_res, T);
+        CK(cudaMemcpy(d_pos, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
+        forward(T);
         out.resize((size_t) T * hcd);
         CK(cudaMemcpy(out.data(), d_res, out.size() * 4, cudaMemcpyDeviceToHost));
         if (sel) {
@@ -161,21 +194,75 @@ int main(int argc, char ** argv) {
     printf("\n2. %d copies of the sequence in different state slots, started 0/1/3/7/20 steps apart and batched together:\n"
            "   %ld token results compared bitwise with the sequence run alone: %ld differ\n", B, cmp, bad);
 
-    // ---- 3. time
-    printf("\n3. time of the whole layer (different positions of the text in different slots)\n%7s %10s %10s\n", "tokens", "ms/layer", "us/token");
+    // ---- 3. fork (attention layers): shared pages, copy on write, isolation
+    long fbad = 0, fcmp = 0;
+    if (!rec) {
+        reset();
+        const int F = std::min(N - 8, 37); // fork inside a page
+        std::vector<float> out;
+        std::vector<int> sel;
+        for (int p = 0; p < F; ++p) step({p}, {0}, out, &sel);
+        kv.fork(0, 1);
+        kv.fork(0, 2);
+        const int shared0 = kv.pages_shared(1), used0 = kv.pages_in_use();
+        // slot 1 continues with the same text, slot 2 with other inputs, slot 0 stays where it is until later
+        long diverged = 0;
+        for (int p = F; p < N; ++p) {
+            const std::vector<int> src = {(p * 7 + 3) % N, p}; // slot 2 diverges: other inputs at the same positions
+            step({p, p}, {2, 1}, out, &sel, &src);
+            ++fcmp;
+            fbad += memcmp(&out[(size_t) hcd], solo[p].data(), (size_t) hcd * 4) != 0;
+            diverged += memcmp(&out[0], solo[p].data(), (size_t) hcd * 4) != 0;
+        }
+        const long cow = kv.copies_on_write();
+        // the parent continues after both children have written past the fork point
+        for (int p = F; p < N; ++p) {
+            step({p}, {0}, out, &sel);
+            ++fcmp;
+            fbad += memcmp(out.data(), solo[p].data(), (size_t) hcd * 4) != 0;
+        }
+        // nested fork of a child, parent released first
+        kv.fork(1, 3);
+        kv.release(1);
+        kv.release(0);
+        kv.release(2);
+        const int used1 = kv.pages_in_use();
+        kv.release(3);
+        printf("\n3. fork at position %d into two children; one child and then the parent continue with the text, the other child with different inputs (%ld of its %d results differ from the text's, as they should):\n"
+               "   %ld token results of the first child and the parent compared bitwise with the unforked run: %ld differ\n"
+               "   pages shared right after the fork: %d of %d in use; copies on write: %ld; pages held by a nested fork after its ancestors were released: %d; after release: %d\n",
+               F, diverged, N - F, fcmp, fbad, shared0, used0, cow, used1, kv.pages_in_use());
+    }
+
+    // ---- 4. time
+    reset();
+    printf("\n4. time of the whole layer\n%7s %10s %10s\n", "tokens", "ms/layer", "us/token");
     for (int T : {1, 2, 4, 8, 16, 32, 64, 128}) {
         std::vector<int> pos(T), slot(T);
-        for (int i = 0; i < T; ++i) pos[i] = (int) ((long) i * N / T), slot[i] = i;
         std::vector<float> out;
-        step(pos, slot, out, nullptr);
-        for (int i = 0; i < 5; ++i) rec_forward(w, ws, st, d_slots, d_res, T);
+        if (rec) {
+            for (int i = 0; i < T; ++i) pos[i] = (int) ((long) i * N / T), slot[i] = i;
+            step(pos, slot, out, nullptr);
+        } else {
+            // every slot holds the whole text; the timed call repeats the last position
+            for (int sl = (T == 1 ? 0 : T / 2); sl < T; ++sl)
+                for (int p = 0; p < N; ++p) step({p}, {sl}, out, nullptr);
+            for (int i = 0; i < T; ++i) pos[i] = N - 1, slot[i] = i;
+            std::vector<float> xb((size_t) T * hcd);
+            for (int i = 0; i < T; ++i) memcpy(&xb[(size_t) i * hcd], &in[(size_t) (N - 1) * hcd], (size_t) hcd * 4);
+            CK(cudaMemcpy(d_res, xb.data(), xb.size() * 4, cudaMemcpyHostToDevice));
+            CK(cudaMemcpy(d_slots, slot.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
+            CK(cudaMemcpy(d_pos, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice));
+        }
+        for (int i = 0; i < 5; ++i) forward(T);
         CK(cudaDeviceSynchronize());
         const int iters = 100;
         const double ts = now();
-        for (int i = 0; i < iters; ++i) rec_forward(w, ws, st, d_slots, d_res, T);
+        for (int i = 0; i < iters; ++i) forward(T);
         CK(cudaDeviceSynchronize());
         const double ms = (now() - ts) / iters * 1e3;
         printf("%7d %10.3f %10.1f\n", T, ms, ms * 1e3 / T);
     }
+    bad += fbad;
     return bad != 0;
 }

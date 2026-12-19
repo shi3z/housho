@@ -181,3 +181,32 @@ embedding, the output projection and a driver for the whole model do not exist o
 yet, so no model throughput can be stated. For orientation only: 48 layers at this cost
 would be 0.10 s per step at 64 tokens and 0.16 s at 128, with most of the time in many
 short latency-bound kernels that have not been fused or tuned.
+
+## A whole attention layer on the GPU, with paged K/V and fork (`attn_layer_check.txt`)
+
+`src/native/cuda/kv.cu`: K/V rows and indexer keys of all 12 attention layers in
+ref-counted physical pages of 64 positions (float16, 27.0 KiB per position, 1.69 MiB per
+page), one page table per sequence slot on the device. A fork copies the page table only;
+appending into a shared, partly filled page copies that page first (copy on write), with
+the copy and the page-table update enqueued on the stream ahead of any kernel that could
+read them. `layer.cu`: query/key projections, norms, rotation, scores, softmax and value
+sum in float32 over float16 rows, output gate, output projection, then the same expert
+part as the recurrent layer. Same test as above on the code text (96 positions, all of
+them attended; block selection beyond 2,051 positions is not exercised here):
+
+| layer | mean error | max error | expert sets equal | batched copies bitwise equal | fork: child and parent bitwise equal to the unforked run |
+|---|---|---|---|---|---|
+| 3 | 3.3e-4 | 9.9e-4 | 96/96 | 480/480 | 118/118 |
+| 7 | 3.4e-4 | 6.8e-4 | 96/96 | 480/480 | 118/118 |
+
+Fork test: a sequence is forked at position 37 (inside a page) into two children. One
+child and, afterwards, the parent continue with the text and must reproduce the unforked
+run bit for bit; the other child is fed different inputs at the same positions (all 59 of
+its results differ, as they should) and must not disturb them. Two copies on write
+happen (one per child; the parent is the last owner and copies nothing); a nested fork of
+a child keeps its two pages alive after its ancestors are released, and the pool returns
+to zero pages at the end. (The CPU reference of this dump kept K/V in float32; the GPU
+stores float16, which is part of the error shown.)
+
+Time of one attention layer with 96 positions of context per sequence: 0.85 ms at 1
+token, 1.86 ms at 64, 2.89 ms at 128. Long contexts are not timed yet.

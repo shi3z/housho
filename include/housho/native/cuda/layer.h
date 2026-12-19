@@ -10,6 +10,7 @@
 #pragma once
 
 #include "housho/native/cuda/dense.h"
+#include "housho/native/cuda/kv.h"
 #include "housho/native/cuda/moe.h"
 #include "housho/native/qwen38.h"
 
@@ -60,9 +61,45 @@ struct LayerWs {
     size_t bytes = 0;
 };
 
+// A block-sparse attention layer. Its positional rows live in the KvManager's pages.
+struct AttnLayerW {
+    int d = 0, hc = 0, low = 0, nfs = 0;
+    int n_head = 0, n_head_kv = 0, head_dim = 0, n_rot = 0, ratio = 0, top_k = 0, idx_heads = 0, idx_dim = 0;
+    int attn_index = 0; // which attention layer of the model this is (page plane)
+    float eps = 0, freq_base = 0;
+    MixerW mix_attn, mix_ffn;
+    Q8Mat wq, wk, wv, wo;
+    float *q_norm = nullptr, *k_norm = nullptr;        // [head_dim]
+    float *idx_k = nullptr, *idx_q = nullptr;          // [idx_dim][d], [idx_heads*idx_dim][d], decoded BF16
+    float *idx_k_norm = nullptr, *idx_q_norm = nullptr; // [idx_dim]
+    MoeWeights moe;
+    Q8Mat sh_up, sh_gate, sh_down;
+    float * sh_gate_inp = nullptr;
+    size_t bytes = 0;
+    int hcd() const { return hc * d; }
+    int max_visible() const { return top_k + ratio; }
+};
+
+struct AttnWs {
+    int max_tokens = 0, max_vis = 0;
+    float *qfull = nullptr, *kcur = nullptr, *vcur = nullptr, *ik = nullptr, *q = nullptr, *qgate = nullptr;
+    float * sc = nullptr;  // [T][n_head][max_vis] scores, then attention weights
+    int * vis = nullptr;   // [T][max_vis] attended positions, ascending
+    int * nvis = nullptr;  // [T]
+    void * atth = nullptr; // float16 [T][n_head*head_dim]
+    size_t bytes = 0;
+};
+
+AttnLayerW attn_upload(const Gguf & g, const QwenConfig & c, int layer);
+AttnWs attn_workspace(const AttnLayerW & w, int max_tokens);
+// d_pos: device int [T], the position of each token in its sequence. The caller has
+// appended that position to the slot (KvManager::append) before the call.
+void attn_forward(const AttnLayerW & w, LayerWs & ws, AttnWs & aw, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T);
+// Workspace shared by both layer types, sized from the model.
+LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_tokens);
+
 RecLayerW rec_upload(const Gguf & g, const QwenConfig & c, int layer);
 RecState rec_state(const RecLayerW & w, int n_slots); // zeroed
-LayerWs layer_workspace(const RecLayerW & w, int max_tokens);
 // d_res: device float32 [T][hc*d], updated in place. d_slots: device int [T], the state
 // slot of each token; slots of one call must be distinct. Launches only.
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const int * d_slots, float * d_res, int T);

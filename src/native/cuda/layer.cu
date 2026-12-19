@@ -3,6 +3,8 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -187,7 +189,7 @@ MixerW upload_mixer(const Gguf & g, const std::string & p, bool inject, size_t &
 }
 
 // hyper-connection mix of the residual: cur (float32 and float16) and the injection logits
-void mixer(const MixerW & m, const RecLayerW & w, LayerWs & s, const float * d_res, int T) {
+template <class W> void mixer(const MixerW & m, const W & w, LayerWs & s, const float * d_res, int T) {
     const int hcd = w.hcd();
     k_mix_norm<<<dim3(w.hc, T), 256>>>(d_res, m.norm, w.d, w.eps, s.xn, (__half *) s.xnh);
     q8_forward(m.down, s.xnh, T, s.lo);
@@ -198,6 +200,235 @@ void mixer(const MixerW & m, const RecLayerW & w, LayerWs & s, const float * d_r
     if (m.inject) k_dot<<<dim3(w.hc, T), 256>>>(m.inject, s.xn, hcd, s.inject);
 }
 
+// experts and shared expert, residual update
+template <class W> void ffn_part(const W & w, LayerWs & s, float * d_res, int T) {
+    const int d = w.d;
+    mixer(w.mix_ffn, w, s, d_res, T);
+    moe_forward(w.moe, s.moe, s.cur, T, s.moe_y);
+    q8_forward(w.sh_up, s.curh, T, s.sup);
+    q8_forward(w.sh_gate, s.curh, T, s.sgt);
+    const size_t nf = (size_t) T * w.nfs;
+    k_silu_mul<<<(unsigned) ((nf + 255) / 256), 256>>>(s.sup, s.sgt, (__half *) s.suph, nf);
+    q8_forward(w.sh_down, s.suph, T, s.sdn);
+    k_dot<<<dim3(1, T), 256>>>(w.sh_gate_inp, s.cur, d, s.sg);
+    k_ffn_out<<<dim3((d + 255) / 256, T), 256>>>(s.moe_y, s.sdn, s.sg, d, s.block);
+    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
+}
+
+// ---------------------------------------------------------------- attention kernels
+
+// rotation of the first n_rot dimensions by the position, angles as the reference forms them
+__device__ __forceinline__ void rope_pair(float & x0, float & x1, int i, float theta_scale, int pos) {
+    float theta = (float) pos;
+    for (int j = 0; j < i; ++j) theta *= theta_scale;
+    const float c = cosf(theta), s = sinf(theta);
+    const float a = x0, b = x1;
+    x0 = a * c - b * s;
+    x1 = a * s + b * c;
+}
+
+// rms norm of a head, weight, rotation. One block per (head, token), head_dim threads.
+// mode 0: query heads from qfull (query and gate interleaved per head) -> q, gate
+// mode 1: key heads from kcur -> float16 K row of the token's page; V row and indexer key stored as they are
+__global__ void k_attn_prep(int mode, const float * src, const float * norm, const int * pos, const int * slots, KvPoolDev kv, int attn_index, int hd, int n_rot,
+                            float theta_scale, float eps, float * q, float * gate, const float * vcur, const float * ik) {
+    __shared__ double sh[256];
+    __shared__ float xs[256];
+    const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
+    const int n_heads = gridDim.x;
+    const float * x = mode == 0 ? src + ((size_t) t * n_heads + h) * 2 * hd : src + ((size_t) t * n_heads + h) * hd;
+    const float v = x[i];
+    const double sum = block_sum((double) v * v, sh);
+    const float scale = 1.0f / sqrtf((float) (sum / hd) + eps);
+    xs[i] = (v * scale) * norm[i];
+    __syncthreads();
+    float out = xs[i];
+    const int half = n_rot / 2;
+    if (i < n_rot) {
+        const int lo = i < half ? i : i - half;
+        float x0 = xs[lo], x1 = xs[lo + half];
+        rope_pair(x0, x1, lo, theta_scale, pos[t]);
+        out = i < half ? x0 : x1;
+    }
+    if (mode == 0) {
+        q[((size_t) t * n_heads + h) * hd + i] = out;
+        gate[((size_t) t * n_heads + h) * hd + i] = x[hd + i];
+        return;
+    }
+    const int p = pos[t], page = kv.table[(size_t) slots[t] * kv.max_pages_per_seq + p / kv.page_len];
+    const size_t row = ((size_t) page * kv.n_attn + attn_index) * kv.page_len + p % kv.page_len;
+    ((__half *) kv.k)[row * kv.kv_width + h * hd + i] = __float2half(out);
+    ((__half *) kv.v)[row * kv.kv_width + h * hd + i] = __float2half(vcur[((size_t) t * n_heads + h) * hd + i]);
+    if (h == 0 && i < kv.idx_width) ((__half *) kv.idx)[row * kv.idx_width + i] = __float2half(ik[(size_t) t * kv.idx_width + i]);
+}
+
+// every position up to the token's own is attended
+__global__ void k_vis_all(const int * pos, int max_vis, int * vis, int * nvis) {
+    const int t = blockIdx.y, j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j <= pos[t] && j < max_vis) vis[(size_t) t * max_vis + j] = j;
+    if (j == 0) nvis[t] = pos[t] + 1;
+}
+
+// scores of all query heads of one key head against the attended positions. One thread
+// per attended position; the dot product runs over the head dimension in index order.
+__global__ void k_attn_scores(const float * q, KvPoolDev kv, int attn_index, const int * slots, const int * vis, const int * nvis, int max_vis, int hd, int per_kv,
+                              int n_head, float kq_scale, float * sc) {
+    extern __shared__ float qs[]; // [per_kv][hd]
+    const int kvh = blockIdx.y, t = blockIdx.z;
+    if ((int) (blockIdx.x * blockDim.x) >= nvis[t]) return;
+    const float * qt = q + ((size_t) t * n_head + (size_t) kvh * per_kv) * hd;
+    for (int i = threadIdx.x; i < per_kv * hd; i += blockDim.x) qs[i] = qt[i];
+    __syncthreads();
+    const int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= nvis[t]) return;
+    const int p = vis[(size_t) t * max_vis + j];
+    const int page = kv.table[(size_t) slots[t] * kv.max_pages_per_seq + p / kv.page_len];
+    const __half * kp = (const __half *) kv.k + (((size_t) page * kv.n_attn + attn_index) * kv.page_len + p % kv.page_len) * kv.kv_width + (size_t) kvh * hd;
+    float dot[16];
+    for (int h = 0; h < per_kv; ++h) dot[h] = 0.0f;
+    for (int i = 0; i < hd; ++i) {
+        const float kval = __half2float(kp[i]);
+        for (int h = 0; h < per_kv; ++h) dot[h] += qs[h * hd + i] * kval;
+    }
+    for (int h = 0; h < per_kv; ++h) sc[((size_t) t * n_head + kvh * per_kv + h) * max_vis + j] = dot[h] * kq_scale;
+}
+
+// softmax over the attended positions of one (head, token), in place
+__global__ void k_attn_softmax(float * sc, const int * nvis, int max_vis) {
+    __shared__ double sh[256];
+    __shared__ float mxs[256];
+    const int t = blockIdx.y, n = nvis[t];
+    float * x = sc + ((size_t) t * gridDim.x + blockIdx.x) * max_vis;
+    float mx = -INFINITY;
+    for (int j = threadIdx.x; j < n; j += blockDim.x) mx = fmaxf(mx, x[j]);
+    mxs[threadIdx.x] = mx;
+    __syncthreads();
+    for (int s = blockDim.x >> 1; s > 0; s >>= 1) {
+        if ((int) threadIdx.x < s) mxs[threadIdx.x] = fmaxf(mxs[threadIdx.x], mxs[threadIdx.x + s]);
+        __syncthreads();
+    }
+    mx = mxs[0];
+    double a = 0;
+    for (int j = threadIdx.x; j < n; j += blockDim.x) {
+        const float e = expf(x[j] - mx);
+        x[j] = e;
+        a += e;
+    }
+    const double sum = block_sum(a, sh);
+    for (int j = threadIdx.x; j < n; j += blockDim.x) x[j] = (float) ((double) x[j] / sum);
+}
+
+// att[h] = sum over attended positions, in position order, of weight * V row; then the
+// output gate. One block per (key head, token), one thread per head dimension; the V rows
+// are read once for all query heads of the key head.
+__global__ void k_attn_out(const float * wgt, KvPoolDev kv, int attn_index, const int * slots, const int * vis, const int * nvis, int max_vis, int hd, int per_kv,
+                           int n_head, const float * gate, __half * atth) {
+    constexpr int CH = 128;
+    __shared__ float ws[16 * CH];
+    __shared__ int ps[CH];
+    const int kvh = blockIdx.x, t = blockIdx.y, i = threadIdx.x, n = nvis[t];
+    const float * wt = wgt + ((size_t) t * n_head + (size_t) kvh * per_kv) * max_vis;
+    const int slot = slots[t];
+    float acc[16];
+    for (int h = 0; h < per_kv; ++h) acc[h] = 0.0f;
+    for (int j0 = 0; j0 < n; j0 += CH) {
+        const int m = min(CH, n - j0);
+        __syncthreads();
+        for (int u = threadIdx.x; u < per_kv * CH; u += blockDim.x) {
+            const int h = u / CH, j = u % CH;
+            ws[u] = j < m ? wt[(size_t) h * max_vis + j0 + j] : 0.0f;
+        }
+        for (int j = threadIdx.x; j < m; j += blockDim.x) ps[j] = vis[(size_t) t * max_vis + j0 + j];
+        __syncthreads();
+        for (int j = 0; j < m; ++j) {
+            const int p = ps[j];
+            const int page = kv.table[(size_t) slot * kv.max_pages_per_seq + p / kv.page_len];
+            const float v = __half2float(((const __half *) kv.v)[(((size_t) page * kv.n_attn + attn_index) * kv.page_len + p % kv.page_len) * kv.kv_width + (size_t) kvh * hd + i]);
+            for (int h = 0; h < per_kv; ++h) acc[h] += ws[h * CH + j] * v;
+        }
+    }
+    for (int h = 0; h < per_kv; ++h) {
+        const size_t at = ((size_t) t * n_head + kvh * per_kv + h) * hd + i;
+        atth[at] = __float2half(acc[h] * sigmoidf(gate[at]));
+    }
+}
+
+} // namespace
+
+AttnLayerW attn_upload(const Gguf & g, const QwenConfig & c, int layer) {
+    if (c.is_recurrent[layer]) throw std::runtime_error("attn_upload: not an attention layer");
+    if (c.is_ple[layer]) throw std::runtime_error("attn_upload: PLE layers are not supported yet");
+    const std::string p = "blk." + std::to_string(layer) + ".";
+    AttnLayerW w;
+    w.d = c.n_embd, w.hc = c.hc, w.low = c.hc_low_rank, w.nfs = c.n_ff_shexp, w.eps = c.eps;
+    w.n_head = c.n_head, w.n_head_kv = c.n_head_kv, w.head_dim = c.head_dim, w.n_rot = c.n_rot, w.freq_base = c.rope_freq_base;
+    w.ratio = c.compress_ratio[layer], w.top_k = c.idx_top_k, w.idx_heads = c.idx_heads, w.idx_dim = c.idx_dim;
+    for (int i = 0; i < layer; ++i) w.attn_index += !c.is_recurrent[i];
+    if (w.head_dim > 256 || (w.head_dim & (w.head_dim - 1)) || w.n_head / w.n_head_kv > 16) throw std::runtime_error("attn_upload: head shape beyond the kernel limits");
+    w.mix_attn = upload_mixer(g, p + "hc_attn", true, w.bytes);
+    w.mix_ffn = upload_mixer(g, p + "hc_ffn", true, w.bytes);
+    w.wq = q8_upload(g.get(p + "attn_q.weight"));
+    w.wk = q8_upload(g.get(p + "attn_k.weight"));
+    w.wv = q8_upload(g.get(p + "attn_v.weight"));
+    w.wo = q8_upload(g.get(p + "attn_output.weight"));
+    w.sh_up = q8_upload(g.get(p + "ffn_up_shexp.weight"));
+    w.sh_gate = q8_upload(g.get(p + "ffn_gate_shexp.weight"));
+    w.sh_down = q8_upload(g.get(p + "ffn_down_shexp.weight"));
+    w.bytes += w.wq.bytes + w.wk.bytes + w.wv.bytes + w.wo.bytes + w.sh_up.bytes + w.sh_gate.bytes + w.sh_down.bytes;
+    w.q_norm = upload_f32(g.get(p + "attn_q_norm.weight"), w.bytes);
+    w.k_norm = upload_f32(g.get(p + "attn_k_norm.weight"), w.bytes);
+    w.idx_k = upload_f32(g.get(p + "indexer.k_proj.weight"), w.bytes);
+    w.idx_q = upload_f32(g.get(p + "indexer.q_proj.weight"), w.bytes);
+    w.idx_k_norm = upload_f32(g.get(p + "indexer.k_norm.weight"), w.bytes);
+    w.idx_q_norm = upload_f32(g.get(p + "indexer.q_norm.weight"), w.bytes);
+    w.sh_gate_inp = upload_f32(g.get(p + "ffn_gate_inp_shexp.weight"), w.bytes);
+    w.moe = moe_upload(g, layer);
+    w.bytes += w.moe.bytes;
+    return w;
+}
+
+AttnWs attn_workspace(const AttnLayerW & w, int max_tokens) {
+    AttnWs a;
+    a.max_tokens = max_tokens;
+    a.max_vis = w.max_visible();
+    const size_t T = max_tokens, hd = w.head_dim;
+    a.qfull = dalloc<float>(T * w.n_head * 2 * hd, a.bytes);
+    a.kcur = dalloc<float>(T * w.n_head_kv * hd, a.bytes);
+    a.vcur = dalloc<float>(T * w.n_head_kv * hd, a.bytes);
+    a.ik = dalloc<float>(T * w.idx_dim, a.bytes);
+    a.q = dalloc<float>(T * w.n_head * hd, a.bytes);
+    a.qgate = dalloc<float>(T * w.n_head * hd, a.bytes);
+    a.sc = dalloc<float>(T * w.n_head * a.max_vis, a.bytes);
+    a.vis = dalloc<int>(T * a.max_vis, a.bytes);
+    a.nvis = dalloc<int>(T, a.bytes);
+    a.atth = dalloc<__half>(T * w.n_head * hd, a.bytes);
+    return a;
+}
+
+void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T) {
+    if (T > s.max_tokens || T > a.max_tokens) throw std::runtime_error("attn_forward: more tokens than the workspace holds");
+    const int d = w.d, hd = w.head_dim, per_kv = w.n_head / w.n_head_kv;
+    const float theta_scale = powf(w.freq_base, -2.0f / (float) w.n_rot);
+    mixer(w.mix_attn, w, s, d_res, T);
+    q8_forward(w.wq, s.curh, T, a.qfull);
+    q8_forward(w.wk, s.curh, T, a.kcur);
+    q8_forward(w.wv, s.curh, T, a.vcur);
+    k_dot<<<dim3(w.idx_dim, T), 256>>>(w.idx_k, s.cur, d, a.ik);
+    k_attn_prep<<<dim3(w.n_head, T), hd>>>(0, a.qfull, w.q_norm, d_pos, d_slots, kv, w.attn_index, hd, w.n_rot, theta_scale, w.eps, a.q, a.qgate, nullptr, nullptr);
+    k_attn_prep<<<dim3(w.n_head_kv, T), hd>>>(1, a.kcur, w.k_norm, d_pos, d_slots, kv, w.attn_index, hd, w.n_rot, theta_scale, w.eps, nullptr, nullptr, a.vcur, a.ik);
+    // which positions are attended
+    k_vis_all<<<dim3((a.max_vis + 255) / 256, T), 256>>>(d_pos, a.max_vis, a.vis, a.nvis);
+    k_attn_scores<<<dim3((a.max_vis + 255) / 256, w.n_head_kv, T), 256, (size_t) per_kv * hd * sizeof(float)>>>(
+        a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
+    k_attn_softmax<<<dim3(w.n_head, T), 256>>>(a.sc, a.nvis, a.max_vis);
+    k_attn_out<<<dim3(w.n_head_kv, T), hd>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, a.qgate, (__half *) a.atth);
+    q8_forward(w.wo, a.atth, T, s.block);
+    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
+    ffn_part(w, s, d_res, T);
+    ck(cudaGetLastError(), "attn_forward");
+}
+
+namespace {
 } // namespace
 
 RecLayerW rec_upload(const Gguf & g, const QwenConfig & c, int layer) {
@@ -240,32 +471,32 @@ RecState rec_state(const RecLayerW & w, int n_slots) {
     return st;
 }
 
-LayerWs layer_workspace(const RecLayerW & w, int max_tokens) {
+LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_tokens) {
     LayerWs s;
     s.max_tokens = max_tokens;
-    const size_t T = max_tokens, hcd = w.hcd();
+    const size_t T = max_tokens, hcd = c.hc_dim(), d = c.n_embd, vd = std::max(c.value_dim(), c.n_head * c.head_dim), cd = c.conv_dim();
     s.xn = dalloc<float>(T * hcd, s.bytes);
     s.xnh = dalloc<__half>(T * hcd, s.bytes);
-    s.lo = dalloc<float>(T * w.low, s.bytes);
-    s.loh = dalloc<__half>(T * w.low, s.bytes);
+    s.lo = dalloc<float>(T * c.hc_low_rank, s.bytes);
+    s.loh = dalloc<__half>(T * c.hc_low_rank, s.bytes);
     s.gate = dalloc<float>(T * hcd, s.bytes);
-    s.cur = dalloc<float>(T * w.d, s.bytes);
-    s.curh = dalloc<__half>(T * w.d, s.bytes);
-    s.inject = dalloc<float>(T * w.hc, s.bytes);
-    s.qkv = dalloc<float>(T * w.cd(), s.bytes);
-    s.z = dalloc<float>(T * w.vd(), s.bytes);
-    s.alpha = dalloc<float>(T * w.Hv, s.bytes);
-    s.beta = dalloc<float>(T * w.Hv, s.bytes);
-    s.o = dalloc<float>(T * w.vd(), s.bytes);
-    s.oh = dalloc<__half>(T * w.vd(), s.bytes);
-    s.block = dalloc<float>(T * w.d, s.bytes);
-    s.sup = dalloc<float>(T * w.nfs, s.bytes);
-    s.sgt = dalloc<float>(T * w.nfs, s.bytes);
-    s.suph = dalloc<__half>(T * w.nfs, s.bytes);
-    s.sdn = dalloc<float>(T * w.d, s.bytes);
+    s.cur = dalloc<float>(T * d, s.bytes);
+    s.curh = dalloc<__half>(T * d, s.bytes);
+    s.inject = dalloc<float>(T * c.hc, s.bytes);
+    s.qkv = dalloc<float>(T * cd, s.bytes);
+    s.z = dalloc<float>(T * vd, s.bytes);
+    s.alpha = dalloc<float>(T * c.ssm_rank, s.bytes);
+    s.beta = dalloc<float>(T * c.ssm_rank, s.bytes);
+    s.o = dalloc<float>(T * vd, s.bytes);
+    s.oh = dalloc<__half>(T * vd, s.bytes);
+    s.block = dalloc<float>(T * d, s.bytes);
+    s.sup = dalloc<float>(T * c.n_ff_shexp, s.bytes);
+    s.sgt = dalloc<float>(T * c.n_ff_shexp, s.bytes);
+    s.suph = dalloc<__half>(T * c.n_ff_shexp, s.bytes);
+    s.sdn = dalloc<float>(T * d, s.bytes);
     s.sg = dalloc<float>(T, s.bytes);
-    s.moe_y = dalloc<float>(T * w.d, s.bytes);
-    s.moe = moe_workspace(w.moe, max_tokens);
+    s.moe_y = dalloc<float>(T * d, s.bytes);
+    s.moe = moe_workspace(moe, max_tokens);
     s.bytes += s.moe.bytes;
     return s;
 }
@@ -285,17 +516,7 @@ void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const int * d_
     k_gdn_gate<<<dim3(w.Hv, T), Sd>>>(s.o, s.z, w.norm, Sd, w.Hv, w.eps, (__half *) s.oh);
     q8_forward(w.out, s.oh, T, s.block);
     k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
-    // ---- experts and shared expert
-    mixer(w.mix_ffn, w, s, d_res, T);
-    moe_forward(w.moe, s.moe, s.cur, T, s.moe_y);
-    q8_forward(w.sh_up, s.curh, T, s.sup);
-    q8_forward(w.sh_gate, s.curh, T, s.sgt);
-    const size_t nf = (size_t) T * w.nfs;
-    k_silu_mul<<<(unsigned) ((nf + 255) / 256), 256>>>(s.sup, s.sgt, (__half *) s.suph, nf);
-    q8_forward(w.sh_down, s.suph, T, s.sdn);
-    k_dot<<<dim3(1, T), 256>>>(w.sh_gate_inp, s.cur, d, s.sg);
-    k_ffn_out<<<dim3((d + 255) / 256, T), 256>>>(s.moe_y, s.sdn, s.sg, d, s.block);
-    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
+    ffn_part(w, s, d_res, T);
     ck(cudaGetLastError(), "rec_forward");
 }
 
