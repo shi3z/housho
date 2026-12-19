@@ -20,20 +20,23 @@
 
 namespace housho::native::cuda {
 
-// 16 rows x 32 columns of 4-bit codes, row-major, low nibble first, then the 16 scales.
-struct N4Tile {
-    uint32_t w[64];
-    float s[16];
-};
-
+// Expert weights on the GPU: lossless re-arrangements of the 4-bit encodings of the file.
+// A tile is 16 rows x 32 columns of 4-bit codes, row-major, low nibble first (256 bytes),
+// so that one warp step of the Tensor Core kernel is one contiguous read.
+//   kind 0 (IQ4_NL)          tile = codes + 16 float16 scales                  288 bytes, 4.5 bits/weight
+//   kind 1 (IQ3_S, IQ4_XS)   8 tiles of (codes + 16 int8 multipliers), then the
+//                            16 float16 scales of the 256-column block        2208 bytes, 4.3125 bits/weight
+// The float32 scale used by the kernel is float16 * multiplier, the same product the
+// decoder of the file format forms.
 struct ExpertGroup {
     int expert, first_pair, count; // count <= 8 pairs of one expert
 };
 
 struct ExpertMat {
-    N4Tile * tiles = nullptr; // [expert][rows/16][cols/32]
-    uint32_t * lut = nullptr; // 256: code byte -> two float16 table values
-    int rows = 0, cols = 0;
+    uint8_t * tiles = nullptr; // [expert][rows/16][cols/32 or cols/256]
+    uint32_t * lut = nullptr;  // 256: code byte -> two float16 table values
+    int rows = 0, cols = 0, kind = 0;
+    size_t bytes = 0;
 };
 
 struct MoeWeights {

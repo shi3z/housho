@@ -65,6 +65,9 @@ int main(int argc, char ** argv) {
     const int d = w.d, ne = w.ne, k = w.k, n_layer = (int) g.u64(g.str("general.architecture") + ".block_count");
     const int Tmax = 128;
     MoeWorkspace ws = moe_workspace(w, Tmax);
+    for (const ExpertMat * m : {&w.up, &w.gate, &w.down})
+        printf("  expert matrix %d x %d, layout kind %d: %.1f MiB, %.4f bits per weight\n", m->rows, m->cols, m->kind, m->bytes / 1048576.0,
+               m->bytes * 8.0 / ((double) m->rows * m->cols * ne));
     printf("layer %d: d %d, ff %d, %d experts, top %d; weights %.3f GiB, workspace for %d tokens %.3f GiB, loaded in %.1f s\n", layer, d, w.nf, ne, k,
            w.bytes / 1073741824.0, Tmax, ws.bytes / 1073741824.0, now() - t0);
 

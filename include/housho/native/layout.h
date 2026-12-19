@@ -28,6 +28,13 @@ struct N4Tensor {
     int8_t table[16] = {};
     std::vector<uint8_t> codes;   // n/2 bytes
     std::vector<float> scales;    // n/32
+    // The same scales in the factored form of the file, for compact GPU layouts:
+    //     scales[g] == float16(d[g * 32 / d_span]) * (float) mult[g]      (bit for bit)
+    // IQ4_NL: d per 32 values, mult empty (1). IQ4_XS / IQ3_S: d per 256 values and a
+    // small integer per 32 values (-32..31, resp. the odd numbers 1..31).
+    int d_span = 32;
+    std::vector<uint16_t> d;      // float16 bits, n/d_span
+    std::vector<int8_t> mult;     // n/32, or empty
 
     void decode(uint64_t first, uint64_t count, float * out) const; // multiples of 32
     size_t bytes() const { return codes.size() + scales.size() * sizeof(float) + sizeof(table); }

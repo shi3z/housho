@@ -122,3 +122,21 @@ arithmetic. Not optimized further yet.
 See `../moe_routing/README.md` (`moe_block_layer0.txt`): router, top-k, grouping, three
 expert products and the weighted sum on the GPU, checked against the CPU reference on real
 activations, with the measured routing distribution.
+
+## Compact lossless expert layouts (now used by the expert block)
+
+The 5.0 bits-per-weight tile above does not fit the card for the whole model, so the
+engine stores the scales in the factored form of the file instead of as float32:
+
+| file encoding | GPU layout | bits per weight | file | all such expert weights |
+|---|---|---|---|---|
+| IQ4_NL (down) | tile = 256 code bytes + 16 float16 scales | 4.5 | 4.5 | 18.9 GiB (same as the file) |
+| IQ3_S (up, gate) | 8 tiles of (256 code bytes + 16 int8 multipliers) + 16 float16 block scales | 4.3125 | 3.4375 | 39.6 GiB (file 31.6) |
+| IQ4_XS (up, gate of some layers) | same as IQ3_S | 4.3125 | 4.25 | 0.84 GiB (file 0.83) |
+
+The kernel forms float16 scale x integer multiplier in float32, the same product the
+decoder of the format forms, so the result is unchanged: the expert block gives the same
+errors against the CPU reference (max 4.06e-4, mean 1.41e-4) and the same times as with
+float32 scales. Layer 0 takes 1.287 GiB instead of 1.470 GiB. The remaining 8 GiB over the
+file size is the price of 4-bit codes for IQ3_S; decoding its 3.44-bit grid inside the
+kernel would remove it and is not implemented.
