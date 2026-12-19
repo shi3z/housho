@@ -68,6 +68,7 @@ struct GenResult {
 };
 
 struct SchedConfig {
+    int sample_threads = 8;          // threads that scan logits after a step
     int  prefill_chunk    = 256;     // prefill tokens admitted per step while any context is decoding
     int  prefill_max      = 0;       // cap on prefill tokens per step even when nothing decodes (0: n_batch)
     int  max_snapshots    = 16;      // parked prefix snapshots kept before LRU eviction
@@ -80,6 +81,7 @@ struct StepRecord {
     float  dur_ms;
     int    n_decode;
     int    n_prefill;
+    float  post_ms = 0;              // sampling and bookkeeping after the forward pass
 };
 
 struct Stats {
@@ -134,7 +136,7 @@ private:
     void loop();
     bool step();
     void finish(Ctx & c, StopReason why, const std::string & err = "");
-    void on_logits(Ctx & c, const float * logits);
+    void on_logits(Ctx & c, const float * logits, Token presampled = -1);
     void append(Ctx & c, Token t);
     int  alloc_seq();
     bool evict_snapshot();

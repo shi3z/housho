@@ -2,3 +2,6 @@ build/
 *.err
 __pycache__/
 .venv/
+build-hb/
+results/.sweep_done
+results/swe_run*/

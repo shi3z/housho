@@ -1,0 +1,23 @@
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index c978b4421..bc6d8db38 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -1481,7 +1481,17 @@ void mul_mat_q_switch_J(ggml_backend_cuda_context & ctx, const mmq_args & args,
+     int J_best        = 0;
+     int ntiles_J_best = INT_MAX;
+ 
+-    for (int J = 8; J <= 128 && ntiles_J_best > 1; J += 8) {
++    // [HOUSHO] MoE path (ids_dst set): ncols_max is the token count, an upper bound on what one expert can receive,
++    // but an expert typically receives one or two tokens. A tile as wide as the bound spends its dot products on
++    // columns that do not exist. HOUSHO_MMQ_ID_J caps the tile width for this path; more tiles per expert are then
++    // launched and the ones past an expert's token count return at once.
++    static const int id_J_cap = [] {
++        const char * e = getenv("HOUSHO_MMQ_ID_J");
++        return e ? atoi(e) : 0;
++    }();
++    const int J_limit = args.ids_dst != nullptr && id_J_cap >= 8 ? id_J_cap : 128;
++
++    for (int J = 8; J <= J_limit && ntiles_J_best > 1; J += 8) {
+         const ggml_cuda_mmq_config config = ggml_cuda_mmq_get_config(type, J, fallback, cc);
+         if (config.type == GGML_TYPE_COUNT) {
+             continue;

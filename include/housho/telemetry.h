@@ -12,6 +12,9 @@ namespace housho {
 struct GpuMemory {
     uint64_t total = 0, used = 0, process_used = 0;
     unsigned util_percent = 0;
+    unsigned temperature_c = 0;
+    unsigned sm_clock_mhz = 0;
+    bool     throttled = false;      // any clock throttle reason active (thermal or power)
 };
 
 class GpuMonitor {
@@ -26,6 +29,10 @@ public:
     void reset_peak();
     uint64_t peak_process_used() const { return peak_.load(); }
     double mean_util() const;
+    // since the last reset_peak(): hottest reading, slowest SM clock, share of samples with a throttle reason active
+    unsigned max_temperature() const { return max_temp_.load(); }
+    unsigned min_sm_clock() const { return min_clock_.load(); }
+    double throttled_fraction() const;
 
 private:
     bool ok_ = false;
@@ -33,7 +40,8 @@ private:
     std::thread th_;
     std::atomic<bool> run_{false};
     std::atomic<uint64_t> peak_{0};
-    std::atomic<uint64_t> util_sum_{0}, util_n_{0};
+    std::atomic<uint64_t> util_sum_{0}, util_n_{0}, throttled_n_{0};
+    std::atomic<unsigned> max_temp_{0}, min_clock_{0};
 };
 
 double percentile(std::vector<float> v, double p);

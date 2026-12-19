@@ -21,6 +21,8 @@ add_library(housho STATIC
   src/inference/engine.cpp
   src/scheduler/scheduler.cpp
   src/telemetry/telemetry.cpp
+  src/memory/memory.cpp
+  src/agent/agent.cpp
 )
 target_include_directories(housho PUBLIC include
   PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/src ${LLAMA_DIR}/ggml/include ${NVML_INCLUDE})
@@ -37,3 +39,15 @@ target_link_libraries(bench_scaling housho)
 
 add_executable(probe_noise tests/probe_noise.cpp)
 target_link_libraries(probe_noise housho)
+
+add_executable(test_memory tests/test_memory.cpp)
+target_link_libraries(test_memory housho)
+
+add_executable(test_agent tests/test_agent.cpp)
+target_link_libraries(test_agent housho)
+
+add_executable(housho-agent examples/agent_cli.cpp)
+target_link_libraries(housho-agent housho)
+
+add_executable(bench_swe benchmarks/bench_swe.cpp)
+target_link_libraries(bench_swe housho)

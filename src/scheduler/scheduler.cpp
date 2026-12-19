@@ -383,7 +383,7 @@ static Token sample(const float * logits, int n_vocab, const GenParams & p, std:
 }
 
 // A context that asked for logits got them: pick its next token and decide whether the job goes on.
-void Scheduler::on_logits(Ctx & c, const float * logits) {
+void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     Job & j = *c.job;
     const int n_vocab = eng_.n_vocab();
     const auto now = Clock::now();
@@ -405,6 +405,8 @@ void Scheduler::on_logits(Ctx & c, const float * logits) {
     const bool forced = !j.p.forced.empty();
     if (forced) {
         t = j.p.forced[j.forced_i++];
+    } else if (presampled >= 0) {
+        t = presampled;
     } else {
         t = sample(logits, n_vocab, j.p, j.rng);
     }
@@ -559,16 +561,39 @@ bool Scheduler::step() {
     for (const Part & p : parts) {
         if (p.c->logits_item >= p.first && p.c->logits_item < p.first + p.n) with_logits.push_back(p.c);
     }
-    for (Ctx * c : with_logits) {
-        on_logits(*c, eng_.logits(c->logits_item));
+    // Sampling scans the whole vocabulary (248k logits for this model) once per agent. Done one after the other
+    // that was 8-10% of the step at 32-64 agents, so the scans run on a few threads; each job has its own RNG.
+    std::vector<Token> picked(with_logits.size(), -1);
+    {
+        const int n = (int) with_logits.size();
+        const int n_vocab = eng_.n_vocab();
+        auto work = [&](int a, int b) {
+            for (int i = a; i < b; ++i) {
+                Job & j = *with_logits[i]->job;
+                if (j.p.forced.empty()) picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng);
+            }
+        };
+        const int n_thr = std::min(cfg_.sample_threads, n / 2);
+        if (n_thr <= 1) {
+            work(0, n);
+        } else {
+            std::vector<std::thread> th;
+            for (int t = 1; t < n_thr; ++t) th.emplace_back(work, n * t / n_thr, n * (t + 1) / n_thr);
+            work(0, n / n_thr);
+            for (auto & x : th) x.join();
+        }
     }
+    for (size_t i = 0; i < with_logits.size(); ++i) {
+        on_logits(*with_logits[i], eng_.logits(with_logits[i]->logits_item), picked[i]);
+    }
+    const double dur_post = seconds_since(t_start) - dur;
     for (const Part & p : parts) {
         if (p.c->job && p.c->job->prefill_only && p.c->n_pending() == 0) finish(*p.c, StopReason::MaxTokens);
     }
 
     if (cfg_.trace) {
         std::lock_guard<std::mutex> lk(trace_mu_);
-        trace_.push_back({seconds_since(t0_), (float) (dur * 1e3), n_decode, n_prefill});
+        trace_.push_back({seconds_since(t0_), (float) (dur * 1e3), n_decode, n_prefill, (float) (dur_post * 1e3)});
     }
     return true;
 }

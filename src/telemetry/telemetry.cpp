@@ -33,6 +33,13 @@ GpuMemory GpuMonitor::read() const {
     }
     nvmlUtilization_t u;
     if (nvmlDeviceGetUtilizationRates(d, &u) == NVML_SUCCESS) m.util_percent = u.gpu;
+    unsigned v = 0;
+    if (nvmlDeviceGetTemperature(d, NVML_TEMPERATURE_GPU, &v) == NVML_SUCCESS) m.temperature_c = v;
+    if (nvmlDeviceGetClockInfo(d, NVML_CLOCK_SM, &v) == NVML_SUCCESS) m.sm_clock_mhz = v;
+    unsigned long long reasons = 0;
+    if (nvmlDeviceGetCurrentClocksThrottleReasons(d, &reasons) == NVML_SUCCESS) {
+        m.throttled = (reasons & ~(unsigned long long) nvmlClocksThrottleReasonGpuIdle) != 0;
+    }
     unsigned n = 64;
     nvmlProcessInfo_t procs[64];
     if (nvmlDeviceGetComputeRunningProcesses_v3(d, &n, procs) == NVML_SUCCESS) {
@@ -54,6 +61,9 @@ void GpuMonitor::start(int period_ms) {
             while (m.process_used > p && !peak_.compare_exchange_weak(p, m.process_used)) {}
             util_sum_ += m.util_percent;
             util_n_ += 1;
+            throttled_n_ += m.throttled ? 1 : 0;
+            if (m.temperature_c > max_temp_.load()) max_temp_ = m.temperature_c;
+            if (m.sm_clock_mhz && (min_clock_.load() == 0 || m.sm_clock_mhz < min_clock_.load())) min_clock_ = m.sm_clock_mhz;
             std::this_thread::sleep_for(std::chrono::milliseconds(period_ms));
         }
     });
@@ -63,6 +73,14 @@ void GpuMonitor::reset_peak() {
     peak_ = 0;
     util_sum_ = 0;
     util_n_ = 0;
+    throttled_n_ = 0;
+    max_temp_ = 0;
+    min_clock_ = 0;
+}
+
+double GpuMonitor::throttled_fraction() const {
+    const uint64_t n = util_n_.load();
+    return n ? (double) throttled_n_.load() / n : 0.0;
 }
 
 double GpuMonitor::mean_util() const {

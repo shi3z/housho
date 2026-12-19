@@ -63,7 +63,7 @@ static std::vector<int> parse_list(const char * s) {
 int main(int argc, char ** argv) {
     std::string model, out_path, share = "none";
     std::vector<int> agents = {1, 2, 4, 8, 16, 32};
-    int gen = 256, prefix_tokens = 1024, unified = 1, n_ctx = 0, prefill_chunk = 256, repeats = 1, same_task = 0;
+    int gen = 256, prefix_tokens = 1024, unified = 1, n_ctx = 0, prefill_chunk = 256, repeats = 1, same_task = 0, cool_c = 0;
     for (int i = 1; i < argc; ++i) {
         auto arg = [&](const char * name) { return !std::strcmp(argv[i], name) && i + 1 < argc; };
         if (arg("--model")) model = argv[++i];
@@ -75,6 +75,7 @@ int main(int argc, char ** argv) {
         else if (arg("--ctx")) n_ctx = std::atoi(argv[++i]);
         else if (arg("--chunk")) prefill_chunk = std::atoi(argv[++i]);
         else if (arg("--repeats")) repeats = std::atoi(argv[++i]);
+        else if (arg("--cool")) cool_c = std::atoi(argv[++i]);
         else if (arg("--same-task")) same_task = std::atoi(argv[++i]);   // diagnostic: identical sequences
         else if (arg("--out")) out_path = argv[++i];
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
@@ -126,6 +127,9 @@ int main(int argc, char ** argv) {
 
     for (int rep = 0; rep < repeats; ++rep)
     for (int n : agents) {
+        if (cool_c > 0) {                                        // wait until the GPU is at or below --cool degrees
+            while (gpu.read().temperature_c > (unsigned) cool_c) std::this_thread::sleep_for(std::chrono::seconds(2));
+        }
         sch.drain_trace();
         gpu.reset_peak();
         const Stats s0 = sch.stats();
@@ -174,7 +178,7 @@ int main(int argc, char ** argv) {
         double steady_t = 0, t_first = -1, t_last = 0, prefill_ms = 0, mixed_ms = 0;
         int steady_steps = 0, mixed_steps = 0;
         long steady_tok = 0, pre_tok = 0;
-        std::vector<float> step_ms_full;
+        std::vector<float> step_ms_full, post_ms_full;
         for (size_t i = 0; i < tr.size(); ++i) {
             const StepRecord & r = tr[i];
             if (r.n_prefill > 0) {
@@ -188,6 +192,7 @@ int main(int argc, char ** argv) {
                 steady_steps++;
                 steady_tok += r.n_decode;
                 step_ms_full.push_back(r.dur_ms);
+                post_ms_full.push_back(r.post_ms);
             }
         }
         steady_t = t_first >= 0 ? t_last - t_first : 0;
@@ -207,7 +212,7 @@ int main(int argc, char ** argv) {
             if (decode_time > 0) per_agent.push_back((float) (r.itl_ms.size() / (decode_time / 1e3)));
         }
 
-        char buf[2048];
+        char buf[4096];
         std::snprintf(buf, sizeof(buf),
             "{\"agents\":%d,\"share\":\"%s\",\"unified\":%d,\"gen\":%d,\"prefix_tokens\":%zu,\"rep\":%d,\"errors\":%d,"
             "\"generated_tokens\":%ld,\"wall_s\":%.3f,\"e2e_tok_s\":%.2f,"
@@ -218,6 +223,7 @@ int main(int argc, char ** argv) {
             "\"prefill_tok_s\":%.1f,\"mixed_steps\":%d,\"mixed_step_ms_mean\":%.2f,\"prefix_once_s\":%.3f,\"spawn_s\":%.4f,"
             "\"cells_unique\":%lld,\"cells_logical\":%lld,"
             "\"vram_idle_mib\":%.0f,\"vram_loaded_mib\":%.0f,\"vram_peak_mib\":%.0f,\"vram_after_mib\":%.0f,\"gpu_util_mean\":%.1f,"
+            "\"post_ms_p50\":%.2f,\"gpu_temp_max_c\":%u,\"gpu_sm_clock_min_mhz\":%u,\"gpu_throttled_fraction\":%.3f,\"mmq_id_j\":%d,"
             "\"tok_per_gpu_s\":%.2f,\"n_ctx\":%d,\"memory_breakdown\":%s}",
             n, share.c_str(), unified, gen, prefix.size(), rep, errors,
             out_tok, wall, out_tok / wall,
@@ -229,6 +235,7 @@ int main(int argc, char ** argv) {
             prefill_ms > 0 ? pre_tok / (prefill_ms / 1e3) : 0.0, mixed_steps, mixed_steps ? mixed_ms / mixed_steps : 0.0, t_prefix, spawn_s,
             (long long) s1.cells_unique, (long long) s1.cells_logical,
             idle.used / 1048576.0, loaded.process_used / 1048576.0, gpu.peak_process_used() / 1048576.0, after.process_used / 1048576.0, gpu.mean_util(),
+            percentile(post_ms_full, 50), gpu.max_temperature(), gpu.min_sm_clock(), gpu.throttled_fraction(), std::getenv("HOUSHO_MMQ_ID_J") ? std::atoi(std::getenv("HOUSHO_MMQ_ID_J")) : 0,
             out_tok / (s1.busy_s - s0.busy_s), ec.n_ctx, mb.c_str());
         std::puts(buf);
         std::fflush(stdout);
