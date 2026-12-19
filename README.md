@@ -62,27 +62,43 @@ never counted. Raw records: `results/scaling_split_fork.jsonl`, `results/scaling
 
 ## Native engine (separate from the results above)
 
-The numbers above come from the old llama.cpp-based backend. A from-scratch engine is being built in `src/native`
-(own GGUF reader, CPU reference of the model, CUDA kernels for the A100; no llama.cpp or GGML code in the library).
-It now runs the whole model on the GPU; the agent runtime has not been moved onto it and its tokenizer is still
-the reference backend's, so the old backend remains the production path. Its results are kept separate:
+The numbers above come from the old llama.cpp-based backend. A from-scratch engine lives in `src/native`: own GGUF
+reader, CPU reference of the model, CUDA kernels for the A100, tokenizer and chat template; no llama.cpp or GGML code
+in the library or in the binaries built on it. The agent runtime (scheduler, agent control, memory, tools) now also
+builds on it (`housho_rt_native`) and passes its own tests with the real model. The software-development benchmark
+has not been repeated on it yet, so the old backend stays in the repository. Results of the two are kept separate.
 
-- [Native CUDA engine: status and measurements](docs/native-cuda-engine.md). Whole model on the GPU against the
-  native CPU reference, free running, 96 tokens each of code, English and Japanese: top-1 token equal at 96/96, 93/96
-  and 93/96 positions, perplexity ratio 0.996-1.001. Batch invariance and fork (shared K/V pages, copy on write)
-  are bitwise exact in every test run so far.
-- Measured throughput, greedy decoding: 27 tok/s for one sequence, 426 tok/s for 32 and 609 tok/s for 64 sequences
-  in cold bursts of 256 tokens with short contexts; **277 tok/s sustained** for 32 sequences x 4,096 tokens
-  (7.9 minutes, contexts growing past 2,051 positions, GPU thermally throttled for the second half). The 400 tok/s
-  target is met only in the cold bursts; 800 and 1,000 are not met. 128 sequences do not fit in 80 GB.
-- [Precision sensitivity](docs/precision-sensitivity.md): one operand at FP16/BF16/INT8, everything else FP32,
-  on English, Japanese and code (96 tokens each, CPU). Any BF16/INT8 rounding upstream of a router changes 15-29% of
-  MoE expert sets, but the sets differ by at most 0.33 of 10 experts on average and perplexity moves by less than
-  the scatter between texts (ratio 0.947-1.025, no consistent sign).
+- [Memory layout, recurrent state, prefill, many agents](docs/native-memory-and-agents.md) (2026-12-19/20):
+  - IQ3_S expert matrices are read as stored (3.4375 bits/weight) inside the Tensor Core kernel, bitwise equal to
+    the 4-bit expansion: engine allocation 68.27 -> **60.21 GiB**.
+  - Recurrent state per sequence 112.5 -> **58.6 MiB** (float16 delta-net matrices, float32 update). Against a
+    one-bit perturbation of the float32 state, float16 storage differs by 1.2-4x in KL and less than 0.4% in
+    perplexity over 6,144 tokens of code, English and Japanese; retrieval and two-hop questions at 3,700 tokens
+    score 60/96 with either format. bfloat16 and int8 were measured and rejected. The default is provisional until
+    the software benchmark has been compared.
+  - States leave the GPU for pinned host memory only when a buffer is needed; fork shares K/V pages and the state
+    snapshot (fork call 23-32 us, 58.6 MiB copied at the child's first step).
+  - Prompt evaluation in runs of one sequence: 25.7 -> 626 tok/s (runs of 128) and 746 tok/s (runs of 1,024),
+    bitwise equal to token-by-token evaluation.
+  - Generated tokens/s, prompt tokens never counted: 313 / 416 / 476 / 508 / 494 for 64 / 96 / 128 / 192 / 256
+    logical agents that generate bursts and wait for tools (128 states on the GPU), and **416.8 tok/s over six
+    minutes** with 128 logical agents, GPU thermally throttled at 84 C. Limits of this result: synthetic agents,
+    contexts below 768 positions, greedy decoding. 800 and 1,000 tok/s are not reached.
+  - Runtime scheduler on the native engine, agents forked from a 1,047-token prefix, 256 tokens each: 25.9 tok/s for
+    1 agent, 252 for 16, 338 for 32, 454 for 64 (inter-token latency p50 39 / 65 / 95 / 141 ms).
+- [Native CUDA engine: first whole-model version](docs/native-cuda-engine.md): validation against the native CPU
+  reference (top-1 equal at 96/96, 93/96, 93/96 positions on code, English, Japanese; batch invariance and fork
+  bitwise exact), kernels, the first throughput numbers (277 tok/s sustained for 32 sequences x 4,096 tokens with
+  contexts past 2,051 positions).
+- [Precision sensitivity](docs/precision-sensitivity.md): one operand at FP16/BF16/INT8, everything else FP32.
 - [Native engine correctness](docs/native-engine-correctness.md) (CPU reference against the old backend),
-  [kernel measurements](results/native_cuda/README.md), [expert routing of real text](results/moe_routing/README.md).
+  [measurement files](results/native_cuda/README.md), [expert routing of real text](results/moe_routing/README.md).
 
-![Native CUDA throughput](docs/figures/native_cuda_throughput.png)
+![Native engine: memory, agents, prefill](docs/figures/native_scaling.png)
+
+![Stored-state precision](docs/figures/native_state_precision.png)
+
+![Native CUDA throughput, first version](docs/figures/native_cuda_throughput.png)
 
 ![Precision sensitivity](docs/figures/precision_sensitivity.png)
 
@@ -93,6 +109,16 @@ cmake -S . -B build -DLLAMA_DIR=$HOME/llama.cpp     # a built tree of the branch
 cmake --build build -j
 ./build/test_correctness <model.gguf> 0
 ./build/bench_scaling --model <model.gguf> --unified 0 --share fork --agents 1,2,4,8,16,32
+```
+
+Native engine (CUDA 12, no llama.cpp needed for the `*_native` and `native_*` targets):
+
+```
+cmake -S . -B build-native -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
+cmake --build build-native -j
+./build-native/test_correctness_native <model.gguf>
+./build-native/test_agent_native <model.gguf>
+./build-native/native_cuda_agent_bench <model.gguf> tests/data/long_code.tokens --agents 64,128,256 --seconds 90
 ```
 
 ## Known limitations

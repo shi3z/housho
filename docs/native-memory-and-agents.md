@@ -338,15 +338,67 @@ Run with the real model (`results/native_cuda/agent_runtime/`):
     batch when several prompts share a step, and the adapter required a sequence's tokens
     to be adjacent. The adapter now groups a batch by sequence. This was an adapter bug,
     not a model or state-format effect (the float32-state run failed the same way).
-  * The compaction scenario (a fact must survive 18 compactions through memory) failed
+  * The compaction scenario (a fact must survive context compaction through memory) failed
     in run 1 (float16), in the float32 run, and passed in runs 2 and 3 (float16). With
     one sample each this says nothing about the state format; the scenario depends on
     the path the model takes.
 * The same test on the old backend passes after the shared-source edits.
 
-Not done: the software-development benchmark on the native engine (section 10), sampling
+Not done: the software-development benchmark on the native engine (running at the time of writing), sampling
 on the GPU (sampled jobs read 248,320 logits back per token), a host tier for K/V pages,
 graceful degradation when K/V pages run out (a job is ended with "KV cache is full"),
 and the Engramer page predictor on native page tables. The old backend therefore remains
 in the repository until the benchmark has been repeated.
 
+## 10. Prompt and generation in one step: the runtime scheduler on the native engine
+
+The runtime's scheduler builds every step from all runnable agents: one token for each
+agent that generates, and the prompts of the others in runs, up to `prefill_chunk` prompt
+tokens per step while anybody generates. On the native engine a step is one
+`QwenGpu::decode` call. `bench_scaling_native`, 256 generated tokens per agent; decode
+rates count generated tokens only (`results/native_cuda/sched/`).
+
+Agents forked from a shared 1,047-token prefix (evaluated once, 748 tok/s):
+
+| agents | generated tok/s (steady) | end to end | inter-token latency p50 / p95 / max | time to first token p50 | GPU max |
+|---|---|---|---|---|---|
+| 1 | 25.9 | 25.7 | 38.6 / 38.6 / 39 ms | 0.13 s | 62 C |
+| 2 | 50.5 | 49.7 | 39.6 / 39.6 / 86 ms | 0.18 s | 64 C |
+| 4 | 94.8 | 92.7 | 42.2 / 42.4 / 165 ms | 0.30 s | 65 C |
+| 8 | 162.9 | 158.1 | 49.0 / 50.3 / 198 ms | 0.34 s | 68 C |
+| 16 | 252.4 | 240.8 | 64.5 / 66.9 / 360 ms | 0.84 s | 70 C |
+| 32 | 337.5 | 317.0 | 95.1 / 98.4 / 363 ms | 1.58 s | 73 C |
+| 64 | 454.4 | 418.3 | 140.6 / 146.5 / 374 ms | 3.33 s | 80 C |
+
+No thermal slowdown in these rows; each is a burst of about 40 s, not a sustained result.
+
+Agents that each evaluate their own 2,107-token prompt (nothing shared), by prompt tokens
+admitted per step while others generate:
+
+| prefill chunk | agents | prompt tok/s | time to first token p50 | inter-token latency p50 / p99 / max | steps mixing prompt and generation (mean time) |
+|---|---|---|---|---|---|
+| 128 | 8 | 760 | 22.3 s | 53.5 / 241 / 253 ms | 23 (228 ms) |
+| 256 | 8 | 751 | 22.7 s | 53.5 / 392 / 458 ms | 29 (394 ms) |
+| 512 | 8 | 772 | 22.2 s | 53.5 / 54 / 856 ms | 15 (721 ms) |
+| 1,024 | 8 | 782 | 21.8 s | 53.5 / 54 / 1,647 ms | 8 (1,316 ms) |
+| 128 | 32 | 592 | 115.7 s | 118 / 340 / 351 ms | 330 (261 ms) |
+| 256 | 32 | 648 | 105.8 s | 119 / 582 / 603 ms | 165 (462 ms) |
+| 512 | 32 | 680 | 100.8 s | 120 / 891 / 1,108 ms | 83 (857 ms) |
+| 1,024 | 32 | 705 | 97.2 s | 122 / 127 / 2,130 ms | 20 (1,893 ms) |
+
+The rows with 32 agents ran at 85 C with the slowdown flag in 78-86% of the samples.
+
+* Larger chunks evaluate prompts 19% faster at 32 agents (592 -> 705 tok/s) and bring the
+  first token 18 s earlier, and they stall the agents that are generating for up to 2.1 s
+  per step instead of 0.35 s. The chunk is the knob between the two; 128-256 keeps the
+  worst stall under 0.6 s.
+* Prompt evaluation is the bottleneck for agents that do not share a prefix: 32 agents
+  wait 97-116 s for their first token, because 67,000 prompt tokens pass at 600-780
+  tok/s. Sharing the prefix (fork or snapshot) removes that wait (3.3 s for 64 agents
+  above). A token costs about 1.3 ms in a large step whether it is a prompt token or a
+  generated one; the expert blocks, 10 experts per token and layer, set that cost.
+
+Not measured: GPU idle time between steps (utilisation as reported by NVML was 96-100%),
+expert weight reuse between prompt and generation tokens of a step, grouping prompt and
+generation tokens by expert beyond what the grouped expert kernel already does within a
+step.

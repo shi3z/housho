@@ -10,13 +10,22 @@ endif()
 # Inference backend: a built llama.cpp tree (the qwen4exp branch for Qwen3.8 Flash Next). See docs/BUILD.md.
 set(LLAMA_DIR "$ENV{HOME}/llama.cpp" CACHE PATH "llama.cpp source tree with build/bin")
 set(LLAMA_LIB_DIR "${LLAMA_DIR}/build/bin" CACHE PATH "directory with libllama.so and libggml*.so")
-if(NOT EXISTS "${LLAMA_LIB_DIR}/libllama.so")
-  message(FATAL_ERROR "libllama.so not found in ${LLAMA_LIB_DIR}; set -DLLAMA_DIR or -DLLAMA_LIB_DIR")
+# The old backend and the tools that compare against it are optional: the native engine, the runtime built on it
+# (housho_rt_native) and their tests need no llama.cpp. Default: ON when the library is there.
+if(EXISTS "${LLAMA_LIB_DIR}/libllama.so")
+  option(HOUSHO_REFERENCE_BACKEND "Build the llama.cpp-based backend and the comparison tools" ON)
+else()
+  option(HOUSHO_REFERENCE_BACKEND "Build the llama.cpp-based backend and the comparison tools" OFF)
 endif()
+if(HOUSHO_REFERENCE_BACKEND AND NOT EXISTS "${LLAMA_LIB_DIR}/libllama.so")
+  message(FATAL_ERROR "libllama.so not found in ${LLAMA_LIB_DIR}; set -DLLAMA_DIR or -DLLAMA_LIB_DIR, or -DHOUSHO_REFERENCE_BACKEND=OFF")
+endif()
+message(STATUS "HOUSHO reference backend (llama.cpp): ${HOUSHO_REFERENCE_BACKEND}")
 
 find_path(NVML_INCLUDE nvml.h HINTS /usr/local/cuda/include ENV CUDA_HOME PATH_SUFFIXES include REQUIRED)
 find_library(NVML_LIB nvidia-ml REQUIRED)
 
+if(HOUSHO_REFERENCE_BACKEND)
 add_library(housho STATIC
   src/inference/engine.cpp
   src/scheduler/scheduler.cpp
@@ -80,6 +89,7 @@ add_executable(trace_divergence tests/trace_divergence.cpp)
 target_include_directories(trace_divergence PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
 target_link_directories(trace_divergence PRIVATE ${LLAMA_LIB_DIR})
 target_link_libraries(trace_divergence llama ggml ggml-base pthread)
+endif() # HOUSHO_REFERENCE_BACKEND
 
 # ---- Native engine (no llama.cpp / ggml in this library) ----
 add_library(housho_native STATIC
@@ -94,11 +104,13 @@ target_compile_options(housho_native PRIVATE -Wall -Wextra -O2)
 find_package(OpenMP REQUIRED)
 target_link_libraries(housho_native PUBLIC OpenMP::OpenMP_CXX)
 
+if(HOUSHO_REFERENCE_BACKEND)
 # Native scalar reference against the reference backend (the backend is linked by the test only).
 add_executable(native_ref_check tests/native_ref_check.cpp)
 target_include_directories(native_ref_check PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
 target_link_directories(native_ref_check PRIVATE ${LLAMA_LIB_DIR})
 target_link_libraries(native_ref_check housho_native llama ggml ggml-base pthread)
+endif()
 
 add_executable(native_gguf_dump tests/native_gguf_dump.cpp)
 target_link_libraries(native_gguf_dump housho_native)
@@ -110,11 +122,13 @@ target_link_libraries(native_precision housho_native)
 add_executable(native_moe_dump tests/native_moe_dump.cpp)
 target_link_libraries(native_moe_dump housho_native)
 
-# Input preparation for native experiments until the native tokenizer exists.
+if(HOUSHO_REFERENCE_BACKEND)
+# The reference tokenizer, for scripts/check_tokenizer.sh only.
 add_executable(ref_tokenize tests/ref_tokenize.cpp)
 target_include_directories(ref_tokenize PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/ggml/include)
 target_link_directories(ref_tokenize PRIVATE ${LLAMA_LIB_DIR})
 target_link_libraries(ref_tokenize llama ggml ggml-base pthread)
+endif()
 
 add_executable(native_ple_rows tests/native_ple_rows.cpp)
 target_link_libraries(native_ple_rows housho_native)
