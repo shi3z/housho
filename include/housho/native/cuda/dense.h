@@ -26,6 +26,18 @@ struct Q8Mat {
     size_t bytes = 0;
 };
 
+// Q6_K weights (the output projection) in the same tile form: the 6-bit code minus 32 as
+// int8 (exact in float16), and one float32 scale per row and 16 columns (float16 block
+// scale x int8 sub-block scale, the product the format's decoder forms). 640 bytes per
+// tile, 10 bits per weight instead of 6.56: 0.74 GiB for the output matrix.
+struct Q6Mat {
+    uint8_t * tiles = nullptr; // [rows/16][cols/32] x 640 bytes
+    int rows = 0, cols = 0;
+    size_t bytes = 0;
+};
+Q6Mat q6_upload(const GTensor & t);
+void q6_forward(const Q6Mat & m, const void * d_xh, int T, float * d_y);
+
 // Rows [first_row, first_row + rows) of a Q8_0 tensor of shape [cols, rows_total].
 Q8Mat q8_upload(const GTensor & t);
 // d_xh: device float16 [T][cols]; d_y: device float32 [T][rows]. Launch only.

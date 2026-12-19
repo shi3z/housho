@@ -13,6 +13,27 @@ namespace housho::native::cuda {
 
 namespace {
 
+float f16_to_f32(uint16_t h) {
+    const uint32_t sign = (uint32_t) (h & 0x8000) << 16, exp = (h >> 10) & 0x1f, man = h & 0x3ff;
+    uint32_t bits;
+    if (exp == 0) {
+        if (man == 0) bits = sign;
+        else {
+            int e = -1;
+            uint32_t m2 = man;
+            do {
+                ++e;
+                m2 <<= 1;
+            } while (!(m2 & 0x400));
+            bits = sign | ((uint32_t) (127 - 15 - e) << 23) | ((m2 & 0x3ff) << 13);
+        }
+    } else if (exp == 31) bits = sign | 0x7f800000u | (man << 13);
+    else bits = sign | ((exp - 15 + 127) << 23) | (man << 13);
+    float f;
+    memcpy(&f, &bits, 4);
+    return f;
+}
+
 constexpr int kNB = 4;      // token groups of 8 per block: 32 tokens share one read of the weights
 
 // int8 code -> float16 bits. Exact for every code.
@@ -96,6 +117,72 @@ __global__ void q8_dense(const Q8Tile * tiles, const __half * xh, int T, float *
     }
 }
 
+// The Q6_K variant: scales per 16 columns, i.e. one per mma. One block per (token group
+// of 32, 4 row tiles); each warp runs the whole column loop of one tile (the output matrix
+// has 15,520 row tiles, so there is no shortage of warps).
+constexpr int kTileQ6 = 640;
+__global__ void q6_dense(const uint8_t * tiles, const __half * xh, int T, float * y, int rows, int cols) {
+    __shared__ uint16_t lut[256];
+    for (int i = threadIdx.x; i < 256; i += blockDim.x) lut[i] = __half_as_ushort(__float2half((float) (int8_t) i));
+    __syncthreads();
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int ngrp = cols / 32, ntile = rows / 16;
+    const int tile = blockIdx.y * (blockDim.x >> 5) + warp;
+    if (tile >= ntile) return;
+    const int tok0 = blockIdx.x * kNB * 8;
+    const uint32_t * xb[kNB];
+    for (int nb = 0; nb < kNB; ++nb) {
+        const int t = tok0 + nb * 8 + gid;
+        xb[nb] = (const uint32_t *) (xh + (size_t) (t < T ? t : tok0) * cols) + 2 * tid;
+    }
+    const uint8_t * tp = tiles + (size_t) tile * ngrp * kTileQ6;
+    float acc[kNB][4];
+    for (int nb = 0; nb < kNB; ++nb) acc[nb][0] = acc[nb][1] = acc[nb][2] = acc[nb][3] = 0.0f;
+    for (int grp = 0; grp < ngrp; ++grp, tp += kTileQ6) {
+        const uint32_t * wp = (const uint32_t *) tp;
+        const float * sc = (const float *) (tp + 512); // [row][2]
+        const uint32_t wa0 = wp[gid * 8 + tid], wa1 = wp[gid * 8 + 4 + tid];
+        const uint32_t wb0 = wp[(gid + 8) * 8 + tid], wb1 = wp[(gid + 8) * 8 + 4 + tid];
+        const float sa0 = sc[gid * 2], sa1 = sc[gid * 2 + 1], sb0 = sc[(gid + 8) * 2], sb1 = sc[(gid + 8) * 2 + 1];
+        const uint32_t a0 = code_pair(wa0, 0, lut), a1 = code_pair(wb0, 0, lut), a2 = code_pair(wa0, 16, lut), a3 = code_pair(wb0, 16, lut);
+        const uint32_t e0 = code_pair(wa1, 0, lut), e1 = code_pair(wb1, 0, lut), e2 = code_pair(wa1, 16, lut), e3 = code_pair(wb1, 16, lut);
+        for (int nb = 0; nb < kNB; ++nb) {
+            const uint32_t * xw = xb[nb] + grp * 16;
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            uint32_t b0 = xw[0], b1 = xw[1];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            acc[nb][0] += sa0 * c0;
+            acc[nb][1] += sa0 * c1;
+            acc[nb][2] += sb0 * c2;
+            acc[nb][3] += sb0 * c3;
+            c0 = c1 = c2 = c3 = 0;
+            b0 = xw[8], b1 = xw[9];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(e0), "r"(e1), "r"(e2), "r"(e3), "r"(b0), "r"(b1));
+            acc[nb][0] += sa1 * c0;
+            acc[nb][1] += sa1 * c1;
+            acc[nb][2] += sb1 * c2;
+            acc[nb][3] += sb1 * c3;
+        }
+    }
+    const int ra = tile * 16 + gid, rb = ra + 8;
+    for (int nb = 0; nb < kNB; ++nb) {
+        const int n0 = tok0 + nb * 8 + 2 * tid, n1 = n0 + 1;
+        if (n0 < T) {
+            y[(size_t) n0 * rows + ra] = acc[nb][0];
+            y[(size_t) n0 * rows + rb] = acc[nb][2];
+        }
+        if (n1 < T) {
+            y[(size_t) n1 * rows + ra] = acc[nb][1];
+            y[(size_t) n1 * rows + rb] = acc[nb][3];
+        }
+    }
+}
+
 } // namespace
 
 Q8Mat q8_upload(const GTensor & t) {
@@ -122,6 +209,52 @@ Q8Mat q8_upload(const GTensor & t) {
     if (cudaMalloc(&m.tiles, m.bytes) != cudaSuccess) throw std::runtime_error("cudaMalloc");
     if (cudaMemcpy(m.tiles, tiles.data(), m.bytes, cudaMemcpyHostToDevice) != cudaSuccess) throw std::runtime_error("upload " + t.name);
     return m;
+}
+
+Q6Mat q6_upload(const GTensor & t) {
+    if (t.type != GType::Q6_K) throw std::runtime_error(t.name + ": not Q6_K");
+    Q6Mat m;
+    m.cols = (int) t.dim(0);
+    m.rows = (int) t.dim(1);
+    if (m.cols % 256 || m.rows % 16) throw std::runtime_error(t.name + ": shape not a multiple of the block and the tile");
+    const int ngrp = m.cols / 32, ntile = m.rows / 16, nblk = m.cols / 256;
+    std::vector<uint8_t> tiles((size_t) ntile * ngrp * kTileQ6);
+#pragma omp parallel for
+    for (int row = 0; row < m.rows; ++row) {
+        int8_t q[256];
+        float sc[16];
+        for (int b = 0; b < nblk; ++b) {
+            // block_q6_K: ql[128], qh[64], int8 scales[16], float16 d
+            const uint8_t * blk = t.data + ((size_t) row * nblk + b) * 210;
+            const uint8_t *ql = blk, *qh = blk + 128;
+            const int8_t * s8 = (const int8_t *) (blk + 192);
+            uint16_t dh;
+            memcpy(&dh, blk + 208, 2);
+            const float d = f16_to_f32(dh);
+            for (int j = 0; j < 16; ++j) sc[j] = d * (float) s8[j];
+            for (int n = 0; n < 256; n += 128, ql += 64, qh += 32)
+                for (int l = 0; l < 32; ++l) {
+                    q[n + l] = (int8_t) (((ql[l] & 0xF) | (((qh[l] >> 0) & 3) << 4)) - 32);
+                    q[n + l + 32] = (int8_t) (((ql[l + 32] & 0xF) | (((qh[l] >> 2) & 3) << 4)) - 32);
+                    q[n + l + 64] = (int8_t) (((ql[l] >> 4) | (((qh[l] >> 4) & 3) << 4)) - 32);
+                    q[n + l + 96] = (int8_t) (((ql[l + 32] >> 4) | (((qh[l] >> 6) & 3) << 4)) - 32);
+                }
+            for (int g8 = 0; g8 < 8; ++g8) {
+                uint8_t * tt = &tiles[((size_t) (row / 16) * ngrp + b * 8 + g8) * kTileQ6];
+                memcpy(tt + (row % 16) * 32, q + g8 * 32, 32);
+                memcpy(tt + 512 + (row % 16) * 8, sc + g8 * 2, 8);
+            }
+        }
+    }
+    m.bytes = tiles.size();
+    if (cudaMalloc(&m.tiles, m.bytes) != cudaSuccess) throw std::runtime_error("cudaMalloc");
+    if (cudaMemcpy(m.tiles, tiles.data(), m.bytes, cudaMemcpyHostToDevice) != cudaSuccess) throw std::runtime_error("upload " + t.name);
+    return m;
+}
+
+void q6_forward(const Q6Mat & m, const void * d_xh, int T, float * d_y) {
+    const dim3 grid((T + kNB * 8 - 1) / (kNB * 8), (m.rows / 16 + 3) / 4);
+    q6_dense<<<grid, 4 * 32>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
 }
 
 void q8_forward(const Q8Mat & m, const void * d_xh, int T, float * d_y) {

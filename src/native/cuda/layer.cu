@@ -576,6 +576,21 @@ void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & s, PleState & s
     ck(cudaGetLastError(), "ple_forward");
 }
 
+// the output mixer (no injection): leaves the model's final hidden state in ws.cur / ws.curh
+namespace {
+struct HeadDims {
+    int d, hc, low;
+    float eps;
+    int hcd() const { return hc * d; }
+};
+} // namespace
+void head_forward(const MixerW & m, const QwenConfig & c, LayerWs & s, const float * d_res, int T) {
+    const HeadDims w{c.n_embd, c.hc, c.hc_low_rank, c.eps};
+    mixer(m, w, s, d_res, T);
+    ck(cudaGetLastError(), "head_forward");
+}
+MixerW head_upload(const Gguf & g, size_t & bytes) { return upload_mixer(g, "output_hc", false, bytes); }
+
 AttnLayerW attn_upload(const Gguf & g, const QwenConfig & c, int layer) {
     if (c.is_recurrent[layer]) throw std::runtime_error("attn_upload: not an attention layer");
     const std::string p = "blk." + std::to_string(layer) + ".";
