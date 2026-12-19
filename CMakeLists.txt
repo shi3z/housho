@@ -85,6 +85,7 @@ target_link_libraries(trace_divergence llama ggml ggml-base pthread)
 add_library(housho_native STATIC
   src/native/gguf.cpp
   src/native/context.cpp
+  src/native/layout.cpp
   src/native/qwen38_ref.cpp
 )
 target_include_directories(housho_native PUBLIC include)
@@ -113,3 +114,6 @@ target_link_libraries(ref_tokenize llama ggml ggml-base pthread)
 
 add_executable(native_fork_test tests/native_fork_test.cpp)
 target_link_libraries(native_fork_test housho_native)
+
+add_executable(native_layout_test tests/native_layout_test.cpp)
+target_link_libraries(native_layout_test housho_native)

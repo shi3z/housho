@@ -1,0 +1,14 @@
+ok   IQ4_NL  per_layer_token_embd.weight          8388608 values from 25595928576: bitwise equal
+ok   IQ4_NL  blk.0.ffn_down_exps.weight           8388608 values from 415236096: bitwise equal
+ok   IQ3_S   blk.0.ffn_gate_exps.weight           8388608 values from 415236096: bitwise equal
+ok   IQ3_S   blk.0.ffn_up_exps.weight             8388608 values from 415236096: bitwise equal
+ok   IQ4_NL  blk.1.ffn_down_exps.weight           8388608 values from 415236096: bitwise equal
+ok   IQ3_S   blk.1.ffn_gate_exps.weight           8388608 values from 415236096: bitwise equal
+ok   IQ4_XS  blk.2.ffn_gate_exps.weight           8388608 values from 415236096: bitwise equal
+ok   IQ4_XS  blk.2.ffn_up_exps.weight             8388608 values from 415236096: bitwise equal
+
+whole checkpoint, by encoding (per-layer token embedding table included):
+  IQ4_NL  GGUF  45.719 GiB -> N4  50.799 GiB (+5.080)
+  IQ3_S   GGUF  31.555 GiB -> N4  45.898 GiB (+14.343)
+  IQ4_XS  GGUF   0.830 GiB -> N4   0.977 GiB (+0.146)
+N4 LAYOUT LOSSLESS ON ALL TENSORS CHECKED
