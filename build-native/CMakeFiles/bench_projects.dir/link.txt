@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/bench_projects.dir/benchmarks/bench_projects.cpp.o -o bench_projects   -L/home/shi3z/llama.cpp/build/bin  -Wl,-rpath,/home/shi3z/llama.cpp/build/bin libhousho.a -lllama -lggml -lggml-base /usr/lib/x86_64-linux-gnu/libnvidia-ml.so -lpthread 

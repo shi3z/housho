@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/native_ref_check.dir/tests/native_ref_check.cpp.o -o native_ref_check   -L/home/shi3z/llama.cpp/build/bin  -Wl,-rpath,/home/shi3z/llama.cpp/build/bin libhousho_native.a -lllama -lggml -lggml-base -lpthread /usr/lib/gcc/x86_64-linux-gnu/13/libgomp.so /usr/lib/x86_64-linux-gnu/libpthread.a 

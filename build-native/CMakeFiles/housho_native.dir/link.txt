@@ -1,0 +1,2 @@
+/usr/bin/ar qc libhousho_native.a CMakeFiles/housho_native.dir/src/native/gguf.cpp.o CMakeFiles/housho_native.dir/src/native/context.cpp.o CMakeFiles/housho_native.dir/src/native/layout.cpp.o CMakeFiles/housho_native.dir/src/native/qwen38_ref.cpp.o
+/usr/bin/ranlib libhousho_native.a

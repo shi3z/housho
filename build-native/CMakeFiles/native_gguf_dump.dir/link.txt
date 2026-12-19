@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/native_gguf_dump.dir/tests/native_gguf_dump.cpp.o -o native_gguf_dump  -Wl,-rpath,/home/shi3z/llama.cpp/build/bin libhousho_native.a /usr/lib/gcc/x86_64-linux-gnu/13/libgomp.so /usr/lib/x86_64-linux-gnu/libpthread.a 

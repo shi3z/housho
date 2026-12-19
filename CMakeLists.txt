@@ -117,3 +117,18 @@ target_link_libraries(native_fork_test housho_native)
 
 add_executable(native_layout_test tests/native_layout_test.cpp)
 target_link_libraries(native_layout_test housho_native)
+
+# ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
+include(CheckLanguage)
+check_language(CUDA)
+if(CMAKE_CUDA_COMPILER)
+  enable_language(CUDA)
+  find_package(CUDAToolkit REQUIRED)
+  add_executable(native_cuda_n4_bench src/native/cuda/n4_bench.cu)
+  set_target_properties(native_cuda_n4_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_compile_options(native_cuda_n4_bench PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
+  target_link_libraries(native_cuda_n4_bench housho_native CUDA::cublas CUDA::cudart)
+  add_executable(native_cuda_n4_grouped_bench src/native/cuda/n4_grouped_bench.cu)
+  set_target_properties(native_cuda_n4_grouped_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_link_libraries(native_cuda_n4_grouped_bench housho_native CUDA::cudart)
+endif()

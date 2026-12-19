@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/native_precision.dir/tests/native_precision.cpp.o -o native_precision  -Wl,-rpath,/home/shi3z/llama.cpp/build/bin libhousho_native.a /usr/lib/gcc/x86_64-linux-gnu/13/libgomp.so /usr/lib/x86_64-linux-gnu/libpthread.a 
