@@ -60,18 +60,29 @@ never counted. Raw records: `results/scaling_split_fork.jsonl`, `results/scaling
 - With per-sequence streams the backend packs only consecutive sequence ids into one forward pass. The scheduler
   orders every batch by sequence id; keeping the decoding contexts contiguous when agents idle is not done yet.
 
-## Native engine experiments (separate from the results above)
+## Native engine (separate from the results above)
 
 The numbers above come from the old llama.cpp-based backend. A from-scratch engine is being built in `src/native`
-(no llama.cpp or GGML in the library); it is not the production path yet. Its results are kept separate:
+(own GGUF reader, CPU reference of the model, CUDA kernels for the A100; no llama.cpp or GGML code in the library).
+It now runs the whole model on the GPU; the agent runtime has not been moved onto it and its tokenizer is still
+the reference backend's, so the old backend remains the production path. Its results are kept separate:
 
-- [Native engine correctness](docs/native-engine-correctness.md): CPU reference of the whole model, checked against
-  the old backend layer by layer.
+- [Native CUDA engine: status and measurements](docs/native-cuda-engine.md). Whole model on the GPU against the
+  native CPU reference, free running, 96 tokens each of code, English and Japanese: top-1 token equal at 96/96, 93/96
+  and 93/96 positions, perplexity ratio 0.996-1.001. Batch invariance and fork (shared K/V pages, copy on write)
+  are bitwise exact in every test run so far.
+- Measured throughput, greedy decoding: 27 tok/s for one sequence, 426 tok/s for 32 and 609 tok/s for 64 sequences
+  in cold bursts of 256 tokens with short contexts; **277 tok/s sustained** for 32 sequences x 4,096 tokens
+  (7.9 minutes, contexts growing past 2,051 positions, GPU thermally throttled for the second half). The 400 tok/s
+  target is met only in the cold bursts; 800 and 1,000 are not met. 128 sequences do not fit in 80 GB.
 - [Precision sensitivity](docs/precision-sensitivity.md): one operand at FP16/BF16/INT8, everything else FP32,
   on English, Japanese and code (96 tokens each, CPU). Any BF16/INT8 rounding upstream of a router changes 15-29% of
   MoE expert sets, but the sets differ by at most 0.33 of 10 experts on average and perplexity moves by less than
   the scatter between texts (ratio 0.947-1.025, no consistent sign).
-- [Native CUDA kernels](results/native_cuda/README.md): single-kernel timings on the A100; no full GPU forward yet.
+- [Native engine correctness](docs/native-engine-correctness.md) (CPU reference against the old backend),
+  [kernel measurements](results/native_cuda/README.md), [expert routing of real text](results/moe_routing/README.md).
+
+![Native CUDA throughput](docs/figures/native_cuda_throughput.png)
 
 ![Precision sensitivity](docs/figures/precision_sensitivity.png)
 

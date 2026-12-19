@@ -37,11 +37,22 @@ int main(int argc, char ** argv) {
     if (argc < 3) return 2;
     int N = 1 << 30, n_layers = -1, B = 0, S = 0;
     bool fork = false, no_cpu = false;
+    std::vector<int> Bs;
     for (int i = 3; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--tokens") N = atoi(argv[++i]);
         else if (a == "--layers") n_layers = atoi(argv[++i]);
-        else if (a == "--bench") B = atoi(argv[++i]), S = atoi(argv[++i]);
+        else if (a == "--bench") {
+            // one or several batch sizes, comma separated, in one process (the load takes minutes)
+            std::string list = argv[++i];
+            S = atoi(argv[++i]);
+            for (size_t at = 0; at < list.size();) {
+                const size_t e = list.find(',', at);
+                Bs.push_back(atoi(list.substr(at, e - at).c_str()));
+                at = e == std::string::npos ? list.size() : e + 1;
+            }
+            B = *std::max_element(Bs.begin(), Bs.end());
+        }
         else if (a == "--fork") fork = true;
         else if (a == "--no-cpu") no_cpu = true;
     }
@@ -117,40 +128,51 @@ int main(int argc, char ** argv) {
     }
 
     // ---- throughput: B sequences, greedy decoding
-    std::vector<int32_t> am;
-    double t0 = now();
-    if (fork) {
-        for (int p = 0; p < N; ++p) gpu.step({toks[p]}, {0}, &am);
-        for (int b = 1; b < B; ++b) gpu.fork(0, b);
+    for (int Bn : Bs) {
+        const int B = Bn;
+        for (int b = 0; b < slots; ++b) gpu.release(b);
         gpu.synchronize();
-        printf("prompt of %d tokens evaluated once and forked into %d sequences in %.2f s; pages in use %d (%d shared by slot 1), copies on write so far %ld\n", N, B,
-               now() - t0, gpu.kv().pages_in_use(), gpu.kv().pages_shared(1), gpu.kv().copies_on_write());
-    } else {
-        std::vector<int> sl(B);
-        for (int b = 0; b < B; ++b) sl[b] = b;
-        for (int p = 0; p < N; ++p) gpu.step(std::vector<int32_t>(B, toks[p]), sl, &am);
-        gpu.synchronize();
-        printf("prompt of %d tokens evaluated in %d sequences in %.2f s (%.1f tok/s)\n", N, B, now() - t0, (double) N * B / (now() - t0));
-    }
-    // the sequences diverge: each starts from a different continuation token
-    std::vector<int> sl(B);
-    std::vector<int32_t> next(B);
-    for (int b = 0; b < B; ++b) sl[b] = b, next[b] = toks[(b * 7 + 1) % N];
-    t0 = now();
-    double t_last = t0;
-    for (int s = 0; s < S; ++s) {
-        gpu.step(next, sl, &am);
-        next = am;
-        if ((s + 1) % 64 == 0 || s + 1 == S) {
-            const double t = now();
-            printf("  step %4d: %.1f tok/s over the last %d steps, %.1f tok/s since the start\n", s + 1, B * (double) ((s % 64) + 1) / (t - t_last), (s % 64) + 1,
-                   B * (double) (s + 1) / (t - t0));
-            fflush(stdout);
-            t_last = t;
+        printf("\n== %d sequences\n", B);
+        std::vector<int32_t> am;
+        double t0 = now();
+        if (fork) {
+            for (int p = 0; p < N; ++p) gpu.step({toks[p]}, {0}, &am);
+            for (int b = 1; b < B; ++b) gpu.fork(0, b);
+            gpu.synchronize();
+            printf("prompt of %d tokens evaluated once and forked into %d sequences in %.2f s; pages in use %d (%d shared by the last slot), copies on write so far %ld\n", N, B,
+                   now() - t0, gpu.kv().pages_in_use(), gpu.kv().pages_shared(B - 1), gpu.kv().copies_on_write());
+        } else {
+            std::vector<int> sl(B);
+            for (int b = 0; b < B; ++b) sl[b] = b;
+            for (int p = 0; p < N; ++p) gpu.step(std::vector<int32_t>(B, toks[p]), sl, &am);
+            gpu.synchronize();
+            printf("prompt of %d tokens evaluated in %d sequences in %.2f s (%.1f tok/s)\n", N, B, now() - t0, (double) N * B / (now() - t0));
         }
+        // the sequences diverge: each starts from a different continuation token
+        std::vector<int> sl(B);
+        std::vector<int32_t> next(B);
+        for (int b = 0; b < B; ++b) sl[b] = b, next[b] = toks[(b * 7 + 1) % N];
+        const long cow0 = gpu.kv().copies_on_write();
+        t0 = now();
+        double t_last = t0;
+        int since = 0;
+        for (int s = 0; s < S; ++s) {
+            gpu.step(next, sl, &am);
+            next = am;
+            ++since;
+            if ((s + 1) % 128 == 0 || s + 1 == S) {
+                const double t = now();
+                printf("  step %5d (%6.1f s): %.1f tok/s over the last %d steps, %.1f tok/s since the start\n", s + 1, t - t0, B * (double) since / (t - t_last), since,
+                       B * (double) (s + 1) / (t - t0));
+                fflush(stdout);
+                t_last = t, since = 0;
+            }
+        }
+        const double dt = now() - t0;
+        std::vector<int32_t> uniq(next);
+        std::sort(uniq.begin(), uniq.end());
+        printf("%d sequences x %d tokens: %.2f s, %.1f tok/s aggregate, %.2f ms per step; copies on write during decoding %ld, pages in use %d; distinct last tokens %zu\n", B,
+               S, dt, B * S / dt, dt / S * 1e3, gpu.kv().copies_on_write() - cow0, gpu.kv().pages_in_use(), (size_t) (std::unique(uniq.begin(), uniq.end()) - uniq.begin()));
     }
-    const double dt = now() - t0;
-    printf("%d sequences x %d tokens: %.2f s, %.1f tok/s aggregate, %.2f ms per step; copies on write %ld, pages in use %d\n", B, S, dt, B * S / dt, dt / S * 1e3,
-           gpu.kv().copies_on_write(), gpu.kv().pages_in_use());
     return 0;
 }

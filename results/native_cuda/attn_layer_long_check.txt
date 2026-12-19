@@ -1,0 +1,77 @@
+NVIDIA A100 80GB PCIe, 54
+layer 3 (attention): weights 1.360 GiB, workspace for 128 tokens 0.117 GiB, loaded in 3.8 s
+positional rows 27.0 KiB per position for all 12 attention layers (float16), page of 64 positions 1.69 MiB
+2300 positions
+
+1. sequence alone, residual after the layer against the CPU reference
+   position   0: max |diff| / max |layer update| = 3.80e-04
+   position   1: max |diff| / max |layer update| = 6.28e-04
+   position   2: max |diff| / max |layer update| = 3.78e-04
+   position   3: max |diff| / max |layer update| = 3.03e-04
+   position 255: max |diff| / max |layer update| = 3.19e-04
+   position 511: max |diff| / max |layer update| = 3.37e-04
+   position 767: max |diff| / max |layer update| = 1.92e-04
+   position 1023: max |diff| / max |layer update| = 3.85e-04
+   position 1279: max |diff| / max |layer update| = 5.11e-04
+   position 1535: max |diff| / max |layer update| = 2.65e-04
+   position 1791: max |diff| / max |layer update| = 2.66e-04
+   position 2047: max |diff| / max |layer update| = 5.72e-04
+   position 2299: max |diff| / max |layer update| = 2.77e-04
+   all 2300 positions: mean 5.28e-04, max 9.58e-02 (position 2231); max where the expert set is the same 1.77e-03
+   expert sets equal to the reference at 2292/2300 positions
+   block selection (positions beyond the attend-all budget): attended list identical to the reference at 247/249 positions; 510316 of 510324 attended positions in common (99.9984%)
+   error at those positions: mean 1.13e-03, max 9.58e-02
+
+2. 5 copies of the sequence in different state slots, started 0/1/3/7/20 steps apart and batched together:
+   11500 token results compared bitwise with the sequence run alone: 0 differ
+
+3. fork at position 2100 into two children; one child and then the parent continue with the text, the other child with different inputs (200 of its 200 results differ from the text's, as they should):
+   400 token results of the first child and the parent compared bitwise with the unforked run: 0 differ
+   pages shared right after the fork: 33 of 33 in use; copies on write: 2; pages held by a nested fork after its ancestors were released: 36; after release: 0
+
+4. time of the whole layer with 2300 positions of context per sequence (2048 attended)
+ tokens   ms/layer   us/token
+      1      2.766     2765.6
+      8      2.944      368.0
+     32      4.447      139.0
+     64      6.307       98.6
+    128     11.144       87.1
+
+layer 7 (attention): weights 1.360 GiB, workspace for 128 tokens 0.117 GiB, loaded in 3.8 s
+positional rows 27.0 KiB per position for all 12 attention layers (float16), page of 64 positions 1.69 MiB
+2300 positions
+
+1. sequence alone, residual after the layer against the CPU reference
+   position   0: max |diff| / max |layer update| = 2.29e-04
+   position   1: max |diff| / max |layer update| = 3.94e-04
+   position   2: max |diff| / max |layer update| = 3.66e-04
+   position   3: max |diff| / max |layer update| = 3.34e-04
+   position 255: max |diff| / max |layer update| = 2.58e-04
+   position 511: max |diff| / max |layer update| = 4.11e-04
+   position 767: max |diff| / max |layer update| = 3.32e-04
+   position 1023: max |diff| / max |layer update| = 3.38e-04
+   position 1279: max |diff| / max |layer update| = 3.50e-04
+   position 1535: max |diff| / max |layer update| = 3.23e-04
+   position 1791: max |diff| / max |layer update| = 4.21e-04
+   position 2047: max |diff| / max |layer update| = 2.74e-04
+   position 2299: max |diff| / max |layer update| = 5.95e-04
+   all 2300 positions: mean 4.32e-04, max 7.81e-02 (position 96); max where the expert set is the same 1.97e-03
+   expert sets equal to the reference at 2299/2300 positions
+   block selection (positions beyond the attend-all budget): attended list identical to the reference at 246/249 positions; 510312 of 510324 attended positions in common (99.9976%)
+   error at those positions: mean 4.04e-04, max 1.19e-03
+
+2. 5 copies of the sequence in different state slots, started 0/1/3/7/20 steps apart and batched together:
+   11500 token results compared bitwise with the sequence run alone: 0 differ
+
+3. fork at position 2100 into two children; one child and then the parent continue with the text, the other child with different inputs (200 of its 200 results differ from the text's, as they should):
+   400 token results of the first child and the parent compared bitwise with the unforked run: 0 differ
+   pages shared right after the fork: 33 of 33 in use; copies on write: 2; pages held by a nested fork after its ancestors were released: 36; after release: 0
+
+4. time of the whole layer with 2300 positions of context per sequence (2048 attended)
+ tokens   ms/layer   us/token
+      1      2.765     2764.6
+      8      2.931      366.3
+     32      4.410      137.8
+     64      6.245       97.6
+    128     11.118       86.9
+

@@ -1,0 +1,55 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+loaded on the GPU in 182 s; 64 slots, up to 352 positions each, 400 pages
+VRAM allocated by the engine:
+  compute workspace                               0.128 GiB
+  positional pages (K, V, indexer keys) + tables    0.659 GiB
+  recurrent state (PLE history), all slots        0.022 GiB
+  recurrent state (delta-net), all slots          7.014 GiB
+  weights: expert matrices                       63.477 GiB
+  weights: other layer weights                    3.665 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  75.945 GiB
+
+== 1 sequences
+prompt of 32 tokens evaluated in 1 sequences in 1.11 s (28.9 tok/s)
+  step   128 (   4.6 s): 28.1 tok/s over the last 128 steps, 28.1 tok/s since the start
+  step   256 (   9.3 s): 26.8 tok/s over the last 128 steps, 27.4 tok/s since the start
+1 sequences x 256 tokens: 9.34 s, 27.4 tok/s aggregate, 36.48 ms per step; copies on write during decoding 0, pages in use 5; distinct last tokens 1
+
+== 2 sequences
+prompt of 32 tokens evaluated in 2 sequences in 1.13 s (56.7 tok/s)
+  step   128 (   4.7 s): 54.7 tok/s over the last 128 steps, 54.7 tok/s since the start
+  step   256 (   9.6 s): 52.2 tok/s over the last 128 steps, 53.5 tok/s since the start
+2 sequences x 256 tokens: 9.58 s, 53.5 tok/s aggregate, 37.42 ms per step; copies on write during decoding 0, pages in use 10; distinct last tokens 2
+
+== 4 sequences
+prompt of 32 tokens evaluated in 4 sequences in 1.18 s (108.2 tok/s)
+  step   128 (   5.0 s): 102.2 tok/s over the last 128 steps, 102.2 tok/s since the start
+  step   256 (  10.3 s): 97.3 tok/s over the last 128 steps, 99.7 tok/s since the start
+4 sequences x 256 tokens: 10.27 s, 99.7 tok/s aggregate, 40.13 ms per step; copies on write during decoding 0, pages in use 20; distinct last tokens 4
+
+== 8 sequences
+prompt of 32 tokens evaluated in 8 sequences in 1.28 s (199.5 tok/s)
+  step   128 (   5.6 s): 181.9 tok/s over the last 128 steps, 181.9 tok/s since the start
+  step   256 (  11.8 s): 166.5 tok/s over the last 128 steps, 173.9 tok/s since the start
+8 sequences x 256 tokens: 11.78 s, 173.9 tok/s aggregate, 46.01 ms per step; copies on write during decoding 0, pages in use 40; distinct last tokens 7
+
+== 16 sequences
+prompt of 32 tokens evaluated in 16 sequences in 1.54 s (331.9 tok/s)
+  step   128 (   6.7 s): 306.4 tok/s over the last 128 steps, 306.4 tok/s since the start
+  step   256 (  13.9 s): 283.6 tok/s over the last 128 steps, 294.6 tok/s since the start
+16 sequences x 256 tokens: 13.90 s, 294.6 tok/s aggregate, 54.31 ms per step; copies on write during decoding 0, pages in use 80; distinct last tokens 12
+
+== 32 sequences
+prompt of 32 tokens evaluated in 32 sequences in 2.09 s (489.9 tok/s)
+  step   128 (   9.2 s): 446.5 tok/s over the last 128 steps, 446.5 tok/s since the start
+  step   256 (  19.2 s): 407.4 tok/s over the last 128 steps, 426.0 tok/s since the start
+32 sequences x 256 tokens: 19.23 s, 426.0 tok/s aggregate, 75.11 ms per step; copies on write during decoding 0, pages in use 160; distinct last tokens 20
+
+== 64 sequences
+prompt of 32 tokens evaluated in 64 sequences in 2.90 s (705.3 tok/s)
+  step   128 (  13.0 s): 628.9 tok/s over the last 128 steps, 628.9 tok/s since the start
+  step   256 (  26.9 s): 589.5 tok/s over the last 128 steps, 608.6 tok/s since the start
+64 sequences x 256 tokens: 26.92 s, 608.6 tok/s aggregate, 105.16 ms per step; copies on write during decoding 0, pages in use 320; distinct last tokens 20
+exit 0

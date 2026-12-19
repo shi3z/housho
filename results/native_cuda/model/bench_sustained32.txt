@@ -1,0 +1,49 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+loaded on the GPU in 173 s; 32 slots, up to 4192 positions each, 2128 pages
+VRAM allocated by the engine:
+  compute workspace                               0.067 GiB
+  positional pages (K, V, indexer keys) + tables    3.507 GiB
+  recurrent state (PLE history), all slots        0.011 GiB
+  recurrent state (delta-net), all slots          3.507 GiB
+  weights: expert matrices                       63.477 GiB
+  weights: other layer weights                    3.665 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  75.215 GiB
+
+== 32 sequences
+prompt of 32 tokens evaluated in 32 sequences in 2.09 s (489.9 tok/s)
+  step   128 (   9.2 s): 446.0 tok/s over the last 128 steps, 446.0 tok/s since the start
+  step   256 (  19.2 s): 407.2 tok/s over the last 128 steps, 425.7 tok/s since the start
+  step   384 (  29.9 s): 385.9 tok/s over the last 128 steps, 411.5 tok/s since the start
+  step   512 (  40.9 s): 370.2 tok/s over the last 128 steps, 400.4 tok/s since the start
+  step   640 (  52.3 s): 359.4 tok/s over the last 128 steps, 391.4 tok/s since the start
+  step   768 (  64.0 s): 349.3 tok/s over the last 128 steps, 383.7 tok/s since the start
+  step   896 (  76.0 s): 343.4 tok/s over the last 128 steps, 377.4 tok/s since the start
+  step  1024 (  88.1 s): 337.4 tok/s over the last 128 steps, 371.9 tok/s since the start
+  step  1152 ( 100.5 s): 329.8 tok/s over the last 128 steps, 366.7 tok/s since the start
+  step  1280 ( 113.2 s): 322.9 tok/s over the last 128 steps, 361.8 tok/s since the start
+  step  1408 ( 126.2 s): 316.8 tok/s over the last 128 steps, 357.2 tok/s since the start
+  step  1536 ( 139.3 s): 311.6 tok/s over the last 128 steps, 352.9 tok/s since the start
+  step  1664 ( 152.7 s): 306.7 tok/s over the last 128 steps, 348.8 tok/s since the start
+  step  1792 ( 166.4 s): 297.9 tok/s over the last 128 steps, 344.6 tok/s since the start
+  step  1920 ( 181.2 s): 276.2 tok/s over the last 128 steps, 339.0 tok/s since the start
+  step  2048 ( 197.1 s): 258.6 tok/s over the last 128 steps, 332.5 tok/s since the start
+  step  2176 ( 213.7 s): 246.0 tok/s over the last 128 steps, 325.8 tok/s since the start
+  step  2304 ( 230.4 s): 245.8 tok/s over the last 128 steps, 320.0 tok/s since the start
+  step  2432 ( 247.2 s): 243.2 tok/s over the last 128 steps, 314.8 tok/s since the start
+  step  2560 ( 264.2 s): 241.5 tok/s over the last 128 steps, 310.1 tok/s since the start
+  step  2688 ( 281.3 s): 239.9 tok/s over the last 128 steps, 305.8 tok/s since the start
+  step  2816 ( 298.4 s): 239.6 tok/s over the last 128 steps, 302.0 tok/s since the start
+  step  2944 ( 315.5 s): 238.8 tok/s over the last 128 steps, 298.6 tok/s since the start
+  step  3072 ( 332.7 s): 238.9 tok/s over the last 128 steps, 295.5 tok/s since the start
+  step  3200 ( 349.9 s): 237.9 tok/s over the last 128 steps, 292.7 tok/s since the start
+  step  3328 ( 367.2 s): 236.7 tok/s over the last 128 steps, 290.0 tok/s since the start
+  step  3456 ( 384.9 s): 231.8 tok/s over the last 128 steps, 287.4 tok/s since the start
+  step  3584 ( 402.6 s): 230.3 tok/s over the last 128 steps, 284.8 tok/s since the start
+  step  3712 ( 420.4 s): 230.8 tok/s over the last 128 steps, 282.6 tok/s since the start
+  step  3840 ( 438.1 s): 231.3 tok/s over the last 128 steps, 280.5 tok/s since the start
+  step  3968 ( 455.8 s): 231.5 tok/s over the last 128 steps, 278.6 tok/s since the start
+  step  4096 ( 473.3 s): 234.6 tok/s over the last 128 steps, 277.0 tok/s since the start
+32 sequences x 4096 tokens: 473.25 s, 277.0 tok/s aggregate, 115.54 ms per step; copies on write during decoding 0, pages in use 2080; distinct last tokens 20
+exit 0

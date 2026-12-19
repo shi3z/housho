@@ -1,0 +1,29 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+loaded on the GPU in 212 s; 1 slots, up to 160 positions each, 19 pages
+VRAM allocated by the engine:
+  compute workspace                               0.008 GiB
+  positional pages (K, V, indexer keys) + tables    0.031 GiB
+  recurrent state (PLE history), all slots        0.000 GiB
+  recurrent state (delta-net), all slots          0.110 GiB
+  weights: expert matrices                       63.477 GiB
+  weights: other layer weights                    3.665 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  68.272 GiB
+position    0: top-1 cpu  20438 gpu  20438  KL 2.064e-07  max |logit diff| 0.003
+position    1: top-1 cpu    314 gpu    314  KL 4.576e-07  max |logit diff| 0.005
+position    2: top-1 cpu    978 gpu    978  KL 6.006e-07  max |logit diff| 0.005
+position    3: top-1 cpu    264 gpu    264  KL 2.236e-07  max |logit diff| 0.005
+position   15: top-1 cpu    279 gpu    279  KL 1.006e-02  max |logit diff| 0.975
+position   31: top-1 cpu   9117 gpu   9117  KL 1.284e-03  max |logit diff| 0.631
+position   47: top-1 cpu    680 gpu    680  KL 3.271e-03  max |logit diff| 0.949
+position   63: top-1 cpu    440 gpu    440  KL 1.215e-02  max |logit diff| 0.971
+position   79: top-1 cpu    279 gpu    279  KL 8.344e-03  max |logit diff| 0.837
+position   95: top-1 cpu   1236 gpu   1236  KL 1.166e-02  max |logit diff| 0.636
+
+96 positions, GPU engine vs native CPU reference, free running
+  top-1 token equal: 93/96
+  mean KL(cpu || gpu): 8.076e-03 nats
+  max |logit difference|: 1.871
+  perplexity of the text: cpu 8.5841, gpu 8.5926 (ratio 1.0010)
+  time per token: cpu 2.80 s, gpu 0.0352 s (one sequence, includes reading 248320 logits back)

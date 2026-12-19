@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -68,6 +69,20 @@ int main(int argc, char ** argv) {
         return 2;
     }
     auto ref_after = [&](int p, int il) { return &hidden[((size_t) p * n_hidden + il) * hcd]; };
+    // attended positions of the reference for this layer (attention layers only)
+    std::vector<std::vector<int>> ref_att(N);
+    if (!c.is_recurrent[layer]) {
+        std::ifstream fa(dp + ".attended", std::ios::binary);
+        for (int p = 0; p < N && fa; ++p)
+            for (int il = 0; il < n_hidden; ++il) {
+                if (c.is_recurrent[il]) continue;
+                int32_t cnt = 0;
+                fa.read((char *) &cnt, 4);
+                std::vector<int> v(cnt);
+                fa.read((char *) v.data(), (size_t) cnt * 4);
+                if (il == layer) ref_att[p] = v;
+            }
+    }
     // input of the layer at each position
     std::vector<float> in((size_t) N * hcd);
     if (layer == 0) {
@@ -174,11 +189,28 @@ int main(int argc, char ** argv) {
     // ---- 1. the sequence alone, against the reference
     std::vector<std::vector<float>> solo(N);
     std::vector<std::vector<int>> solo_sel(N);
-    double worst = 0, sum = 0, worst_same = 0;
-    int set_same = 0, worst_pos = 0;
+    double worst = 0, sum = 0, worst_same = 0, sum_sel = 0, worst_sel = 0;
+    int set_same = 0, worst_pos = 0, att_same = 0, att_cmp = 0, n_sel = 0;
+    long att_common = 0, att_total = 0;
     printf("\n1. sequence alone, residual after the layer against the CPU reference\n");
     for (int p = 0; p < N; ++p) {
         step({p}, {0}, solo[p], &solo_sel[p]);
+        bool selected = false, att_equal = true;
+        if (!rec && !ref_att[p].empty()) {
+            int nv = 0;
+            CK(cudaMemcpy(&nv, aws.nvis, 4, cudaMemcpyDeviceToHost));
+            std::vector<int> vis(nv);
+            CK(cudaMemcpy(vis.data(), aws.vis, (size_t) nv * 4, cudaMemcpyDeviceToHost));
+            selected = (int) ref_att[p].size() < p + 1;
+            att_equal = vis == ref_att[p];
+            if (selected) {
+                ++att_cmp;
+                att_same += att_equal;
+                std::vector<int> common;
+                std::set_intersection(vis.begin(), vis.end(), ref_att[p].begin(), ref_att[p].end(), std::back_inserter(common));
+                att_common += (long) common.size(), att_total += (long) ref_att[p].size();
+            }
+        }
         const float * r = ref_after(p, layer);
         double rm = 0, e = 0;
         for (int i = 0; i < hcd; ++i) {
@@ -193,10 +225,14 @@ int main(int argc, char ** argv) {
         if (e / rm > worst) worst = e / rm, worst_pos = p;
         if (same) worst_same = std::max(worst_same, e / rm);
         sum += e / rm;
-        if (p < 4 || p % 16 == 15) printf("   position %3d: max |diff| / max |layer update| = %.2e%s\n", p, e / rm, same ? "" : "  (expert set differs)");
+        if (selected) sum_sel += e / rm, worst_sel = std::max(worst_sel, e / rm), ++n_sel;
+        if (p < 4 || (N <= 512 ? p % 16 == 15 : p % 256 == 255) || p == N - 1) printf("   position %3d: max |diff| / max |layer update| = %.2e%s\n", p, e / rm, same ? "" : "  (expert set differs)");
     }
     printf("   all %d positions: mean %.2e, max %.2e (position %d); max where the expert set is the same %.2e\n", N, sum / N, worst, worst_pos, worst_same);
     printf("   expert sets equal to the reference at %d/%d positions\n", set_same, N);
+    if (att_cmp)
+        printf("   block selection (positions beyond the attend-all budget): attended list identical to the reference at %d/%d positions; %ld of %ld attended positions in common (%.4f%%)\n"
+               "   error at those positions: mean %.2e, max %.2e\n", att_same, att_cmp, att_common, att_total, 100.0 * att_common / att_total, sum_sel / n_sel, worst_sel);
 
     // ---- 2. batch invariance with state: copies of the sequence in other slots, started at different steps
     reset();
@@ -222,7 +258,7 @@ int main(int argc, char ** argv) {
     long fbad = 0, fcmp = 0;
     if (!rec) {
         reset();
-        const int F = std::min(N - 8, 37); // fork inside a page
+        const int F = N > 512 ? N - 200 : std::min(N - 8, 37); // fork inside a page
         std::vector<float> out;
         std::vector<int> sel;
         for (int p = 0; p < F; ++p) step({p}, {0}, out, &sel);
@@ -260,6 +296,27 @@ int main(int argc, char ** argv) {
 
     // ---- 4. time
     reset();
+    if (!rec && N > 512) {
+        // long context: one sequence up to the last position, forked into T slots; the timed call repeats the last position
+        std::vector<float> out;
+        for (int p = 0; p + 1 < N; ++p) step({p}, {0}, out, nullptr);
+        for (int sl = 1; sl < Tmax; ++sl) kv.fork(0, sl);
+        printf("\n4. time of the whole layer with %d positions of context per sequence (%d attended)\n%7s %10s %10s\n", N, aw.top_k + (N % aw.ratio), "tokens", "ms/layer", "us/token");
+        std::vector<int> pos(Tmax, N - 1), slot(Tmax);
+        for (int i = 0; i < Tmax; ++i) slot[i] = i;
+        step(pos, slot, out, nullptr);
+        for (int T : {1, 8, 32, 64, 128}) {
+            for (int i = 0; i < 3; ++i) forward(T);
+            CK(cudaDeviceSynchronize());
+            const int iters = 30;
+            const double ts = now();
+            for (int i = 0; i < iters; ++i) forward(T);
+            CK(cudaDeviceSynchronize());
+            const double ms = (now() - ts) / iters * 1e3;
+            printf("%7d %10.3f %10.1f\n", T, ms, ms * 1e3 / T);
+        }
+        return bad + fbad != 0;
+    }
     printf("\n4. time of the whole layer\n%7s %10s %10s\n", "tokens", "ms/layer", "us/token");
     for (int T : {1, 2, 4, 8, 16, 32, 64, 128}) {
         std::vector<int> pos(T), slot(T);

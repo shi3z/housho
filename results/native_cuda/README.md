@@ -229,3 +229,17 @@ With layers 0, 3, 5, 6 and 7 above, every layer type and every weight encoding o
 checkpoint's layers has been run on the GPU against the CPU reference, each layer on its
 own with reference inputs. The layers have not yet been chained into a whole-model
 forward on the GPU (token embedding, output mixer and Q6_K output projection are missing).
+
+## Long context and block selection (`attn_layer_long_check.txt`), whole model (`model/`)
+
+Attention layers 3 and 7 on 2,300 positions of source code (reference with float16 K/V
+rows, as on the GPU): mean error 5.3e-4 / 4.3e-4, expert sets equal at 2,292 / 2,299 of
+2,300 positions. Beyond 2,051 positions the GPU selects blocks itself (indexer scores,
+threshold by bisection, compaction in block order): the attended list is identical to the
+reference at 247/249 and 246/249 positions, 99.998% of attended positions in common. Batch
+invariance (11,500 results) and fork at position 2,100 (400 results) are bitwise exact.
+One attention layer with 2,300 positions of context: 2.77 ms at 1 token, 6.3 ms at 64,
+11.1 ms at 128.
+
+Whole-model results (GPU vs CPU reference on three texts, cold and sustained throughput,
+VRAM) are in `docs/native-cuda-engine.md`; raw output and GPU telemetry in `model/`.
