@@ -60,6 +60,21 @@ never counted. Raw records: `results/scaling_split_fork.jsonl`, `results/scaling
 - With per-sequence streams the backend packs only consecutive sequence ids into one forward pass. The scheduler
   orders every batch by sequence id; keeping the decoding contexts contiguous when agents idle is not done yet.
 
+## Native engine experiments (separate from the results above)
+
+The numbers above come from the old llama.cpp-based backend. A from-scratch engine is being built in `src/native`
+(no llama.cpp or GGML in the library); it is not the production path yet. Its results are kept separate:
+
+- [Native engine correctness](docs/native-engine-correctness.md): CPU reference of the whole model, checked against
+  the old backend layer by layer.
+- [Precision sensitivity](docs/precision-sensitivity.md): one operand at FP16/BF16/INT8, everything else FP32,
+  on English, Japanese and code (96 tokens each, CPU). Any BF16/INT8 rounding upstream of a router changes 15-29% of
+  MoE expert sets, but the sets differ by at most 0.33 of 10 experts on average and perplexity moves by less than
+  the scatter between texts (ratio 0.947-1.025, no consistent sign).
+- [Native CUDA kernels](results/native_cuda/README.md): single-kernel timings on the A100; no full GPU forward yet.
+
+![Precision sensitivity](docs/figures/precision_sensitivity.png)
+
 ## Build
 
 ```

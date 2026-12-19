@@ -1,0 +1,8 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+96 tokens (japanese)
+  16/96 positions, baseline 2.23 s/token
+  32/96 positions, baseline 2.21 s/token
+  48/96 positions, baseline 2.21 s/token
+  64/96 positions, baseline 2.20 s/token
+  80/96 positions, baseline 2.20 s/token
+  96/96 positions, baseline 2.20 s/token
