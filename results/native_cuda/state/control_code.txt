@@ -1,0 +1,16 @@
+4096 tokens of /tmp/claude-1000/s/361883821474/scratchpad/txt/code.tokens, teacher-forced; modes marked 'at save' round the state every 64 steps and keep float32 in between
+
+perplexity of the float32 state over all positions: 1.9453
+
+stored state                           positions       top-1 =     mean KL      max KL   ppl ratio
+control: last bit cleared, every step  0-256            96.88%    1.26e-02    5.07e-01      0.9727
+                                       256-1024         98.44%    5.15e-03    2.07e-01      0.9962
+                                       1024-2048        99.02%    3.22e-03    1.66e-01      0.9988
+                                       2048-4096        98.44%    5.97e-03    6.21e-01      1.0023
+                                       all              98.49%    5.54e-03    6.21e-01      0.9984
+float16, every step                    0-256            96.48%    1.17e-02    2.98e-01      0.9951
+                                       256-1024         97.92%    5.25e-03    1.79e-01      1.0035
+                                       1024-2048        98.93%    3.77e-03    1.91e-01      0.9986
+                                       2048-4096        98.19%    7.56e-03    4.07e-01      1.0064
+                                       all              98.22%    6.44e-03    4.07e-01      1.0032
+exit 0

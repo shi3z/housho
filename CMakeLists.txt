@@ -87,6 +87,7 @@ add_library(housho_native STATIC
   src/native/context.cpp
   src/native/layout.cpp
   src/native/qwen38_ref.cpp
+  src/native/tokenizer.cpp
 )
 target_include_directories(housho_native PUBLIC include)
 target_compile_options(housho_native PRIVATE -Wall -Wextra -O2)
@@ -115,6 +116,13 @@ target_include_directories(ref_tokenize PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR
 target_link_directories(ref_tokenize PRIVATE ${LLAMA_LIB_DIR})
 target_link_libraries(ref_tokenize llama ggml ggml-base pthread)
 
+add_executable(native_ple_rows tests/native_ple_rows.cpp)
+target_link_libraries(native_ple_rows housho_native)
+add_executable(native_tokenize tests/native_tokenize.cpp)
+target_link_libraries(native_tokenize housho_native)
+add_executable(native_chat_template_test tests/native_chat_template_test.cpp)
+target_link_libraries(native_chat_template_test housho_native)
+
 add_executable(native_fork_test tests/native_fork_test.cpp)
 target_link_libraries(native_fork_test housho_native)
 
@@ -135,7 +143,7 @@ if(CMAKE_CUDA_COMPILER)
   set_target_properties(native_cuda_n4_grouped_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_link_libraries(native_cuda_n4_grouped_bench housho_native CUDA::cudart)
   # The GPU engine proper: native code, CUDA runtime only.
-  add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu)
+  add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu src/native/cuda/agents.cpp)
   set_target_properties(housho_native_cuda PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_compile_options(housho_native_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
   target_link_libraries(housho_native_cuda PUBLIC housho_native CUDA::cudart)
@@ -145,6 +153,30 @@ if(CMAKE_CUDA_COMPILER)
   target_link_libraries(native_cuda_layer_check housho_native_cuda)
   add_executable(native_cuda_model_check tests/native_cuda_model_check.cpp)
   target_link_libraries(native_cuda_model_check housho_native_cuda)
+  # The agent runtime on the native engine: same scheduler, memory and agent sources as the
+  # old backend's library, with the native implementation of housho::Engine. Links no
+  # llama.cpp or GGML code (the JSON header is the vendored third_party copy).
+  add_library(housho_rt_native STATIC
+    src/inference/engine_native.cpp
+    src/scheduler/scheduler.cpp
+    src/telemetry/telemetry.cpp
+    src/memory/memory.cpp
+    src/agent/agent.cpp
+  )
+  target_include_directories(housho_rt_native PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
+  target_link_libraries(housho_rt_native PUBLIC housho_native_cuda ${NVML_LIB} pthread)
+  add_executable(bench_swe_native benchmarks/bench_swe.cpp)
+  target_include_directories(bench_swe_native PRIVATE third_party)
+  target_link_libraries(bench_swe_native housho_rt_native)
+  add_executable(housho-agent-native examples/agent_cli.cpp)
+  target_link_libraries(housho-agent-native housho_rt_native)
+  add_executable(test_agent_native tests/test_agent.cpp)
+  target_link_libraries(test_agent_native housho_rt_native)
+  add_executable(native_cuda_agent_bench tests/native_cuda_agent_bench.cpp)
+  target_link_libraries(native_cuda_agent_bench housho_native_cuda)
+  add_executable(native_cuda_state_study tests/native_cuda_state_study.cpp)
+  target_compile_options(native_cuda_state_study PRIVATE -fopenmp)
+  target_link_libraries(native_cuda_state_study housho_native_cuda)
   add_executable(native_cuda_dense_check tests/native_cuda_dense_check.cpp)
   target_compile_options(native_cuda_dense_check PRIVATE -fopenmp)
   target_link_libraries(native_cuda_dense_check housho_native_cuda)

@@ -4,6 +4,7 @@
 //   ref_tokenize model.gguf text.txt [max_tokens] > tokens.txt
 #include "llama.h"
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <vector>
@@ -20,7 +21,7 @@ int main(int argc, char ** argv) {
     ss << f.rdbuf();
     const std::string text = ss.str();
     std::vector<llama_token> t(text.size() + 16);
-    const int n = llama_tokenize(llama_model_get_vocab(m), text.data(), (int) text.size(), t.data(), (int) t.size(), true, false);
+    const int n = llama_tokenize(llama_model_get_vocab(m), text.data(), (int) text.size(), t.data(), (int) t.size(), true, getenv("REF_PARSE_SPECIAL") != nullptr);
     const int lim = argc > 3 ? atoi(argv[3]) : n;
     for (int i = 0; i < n && i < lim; ++i) printf("%d\n", t[i]);
     fprintf(stderr, "%d tokens\n", n);

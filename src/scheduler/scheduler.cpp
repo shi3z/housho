@@ -747,7 +747,10 @@ bool Scheduler::step() {
         auto work = [&](int a, int b) {
             for (int i = a; i < b; ++i) {
                 Job & j = *with_logits[i]->job;
-                if (j.p.forced.empty()) picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng);
+                if (!j.p.forced.empty()) continue;
+                // greedy: a backend that chose the token itself saves reading the logits back
+                if (j.p.temperature <= 0.0f) picked[i] = eng_.argmax(with_logits[i]->logits_item);
+                if (picked[i] < 0) picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng);
             }
         };
         const int n_thr = std::min(cfg_.sample_threads, n / 2);
@@ -761,7 +764,10 @@ bool Scheduler::step() {
         }
     }
     for (size_t i = 0; i < with_logits.size(); ++i) {
-        on_logits(*with_logits[i], eng_.logits(with_logits[i]->logits_item), picked[i]);
+        const Job & j = *with_logits[i]->job;
+        // the logits themselves are needed only when they are captured or the token is still to be sampled
+        const bool need = j.p.capture_topk != 0 || (j.p.forced.empty() && picked[i] < 0);
+        on_logits(*with_logits[i], need ? eng_.logits(with_logits[i]->logits_item) : nullptr, picked[i]);
     }
     const double dur_post = seconds_since(t_start) - dur;
     if (n_prefill == 0 && n_decode > 0 && n_runs == 1) {         // pure decode steps feed the step-time fit

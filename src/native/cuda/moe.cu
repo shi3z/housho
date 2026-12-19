@@ -5,6 +5,7 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <stdexcept>
@@ -222,6 +223,75 @@ __global__ void moe_expert(const uint8_t * tiles, const uint32_t * lut_g, const 
     }
 }
 
+// The same product for IQ3_S kept in the fields of the file (kind 3). A lane's 8 columns of
+// a row are two grid entries of four magnitudes and one byte of signs: two 64-bit lookups
+// in a shared copy of the grid (float16 magnitudes) and a sign flip in registers give the
+// operands of the two mma. The operands, their order and the scales are those of the
+// expanded form (kind 1), so the results are bitwise the same.
+constexpr int kTileC = 216, kSuperC = 8 * kTileC + 32;
+
+__device__ __forceinline__ void mma1(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t b0, uint32_t b1, float & c0, float & c1, float & c2, float & c3) {
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                 : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                 : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+}
+
+// sign bits b0, b1 -> the sign bits of two float16 in a 32-bit word
+__device__ __forceinline__ uint32_t sign2(uint32_t b) { return ((b & 3u) * 0x40008000u) & 0x80008000u; }
+
+__global__ void moe_expert_iq3(const uint8_t * tiles, const uint64_t * grid_g, const __half * xh, const int * x_index, const ExpertGroup * groups, const int * n_groups,
+                               float * y, int rows, int cols, int tpb) {
+    __shared__ uint64_t grid[512];
+    if ((int) blockIdx.x >= *n_groups) return;
+    const ExpertGroup g = groups[blockIdx.x];
+    for (int i = threadIdx.x; i < 512; i += blockDim.x) grid[i] = grid_g[i];
+    __syncthreads();
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int nsup = cols / 256, ntile = rows / 16;
+    const size_t row_bytes = (size_t) nsup * kSuperC;
+    const int tile_end = min((int) (blockIdx.y + 1) * tpb, ntile);
+    const uint32_t * xb = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid < g.count ? gid : 0)] * cols) + 4 * tid;
+    const int n0 = 2 * tid, n1 = 2 * tid + 1;
+    for (int tile = blockIdx.y * tpb + warp; tile < tile_end; tile += blockDim.x / 32) {
+        const uint8_t * tp = tiles + ((size_t) g.expert * ntile + tile) * row_bytes;
+        float t0 = 0, t1 = 0, t2 = 0, t3 = 0;
+        for (int sg = 0; sg < nsup; ++sg, tp += kSuperC) {
+            const __half * dp = (const __half *) (tp + 8 * kTileC);
+            const float d0 = __half2float(dp[gid]), d1 = __half2float(dp[8 + gid]);
+            for (int g8 = 0; g8 < 8; ++g8) {
+                const uint8_t * cb = tp + g8 * kTileC;
+                const uint32_t q = ((const uint32_t *) cb)[lane];
+                const uint32_t sb = ((const uint16_t *) (cb + 128))[lane];
+                const uint32_t h = ((const uint16_t *) (cb + 192))[gid] >> (2 * tid);
+                const uint32_t m = cb[208 + gid];
+                const uint64_t ga1 = grid[(q & 255) | ((h & 1) << 8)], ga2 = grid[((q >> 8) & 255) | ((h & 2) << 7)];
+                const uint64_t gb1 = grid[((q >> 16) & 255) | ((h >> 8 & 1) << 8)], gb2 = grid[(q >> 24) | ((h >> 9 & 1) << 8)];
+                const float s0 = d0 * (float) (int) (1 + 2 * (m & 15)), s1 = d1 * (float) (int) (1 + 2 * (m >> 4));
+                const uint32_t * xw = xb + (sg * 8 + g8) * 16;
+                float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+                mma1((uint32_t) ga1 ^ sign2(sb), (uint32_t) gb1 ^ sign2(sb >> 8), (uint32_t) (ga1 >> 32) ^ sign2(sb >> 2), (uint32_t) (gb1 >> 32) ^ sign2(sb >> 10), xw[0],
+                     xw[1], c0, c1, c2, c3);
+                mma1((uint32_t) ga2 ^ sign2(sb >> 4), (uint32_t) gb2 ^ sign2(sb >> 12), (uint32_t) (ga2 >> 32) ^ sign2(sb >> 6), (uint32_t) (gb2 >> 32) ^ sign2(sb >> 14), xw[2],
+                     xw[3], c0, c1, c2, c3);
+                t0 += s0 * c0;
+                t1 += s0 * c1;
+                t2 += s1 * c2;
+                t3 += s1 * c3;
+            }
+        }
+        const int ra = tile * 16 + gid, rb = ra + 8;
+        if (n0 < g.count) {
+            y[(size_t) (g.first_pair + n0) * rows + ra] = t0;
+            y[(size_t) (g.first_pair + n0) * rows + rb] = t2;
+        }
+        if (n1 < g.count) {
+            y[(size_t) (g.first_pair + n1) * rows + ra] = t1;
+            y[(size_t) (g.first_pair + n1) * rows + rb] = t3;
+        }
+    }
+}
+
 // The same product for expert matrices stored as Q8_0 (the down projection of a few
 // layers). Tile: 16 rows x 32 int8 codes row-major, then the 16 float16 block scales
 // (544 bytes, 8.5 bits per weight as in the file). k-slot permutation as in dense.cu.
@@ -321,6 +391,55 @@ ExpertMat upload_expert(const GTensor & t, size_t & total) {
         m.bytes = tiles.size();
         m.tiles = dalloc<uint8_t>(tiles.size(), total);
         ck(cudaMemcpy(m.tiles, tiles.data(), tiles.size(), cudaMemcpyHostToDevice), "upload tiles");
+        return m;
+    }
+    if (t.type == GType::IQ3_S && !getenv("HOUSHO_IQ3S_EXPAND")) {
+        if (m.cols % 256) throw std::runtime_error(t.name + ": row length is not a multiple of the 256-value block");
+        m.kind = 3;
+        const int nsup = m.cols / 256;
+        std::vector<uint8_t> tiles((size_t) ne * ntile * nsup * kSuperC, 0);
+#pragma omp parallel for
+        for (int e = 0; e < ne; ++e)
+            for (int tl = 0; tl < ntile; ++tl)
+                for (int sg = 0; sg < nsup; ++sg) {
+                    uint8_t * sp = &tiles[(((size_t) e * ntile + tl) * nsup + sg) * kSuperC];
+                    for (int r = 0; r < 16; ++r) {
+                        // file block: float16 d, 64 low index bytes, 8 high-bit bytes, 32 sign bytes, 4 bytes of scale nibbles
+                        const uint8_t * blk = t.data + (((size_t) e * m.rows + tl * 16 + r) * nsup + sg) * 110;
+                        const int gid = r & 7, hi = r >> 3;
+                        memcpy(sp + 8 * kTileC + r * 2, blk, 2);
+                        for (int ib = 0; ib < 8; ++ib) {
+                            uint8_t * cb = sp + ib * kTileC;
+                            const uint8_t * qs = blk + 2 + ib * 8, * sn = blk + 74 + ib * 4;
+                            for (int tid = 0; tid < 4; ++tid) {
+                                uint8_t * q = cb + (gid * 4 + tid) * 4 + hi * 2;
+                                q[0] = qs[2 * tid], q[1] = qs[2 * tid + 1];
+                                cb[128 + (gid * 4 + tid) * 2 + hi] = sn[tid];
+                            }
+                            cb[192 + gid * 2 + hi] = blk[66 + ib];
+                            const int nib = (blk[106 + ib / 2] >> (4 * (ib % 2))) & 0xf;
+                            cb[208 + gid] |= (uint8_t) (nib << (4 * hi));
+                        }
+                    }
+                }
+        m.bytes = tiles.size();
+        m.tiles = dalloc<uint8_t>(tiles.size(), total);
+        ck(cudaMemcpy(m.tiles, tiles.data(), tiles.size(), cudaMemcpyHostToDevice), "upload tiles");
+        uint64_t grid[512];
+        const uint32_t * gt = iq3s_grid();
+        for (int i = 0; i < 512; ++i) {
+            grid[i] = 0;
+            for (int j = 0; j < 4; ++j) {
+                const unsigned v = (gt[i] >> (8 * j)) & 255;
+                if (!(v & 1) || v > 15) throw std::runtime_error("IQ3_S grid value is not an odd number up to 15");
+                const __half hv = __float2half((float) v);
+                uint16_t b;
+                memcpy(&b, &hv, 2);
+                grid[i] |= (uint64_t) b << (16 * j);
+            }
+        }
+        m.grid = dalloc<uint64_t>(512, total);
+        ck(cudaMemcpy(m.grid, grid, sizeof(grid), cudaMemcpyHostToDevice), "upload grid");
         return m;
     }
     if (!n4_supported(t.type)) throw std::runtime_error(t.name + ": expert encoding is not supported");
@@ -463,6 +582,7 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     auto expert = [&](const ExpertMat & m, const void * xh, const int * index, float * y) {
         const dim3 grid(groups, (m.rows / 16 + kExpertTiles - 1) / kExpertTiles);
         if (m.kind == 2) moe_expert_q8<<<grid, kExpertWarps * 32>>>(m.tiles, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else if (m.kind == 3) moe_expert_iq3<<<grid, kExpertWarps * 32>>>(m.tiles, m.grid, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
         else if (m.kind == 0) moe_expert<0><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
         else moe_expert<1><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
     };

@@ -1,8 +1,11 @@
-// Engine: the one model instance and the one llama context of the process.
+// Engine: the one model instance of the process.
 //
-// The engine is a thin owner around the inference backend (llama.cpp, built from the qwen4exp branch). It is not
-// thread safe: only the scheduler thread decodes. Tokenisation and detokenisation are const and may be called from
-// any thread.
+// Two implementations of this interface exist, chosen at build time:
+//   src/inference/engine.cpp         the old backend (llama.cpp, built from the qwen4exp branch); library `housho`
+//   src/inference/engine_native.cpp  the native CUDA engine of src/native, with its own tokenizer; library
+//                                    `housho_rt_native`, which links no llama.cpp or GGML code
+// The engine is not thread safe: only the scheduler thread decodes. Tokenisation and detokenisation are const and
+// may be called from any thread.
 #pragma once
 
 #include "housho/types.h"
@@ -56,6 +59,9 @@ public:
     int decode(const std::vector<Item> & items);
     // Logits of the i-th item of the last decode (must have had want_logits).
     const float * logits(int i) const;
+    // Greedy choice of the i-th item of the last decode when the backend computed it itself (the native engine
+    // does, on the GPU, so that greedy decoding reads no logits back); -1 otherwise.
+    Token argmax(int i) const;
 
     // ---- sequence memory (scheduler thread only) ----
     void seq_copy(int src, int dst);             // dst becomes a copy of src (attention KV, indexer keys, recurrent state)
@@ -76,6 +82,8 @@ private:
     int n_vocab_ = 0;
     struct Batch;
     Batch * batch_ = nullptr;
+    struct Native;
+    Native * native_ = nullptr;
 };
 
 }  // namespace housho

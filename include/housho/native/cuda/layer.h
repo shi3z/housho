@@ -42,15 +42,38 @@ struct RecLayerW {
 };
 
 // Recurrent state of one layer for n_slots sequences. Never shared between sequences.
+// State of one recurrent layer for a number of state buffers. Buffer b starts at
+// (char *) conv + b * stride, resp. (char *) s + b * stride: the model driver lays all
+// layers of one buffer out contiguously (stride = bytes of a whole buffer), so that a
+// fork, an eviction to host memory or a reload is one copy.
 struct RecState {
     int n_slots = 0;
-    float * conv = nullptr; // [slot][K-1][conv_dim], oldest first
-    float * s = nullptr;    // [slot][Hv][i][j]: element (i, j) of the reference's s[i + j*Sd]
+    float * conv = nullptr; // [K-1][conv_dim] per buffer, oldest first, float32
+    void * s = nullptr;     // [Hv][i][j] per buffer: element (i, j) of the reference's s[i + j*Sd]
+    size_t stride_conv = 0, stride_s = 0;
+    bool half = false;      // s stored as float16 (updated in float32, rounded when stored)
+    // Experiments only: per buffer, a rounding applied to the stored state while the buffer
+    // stays float32 (0 none, 1 float16, 2 bfloat16, 3 int8 with one scale per 128 values,
+    // 4 int8 with one scale per 16 values, 5 float32 with the last mantissa bit cleared: a
+    // control for how much any perturbation is amplified). Null in normal operation.
+    const int * sim = nullptr;
     size_t bytes = 0;
+};
+
+// The tokens of one step, grouped into runs: consecutive tokens of one sequence (a prompt
+// being evaluated), or a single token (decoding). Recurrent kernels walk a run in order
+// with the same per-token arithmetic as for single tokens, so evaluating a prompt in
+// runs of any length gives bitwise the result of feeding it token by token.
+struct Runs {
+    int n = 0;
+    const int * start = nullptr; // [n] first token of the run in the step
+    const int * len = nullptr;   // [n]
+    const int * buf = nullptr;   // [n] state buffer of the run's sequence
 };
 
 struct LayerWs {
     int max_tokens = 0;
+    int *run_start = nullptr, *run_len = nullptr; // scratch for calls without runs
     float *xn = nullptr, *lo = nullptr, *gate = nullptr, *cur = nullptr, *inject = nullptr;
     void *xnh = nullptr, *loh = nullptr, *curh = nullptr;
     float *qkv = nullptr, *z = nullptr, *alpha = nullptr, *beta = nullptr, *o = nullptr, *block = nullptr;
@@ -83,6 +106,8 @@ struct AttnLayerW {
 };
 
 struct AttnWs {
+    float * part = nullptr; // [T][chunks][n_head][head_dim] partial value sums (null: serial kernel)
+    int n_chunk = 0;
     int max_tokens = 0, max_vis = 0, nb_max = 0;
     float *iqraw = nullptr, *iq = nullptr; // indexer query heads [T][idx_heads][idx_dim]
     float * score = nullptr;              // [T][nb_max] indexer score of each complete block
@@ -117,21 +142,26 @@ struct PleW {
 };
 struct PleState {
     int n_slots = 0;
-    float * hist = nullptr; // [slot][hist][hc*d], oldest first
+    float * hist = nullptr; // [hist][hc*d] per buffer, oldest first
+    size_t stride = 0;
     size_t bytes = 0;
 };
 PleW ple_upload(const Gguf & g, const QwenConfig & c, int layer);
 PleState ple_state(const QwenConfig & c, const PleW & w, int n_slots); // zeroed
 // Host side: the embedding rows of one token. window: the sequence's previous tokens, most
 // recent last (at least ngram-1 of them when the sequence is that long); pos: the token's position.
+// The table rows of one token (ple_heads() of them).
+void ple_rows(const QwenConfig & c, const int32_t * window, int have, int32_t token, int pos, uint64_t * rows);
 void ple_gather(const Gguf & g, const QwenConfig & c, const int32_t * window, int have, int32_t token, int pos, float * emb);
 // d_emb: device float32 [T][d] from ple_gather. Updates the residual in place.
 void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & ws, PleState & st, const int * d_slots, const float * d_emb, float * d_res, int T);
+void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & ws, PleState & st, const Runs & runs, const float * d_emb, float * d_res, int T);
 
 RecLayerW rec_upload(const Gguf & g, const QwenConfig & c, int layer);
 RecState rec_state(const RecLayerW & w, int n_slots); // zeroed
 // d_res: device float32 [T][hc*d], updated in place. d_slots: device int [T], the state
 // slot of each token; slots of one call must be distinct. Launches only.
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const int * d_slots, float * d_res, int T);
+void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const Runs & runs, float * d_res, int T);
 
 } // namespace housho::native::cuda

@@ -26,6 +26,12 @@ namespace housho::native::cuda {
 //   kind 0 (IQ4_NL)          tile = codes + 16 float16 scales                  288 bytes, 4.5 bits/weight
 //   kind 1 (IQ3_S, IQ4_XS)   8 tiles of (codes + 16 int8 multipliers), then the
 //                            16 float16 scales of the 256-column block        2208 bytes, 4.3125 bits/weight
+//   kind 3 (IQ3_S, default) the fields of the file, not expanded: per tile 32 words of grid
+//                            indexes (low 8 bits), 32 x 16 sign bits, 8 x 16 high index bits,
+//                            16 scale nibbles (216 bytes); 8 tiles, then the 16 float16
+//                            scales of the 256-column block     1760 bytes, 3.4375 bits/weight
+//                            (the size of the file). The kernel looks the grid up and applies
+//                            the signs in registers. HOUSHO_IQ3S_EXPAND=1 selects kind 1.
 //   kind 2 (Q8_0)            tile = 512 int8 codes + 16 float16 scales          544 bytes, 8.5 bits/weight
 // The float32 scale used by the kernel is float16 * multiplier, the same product the
 // decoder of the file format forms.
@@ -35,7 +41,8 @@ struct ExpertGroup {
 
 struct ExpertMat {
     uint8_t * tiles = nullptr; // [expert][rows/16][cols/32 or cols/256]
-    uint32_t * lut = nullptr;  // 256: code byte -> two float16 table values
+    uint32_t * lut = nullptr;  // 256: code byte -> two float16 table values (kinds 0, 1)
+    uint64_t * grid = nullptr; // 512: IQ3_S grid index -> four float16 magnitudes (kind 3)
     int rows = 0, cols = 0, kind = 0;
     size_t bytes = 0;
 };

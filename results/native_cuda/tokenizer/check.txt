@@ -1,0 +1,13 @@
+invalid_utf8           plain    reference     14 tokens, native     14, differing   12, round trip exact
+invalid_utf8           special  reference     14 tokens, native     14, differing   12, round trip exact
+japanese               plain    reference    157 tokens, native    157, differing    0, round trip exact
+japanese               special  reference    157 tokens, native    157, differing    0, round trip exact
+long_code              plain    reference  33483 tokens, native  33483, differing    0, round trip exact
+long_code              special  reference  33483 tokens, native  33483, differing    0, round trip exact
+long_english           plain    reference   7637 tokens, native   7637, differing    0, round trip exact
+long_english           special  reference   7637 tokens, native   7637, differing    0, round trip exact
+long_japanese_private  plain    reference  23641 tokens, native  23641, differing    0, round trip exact
+long_japanese_private  special  reference  23641 tokens, native  23641, differing    0, round trip exact
+stress                 plain    reference  19759 tokens, native  19759, differing    0, round trip exact
+stress                 special  reference  19734 tokens, native  19734, differing    0, round trip exact
+chat template: 12 of 12 prompts identical to the Jinja2 rendering

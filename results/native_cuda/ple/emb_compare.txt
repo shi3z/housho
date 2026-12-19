@@ -1,0 +1,19 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+loaded on the GPU in 62 s; 64 slots, up to 288 positions each, 336 pages
+VRAM allocated by the engine:
+  compute workspace                               0.150 GiB
+  positional pages (K, V, indexer keys) + tables    0.554 GiB
+  recurrent state, GPU buffers (float16 matrices)    3.661 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  64.455 GiB
+
+per-layer embedding table in the page cache: 100.0%
+
+embedding rows                                           | logits vs mode 0       | 64 sequences x 64 greedy steps:    ms/step host ms/step     KiB/step  cache hit
+0: decoded on the host, pageable upload                  | (reference)            |                                    111.19        0.428       1280.0          -
+1: stored rows, pinned, decoded on the GPU               | 0 of 96 differ         |                                    110.74        0.050        264.0          -
+2: as 1 + GPU row cache, one upload per distinct row     | 0 of 96 differ         |                                    110.84        0.135        233.7      38.6%
+exit 0

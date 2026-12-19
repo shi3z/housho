@@ -103,17 +103,27 @@ __global__ void k_combine(float * res, const float * block, const float * inject
 }
 
 // causal depthwise convolution over the last K inputs of the sequence, silu, window shift
-__global__ void k_gdn_conv(float * qkv, float * conv_state, const float * cw, const int * slots, int cd, int K) {
-    const int t = blockIdx.y, ch = blockIdx.x * blockDim.x + threadIdx.x;
+__global__ void k_gdn_conv(float * qkv, float * conv_state, size_t stride, const float * cw, const int * run_start, const int * run_len, const int * run_buf, int cd, int K) {
+    const int r = blockIdx.y, ch = blockIdx.x * blockDim.x + threadIdx.x;
     if (ch >= cd) return;
-    float * cs = conv_state + (size_t) slots[t] * (K - 1) * cd;
-    const float in = qkv[(size_t) t * cd + ch];
-    float acc = 0;
-    for (int k = 0; k < K - 1; ++k) acc += cs[(size_t) k * cd + ch] * cw[(size_t) ch * K + k];
-    acc += in * cw[(size_t) ch * K + (K - 1)];
-    for (int k = 0; k + 2 < K; ++k) cs[(size_t) k * cd + ch] = cs[(size_t) (k + 1) * cd + ch];
-    if (K > 1) cs[(size_t) (K - 2) * cd + ch] = in;
-    qkv[(size_t) t * cd + ch] = siluf(acc);
+    float * cs = (float *) ((char *) conv_state + (size_t) run_buf[r] * stride);
+    float win[8]; // the K-1 previous inputs, oldest first
+    for (int k = 0; k < K - 1; ++k) win[k] = cs[(size_t) k * cd + ch];
+    for (int t = run_start[r], te = t + run_len[r]; t < te; ++t) {
+        const float in = qkv[(size_t) t * cd + ch];
+        float acc = 0;
+        for (int k = 0; k < K - 1; ++k) acc += win[k] * cw[(size_t) ch * K + k];
+        acc += in * cw[(size_t) ch * K + (K - 1)];
+        for (int k = 0; k + 2 < K; ++k) win[k] = win[k + 1];
+        if (K > 1) win[K - 2] = in;
+        qkv[(size_t) t * cd + ch] = siluf(acc);
+    }
+    for (int k = 0; k < K - 1; ++k) cs[(size_t) k * cd + ch] = win[k];
+}
+
+__global__ void k_trivial_runs(int * start, int * len, int T) {
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t < T) start[t] = t, len[t] = 1;
 }
 
 // l2 normalization of the query and key heads; one block per (head, token), Sd threads
@@ -128,8 +138,8 @@ __global__ void k_l2(float * co, int cd, int Sd, float eps) {
 // Delta rule on one value head of one sequence; one block per (head, token), one thread
 // per state column j. State element (i, j) is stored at [i][j], so the threads of a block
 // read and write coalesced rows.
-__global__ void k_gdn_update(const float * co, const float * alpha, const float * beta, const float * dt, const float * a, float * state, const int * slots,
-                             int Sd, int Hk, int Hv, float * o) {
+__global__ void k_gdn_update(const float * co, const float * alpha, const float * beta, const float * dt, const float * a, void * state, size_t stride, int half_store,
+                             const int * sim, const int * slots, int Sd, int Hk, int Hv, float * o) {
     __shared__ float kh[256];
     __shared__ float qh[256];
     const int h = blockIdx.x, t = blockIdx.y, j = threadIdx.x;
@@ -142,18 +152,102 @@ __global__ void k_gdn_update(const float * co, const float * alpha, const float 
     const float g = expf(softplusf(alpha[t * Hv + h] + dt[h]) * a[h]);
     const float b = sigmoidf(beta[t * Hv + h]);
     const float qscale = 1.0f / sqrtf((float) Sd);
-    float * S = state + ((size_t) slots[t] * Hv + h) * Sd * Sd + j;
-    float sk = 0;
-    for (int i = 0; i < Sd; ++i) sk += (S[(size_t) i * Sd] * g) * kh[i];
-    const float dj = (vj - sk) * b;
-    float acc = 0;
-    for (int i = 0; i < Sd; ++i) {
-        float v = S[(size_t) i * Sd] * g;
-        v += kh[i] * dj;
-        S[(size_t) i * Sd] = v;
-        acc += v * qh[i] * qscale;
+    char * base = (char *) state + (size_t) slots[t] * stride;
+    float sk = 0, acc = 0;
+    if (half_store) {
+        // float16 storage: the state is read, updated and used in float32; only the value
+        // written back is rounded
+        __half * S = (__half *) base + (size_t) h * Sd * Sd + j;
+        for (int i = 0; i < Sd; ++i) sk += (__half2float(S[(size_t) i * Sd]) * g) * kh[i];
+        const float dj = (vj - sk) * b;
+        for (int i = 0; i < Sd; ++i) {
+            float v = __half2float(S[(size_t) i * Sd]) * g;
+            v += kh[i] * dj;
+            S[(size_t) i * Sd] = __float2half(v);
+            acc += v * qh[i] * qscale;
+        }
+    } else {
+        float * S = (float *) base + (size_t) h * Sd * Sd + j;
+        for (int i = 0; i < Sd; ++i) sk += (S[(size_t) i * Sd] * g) * kh[i];
+        const float dj = (vj - sk) * b;
+        const int mode = sim ? sim[slots[t]] : 0;
+        for (int i = 0; i < Sd; ++i) {
+            float v = S[(size_t) i * Sd] * g;
+            v += kh[i] * dj;
+            acc += v * qh[i] * qscale;
+            if (mode == 1) {
+                v = __half2float(__float2half(v));
+            } else if (mode == 2) {
+                uint32_t u = __float_as_uint(v);
+                u = (u + 0x7fffu + ((u >> 16) & 1u)) & 0xffff0000u;
+                v = __uint_as_float(u);
+            } else if (mode == 5) {
+                // control: the smallest possible change, the last mantissa bit cleared
+                v = __uint_as_float(__float_as_uint(v) & ~1u);
+            }
+            S[(size_t) i * Sd] = v;
+        }
+        if (mode == 3 || mode == 4) {
+            const int B = mode == 3 ? Sd : 16;
+            for (int i0 = 0; i0 < Sd; i0 += B) {
+                float m = 0;
+                for (int i = i0; i < i0 + B; ++i) m = fmaxf(m, fabsf(S[(size_t) i * Sd]));
+                if (m == 0) continue;
+                const float sc = m / 127.0f;
+                for (int i = i0; i < i0 + B; ++i) S[(size_t) i * Sd] = rintf(S[(size_t) i * Sd] / sc) * sc;
+            }
+        }
     }
     o[(size_t) t * Sd * Hv + h * Sd + j] = acc;
+}
+
+// The delta rule along runs: one block per (head, run), one thread per state column, the
+// column held in the thread while the run's tokens are applied in order. With float16
+// storage the column is rounded to float16 after every token, exactly what storing and
+// reloading it between single-token steps does.
+__global__ void k_gdn_update_run(const float * co, const float * alpha, const float * beta, const float * dt, const float * a, void * state, size_t stride, int half_store,
+                                 const int * run_start, const int * run_len, const int * run_buf, int Sd, int Hk, int Hv, float * o) {
+    __shared__ float kh[128];
+    __shared__ float qh[128];
+    const int h = blockIdx.x, r = blockIdx.y, j = threadIdx.x;
+    const int kd = Sd * Hk, cd = 2 * kd + Sd * Hv;
+    const float qscale = 1.0f / sqrtf((float) Sd);
+    char * base = (char *) state + (size_t) run_buf[r] * stride;
+    float col[128];
+    if (half_store) {
+        const __half * S = (const __half *) base + (size_t) h * Sd * Sd + j;
+        for (int i = 0; i < Sd; ++i) col[i] = __half2float(S[(size_t) i * Sd]);
+    } else {
+        const float * S = (const float *) base + (size_t) h * Sd * Sd + j;
+        for (int i = 0; i < Sd; ++i) col[i] = S[(size_t) i * Sd];
+    }
+    for (int t = run_start[r], te = t + run_len[r]; t < te; ++t) {
+        const float * c = co + (size_t) t * cd;
+        __syncthreads();
+        qh[j] = c[(h % Hk) * Sd + j];
+        kh[j] = c[kd + (h % Hk) * Sd + j];
+        __syncthreads();
+        const float vj = c[2 * kd + h * Sd + j];
+        const float g = expf(softplusf(alpha[t * Hv + h] + dt[h]) * a[h]);
+        const float b = sigmoidf(beta[t * Hv + h]);
+        float sk = 0, acc = 0;
+        for (int i = 0; i < Sd; ++i) sk += (col[i] * g) * kh[i];
+        const float dj = (vj - sk) * b;
+        for (int i = 0; i < Sd; ++i) {
+            float v = col[i] * g;
+            v += kh[i] * dj;
+            acc += v * qh[i] * qscale;
+            col[i] = half_store ? __half2float(__float2half(v)) : v;
+        }
+        o[(size_t) t * Sd * Hv + h * Sd + j] = acc;
+    }
+    if (half_store) {
+        __half * S = (__half *) base + (size_t) h * Sd * Sd + j;
+        for (int i = 0; i < Sd; ++i) S[(size_t) i * Sd] = __float2half(col[i]);
+    } else {
+        float * S = (float *) base + (size_t) h * Sd * Sd + j;
+        for (int i = 0; i < Sd; ++i) S[(size_t) i * Sd] = col[i];
+    }
 }
 
 // rms norm of each head, weight, sigmoid of the gate projection
@@ -237,21 +331,27 @@ __global__ void k_ple_gate(const float * key, const float * query, const float *
 
 // dilated causal convolution over the sequence's history of normalized values, silu,
 // residual update, history shift. One thread per (channel, token).
-__global__ void k_ple_conv(const float * normalized, const float * gated, float * hist, const float * cw, const int * slots, int hcd, int K, int dil, float * res) {
-    const int t = blockIdx.y, ch = blockIdx.x * blockDim.x + threadIdx.x;
+__global__ void k_ple_conv(const float * normalized, const float * gated, float * hist, size_t stride, const float * cw, const int * run_start, const int * run_len,
+                           const int * run_buf, int hcd, int K, int dil, float * res) {
+    const int r = blockIdx.y, ch = blockIdx.x * blockDim.x + threadIdx.x;
     if (ch >= hcd) return;
-    const int H = (K - 1) * dil;
-    float * hs = hist + (size_t) slots[t] * H * hcd + ch;
-    const float cur = normalized[(size_t) t * hcd + ch];
-    float acc = 0;
-    for (int k = 0; k < K; ++k) {
-        const int back = (K - 1 - k) * dil;
-        const float x = back == 0 ? cur : hs[(size_t) (H - back) * hcd];
-        acc += cw[(size_t) ch * K + k] * x;
+    const int H = (K - 1) * dil; // <= 32, checked by ple_upload
+    float * hs = (float *) ((char *) hist + (size_t) run_buf[r] * stride) + ch;
+    float hl[32];
+    for (int j = 0; j < H; ++j) hl[j] = hs[(size_t) j * hcd];
+    for (int t = run_start[r], te = t + run_len[r]; t < te; ++t) {
+        const float cur = normalized[(size_t) t * hcd + ch];
+        float acc = 0;
+        for (int k = 0; k < K; ++k) {
+            const int back = (K - 1 - k) * dil;
+            const float x = back == 0 ? cur : hl[H - back];
+            acc += cw[(size_t) ch * K + k] * x;
+        }
+        for (int j = 0; j + 1 < H; ++j) hl[j] = hl[j + 1];
+        if (H > 0) hl[H - 1] = cur;
+        res[(size_t) t * hcd + ch] += gated[(size_t) t * hcd + ch] + siluf(acc);
     }
-    for (int j = 0; j + 1 < H; ++j) hs[(size_t) j * hcd] = hs[(size_t) (j + 1) * hcd];
-    if (H > 0) hs[(size_t) (H - 1) * hcd] = cur;
-    res[(size_t) t * hcd + ch] += gated[(size_t) t * hcd + ch] + siluf(acc);
+    for (int j = 0; j < H; ++j) hs[(size_t) j * hcd] = hl[j];
 }
 
 // ---------------------------------------------------------------- attention kernels
@@ -527,6 +627,7 @@ PleW ple_upload(const Gguf & g, const QwenConfig & c, int layer) {
     w.norm_conv = upload_f32(g.get(p + "ple_norm_conv.weight"), w.bytes);
     w.conv = upload_f32(g.get(p + "ple_conv1d.weight"), w.bytes);
     w.K = c.ple_conv, w.dil = c.ple_ngram, w.hist = (w.K - 1) * w.dil;
+    if (w.hist > 32) throw std::runtime_error("per-layer embedding history beyond the kernel limit");
     return w;
 }
 
@@ -534,13 +635,13 @@ PleState ple_state(const QwenConfig & c, const PleW & w, int n_slots) {
     PleState st;
     st.n_slots = n_slots;
     const size_t n = (size_t) n_slots * w.hist * c.hc_dim();
+    st.stride = (size_t) w.hist * c.hc_dim() * 4;
     st.hist = dalloc<float>(n, st.bytes);
     ck(cudaMemset(st.hist, 0, n * 4), "memset");
     return st;
 }
 
-void ple_gather(const Gguf & g, const QwenConfig & c, const int32_t * window, int have, int32_t token, int pos, float * emb) {
-    const GTensor & table = g.get("per_layer_token_embd.weight");
+void ple_rows(const QwenConfig & c, const int32_t * window, int have, int32_t token, int pos, uint64_t * rows) {
     const int n_gram = c.ple_ngram;
     std::vector<int64_t> ctx(n_gram);
     ctx[0] = token;
@@ -556,13 +657,24 @@ void ple_gather(const Gguf & g, const QwenConfig & c, const int32_t * window, in
         for (int j = 1; j < n; ++j) mixed ^= (uint64_t) ctx[j] * c.ple_mult[j];
         for (int gi = 0; gi < c.ple_heads_per_ngram; ++gi) {
             const int h = (n - 2) * c.ple_heads_per_ngram + gi;
-            const uint64_t row = mixed % c.ple_vocab[h] + c.ple_offsets[h];
-            dequantize(table, row * (uint64_t) c.ple_dim, (uint64_t) c.ple_dim, emb + (size_t) h * c.ple_dim);
+            rows[h] = mixed % c.ple_vocab[h] + c.ple_offsets[h];
         }
     }
 }
 
+void ple_gather(const Gguf & g, const QwenConfig & c, const int32_t * window, int have, int32_t token, int pos, float * emb) {
+    const GTensor & table = g.get("per_layer_token_embd.weight");
+    std::vector<uint64_t> rows(c.ple_heads());
+    ple_rows(c, window, have, token, pos, rows.data());
+    for (int h = 0; h < c.ple_heads(); ++h) dequantize(table, rows[h] * (uint64_t) c.ple_dim, (uint64_t) c.ple_dim, emb + (size_t) h * c.ple_dim);
+}
+
 void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & s, PleState & st, const int * d_slots, const float * d_emb, float * d_res, int T) {
+    k_trivial_runs<<<(T + 255) / 256, 256>>>(s.run_start, s.run_len, T);
+    ple_forward(w, c, s, st, Runs{T, s.run_start, s.run_len, d_slots}, d_emb, d_res, T);
+}
+
+void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & s, PleState & st, const Runs & runs, const float * d_emb, float * d_res, int T) {
     const int d = c.n_embd, hc = c.hc, hcd = c.hc_dim();
     const size_t ne = (size_t) T * d;
     k_to_half<<<(unsigned) ((ne + 255) / 256), 256>>>(d_emb, (__half *) s.embh, ne);
@@ -572,7 +684,7 @@ void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & s, PleState & s
     k_mix_norm<<<dim3(hc, T), 256>>>(d_res, w.norm_query, d, c.eps, s.ple_a, (__half *) s.xnh);
     k_ple_gate<<<dim3(hc, T), 256>>>(s.xn, s.ple_a, s.block, d, s.ple_b);
     k_mix_norm<<<dim3(hc, T), 256>>>(s.ple_b, w.norm_conv, d, c.eps, s.ple_a, (__half *) s.xnh);
-    k_ple_conv<<<dim3((hcd + 255) / 256, T), 256>>>(s.ple_a, s.ple_b, st.hist, w.conv, d_slots, hcd, w.K, w.dil, d_res);
+    k_ple_conv<<<dim3((hcd + 255) / 256, runs.n), 256>>>(s.ple_a, s.ple_b, st.hist, st.stride, w.conv, runs.start, runs.len, runs.buf, hcd, w.K, w.dil, d_res);
     ck(cudaGetLastError(), "ple_forward");
 }
 
@@ -622,6 +734,8 @@ AttnLayerW attn_upload(const Gguf & g, const QwenConfig & c, int layer) {
     return w;
 }
 
+constexpr int kAttnChunk = 256; // attended positions per block of k_attn_out_part
+
 AttnWs attn_workspace(const AttnLayerW & w, int max_tokens, int max_positions) {
     AttnWs a;
     a.max_tokens = max_tokens;
@@ -641,7 +755,60 @@ AttnWs attn_workspace(const AttnLayerW & w, int max_tokens, int max_positions) {
     a.vis = dalloc<int>(T * a.max_vis, a.bytes);
     a.nvis = dalloc<int>(T, a.bytes);
     a.atth = dalloc<__half>(T * w.n_head * hd, a.bytes);
+    // HOUSHO_ATTN_OUT=serial keeps the first version (one block per kv head and token)
+    const char * mode = getenv("HOUSHO_ATTN_OUT");
+    if (!(mode && std::string(mode) == "serial")) {
+        a.n_chunk = (a.max_vis + kAttnChunk - 1) / kAttnChunk;
+        a.part = dalloc<float>(T * a.n_chunk * w.n_head * hd, a.bytes);
+    }
     return a;
+}
+
+// The weighted sum of value rows, split over the attended positions: block (kv head, chunk
+// of kAttnChunk positions, token) sums its chunk into a partial; k_attn_out_sum adds the
+// partials in chunk order. The same arithmetic for a token whatever else is in the batch.
+// Row addresses are resolved once per position, not once per thread.
+__global__ void k_attn_out_part(const float * wgt, KvPoolDev kv, int attn_index, const int * slots, const int * vis, const int * nvis, int max_vis, int hd, int per_kv,
+                                int n_head, int n_chunk, float * part) {
+    constexpr int CH = 128;
+    __shared__ float ws[16 * CH];
+    __shared__ unsigned int rows[CH];
+    const int kvh = blockIdx.x, c = blockIdx.y, t = blockIdx.z, i = threadIdx.x, n = nvis[t];
+    const int jb = c * kAttnChunk, je = min(n, jb + kAttnChunk);
+    float acc[16];
+    for (int h = 0; h < per_kv; ++h) acc[h] = 0.0f;
+    if (jb < je) {
+        const float * wt = wgt + ((size_t) t * n_head + (size_t) kvh * per_kv) * max_vis;
+        const int slot = slots[t];
+        const __half * vbase = (const __half *) kv.v + (size_t) kvh * hd + i;
+        for (int j0 = jb; j0 < je; j0 += CH) {
+            const int m = min(CH, je - j0);
+            __syncthreads();
+            for (int u = threadIdx.x; u < per_kv * CH; u += blockDim.x) {
+                const int h = u / CH, j = u % CH;
+                ws[u] = j < m ? wt[(size_t) h * max_vis + j0 + j] : 0.0f;
+            }
+            for (int j = threadIdx.x; j < m; j += blockDim.x) {
+                const int p = vis[(size_t) t * max_vis + j0 + j];
+                const int page = kv.table[(size_t) slot * kv.max_pages_per_seq + p / kv.page_len];
+                rows[j] = (unsigned int) (((size_t) page * kv.n_attn + attn_index) * kv.page_len + p % kv.page_len); // row index in the pool
+            }
+            __syncthreads();
+            for (int j = 0; j < m; ++j) {
+                const float v = __half2float(vbase[(size_t) rows[j] * kv.kv_width]);
+                for (int h = 0; h < per_kv; ++h) acc[h] += ws[h * CH + j] * v;
+            }
+        }
+    }
+    for (int h = 0; h < per_kv; ++h) part[(((size_t) t * n_chunk + c) * n_head + kvh * per_kv + h) * hd + i] = acc[h];
+}
+
+__global__ void k_attn_out_sum(const float * part, int n_chunk, int n_head, int hd, const float * gate, __half * atth) {
+    const int head = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
+    float acc = 0.0f;
+    for (int c = 0; c < n_chunk; ++c) acc += part[(((size_t) t * n_chunk + c) * n_head + head) * hd + i];
+    const size_t at = ((size_t) t * n_head + head) * hd + i;
+    atth[at] = __float2half(acc * sigmoidf(gate[at]));
 }
 
 void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos) {
@@ -671,7 +838,14 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
     k_attn_scores<<<dim3((a.max_vis + 255) / 256, w.n_head_kv, T), 256, (size_t) per_kv * hd * sizeof(float)>>>(
         a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
     k_attn_softmax<<<dim3(w.n_head, T), 256>>>(a.sc, a.nvis, a.max_vis);
-    k_attn_out<<<dim3(w.n_head_kv, T), hd>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, a.qgate, (__half *) a.atth);
+    if (a.part) {
+        // only as many chunks as the longest context of this step needs
+        const int n_chunk = std::min(a.n_chunk, (std::min(max_pos + 1, a.max_vis) + kAttnChunk - 1) / kAttnChunk);
+        k_attn_out_part<<<dim3(w.n_head_kv, n_chunk, T), hd>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, n_chunk, a.part);
+        k_attn_out_sum<<<dim3(w.n_head, T), hd>>>(a.part, n_chunk, w.n_head, hd, a.qgate, (__half *) a.atth);
+    } else {
+        k_attn_out<<<dim3(w.n_head_kv, T), hd>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, a.qgate, (__half *) a.atth);
+    }
     q8_forward(w.wo, a.atth, T, s.block);
     k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
     ffn_part(w, s, d_res, T);
@@ -713,6 +887,7 @@ RecState rec_state(const RecLayerW & w, int n_slots) {
     RecState st;
     st.n_slots = n_slots;
     const size_t nc = (size_t) n_slots * (w.K - 1) * w.cd(), ns = (size_t) n_slots * w.Hv * w.Sd * w.Sd;
+    st.stride_conv = (size_t) (w.K - 1) * w.cd() * 4, st.stride_s = (size_t) w.Hv * w.Sd * w.Sd * 4;
     st.conv = dalloc<float>(nc, st.bytes);
     st.s = dalloc<float>(ns, st.bytes);
     ck(cudaMemset(st.conv, 0, nc * 4), "memset");
@@ -723,6 +898,8 @@ RecState rec_state(const RecLayerW & w, int n_slots) {
 LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_tokens) {
     LayerWs s;
     s.max_tokens = max_tokens;
+    s.run_start = dalloc<int>(max_tokens, s.bytes);
+    s.run_len = dalloc<int>(max_tokens, s.bytes);
     const size_t T = max_tokens, hcd = c.hc_dim(), d = c.n_embd, vd = std::max(c.value_dim(), c.n_head * c.head_dim), cd = c.conv_dim();
     s.xn = dalloc<float>(T * hcd, s.bytes);
     s.xnh = dalloc<__half>(T * hcd, s.bytes);
@@ -753,7 +930,15 @@ LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_to
     return s;
 }
 
+static bool Sd_check(const RecLayerW & w) { return w.Sd > 128 || w.K > 9; }
+
 void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const int * d_slots, float * d_res, int T) {
+    k_trivial_runs<<<(T + 255) / 256, 256>>>(s.run_start, s.run_len, T);
+    rec_forward(w, s, st, Runs{T, s.run_start, s.run_len, d_slots}, d_res, T);
+}
+
+void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const Runs & runs, float * d_res, int T) {
+    if (Sd_check(w)) throw std::runtime_error("rec_forward: state dimension beyond the kernel limit");
     if (T > s.max_tokens) throw std::runtime_error("rec_forward: more tokens than the workspace holds");
     const int d = w.d, cd = w.cd(), Sd = w.Sd;
     // ---- delta-net
@@ -762,9 +947,16 @@ void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const int * d_
     q8_forward(w.zgate, s.curh, T, s.z);
     k_dot<<<dim3(w.Hv, T), 256>>>(w.alpha, s.cur, d, s.alpha);
     k_dot<<<dim3(w.Hv, T), 256>>>(w.beta, s.cur, d, s.beta);
-    k_gdn_conv<<<dim3((cd + 255) / 256, T), 256>>>(s.qkv, st.conv, w.conv, d_slots, cd, w.K);
+    k_gdn_conv<<<dim3((cd + 255) / 256, runs.n), 256>>>(s.qkv, st.conv, st.stride_conv, w.conv, runs.start, runs.len, runs.buf, cd, w.K);
     k_l2<<<dim3(2 * w.Hk, T), Sd>>>(s.qkv, cd, Sd, w.eps);
-    k_gdn_update<<<dim3(w.Hv, T), Sd>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, d_slots, Sd, w.Hk, w.Hv, s.o);
+    if (st.sim) {
+        // experiments: rounding of the stored state per buffer; single tokens only
+        if (runs.n != T) throw std::runtime_error("rec_forward: state rounding experiments need one token per sequence");
+        k_gdn_update<<<dim3(w.Hv, T), Sd>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, st.sim, runs.buf, Sd, w.Hk, w.Hv, s.o);
+    } else {
+        k_gdn_update_run<<<dim3(w.Hv, runs.n), Sd>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk, w.Hv,
+                                                     s.o);
+    }
     k_gdn_gate<<<dim3(w.Hv, T), Sd>>>(s.o, s.z, w.norm, Sd, w.Hv, w.eps, (__half *) s.oh);
     q8_forward(w.out, s.oh, T, s.block);
     k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);

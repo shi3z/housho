@@ -1,0 +1,169 @@
+// housho::Engine on the native CUDA engine (src/native). No llama.cpp or GGML code is
+// linked into the library built from this file.
+//
+// Sequences are the engine's slots. A decode call is one native step: single tokens of
+// decoding sequences and runs of prompt tokens of others, evaluated together. Greedy
+// choices come from the GPU; logits are read back only for the items that ask for them
+// through logits().
+#include "housho/engine.h"
+
+#include "housho/native/cuda/model.h"
+#include "housho/native/tokenizer.h"
+
+#include <algorithm>
+#include <clocale>
+#include <cstdlib>
+#include <stdexcept>
+
+namespace housho {
+
+using native::cuda::EngineOptions;
+using native::cuda::QwenGpu;
+
+struct Engine::Native {
+    native::Gguf gguf;
+    native::Tokenizer tok;
+    std::unique_ptr<QwenGpu> gpu;
+    int max_tokens = 0, page_len = 64;
+    std::vector<int> out_row;            // item -> output row of the last decode, -1: none
+    std::vector<int32_t> argmax;         // per output row
+    mutable std::vector<std::vector<float>> logits; // per output row, read on demand
+    std::vector<Token> eog;
+    explicit Native(const std::string & path) : gguf(path), tok(gguf) {}
+};
+
+static int env_int(const char * name, int fallback) {
+    const char * v = getenv(name);
+    return v ? atoi(v) : fallback;
+}
+
+Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
+    std::setlocale(LC_NUMERIC, "C");
+    native_ = new Native(cfg.model_path);
+    Native & n = *native_;
+    EngineOptions o;
+    o.n_slots = cfg.n_seq_max;
+    // tokens of one step: decoding sequences plus prompt runs
+    n.max_tokens = std::min(cfg.n_batch, env_int("HOUSHO_NATIVE_BATCH", 256));
+    n.max_tokens = std::max(n.max_tokens, std::min(cfg.n_seq_max, 256));
+    o.max_tokens = n.max_tokens;
+    o.max_outputs = std::min(cfg.n_seq_max, n.max_tokens);
+    o.n_state_bufs = std::max(std::min(env_int("HOUSHO_STATE_BUFS", cfg.n_seq_max), cfg.n_seq_max), std::min(cfg.n_seq_max, n.max_tokens));
+    // kv_unified: n_ctx positions shared by all sequences; otherwise split evenly
+    const int per_seq = cfg.kv_unified ? cfg.n_ctx : cfg.n_ctx / std::max(1, cfg.n_seq_max);
+    o.max_positions = per_seq;
+    // Positional rows come from one pool of pages shared by all sequences (27 KiB per
+    // position). It is sized by a VRAM budget, HOUSHO_NATIVE_KV_GIB (default 8), not by
+    // n_seq_max times the longest context: decode() reports "no room" (1) when it is full.
+    // One spare page per sequence: a fork that continues inside a shared page copies it.
+    const double page_mib = 27.0 * n.page_len / 1024.0;
+    const char * gib = getenv("HOUSHO_NATIVE_KV_GIB");
+    const long budget_pages = (long) ((gib ? atof(gib) : 8.0) * 1024.0 / page_mib);
+    o.kv_pages = (int) std::min<long>(((long) cfg.n_ctx + n.page_len - 1) / n.page_len + cfg.n_seq_max, budget_pages);
+    n.gpu.reset(new QwenGpu(n.gguf, o));
+    cfg_.n_batch = n.max_tokens;
+    n_vocab_ = n.gpu->config().n_vocab;
+    for (const char * name : {"<|im_end|>", "<|endoftext|>"}) {
+        const int32_t id = n.tok.id_of(name);
+        if (id >= 0) n.eog.push_back(id);
+    }
+    if (n.tok.eos() >= 0 && std::find(n.eog.begin(), n.eog.end(), n.tok.eos()) == n.eog.end()) n.eog.push_back(n.tok.eos());
+}
+
+Engine::~Engine() { delete native_; }
+
+int Engine::n_ctx_seq() const { return cfg_.kv_unified ? cfg_.n_ctx : cfg_.n_ctx / std::max(1, cfg_.n_seq_max); }
+
+bool Engine::is_eog(Token t) const { return std::find(native_->eog.begin(), native_->eog.end(), t) != native_->eog.end(); }
+
+std::vector<Token> Engine::tokenize(const std::string & text, bool, bool parse_special) const {
+    return native_->tok.encode(text, parse_special); // the vocabulary adds no BOS token
+}
+
+std::string Engine::piece(Token t, bool special) const { return native_->tok.piece(t, special); }
+
+std::string Engine::detokenize(const std::vector<Token> & toks, bool special) const { return native_->tok.decode(toks, special); }
+
+int Engine::decode(const std::vector<Item> & items) {
+    Native & n = *native_;
+    QwenGpu & gpu = *n.gpu;
+    if ((int) items.size() > n.max_tokens) return -100;
+    if (items.empty()) return 0;
+    // The native engine keeps positions itself: the items of a sequence must be consecutive
+    // in the batch and continue the sequence where it stands.
+    std::vector<int32_t> tokens(items.size());
+    std::vector<int> slots(items.size());
+    std::vector<char> want(items.size());
+    int n_out = 0;
+    long new_positions = 0, runs = 0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        const Item & it = items[i];
+        if (it.seq < 0 || it.seq >= cfg_.n_seq_max) return -2;
+        const bool first = i == 0 || items[i - 1].seq != it.seq;
+        const int expect = first ? gpu.position(it.seq) : items[i - 1].pos + 1;
+        if (it.pos != expect) return -3;
+        if (it.pos >= n_ctx_seq()) return 1;
+        tokens[i] = it.token, slots[i] = it.seq, want[i] = it.want_logits;
+        n_out += it.want_logits;
+        ++new_positions;
+        runs += first;
+    }
+    // room: every new position may need a page slot; each run may copy one shared page
+    if ((new_positions + n.page_len - 1) / n.page_len + 2 * runs > gpu.kv_pages_free()) return 1;
+    n.out_row.assign(items.size(), -1);
+    for (size_t i = 0, r = 0; i < items.size(); ++i)
+        if (want[i]) n.out_row[i] = (int) r++;
+    n.logits.assign(n_out, {});
+    try {
+        gpu.decode(tokens, slots, want, &n.argmax, nullptr);
+    } catch (const std::exception &) {
+        return -1;
+    }
+    return 0;
+}
+
+Token Engine::argmax(int i) const {
+    const Native & n = *native_;
+    if (i < 0 || i >= (int) n.out_row.size() || n.out_row[i] < 0) return -1;
+    return n.argmax[n.out_row[i]];
+}
+
+const float * Engine::logits(int i) const {
+    Native & n = *native_;
+    if (i < 0 || i >= (int) n.out_row.size() || n.out_row[i] < 0) return nullptr;
+    std::vector<float> & row = n.logits[n.out_row[i]];
+    if (row.empty()) {
+        row.resize(n_vocab_);
+        n.gpu->read_logits(n.out_row[i], row.data());
+    }
+    return row.data();
+}
+
+void Engine::seq_copy(int src, int dst) {
+    QwenGpu & gpu = *native_->gpu;
+    if (gpu.position(dst) != 0 || gpu.resident(dst) || gpu.on_host(dst)) gpu.release(dst);
+    if (gpu.position(src) == 0) return; // nothing to share yet
+    gpu.fork(src, dst);                 // pages and the state snapshot are shared, copied on write
+}
+
+void Engine::seq_remove(int seq) { native_->gpu->release(seq); }
+
+int Engine::seq_pos_max(int seq) const { return native_->gpu->position(seq) - 1; }
+
+size_t Engine::seq_state_bytes(int seq) const {
+    const QwenGpu & gpu = *native_->gpu;
+    const size_t pages = ((size_t) gpu.position(seq) + native_->page_len - 1) / native_->page_len;
+    return gpu.state_bytes() + pages * gpu.kv().page_bytes();
+}
+
+std::map<std::string, size_t> Engine::memory_breakdown() const {
+    std::map<std::string, size_t> out;
+    for (const auto & kv : native_->gpu->vram().bytes) {
+        const std::string & name = kv.first;
+        const char * kind = name.rfind("weights", 0) == 0 ? "model" : name.rfind("compute", 0) == 0 ? "compute" : "context";
+        out[std::string("CUDA0.") + kind] += kv.second;
+    }
+    return out;
+}
+
+}  // namespace housho

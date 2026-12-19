@@ -140,6 +140,17 @@ int main(int argc, char ** argv) {
             sum_y += e2 / ym;
         }
     }
+    if (const char * dump = getenv("HOUSHO_MOE_OUT")) { // all block outputs, to compare weight layouts bitwise
+        std::ofstream f(dump, std::ios::binary);
+        for (int p = 0; p < N; ++p) {
+            Out o = run({p});
+            f.write((const char *) o.y.data(), (std::streamsize) o.y.size() * 4);
+        }
+        std::vector<int> all;
+        for (int i = 0; i < Tmax; ++i) all.push_back((i * 37 + 5) % N);
+        Out o = run(all);
+        f.write((const char *) o.y.data(), (std::streamsize) o.y.size() * 4);
+    }
     printf("\n1. against the CPU reference (float32 activations, float64 accumulation), %d positions\n", N);
     printf("   router logits: bitwise equal at %d/%d positions, max |diff| %.3g\n", logits_bitwise, N, worst_logit);
     printf("   expert selection: same set %d/%d, same order %d/%d", set_same, N, sel_same, N);

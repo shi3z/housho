@@ -44,6 +44,7 @@ class KvManager {
     void release(int slot);
 
     int pages_in_use() const { return n_pages_ - (int) free_.size(); }
+    int pages_total() const { return n_pages_; }
     int pages_shared(int slot) const;
     long copies_on_write() const { return cow_; }
     size_t bytes() const { return bytes_; }

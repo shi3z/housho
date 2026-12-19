@@ -19,6 +19,9 @@ float half(const uint8_t * p) {
 inline void put(std::vector<uint8_t> & codes, uint64_t i, unsigned c) { codes[i / 2] |= (uint8_t) (c << (4 * (i & 1))); }
 } // namespace
 
+const uint32_t * iq3s_grid() { return kIq3sGrid; }
+const int8_t * iq4nl_values() { return kIq4nlValues; }
+
 bool n4_supported(GType t) { return t == GType::IQ4_NL || t == GType::IQ4_XS || t == GType::IQ3_S; }
 
 void N4Tensor::decode(uint64_t first, uint64_t count, float * out) const {

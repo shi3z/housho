@@ -1,0 +1,17 @@
+layers 48 (36 delta-net, 12 sparse attention, 1 with PLE), d 2560, streams 4, vocab 248320, heads 24/2 x 256, experts 512 top 10 ff 640, delta-net 48 heads x 128^2, indexer 4 x 128 budget 2048
+loaded on the GPU in 62 s; 65 slots, up to 1216 positions each, 1251 pages
+VRAM allocated by the engine:
+  compute workspace                               0.154 GiB
+  positional pages (K, V, indexer keys) + tables    2.062 GiB
+  recurrent state, GPU buffers (float16 matrices)    3.718 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  66.024 GiB
+
+parent: 1024 positions, 16 pages of positional rows (27.00 MiB), recurrent state 58.57 MiB (float16 matrices)
+fork into  1 children: fork calls 0.032 ms in all (32.4 us each, nothing copied on the GPU); first step of the children 47.28 ms, second step 47.21 ms; copied at the first step: 1 states (58.6 MiB), 0 pages (0.0 MiB); by-value fork would copy 85.6 MiB
+fork into  8 children: fork calls 0.180 ms in all (22.6 us each, nothing copied on the GPU); first step of the children 55.95 ms, second step 55.47 ms; copied at the first step: 8 states (468.6 MiB), 0 pages (0.0 MiB); by-value fork would copy 684.6 MiB
+fork into 64 children: fork calls 1.443 ms in all (22.5 us each, nothing copied on the GPU); first step of the children 148.08 ms, second step 143.49 ms; copied at the first step: 64 states (3748.5 MiB), 0 pages (0.0 MiB); by-value fork would copy 5476.5 MiB
+exit 0

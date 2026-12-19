@@ -40,6 +40,11 @@ struct N4Tensor {
     size_t bytes() const { return codes.size() + scales.size() * sizeof(float) + sizeof(table); }
 };
 
+// The 512-entry grid of IQ3_S: each entry is four magnitudes (odd numbers 1..15), one per byte.
+const uint32_t * iq3s_grid();
+// The 16 values of the IQ4_NL / IQ4_XS codes.
+const int8_t * iq4nl_values();
+
 bool n4_supported(GType t);
 // Converts values [first, first+count) of a tensor (block aligned for its encoding).
 N4Tensor to_n4(const GTensor & t, uint64_t first, uint64_t count);

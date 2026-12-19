@@ -1,0 +1,9 @@
+table: 320001536 rows of 160 values, 90 bytes per row as stored (IQ4_NL), 26.82 GiB; 16 rows per token (3-gram, 8 heads per n-gram)
+per token: 1440 bytes of stored rows, 10240 bytes once decoded to float32
+
+text                           tokens   row refs  distinct | hit rate of a direct-mapped cache with 2^k rows:   k=14     16     18     20     22
+long_code.tokens                33483     535728     31.5% |                                                   51.0%  60.9%  66.1%  67.9%  68.4%
+long_english.tokens              7637     122192     72.6% |                                                   18.1%  23.7%  26.3%  27.1%  27.4%
+long_japanese.tokens            23641     378256     74.6% |                                                   16.3%  20.1%  23.3%  24.7%  25.2%
+
+64 agents reading different places of these texts, 2000 steps: 98.8% of the row references of a step are distinct
