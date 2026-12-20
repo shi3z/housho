@@ -134,7 +134,11 @@ int Engine::decode(const std::vector<Item> & items) {
         }
     // room: every new position may need a page slot; each run may copy one shared page
     const long new_positions = (long) N, runs = (long) groups.size();
-    if ((new_positions + n.page_len - 1) / n.page_len + 2 * runs > gpu.kv_pages_free()) return 1;
+    {
+        std::vector<int> batch_slots;
+        for (const auto & grp : groups) batch_slots.push_back(items[grp[0]].seq);
+        if ((new_positions + n.page_len - 1) / n.page_len + 2 * runs > gpu.kv_room_for(batch_slots)) return 1;
+    }
     n.logits.assign(n_out, {});
     try {
         gpu.decode(tokens, slots, want, &n.argmax, nullptr);
@@ -150,6 +154,26 @@ Token Engine::argmax(int i) const {
     return n.argmax[n.out_row[i]];
 }
 
+// Host tier: start bringing a sequence's positional pages and recurrent state back to the GPU (asynchronous).
+void Engine::prefetch(int seq) {
+    Native & n = *native_;
+    if (!n.gpu->kv_tiered()) return;
+    try {
+        n.gpu->prefetch(seq);
+    } catch (const std::exception &) {
+        // no room now: the step that needs the sequence makes room or reports it
+    }
+}
+std::string Engine::memory_report() const {
+    const Native & n = *native_;
+    const auto & t = n.gpu->kv_tier();
+    char b[512];
+    snprintf(b, sizeof b, "{\"kv_tiered\":%s,\"evictions\":%ld,\"auto_evictions\":%ld,\"restores\":%ld,\"pages_to_host\":%ld,\"pages_to_gpu\":%ld,\"pages_dropped\":%ld,"
+             "\"pages_kept\":%ld,\"pages_hit\":%ld,\"bytes_to_host\":%zu,\"bytes_to_gpu\":%zu,\"host_pages_in_use\":%d,\"host_pinned_bytes\":%zu,\"page_bytes\":%zu}",
+             n.gpu->kv_tiered() ? "true" : "false", t.evictions, t.auto_evictions, t.restores, t.pages_to_host, t.pages_to_gpu, t.pages_dropped, t.pages_kept, t.pages_hit,
+             t.bytes_to_host, t.bytes_to_gpu, t.host_pages_in_use, n.gpu->kv_host_bytes(), n.gpu->kv_page_bytes());
+    return b;
+}
 int64_t Engine::kv_free_positions() const { return (int64_t) native_->gpu->kv_pages_free() * native_->page_len; }
 
 bool Engine::candidates(int i, int k, std::vector<Token> * ids, std::vector<float> * vals) const {

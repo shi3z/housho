@@ -18,7 +18,7 @@ MODEL=$1; CONDS=$2
 export OUT=results/official_benchmarks/dev_opt
 for C in $CONDS; do
     while [ "$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader)" -gt "${COOL:-62}" ]; do sleep 10; done
-    unset HOUSHO_GDN_CHUNK HOUSHO_ATTN_KERNEL HOUSHO_MOE_GROUP HOUSHO_NATIVE_BATCH HOUSHO_NATIVE_KV_GIB; SERVE_ARGS=""; MODE=D; OPTIONS=""; CTXS=32768
+    unset HOUSHO_GDN_CHUNK HOUSHO_ATTN_KERNEL HOUSHO_MOE_GROUP HOUSHO_NATIVE_BATCH HOUSHO_NATIVE_KV_GIB HOUSHO_KV_HOST_GIB; SERVE_ARGS=""; MODE=D; OPTIONS=""; CTXS=32768
     case $C in
         OPT-0) export HOUSHO_ATTN_KERNEL=v1 ;;
         OPT-A) ;;
@@ -35,16 +35,22 @@ for C in $CONDS; do
         OPT-ALL) export HOUSHO_MOE_GROUP=16; MODE=${ALL_MODE:-DP}; SERVE_ARGS="${SCHED_ARGS:-}"; OPTIONS="${ALL_OPTIONS:-}" ;;
         # Second round, one engine configuration for all (tiled attention, expert groups of 16, 1,024 tokens per step,
         # 12 GiB of positional pages); the conditions differ in how the context is kept.
-        V2-CUR|V2-LONG28|V2-LONG60|V2-LEAN|V2-LEAN-NOSTRIP)
+        V2-CUR|V2-LONG28|V2-LONG60|V2-LEAN|V2-LEAN-NOSTRIP|V2-VCM)
             export HOUSHO_MOE_GROUP=16 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=12; SERVE_ARGS="--prefill-chunk 1024"
             case $C in
                 V2-LONG28) OPTIONS='{"context_budget":28000,"context_budget_max":28000}' ;;
                 V2-LONG60) OPTIONS='{"context_budget":60000,"context_budget_max":60000}'; CTXS=65536; export HOUSHO_NATIVE_KV_GIB=14 ;;
                 V2-LEAN) MODE=DP ;;
+                # virtual context memory: contexts are kept (60,000 tokens), positional pages move to host memory under
+                # pressure instead of contexts being rebuilt; if a context does reach its limit it is rebuilt to half
+                # with a reusable prefix
+                V2-VCM) OPTIONS='{"context_budget":60000,"context_budget_max":60000,"compact_target":0.5,"stable_prefix":true}'; CTXS=65536; export HOUSHO_KV_HOST_GIB=32 ;;
                 V2-LEAN-NOSTRIP) OPTIONS='{"compact_target":0.5,"stable_prefix":true}' ;;
             esac ;;
         *) echo "unknown condition $C"; continue ;;
     esac
+    # the same budget for every condition: wall time and generated tokens per task (official limits are far larger: 8 h)
+    OPTIONS=$(python3 -c "import json,sys; o=json.loads(sys.argv[1] or '{}'); o.update(time_budget_s=float(sys.argv[2]), token_budget=int(sys.argv[3])); print(json.dumps(o))" "$OPTIONS" "${TIME_BUDGET_S:-2700}" "${TOKEN_BUDGET:-120000}")
     JOB=${C}_dev8_$(date +%Y%m%d_%H%M) SERVE_ARGS="$SERVE_ARGS" OPTIONS="$OPTIONS" SEQS=${SEQS:-24} CTX=$CTXS scripts/run_terminal_bench.sh "$MODEL" dev $MODE 8 1
     D=$(ls -d $OUT/${C}_dev8_* | tail -1)
     python3 scripts/summarize_harbor_job.py "$D" > "$D/summary.txt" 2>&1

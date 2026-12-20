@@ -688,6 +688,8 @@ void QwenGpu::read_logits(int row, float * dst) {
 }
 
 int QwenGpu::kv_pages_free() const { return kv_->pages_total() - kv_->pages_in_use() + kv_->pages_reclaimable(); }
+int QwenGpu::kv_room_for(const std::vector<int> & slots) const { return kv_->tiered() ? kv_->room_for(slots) : kv_pages_free(); }
+bool QwenGpu::kv_tiered() const { return kv_->tiered(); }
 const KvTierStats & QwenGpu::kv_tier() const { return kv_->tier_stats(); }
 size_t QwenGpu::kv_host_bytes() const { return kv_->host_bytes(); }
 size_t QwenGpu::kv_page_bytes() const { return kv_->page_bytes(); }

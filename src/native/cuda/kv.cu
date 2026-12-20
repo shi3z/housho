@@ -219,10 +219,28 @@ int KvManager::pages_shared(int slot) const {
     return n;
 }
 
-int KvManager::pages_reclaimable() const {
+int KvManager::room_for(const std::vector<int> & slots) const {
+    // GPU pages a step with these sequences can count on: free ones, ones being freed, and those that evicting the
+    // other sequences would free, less the pages of these sequences that are on the host and must come back
+    int absent = 0;
+    std::vector<char> seen(ref_.size(), 0);
+    for (int s : slots)
+        for (int h : pages_[(size_t) s])
+            if (!seen[(size_t) h]) {
+                seen[(size_t) h] = 1;
+                absent += gpu_[(size_t) h] < 0;
+            }
+    return (int) free_.size() + (int) pending_.size() + pages_reclaimable(&slots) - absent;
+}
+
+int KvManager::pages_reclaimable(const std::vector<int> * keep) const {
     if (host_pages_ == 0) return 0;
-    // pages whose every resident user is outside the current step, as far as the host has room
+    // pages whose every user is outside the kept sequences (default: those of the current step), as far as the host has room
     std::vector<int> busy(ref_.size(), 0);
+    if (keep) {
+        for (int s : *keep)
+            for (int h : pages_[(size_t) s]) busy[(size_t) h] = 1;
+    } else
     for (int s = 0; s < n_slots_; ++s)
         if (resident_[s] && used_step_[s] == step_)
             for (int h : pages_[s]) busy[(size_t) h] = 1;

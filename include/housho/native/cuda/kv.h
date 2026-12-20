@@ -75,7 +75,8 @@ class KvManager {
     void restore(int slot);   // asynchronous (prefetch)
     bool resident(int slot) const { return resident_[slot]; }
     const KvTierStats & tier_stats() const { return ts_; }
-    int pages_reclaimable() const;   // GPU pages that eviction of sequences outside the current step could free
+    int pages_reclaimable(const std::vector<int> * keep = nullptr) const;   // GPU pages that eviction of other sequences could free
+    int room_for(const std::vector<int> & slots) const;   // pages a step with these sequences can allocate
 
     int pages_in_use() const { return n_pages_ - (int) free_.size() - (int) pending_.size(); }
     int pages_total() const { return n_pages_; }

@@ -322,7 +322,10 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         job->p = std::move(params);
         job->prefill_only = job->p.max_tokens <= 0 && job->p.forced.empty();
         c.job = std::move(job);
-        if (c.pending.empty()) {
+        if (c.len > 0) eng_.prefetch(c.seq);     // host tier: the context's pages and state start coming back now, beside the running steps
+        if (c.pending.empty() && c.job->prefill_only && c.len > 0) {
+            finish(c, StopReason::MaxTokens);    // a prompt that a parked snapshot served completely: nothing left to evaluate
+        } else if (c.pending.empty()) {
             finish(c, StopReason::Error, "nothing to evaluate: empty prompt on an empty context");
         } else if (!eng_.config().kv_unified && c.len + (int) c.pending.size() + c.job->p.max_tokens > eng_.n_ctx_seq()) {
             finish(c, StopReason::Error, "prompt and max_tokens exceed the per-sequence context");

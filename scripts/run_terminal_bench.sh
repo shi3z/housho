@@ -42,7 +42,7 @@ PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_h
     --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} -n "$N" -k "$K" -e docker -y -o "$OUT" --job-name "$JOB/harbor" \
     > "$OUT/$JOB/harbor.log" 2>&1
 echo "harbor exit $?" | tee -a "$OUT/$JOB/command.txt"
-echo "server args: seqs ${SEQS:-48} ctx-per-seq ${CTX:-32768} HOUSHO_NATIVE_BATCH=${HOUSHO_NATIVE_BATCH:-256} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; env HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset} HOUSHO_ATTN_KERNEL=${HOUSHO_ATTN_KERNEL:-default} HOUSHO_MOE_GROUP=${HOUSHO_MOE_GROUP:-default} HOUSHO_NATIVE_KV_GIB=${HOUSHO_NATIVE_KV_GIB:-8}" >> "$OUT/$JOB/command.txt"
+echo "server args: seqs ${SEQS:-48} ctx-per-seq ${CTX:-32768} HOUSHO_NATIVE_BATCH=${HOUSHO_NATIVE_BATCH:-256} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; env HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset} HOUSHO_ATTN_KERNEL=${HOUSHO_ATTN_KERNEL:-default} HOUSHO_MOE_GROUP=${HOUSHO_MOE_GROUP:-default} HOUSHO_NATIVE_KV_GIB=${HOUSHO_NATIVE_KV_GIB:-8} HOUSHO_KV_HOST_GIB=${HOUSHO_KV_HOST_GIB:-0}" >> "$OUT/$JOB/command.txt"
 curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_after.json"
 case $SUBSET in train:*) python3 scripts/experience_outcomes.py "$OUT/$JOB/harbor" "http://127.0.0.1:$PORT" > "$OUT/$JOB/experience_outcomes.txt" 2>&1 ;; esac
 [ "$STARTED" != 0 ] && kill $STARTED

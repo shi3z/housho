@@ -2020,6 +2020,7 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     res_.compact_reused += r.n_prompt_cached;
     res_.compact_evaluated += r.n_prompt - r.n_prompt_cached;
     res_.compactions++;
+    pc_tool_ = pc_mem_ = pc_fork_ = pc_init_ = 0;                // what was pending is part of the rebuilt context now
     recent_calls_.clear();                                       // what those calls returned is no longer in view
     for (const auto & kv : views_) {                             // except the files that are still in view
         if (!kv.second.in_view) continue;
@@ -2179,10 +2180,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             GenParams p0;
             p0.max_tokens = 0;
             p0.priority = cfg_.priority;
-            const GenResult r0 = sch.generate(ctx_, eng.tokenize(sep_ + pending), p0).get();
-            if (r0.reason == StopReason::Error) { res_.status = "error: " + r0.error; break; }
-            res_.prompt_tokens += r0.n_prompt;
-            strip_prompt = r0.n_prompt;
+            const std::vector<Token> in0 = eng.tokenize(sep_ + pending);
+            if (!in0.empty()) {                                  // empty right after a compaction: the rebuilt context is the input
+                const GenResult r0 = sch.generate(ctx_, in0, p0).get();
+                if (r0.reason == StopReason::Error) { res_.status = "error: " + r0.error; break; }
+                res_.prompt_tokens += r0.n_prompt;
+                strip_prompt = r0.n_prompt;
+            }
             ckpt.id = sch.create(ctx_);
             prompt = eng.tokenize(gen_prompt(cfg_));
         } else {
@@ -2321,7 +2325,10 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             const long head_eval = std::max<long>(0, mix_head - r.n_prompt_cached);
             const long body = std::max<long>(0, (long) r.n_prompt - think_forced_ - mix_head) + strip_prompt;
             (head_fork ? res_.pf_fork : res_.pf_initial) += head_eval;
-            auto part = [&](long chars) { return (long) ((double) body * (double) chars / (double) mix_all); };
+            // shares by characters; never more than the body (tool output that a compaction folded into the rebuilt
+            // context was counted there)
+            const double denom = (double) std::max(mix_all, mix_tool + mix_mem + mix_fork + mix_init + mix_strip);
+            auto part = [&](long chars) { return (long) ((double) body * (double) chars / denom); };
             const long a = part(mix_tool), b = part(mix_mem), c = part(mix_fork), d = part(mix_init), e = part(mix_strip);
             res_.pf_tool += a; res_.pf_mem += b; res_.pf_fork += c; res_.pf_initial += d; res_.pf_strip += e;
             res_.pf_other += std::max<long>(0, body - a - b - c - d - e);

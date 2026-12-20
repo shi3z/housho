@@ -31,6 +31,7 @@ int main(int argc, char ** argv) {
     int agents = 17, budget = 12000, rebuild = 8000, tool = 400, gen = 300;
     double seconds = 300;
     std::string csv;
+    double tool_wait = 0;   // mean seconds an agent waits between turns (a tool running); its context is idle meanwhile
     bool profile = false;   // capture range for Nsight Systems (--capture-range=cudaProfilerApi): the measured window
     SchedConfig sc;
     sc.trace = true;
@@ -50,6 +51,7 @@ int main(int argc, char ** argv) {
         else if (a == "--prefill-min") sc.prefill_min = atoi(v);
         else if (a == "--csv") csv = v;
         else if (a == "--profile") profile = atoi(v) != 0;
+        else if (a == "--tool-wait") tool_wait = atof(v);
         else if (a == "--snapshots") sc.max_snapshots = atoi(v);
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
@@ -103,6 +105,7 @@ int main(int argc, char ** argv) {
             evaluated += n_in;
             if (is_rebuild) rebuilt += n_in, rebuilds++;
             turns++;
+            if (tool_wait > 0) std::this_thread::sleep_for(std::chrono::duration<double>(tool_wait * std::uniform_real_distribution<double>(0.3, 1.7)(rng)));
             len += n_in + (int) r.tokens.size();
             if (len + tool * 2 + gen * 2 > budget) {
                 sch.release(ctx);
@@ -179,6 +182,8 @@ int main(int argc, char ** argv) {
                 dec.empty() ? 0.0 : (s1.decode_step_s - s0.decode_step_s) * 1e3 / std::max<uint64_t>(1, s1.decode_steps - s0.decode_steps), q(0.5), q(0.95), q(0.99),
                 dec.empty() ? 0.0f : dec.back(), pre_only_rows > 0 ? pre_only / pre_only_rows : 0.0, (s1.busy_s - s0.busy_s) / dt, vram, n_gpu ? temp / n_gpu : 0.0, temp_max,
                 n_gpu ? clock_mhz / n_gpu : 0.0, n_gpu ? power / n_gpu : 0.0, throttled, n_gpu);
+    std::printf("MEMORY mem_waits %lu mem_waiting %d kv_free_positions %ld %s\n", (unsigned long) (s1.mem_waits - s0.mem_waits), s1.mem_waiting, (long) s1.kv_free,
+                eng.memory_report().c_str());
     if (!csv.empty()) {
         std::ofstream f(csv);
         f << "t_s,dur_ms,n_decode,n_prefill,n_runs\n";
