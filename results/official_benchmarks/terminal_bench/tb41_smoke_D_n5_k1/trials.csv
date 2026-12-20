@@ -1,0 +1,6 @@
+task,trial,reward,exception,agent_s,mode,status,turns,tool_calls,generated_tokens,tok_discard,tok_code,lead_prompt_tokens,compactions,rereads,budget_grows,stalls,cutoffs,think_closes,exec_calls,thought_forks,branches,branches_stopped,branches_pruned,branches_restarted,branch_generated,exp_searches,exp_reads,exp_shown,think_tokens,think_checkpoints,think_extends,think_loops,answer_extends,reread_chars,llm_s,exec_s,wall_s,device_energy_j
+bun-sourcemap-leak,bun-sourcemap-leak__5invCUn,0.0,,1893.27092,D,done (turn hit the token limit),13,10,28856,24000.0,0.0,26078,3,0,0,0,6,,12,0,0,0,,,0,,,,,,,,,,1859.3,0.9,1893.1,343901.8
+ks-solver-cpp,ks-solver-cpp__jzi6exU,0.0,,1643.736445,D,done (turn hit the token limit),10,6,24674,24000.0,0.0,24339,3,0,0,0,6,,3,0,0,0,,,0,,,,,,,,,,1614.2,0.3,1643.6,299987.2
+layout-config-recreation,layout-config-recreation__N9oPNC2,0.0,HTTPError,4849.946061,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+takens-embedding-lean,takens-embedding-lean__AhbpSAq,0.0,,1380.465591,D,done (turn hit the token limit),9,7,20706,20000.0,0.0,40476,4,0,0,0,5,,18,0,0,0,,,0,,,,,,,,,,1317.7,1.3,1380.3,253549.9
+wdm-design,wdm-design__F7FkbRd,0.0,,3421.302934,D,done (turn hit the token limit),48,45,56947,36000.0,2697.4,93683,9,1,1,1,9,,80,0,0,0,,,0,,,,,,,,,,3263.0,15.9,3421.0,612757.4

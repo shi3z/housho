@@ -1,0 +1,40 @@
+{
+ "job": "tb41_smoke_D_n5_k1",
+ "trials": 5,
+ "solved": 0,
+ "errors": 1,
+ "generated_tokens": 131183,
+ "discarded_tokens": 104000.0,
+ "ended_by_output_limit": 4,
+ "gpu_busy_hours": 1.229,
+ "solved_per_gpu_hour": 0.0,
+ "vram_process_mib_max": 73680.0,
+ "energy_wh": 243.7,
+ "by_task": {
+  "bun-sourcemap-leak": 0.0,
+  "ks-solver-cpp": 0.0,
+  "layout-config-recreation": 0.0,
+  "takens-embedding-lean": 0.0,
+  "wdm-design": 0.0
+ },
+ "useful_throughput": {
+  "wall_s": 4986.4,
+  "gpu_busy_s": 4812.5,
+  "gpu_idle_share": 0.035,
+  "generated_tokens": 210782,
+  "prefill_tokens": 415557,
+  "prefill_per_generated": 1.97,
+  "total_tok_s_wall": 42.3,
+  "total_tok_s_busy": 43.8,
+  "effective_tok_s_wall": 21.4,
+  "discarded_share": 0.493,
+  "reread_tokens_est": 0,
+  "reread_share_of_prefill": 0.0,
+  "mean_active_batch": 2.43,
+  "ms_per_step": 55.6,
+  "tool_wait_s_sum": 18.4,
+  "llm_s_sum": 8054.2,
+  "solved_per_gpu_busy_hour": 0.0,
+  "generated_tokens_per_solved": null
+ }
+}

@@ -15,6 +15,16 @@ unsolved) and separately over the 63 tasks that can run here, with three attempt
 |---|---|---|---|---|---|
 | smoke 1 | D | 5 × 1 | 0 | **no**: four sessions lost to the output-limit defect, one ended by the operator | [README](../results/official_benchmarks/terminal_bench/tb41_smoke_D_n5_k1/README.md) |
 
+| smoke 2 | D | 5 × 1 | running | – | thinking budget in place; after 37 minutes four of five sessions had discarded nothing |
+| baseline, attempt 1 | B | 63 × 1 | running (started 2026-12-20 10:25 JST) | – | `tb41_cpu_B_n6_k1_a1` |
+| baseline, attempt 1 | D | 63 × 1 | running (started 2026-12-20 10:26 JST) | – | `tb41_cpu_D_n6_k1_a1` |
+
+The baseline configuration is frozen for all its attempts: fixed context budget 12,000 (B) or virtual context up
+to 24,000 (D), thinking budget 3,000 fixed, 4,000 tokens per turn, 500 turns, six tasks at once per condition,
+both conditions and smoke run 2 on one server process (so GPU time per job is apportioned by tokens, not
+measured separately). Results are reported in three classes: solved, failed by the model, and not a
+measurement (harness fault, operator stop, not run).
+
 Smoke tasks (fixed before any run): `bun-sourcemap-leak`, `ks-solver-cpp`, `layout-config-recreation`,
 `takens-embedding-lean`, `wdm-design`.
 

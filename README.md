@@ -20,13 +20,15 @@ numerical reference in tests. The earlier llama.cpp-based backend is [history](d
 | GPU sampling (temperature, top-k, top-p, repetition penalty, per-agent seeds) | token sequences identical to the host path; reproducible per seed |
 | Agent runtime on the native engine | regression test passes (30 checks, run 5) |
 | Session server `housho-serve` + Harbor adapter | runs official Terminal-Bench 4.1 tasks end to end, graded by the official verifier |
-| Terminal-Bench 4.1 | smoke run 1 (5 tasks): reward 0/5, **invalid as a measurement** (runtime defect, see below); smoke run 2 in progress; baseline over all tasks not run |
+| Terminal-Bench 4.1 | smoke run 1 (5 tasks): reward 0/5, **invalid as a measurement** (runtime defect, see below); smoke run 2 and the single-agent baseline (modes B and D, 63 tasks, attempt 1) are running |
 | Virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection) | implemented; effect on a benchmark not measured |
-| Thinking budget (runtime closes an over-long deliberation instead of discarding the turn) | implemented after smoke run 1; effect not measured |
+| Thinking budget (runtime closes an over-long deliberation instead of discarding the turn) | in the baseline configuration; effect not measured yet |
+| Adaptive reasoning (thinking paused at checkpoints and resumed in place, or closed when it repeats itself; separate answer budget) | implemented; never run on the model |
 | Thought fork (branches continue from copied attention cache and recurrent state) | implemented; never run on the model |
 | Verifier-guided search (prune stalled or error-repeating branches, restart with what failed) | implemented; never run on the model |
-| Experience memory (structured records of past tasks, searched by the agent, no embeddings) | implemented; never run on the model |
-| Chunk-wise parallel scan for the delta-net prefill | CPU prototype agrees with the sequential rule (error about 1e-7 in float32); no CUDA version |
+| Experience memory (episodes and strategies distilled from them, searched by the agent, no embeddings; store frozen before evaluation) | implemented; never run on the model |
+| Chunk-wise delta rule for prefill | formulas agree with the sequential rule on the CPU (error about 2e-7); CUDA kernel written behind a flag, not run |
+| Useful throughput | measured for smoke run 1: mean batch 2.43, half of the tokens discarded ([analysis](docs/useful-throughput.md)) |
 | SWE-bench Verified, SWE-Atlas-QnA, Terminal-Bench-Science | not run |
 | FrontierCode-AA, Vals Code Migration | not evaluated: tasks or tests are not public |
 
