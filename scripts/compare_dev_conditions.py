@@ -34,7 +34,7 @@ for a in sys.argv[2:]:
                   "new_initial": k.get("new: initial"), "reused_from_snapshots": k.get("reused from snapshots (not evaluated)"),
                   "kv_evictions": mem.get("evictions"), "kv_auto_evictions": mem.get("auto_evictions"), "kv_restores": mem.get("restores"),
                   "kv_gib_to_host": round((mem.get("bytes_to_host") or 0) / 2**30, 2), "kv_gib_to_gpu": round((mem.get("bytes_to_gpu") or 0) / 2**30, 2),
-                  "host_pinned_gib": round((mem.get("host_pinned_bytes") or 0) / 2**30, 2), "positions_restored_from_host": int((mem.get("bytes_to_gpu") or 0) / (mem.get("page_bytes") or 1769472) * 64), "rebuild_s": round(f("rebuild_s")), "mem_waits": st1.get("mem_waits"),
+                  "host_pinned_gib": round((mem.get("host_pinned_bytes") or 0) / 2**30, 2), "positions_restored_from_host": int((mem.get("bytes_to_gpu") or 0) / (mem.get("page_bytes") or 1769472) * 64), "rebuild_s": (lambda q: round(sum(float(r.get("rebuild_s") or 0) for r in csv.DictReader(open(q)))) if os.path.exists(q) else None)(os.path.join(d, "failure_analysis.csv")), "mem_waits": st1.get("mem_waits"),
                   "vram_mib_max": s.get("vram_process_mib_max"), "gpu_busy_hours": s.get("gpu_busy_hours"), "energy_wh": s.get("energy_wh"),
                   "temp_c_busy": busy.get("temp_c"), "clock_mhz_busy": busy.get("sm_clock_mhz"), "mean_active_batch": u.get("mean_active_batch"), "ms_per_step": u.get("ms_per_step"),
                   "_kinds": k})

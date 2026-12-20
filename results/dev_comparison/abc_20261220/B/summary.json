@@ -1,0 +1,53 @@
+{
+ "job": "V2-LONG28_dev8_20261220_1613",
+ "trials": 8,
+ "solved": 0,
+ "errors": 0,
+ "generated_tokens": 270712,
+ "discarded_tokens": 20361.0,
+ "ended_by_output_limit": 0,
+ "gpu_busy_hours": 0.636,
+ "solved_per_gpu_hour": 0.0,
+ "vram_process_mib_max": 77546.0,
+ "energy_wh": 138.6,
+ "by_task": {
+  "bun-sourcemap-leak": 0.0,
+  "gsea-proteomics": 0.0,
+  "ks-solver-cpp": 0.0,
+  "layout-config-recreation": 0.0,
+  "pretrain-shard-corruption": 0.0,
+  "takens-embedding-lean": 0.0,
+  "vf2-speedup-networkx": 0.0,
+  "wdm-design": 0.0
+ },
+ "useful_throughput": {
+  "wall_s": 2770.8,
+  "gpu_busy_s": 2695.9,
+  "gpu_idle_share": 0.027,
+  "generated_tokens": 270712,
+  "prefill_tokens": 427628,
+  "prefill_per_generated": 1.58,
+  "total_tok_s_wall": 97.7,
+  "total_tok_s_busy": 100.4,
+  "effective_tok_s_wall": 90.4,
+  "discarded_share": 0.075,
+  "reread_tokens_est": 0,
+  "reread_share_of_prefill": 0.0,
+  "mean_active_batch": 7.62,
+  "ms_per_step": 78.5,
+  "tool_wait_s_sum": 174.2,
+  "llm_s_sum": 20989.9,
+  "prefill_by_kind": {
+   "new: initial": 10421,
+   "new: tool output": 152393,
+   "new: memory and experience results": 6089,
+   "again: compaction rebuild": 254565,
+   "again: answer after dropping deliberation": 0,
+   "again: thought fork": 0,
+   "other (turn markers, notices)": 3039,
+   "reused from snapshots (not evaluated)": 62408
+  },
+  "solved_per_gpu_busy_hour": 0.0,
+  "generated_tokens_per_solved": null
+ }
+}

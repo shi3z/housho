@@ -35,6 +35,8 @@ numerical reference in tests. The earlier llama.cpp-based backend is [history](d
 | MoE expert groups of 16 tokens | bitwise identical logits; +4 % on an 8,192-token prompt ([report](docs/native-prefill.md)) |
 | Virtual context memory: attention pages on GPU and pinned host memory, eviction under pressure, prefetch | logits bitwise identical after evict/restore at 4K to 64K; restoring 65,536 positions takes 102 ms against 112 s of prompt evaluation; integrated in the scheduler, **first run on real tasks in progress** ([report](docs/virtual-context-memory.md)) |
 | 17-agent mixed load test | 86 to 87 % of prompt tokens are rebuilds after compaction; halving the rebuild doubles generation (39.6 -> 85.5 tok/s); 1,024-token steps give 70.8 tok/s; bounding steps for decode latency gives 16.0 and is not adopted ([report](docs/mixed-load.md)) |
+| Development comparison A/B/C (context 12,000 / 28,000 / 60,000 + host tier; 8 tasks, 45 minutes each) | **0 of 8 solved in all three**: a runtime-efficiency measurement only. Prompt tokens recomputed after compaction 378,914 -> 254,565 -> 114,621 (67 % -> 60 % -> 40 %); generated tok/s 90.3 -> 97.7 -> 102.0; the host tier was never triggered. No effect on solving shown ([report](docs/dev-abc-comparison.md), [what the agents did](docs/failure-analysis.md)) |
+| Dynamic thinking budget, adaptive intelligence runtime, productivity probe, experience comparison | implemented; **not yet run on the model**; protocol and stopping rules registered before any run ([protocol](docs/think-budget-protocol.md)) |
 | SWE-bench Verified, SWE-Atlas-QnA, Terminal-Bench-Science | not run |
 | FrontierCode-AA, Vals Code Migration | not evaluated: tasks or tests are not public |
 
