@@ -47,8 +47,9 @@ def analyse(path):
            "commands": len(own), "wrote_code": int(bool(writes)), "write_commands": len(writes), "first_write_at": rel(first_w), "last_write_at": rel(last_w),
            "ran_own_checks": int(bool(tests)), "check_commands": len(tests), "check_nonzero_exit": sum(e.get("exit_code", 0) != 0 for e in tests),
            "pytest_series": " ".join(f"{p}/{p+f}@{t}s" for t, p, f in series[-6:]),
-           "files_read": len(reads), "file_reads": sum(reads.values()), "most_read_file_times": max(reads.values(), default=0),
-           "rereads_counted_by_runtime": r.get("rereads"), "failed_commands": sum(errs.values()), "same_error_3x_kinds": len(rep), "same_error_max_repeat": max(errs.values(), default=0),
+           # fetches include the runtime re-reading files to rebuild its file pages after a compaction: not the agent's decisions
+           "files_fetched": len(reads), "file_fetches_incl_runtime": sum(reads.values()), "most_fetched_file_times": max(reads.values(), default=0),
+           "agent_rereads_after_paging_out": r.get("rereads"), "reread_chars": r.get("reread_chars"), "failed_commands": sum(errs.values()), "same_error_3x_kinds": len(rep), "same_error_max_repeat": max(errs.values(), default=0),
            "think_share": round(float(r.get("think_tokens") or 0) / gen, 2), "think_closes": r.get("think_closes"), "think_loops": r.get("think_loops"), "cutoffs": r.get("cutoffs"),
            "discarded_tokens": int(float(r.get("tok_discard") or 0)), "stalls": r.get("stalls"), "compactions": r.get("compactions"), "memory_calls": r.get("mem_calls"),
            "prompt_tokens_memory_results": r.get("pf_mem"), "rebuild_s": round(float(r.get("rebuild_s") or 0)), "tool_s": round(float(r.get("exec_s") or 0)),

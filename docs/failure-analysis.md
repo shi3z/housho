@@ -9,7 +9,8 @@ results. Every column is a heuristic over shell commands:
 | wrote_code | a command that writes a file (the runtime's write_file, `cat > f <<`, `tee`, `sed -i`, `patch`, redirect into the workspace) |
 | ran_own_checks | a command that runs a test runner, a compiled program, or a Python script or snippet |
 | pytest_series | pass counts in pytest-style summaries the agent itself saw (its own tests only) |
-| file_reads, most_read_file_times | the runtime's read_file calls, per path |
+| file_fetches_incl_runtime | file fetches in the trace, per path; they include the runtime re-reading files to rebuild its file pages after a compaction |
+| agent_rereads_after_paging_out | the runtime's counter: the agent asked again for a whole, unchanged file that a compaction had removed from its context |
 | same_error_* | failed commands grouped by their last error line with numbers removed |
 | think_share | tokens inside deliberation / all generated tokens |
 | class | first match of: no code written; deliberation >= 60 % with fewer than 20 commands; code never checked; one error four times; no code change after 60 % of the time; otherwise "still writing and checking at the limit" |
@@ -33,7 +34,8 @@ limit of these tasks is 8 hours).
 | write commands | 2 | 0 | 1 | 5 | 0 | 5 | 3 | 0 |
 | first / last write (share of time) | 0.18 / 0.29 | - | 0.60 / 0.60 | 0.14 / 0.98 | - | 0.12 / 0.95 | 0.10 / 0.87 | - |
 | check commands (non-zero exit) | 0 | 22 (2) | 2 (0) | 32 (5) | 12 (2) | 16 (0) | 8 (2) | 19 (1) |
-| reads of the most-read file | 7 | 11 | 9 | 4 | 3 | 8 | 10 | 4 |
+| fetches of the most-fetched file (agent and runtime) | 7 | 11 | 9 | 4 | 3 | 8 | 10 | 4 |
+| agent re-reads of a file lost at compaction | 0 | 0 | 3 | 0 | 0 | 4 | 0 | 0 |
 | most repeats of one error | 0 | 1 | 0 | 2 | 1 | 1 | 1 | 1 |
 | share of tokens in deliberation | 0.77 | 0.72 | 0.67 | 0.56 | 0.81 | 0.90 | 0.79 | 0.84 |
 | deliberations closed by the runtime | 7 | 1 | 6 | 0 | 3 | 9 | 5 | 7 |
@@ -51,9 +53,10 @@ What this shows:
   `gsea-proteomics` and `wdm-design`, were running analysis commands throughout, see the limit above).
 * **No error loops**: no error message occurred more than twice. No pytest-style pass counts appeared in any
   trace, so there is no pass-rate trend to report for these tasks.
-* **Repeated reads of one file** (up to 11 times) go with the 5 to 12 compactions per task: each compaction drops
-  the file text and the agent reads it again. The runtime's own reread counter saw 0 to 4, because it counts only
-  reads of an unchanged file inside one context; the difference is the information lost at compaction.
+* **Information lost at compaction, as far as it is visible**: the agent asked again for a whole unchanged file
+  that a compaction had removed in two tasks (3 and 4 times, 24,645 characters in `ks-solver-cpp`); in the other
+  six never. The 5 to 12 compactions per task cost mainly recomputation (29 to 200 s of rebuild per task), not
+  re-reading. What was lost from deliberation cannot be seen in a command trace.
 * Gaps of 3 to 13 minutes between two commands are single long deliberations at 12 tokens per second.
 
 The raw table is written beside each job as `failure_analysis.csv` and `.md`.
