@@ -412,6 +412,7 @@ int main(int argc, char ** argv) {
         else if (is("--host")) host = argv[++i];
         else if (is("--data")) data_dir = argv[++i];
         else if (is("--prefill-chunk")) sc.prefill_chunk = atoi(argv[++i]);
+        else if (is("--prefill-policy")) sc.prefill_policy = atoi(argv[++i]);     // 0 equal shares, 1 shortest remaining first
         else if (is("--snapshots")) snapshots = atoi(argv[++i]);
         else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }

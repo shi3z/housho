@@ -1,0 +1,128 @@
+{
+ "what": "Two samples of the shared server 120 s apart, 2026-12-20 about 10:41 JST: 17 sessions (smoke run 2: s1-s5, baseline B: s6-s11, baseline D: s12-s17)",
+ "delta": {
+  "decode_tokens": 5943,
+  "prefill_tokens": 36157,
+  "cached_tokens": 4304,
+  "steps": 365,
+  "busy_s": 120.95430145799992,
+  "uptime_s": 121.04602233399964,
+  "batch_time_s": 1895.5926338789723
+ },
+ "ms_per_step": 331.4,
+ "prefill_rows_per_step": 99.1,
+ "mean_decoding_contexts": 15.67,
+ "rows_per_s": 348.1,
+ "generated_tok_s": 49.1,
+ "sessions_without_progress": 11,
+ "gpu": {
+  "temp_c": 84,
+  "sm_clock_mhz": 1080,
+  "power_w": 166.575,
+  "throttle": "sw_thermal"
+ },
+ "sessions": [
+  {
+   "session": "s1",
+   "generated_before": 29248,
+   "generated_after": 29481,
+   "commands": 13
+  },
+  {
+   "session": "s2",
+   "generated_before": 27486,
+   "generated_after": 27486,
+   "commands": 0
+  },
+  {
+   "session": "s3",
+   "generated_before": 29999,
+   "generated_after": 29999,
+   "commands": 0
+  },
+  {
+   "session": "s4",
+   "generated_before": 27598,
+   "generated_after": 30857,
+   "commands": 5
+  },
+  {
+   "session": "s5",
+   "generated_before": 28621,
+   "generated_after": 28621,
+   "commands": 0
+  },
+  {
+   "session": "s6",
+   "generated_before": 537,
+   "generated_after": 537,
+   "commands": 0
+  },
+  {
+   "session": "s7",
+   "generated_before": 451,
+   "generated_after": 451,
+   "commands": 0
+  },
+  {
+   "session": "s8",
+   "generated_before": 2174,
+   "generated_after": 2466,
+   "commands": 1
+  },
+  {
+   "session": "s9",
+   "generated_before": 2178,
+   "generated_after": 2520,
+   "commands": 6
+  },
+  {
+   "session": "s10",
+   "generated_before": 1022,
+   "generated_after": 1022,
+   "commands": 0
+  },
+  {
+   "session": "s11",
+   "generated_before": 268,
+   "generated_after": 268,
+   "commands": 0
+  },
+  {
+   "session": "s12",
+   "generated_before": 1512,
+   "generated_after": 1512,
+   "commands": 0
+  },
+  {
+   "session": "s13",
+   "generated_before": 1818,
+   "generated_after": 1818,
+   "commands": 0
+  },
+  {
+   "session": "s14",
+   "generated_before": 556,
+   "generated_after": 556,
+   "commands": 0
+  },
+  {
+   "session": "s15",
+   "generated_before": 1624,
+   "generated_after": 2042,
+   "commands": 0
+  },
+  {
+   "session": "s16",
+   "generated_before": 1777,
+   "generated_after": 2248,
+   "commands": 4
+  },
+  {
+   "session": "s17",
+   "generated_before": 1564,
+   "generated_after": 1564,
+   "commands": 0
+  }
+ ]
+}

@@ -95,6 +95,13 @@ struct SchedConfig {
     // must be bit-identical to the same operations run alone; any difference is a state-management bug (KV copy,
     // relocation, snapshot, recurrent state) and not floating-point ordering. Throughput is that of one stream.
     bool  deterministic  = false;
+    // How a step's prefill room is divided among the contexts that wait for it.
+    //   0 (default): equal shares. Every waiting prompt advances a little each step.
+    //   1: shortest remaining first, whole room in that order; a context that has waited longer than
+    //      prefill_age_s goes first regardless. Prompts finish one after the other, so their contexts start
+    //      generating earlier and the evaluated runs are long. Results per context do not depend on the policy.
+    int   prefill_policy = 0;
+    float prefill_age_s  = 60;
 };
 
 // Where a context lives, for the agent control block.

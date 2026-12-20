@@ -699,11 +699,25 @@ bool Scheduler::step() {
 
     int n_prefill = 0;
     if (!pre.empty()) {
+        if (cfg_.prefill_policy == 1) {
+            const auto now = Clock::now();
+            const double age = cfg_.prefill_age_s;
+            std::sort(pre.begin(), pre.end(), [now, age](const Ctx * a, const Ctx * b) {
+                if (a->job->p.priority != b->job->p.priority) return a->job->p.priority > b->job->p.priority;
+                const bool oa = std::chrono::duration<double>(now - a->job->t_submit).count() > age;
+                const bool ob = std::chrono::duration<double>(now - b->job->t_submit).count() > age;
+                if (oa != ob) return oa;                         // nobody waits for ever behind shorter prompts
+                if (oa && a->job->t_submit != b->job->t_submit) return a->job->t_submit < b->job->t_submit;
+                if (a->n_pending() != b->n_pending()) return a->n_pending() < b->n_pending();
+                return a->id < b->id;
+            });
+        } else {
         std::sort(pre.begin(), pre.end(), [](const Ctx * a, const Ctx * b) {
             if (a->job->p.priority != b->job->p.priority) return a->job->p.priority > b->job->p.priority;
             if (a->last_served != b->last_served) return a->last_served < b->last_served;
             return a->id < b->id;
         });
+        }
         int budget = std::min(n_batch - (int) items.size(), n_decode > 0 ? cfg_.prefill_chunk : n_batch);
         if (cfg_.prefill_max > 0) budget = std::min(budget, cfg_.prefill_max);
         if (cfg_.deterministic) budget = std::min(budget, cfg_.prefill_chunk - pre.front()->len % cfg_.prefill_chunk);
@@ -720,7 +734,7 @@ bool Scheduler::step() {
             }
         }
         // equal shares first, then hand the remainder out in order
-        int share = std::max(1, budget / (int) pre.size());
+        int share = cfg_.prefill_policy == 1 ? budget : std::max(1, budget / (int) pre.size());
         for (int pass = 0; pass < 2 && budget > 0; ++pass) {
             for (Ctx * c : pre) {
                 if (budget <= 0) break;
