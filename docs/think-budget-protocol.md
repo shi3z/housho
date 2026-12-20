@@ -78,6 +78,16 @@ reset the stall counter that selects the tier and drives escalation. Probe token
 are reported separately, never as useful generation. The probe is the model's own report; whether it is a better
 signal than n-grams is what the comparison tests, on solved tasks, not on the probe's opinion.
 
+**What is recorded about the probe** (`scripts/probe_report.py`, per task): probes made, unreadable answers,
+checks that continued / raised the bound / closed (by reason), checks the n-gram measure alone would have closed;
+generated and prompt tokens of the probes and their share of the task's generated tokens; time of the probe's
+generation and of the state copy (fork and release) and their share of wall time and of model time; and the
+task's outcome beside these, with a correlation that is descriptive only at 8 tasks.
+
+**Not run now, kept as options for later** (`think_probe_interval`, `think_probe_on_stall`): a probe at most
+every 2,048 / 4,096 / 8,192 thinking tokens, and an event-driven probe made only at a check where the n-gram
+measure reports repetition. They are compared only after the results of the registered runs are in.
+
 **Ablation** (pilot tasks first, same rules as stage 1):
 
 | Id | Thinking control |
@@ -127,3 +137,14 @@ Limits are not changed. Every job records mean temperature and clock while busy
 counts under a token budget do not depend on the clock; under a time budget they do, so the clock is reported
 beside every equal-time comparison and a difference in mean clock of more than 5 % between two conditions is
 flagged.
+
+## Two different savings, measured separately
+
+* **Compaction rebuilds avoided** (longer context, low-water rebuild, reusable prefix): prompt tokens evaluated
+  again after a compaction, `again: compaction rebuild` in `prefill_by_kind`, and the seconds spent in rebuilds.
+* **State restored instead of recomputed** (virtual context memory): sequences evicted and restored, pages and
+  bytes moved over PCIe, positions restored from host memory. A restore replaces a prompt evaluation only where
+  the context would otherwise have been dropped; in a run where the GPU pool was never short nothing is restored
+  and the host tier has no effect to report.
+
+`scripts/compare_dev_conditions.py` lists both groups in separate rows; neither is credited with the other's effect.

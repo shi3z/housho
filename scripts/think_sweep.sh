@@ -28,6 +28,7 @@ for C in $CONDS; do
     JOB=$JOB OPTIONS=$O SERVE_ARGS="--prefill-chunk 1024" SEQS=24 CTX=65536 OUT_LADDER=$OUT scripts/run_terminal_bench.sh "$MODEL" "$SET" $MODE ${CONCURRENT:-8} 1
     python3 scripts/summarize_harbor_job.py "$OUT/$JOB" > "$OUT/$JOB/summary.txt" 2>&1 || true
     python3 -I scripts/failure_analysis.py "$OUT/$JOB" > /dev/null || true
+    case $C in *P|*P[IX]) python3 scripts/probe_report.py "$OUT/$JOB" > /dev/null || true ;; esac
     echo "$C done: $OUT/$JOB ($(date -Is))"
 done
 echo THINK_SWEEP_DONE

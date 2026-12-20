@@ -133,6 +133,8 @@ struct AgentConfig {
     // fork reports no new idea and an action ready, a return to a rejected idea, or no new idea on two checks
     // while the open questions did not go down. An unreadable answer never closes anything.
     bool  think_probe = false;
+    int   think_probe_interval = 0;      // > 0: at most one probe per this many thinking tokens (0: at every check)
+    bool  think_probe_on_stall = false;  // event-driven: probe only at a check whose n-gram measure says repetition
     int   think_tier_simple = 1024, think_tier_normal = 4096, think_tier_plan = 8192, think_tier_design = 16384, think_tier_hard = 32768;
     bool  adaptive_runtime = false;
     int   air_stall = 3;                 // turns without progress at which escalation starts
@@ -200,6 +202,8 @@ struct AgentResult {
     int air_hints = 0, air_long = 0, air_forks = 0, air_fork_no_room = 0;   // escalation steps taken
     int think_tier_turns[5] = {0, 0, 0, 0, 0};                   // dynamic: turns by tier (simple, normal, plan, design, hard)
     int probes = 0, probes_unreadable = 0, probe_closes_ready = 0, probe_closes_regress = 0, probe_closes_stale = 0, probe_kept = 0;
+    int probe_continues = 0, probe_raises = 0, probe_skipped = 0;   // probed checks that let thinking go on / raised the bound; checks without a probe
+    double probe_fork_s = 0, probe_gen_s = 0;                    // state copy (fork and release of the context); question evaluated and answer generated
     long probe_tokens = 0, probe_prompt_tokens = 0;              // spent on probes: counted in the budgets, never as useful generation
     int think_raises = 0;                                        // dynamic: bound raised to the next tier because thinking was still productive
     int think_long_turns = 0;                                    // action-guided: turns that were given the long budget

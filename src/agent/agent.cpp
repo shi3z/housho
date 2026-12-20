@@ -2308,7 +2308,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             // outcome for some turns, or the last test failed), because that is when a new idea is needed.
             const bool stuck = turns_since_progress_ >= 3 || (!tests_.empty() && tests_.back().exit != 0);
             int think_cap = dyn_tier >= 0 ? dyn_cap : stuck ? cfg_.think_budget_max : std::max(cfg_.think_budget, cfg_.think_budget_max / 2);
-            int low_streak = 0, probe_stale = 0, probe_open_prev = -1;
+            int low_streak = 0, probe_stale = 0, probe_open_prev = -1, probe_last_at = 0;
             if (dyn_tier >= 0 && cfg_.think_answer_reserve > 0) {
                 // the answer and its tool call must still fit after the longest thinking of this turn
                 think_cap = (int) std::max<long>(std::min<long>(think_cap, 1024), std::min<long>(think_cap, ctx_room - cfg_.think_answer_reserve));
@@ -2348,10 +2348,18 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                         low_streak = looping ? low_streak + 1 : 0;
                         looping = low_streak >= 2 || novelty < 0.10;
                         bool productive = low_streak == 0 && novelty >= 0.6;
-                        if (cfg_.think_probe) {
+                        bool probed = false;
+                        const bool probe_now = cfg_.think_probe && (cfg_.think_probe_interval <= 0 || think_n - probe_last_at >= cfg_.think_probe_interval) &&
+                                               (!cfg_.think_probe_on_stall || low_streak >= 1);
+                        if (cfg_.think_probe && !probe_now) res_.probe_skipped++;
+                        if (probe_now) {
+                            probed = true;
+                            probe_last_at = think_n;
                             // ask a fork of the paused context where the reasoning stands; the context itself is not touched
                             int new_idea = -1, open_q = -1, ready = -1, regress = -1;
+                            const auto tf = Clock::now();
                             const CtxId f = sch.create(ctx_);
+                            res_.probe_fork_s += since(tf);
                             if (f >= 0) {
                                 static const char * kProbe = "\n\n(Checkpoint. Where does this reasoning stand? Four lines, nothing else.)\n"
                                     "NEW_IDEA_SINCE_LAST_CHECKPOINT: yes or no\nOPEN_QUESTIONS_LEFT: a number\nNEXT_ACTION_READY: yes or no\n"
@@ -2360,8 +2368,12 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                                 q.max_tokens = 40;
                                 q.temperature = 0.0f;
                                 q.priority = cfg_.priority;
+                                const auto tg = Clock::now();
                                 const GenResult g = sch.generate(f, eng.tokenize(kProbe), q).get();
+                                res_.probe_gen_s += since(tg);
+                                const auto tr = Clock::now();
                                 sch.release(f);
+                                res_.probe_fork_s += since(tr);
                                 res_.probes++;
                                 res_.probe_tokens += (long) g.tokens.size();
                                 res_.probe_prompt_tokens += g.n_prompt;
@@ -2400,11 +2412,14 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                             }
                         }
                         if (!cfg_.think_loop_detect) looping = false;
+                        if (probed && !looping) res_.probe_continues++;
+                        const int raises0 = res_.think_raises;
                         if (!looping && think_n >= think_cap && productive && cfg_.think_raise && think_cap < think_room_max) {
                             // still producing new content at the bound: raise it to the next tier
                             const int tiers[5] = {cfg_.think_tier_simple, cfg_.think_tier_normal, cfg_.think_tier_plan, cfg_.think_tier_design, cfg_.think_tier_hard};
                             for (int k = 0; k < 5; ++k) if (tiers[k] > think_cap) { think_cap = (int) std::min<long>(std::min(tiers[k], cfg_.think_budget_max), think_room_max); res_.think_raises++; break; }
                         }
+                        if (probed && res_.think_raises > raises0) res_.probe_raises++;
                     }
                     if (!looping && think_n < think_cap) {
                         think_stop_at = dyn_tier >= 0 ? std::min(think_cap, think_n + cfg_.think_budget)                 // a check every think_budget tokens
