@@ -30,6 +30,8 @@ if ! curl -s "http://127.0.0.1:$PORT/v1/stats" > /dev/null; then
     done
 fi
 curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_before.json"
+# which binary served this job: results of different binaries are not to be pooled without saying so
+{ echo "bin $BIN"; echo "sha256 $(sha256sum "$BIN/housho-serve" | cut -d' ' -f1)"; echo "built $(date -Is -r "$BIN/housho-serve")"; echo "source $(git rev-parse HEAD)$(git diff --quiet || echo +local)"; echo "started_here $([ "$STARTED" != 0 ] && echo yes || echo "no (a server was already running: the binary above may not be the one serving)")"; } > "$OUT/$JOB/binary.txt"
 INCLUDE=()
 case $SUBSET in
     smoke|preliminary|dev)

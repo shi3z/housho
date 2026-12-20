@@ -75,6 +75,10 @@ public:
     // Positions the shared KV pool can still take (scheduler thread); a very large number when the backend has no
     // such pool.
     int64_t kv_free_positions() const;
+    // Whether the sequences can be on the GPU together after new_positions[i] more positions of seqs[i] (native
+    // engine: exact, counting what evicting other sequences to the host tier would free; otherwise true).
+    bool kv_fits(const std::vector<int> & seqs, const std::vector<int> & new_positions) const;
+    bool kv_tiered() const;                  // positional pages can go to host memory and come back
     void prefetch(int seq);                  // native engine with a host tier: bring a sequence's state back ahead of its step
     std::string memory_report() const;       // JSON: host tier counters (native engine)       // serialized size of one sequence's state
 

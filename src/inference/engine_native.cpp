@@ -28,6 +28,7 @@ struct Engine::Native {
     native::Tokenizer tok;
     std::unique_ptr<QwenGpu> gpu;
     int max_tokens = 0, page_len = 64;
+    bool kv_check = false;               // HOUSHO_KV_CHECK=1: verify the page bookkeeping after every operation that changes it
     std::vector<int> out_row;            // item -> output row of the last decode, -1: none
     std::vector<int32_t> argmax;         // per output row
     mutable std::vector<std::vector<float>> logits; // per output row, read on demand
@@ -66,6 +67,7 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     // host tier for positional pages: HOUSHO_KV_HOST_GIB of pinned host memory (0: off, the default)
     o.kv_host_pages = (int) ((double) env_int("HOUSHO_KV_HOST_GIB", 0) * 1073741824.0 / ((double) n.page_len * 12 * 2304));
     n.gpu.reset(new QwenGpu(n.gguf, o));
+    n.kv_check = env_int("HOUSHO_KV_CHECK", 0) != 0;
     cfg_.n_batch = n.max_tokens;
     n_vocab_ = n.gpu->config().n_vocab;
     for (const char * name : {"<|im_end|>", "<|endoftext|>"}) {
@@ -135,14 +137,17 @@ int Engine::decode(const std::vector<Item> & items) {
     // room: every new position may need a page slot; each run may copy one shared page
     const long new_positions = (long) N, runs = (long) groups.size();
     {
-        std::vector<int> batch_slots;
-        for (const auto & grp : groups) batch_slots.push_back(items[grp[0]].seq);
-        if ((new_positions + n.page_len - 1) / n.page_len + 2 * runs > gpu.kv_room_for(batch_slots)) return 1;
+        std::vector<int> batch_slots, batch_new;
+        for (const auto & grp : groups) batch_slots.push_back(items[grp[0]].seq), batch_new.push_back((int) grp.size());
+        (void) new_positions; (void) runs;
+        if (!gpu.kv_step_fits(batch_slots, batch_new)) return 1;         // exact: decode() cannot run out of pages after this
     }
     n.logits.assign(n_out, {});
     try {
         gpu.decode(tokens, slots, want, &n.argmax, nullptr);
-    } catch (const std::exception &) {
+        if (n.kv_check) gpu.kv_check();
+    } catch (const std::exception & e) {
+        std::fprintf(stderr, "housho: decode failed: %s\n", e.what());      // the reason must not be lost with the return code
         return -1;
     }
     return 0;
@@ -159,9 +164,11 @@ void Engine::prefetch(int seq) {
     Native & n = *native_;
     if (!n.gpu->kv_tiered()) return;
     try {
-        n.gpu->prefetch(seq);
-    } catch (const std::exception &) {
-        // no room now: the step that needs the sequence makes room or reports it
+        n.gpu->prefetch(seq);            // all or nothing: without room for every page it changes nothing
+        if (n.kv_check) n.gpu->kv_check();
+    } catch (const std::exception & e) {
+        std::fprintf(stderr, "housho: prefetch failed: %s\n", e.what());   // not expected any more; never silent
+        if (n.kv_check) throw;
     }
 }
 std::string Engine::memory_report() const {
@@ -174,6 +181,8 @@ std::string Engine::memory_report() const {
              t.bytes_to_host, t.bytes_to_gpu, t.host_pages_in_use, n.gpu->kv_host_bytes(), n.gpu->kv_page_bytes());
     return b;
 }
+bool Engine::kv_tiered() const { return native_->gpu->kv_tiered(); }
+bool Engine::kv_fits(const std::vector<int> & seqs, const std::vector<int> & new_positions) const { return native_->gpu->kv_step_fits(seqs, new_positions); }
 int64_t Engine::kv_free_positions() const { return (int64_t) native_->gpu->kv_pages_free() * native_->page_len; }
 
 bool Engine::candidates(int i, int k, std::vector<Token> * ids, std::vector<float> * vals) const {
@@ -205,9 +214,13 @@ void Engine::seq_copy(int src, int dst) {
     if (gpu.position(dst) != 0 || gpu.resident(dst) || gpu.on_host(dst)) gpu.release(dst);
     if (gpu.position(src) == 0) return; // nothing to share yet
     gpu.fork(src, dst);                 // pages and the state snapshot are shared, copied on write
+    if (native_->kv_check) gpu.kv_check();
 }
 
-void Engine::seq_remove(int seq) { native_->gpu->release(seq); }
+void Engine::seq_remove(int seq) {
+    native_->gpu->release(seq);
+    if (native_->kv_check) native_->gpu->kv_check();
+}
 
 int Engine::seq_pos_max(int seq) const { return native_->gpu->position(seq) - 1; }
 

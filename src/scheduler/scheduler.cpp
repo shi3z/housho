@@ -1,6 +1,7 @@
 #include "housho/scheduler.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
@@ -57,6 +58,7 @@ struct Scheduler::Ctx {
     bool paused = false;
     bool mem_wait = false;                  // set aside: the KV pool had no room for its tokens
     int64_t mem_wait_free = 0;              // free positions when it was set aside
+    bool mem_deferred = false;              // its prompt is held back: the pool cannot hold all of it beside the running ones
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
     int logits_item = -1;                   // index in the current batch
     uint64_t last_served = 0;
@@ -701,6 +703,7 @@ bool Scheduler::step() {
     }
 
     int n_prefill = 0;
+    if (pre.empty()) st_.mem_deferred = 0;
     if (!pre.empty()) {
         if (cfg_.prefill_policy == 1) {
             const auto now = Clock::now();
@@ -721,6 +724,45 @@ bool Scheduler::step() {
             return a->id < b->id;
         });
         }
+        // Memory commitment. A prompt takes part only if the pool can hold all that is left of it, and the
+        // generation counted for it, together with the contexts already in this step and the prompts ahead of it.
+        // Prompts that would only fit in part are held back whole: several half-evaluated prompts that fill the
+        // pool between them can never finish (each waits for pages the others hold), which is how six prompts in a
+        // pool for three used to wait for ever. Prompts that have started hold pages already and are counted first.
+        {
+            const int gen_cap = cfg_.kv_commit_gen >= 0 ? cfg_.kv_commit_gen : INT32_MAX;
+            auto gen_left = [&](const Ctx & c) {
+                if (c.job->prefill_only) return 0;
+                return std::max(0, std::min(gen_cap, c.job->p.max_tokens - (int) c.job->r.tokens.size()));
+            };
+            std::vector<int> seqs, need;
+            for (const Part & p : parts) seqs.push_back(p.c->seq), need.push_back(std::max(1, gen_left(*p.c)));
+            std::vector<Ctx *> by_commit = pre, fit;
+            std::stable_partition(by_commit.begin(), by_commit.end(), [](const Ctx * c) { return c->job->scheduled; });
+            int held = 0;
+            for (Ctx * c : by_commit) {
+                seqs.push_back(c->seq), need.push_back((int) c->n_pending() + gen_left(*c));
+                const bool ok = eng_.kv_fits(seqs, need);
+                if (!ok) {
+                    seqs.pop_back(), need.pop_back();
+                    if (!c->mem_deferred) st_.mem_defers++;
+                    held++;
+                }
+                c->mem_deferred = !ok;
+            }
+            st_.mem_deferred = held;
+            if (held == (int) pre.size() && n_decode == 0) {
+                // Nothing is running that could end and nothing else can be evaluated: the first prompt does not
+                // fit beside the memory that idle contexts hold. Waiting cannot change that; it is an explicit error.
+                by_commit.front()->mem_deferred = false;
+                finish(*by_commit.front(), StopReason::Error, "KV cache is full");
+                return true;
+            }
+            for (Ctx * c : pre) if (!c->mem_deferred) fit.push_back(c);
+            pre.swap(fit);
+        }
+    }
+    if (!pre.empty()) {
         int budget = std::min(n_batch - (int) items.size(), n_decode > 0 ? cfg_.prefill_chunk : n_batch);
         if (cfg_.prefill_max > 0) budget = std::min(budget, cfg_.prefill_max);
         // Decode first: while contexts are generating, a step may take target_step_ms; the prompt rows that fit in
@@ -813,7 +855,9 @@ bool Scheduler::step() {
         if (in_batch.size() > 1 || big->c->mem_wait_free != -1) {
             const bool alone = in_batch.size() == 1;
             big->c->mem_wait = true;
-            big->c->mem_wait_free = alone ? -2 : eng_.kv_free_positions();
+            // (also when alone: it comes back when the pool has really grown, or as the last one left, see the top of
+            // step(); a value that let it back at once made a context that failed alone retry for ever)
+            big->c->mem_wait_free = eng_.kv_free_positions();
             st_.mem_waits++;
             if (!alone) return true;
             // alone: wait only if some other context exists that may still release memory

@@ -108,8 +108,11 @@ class QwenGpu {
     static constexpr int kCandK = 128, kCandCap = 512;
     const int32_t * candidates(int row, int k);
     int kv_pages_free() const;
+    void kv_check() const;      // page bookkeeping invariants (throws); for tests
     const KvTierStats & kv_tier() const;
     int kv_room_for(const std::vector<int> & slots) const;   // pages a step with these slots can allocate (host tier aware)
+    // Whether a step with these sequences and that many new positions each can have its pages (exact; decode() refuses the step otherwise).
+    bool kv_step_fits(const std::vector<int> & slots, const std::vector<int> & new_positions) const;
     bool kv_tiered() const;
     size_t kv_host_bytes() const;
     size_t kv_page_bytes() const;

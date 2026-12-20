@@ -408,7 +408,7 @@ void QwenGpu::make_resident(int slot, const std::vector<int> * keep) {
 }
 
 void QwenGpu::prefetch(int slot) {
-    kv_->restore(slot);
+    kv_->restore(slot, false);       // only into free pages: a prefetch never pushes another sequence out; all or nothing
     std::vector<int> keep = {slot};
     make_resident(slot, &keep);
     last_used_[slot] = ++clock_;
@@ -468,6 +468,9 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     const int R = (int) run_start.size(), n_out = (int) out_rows.size();
     if (R > n_bufs_) throw std::runtime_error("decode: more sequences in one step than state buffers");
     if (n_out > max_outputs_) throw std::runtime_error("decode: more outputs than max_outputs");
+    // Positional pages: the step is refused here, before anything is changed, if its sequences and their new
+    // positions cannot be on the GPU together. Past this point no allocation of the step can fail.
+    if (!kv_->step_fits(run_slot, run_len)) throw std::runtime_error("kv pool: the step does not fit (its sequences and new positions need more pages than the pool can free)");
     // host side: embedding rows from the mapped file, page tables, positions
     const double t_prep = now();
     const GTensor & te = g_.get("token_embd.weight");
@@ -572,7 +575,7 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         for (int i = 0; i < R; ++i) sim[sb[i]] = sim_mode_[run_slot[i]];
         ck(cudaMemcpy(d_sim_, sim.data(), (size_t) n_bufs_ * 4, cudaMemcpyHostToDevice), "upload");
     }
-    kv_->begin_step();
+    kv_->begin_step(run_slot);                                  // none of the step's sequences can be a victim from here on
     for (int i = 0; i < R; ++i) kv_->use(run_slot[i]);          // positional pages of the step's sequences: on the GPU, transfers awaited
     for (int i = 0; i < T; ++i) {
         max_pos = std::max(max_pos, pos[i]);
@@ -687,7 +690,9 @@ void QwenGpu::read_logits(int row, float * dst) {
     ck(cudaMemcpy(dst, d_logits_ + (size_t) row * c_.n_vocab, (size_t) c_.n_vocab * 4, cudaMemcpyDeviceToHost), "logits");
 }
 
+void QwenGpu::kv_check() const { kv_->check(); }
 int QwenGpu::kv_pages_free() const { return kv_->pages_total() - kv_->pages_in_use() + kv_->pages_reclaimable(); }
+bool QwenGpu::kv_step_fits(const std::vector<int> & slots, const std::vector<int> & new_positions) const { return kv_->step_fits(slots, new_positions); }
 int QwenGpu::kv_room_for(const std::vector<int> & slots) const { return kv_->tiered() ? kv_->room_for(slots) : kv_pages_free(); }
 bool QwenGpu::kv_tiered() const { return kv_->tiered(); }
 const KvTierStats & QwenGpu::kv_tier() const { return kv_->tier_stats(); }

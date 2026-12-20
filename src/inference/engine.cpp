@@ -111,6 +111,8 @@ const float * Engine::logits(int i) const { return llama_get_logits_ith(ctx_, i)
 Token Engine::argmax(int) const { return -1; }
 int64_t Engine::kv_free_positions() const { return (int64_t) 1 << 40; }
 void Engine::prefetch(int) {}
+bool Engine::kv_tiered() const { return false; }
+bool Engine::kv_fits(const std::vector<int> &, const std::vector<int> &) const { return true; }
 std::string Engine::memory_report() const { return "{}"; }
 bool Engine::candidates(int, int, std::vector<Token> *, std::vector<float> *) const { return false; }
 

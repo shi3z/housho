@@ -69,14 +69,40 @@ class KvManager {
 
     // Host tier
     bool tiered() const { return host_pages_ > 0; }
-    void begin_step() { ++step_; }
+    // Where a page is. Transitions:
+    //   GPU_RESIDENT -> EVICTING       its sequences left the GPU and the copy to host memory is enqueued
+    //   EVICTING     -> HOST_RESIDENT  that copy has completed; only then is the GPU page given back to the pool
+    //   GPU_RESIDENT -> HOST_RESIDENT  a valid host copy already existed; the GPU page is given back once every
+    //                                  kernel enqueued so far has run
+    //   HOST_RESIDENT / EVICTING -> RESTORING   a copy to a GPU page is enqueued (behind a pending copy out: the
+    //                                  transfer stream runs in order)
+    //   RESTORING    -> GPU_RESIDENT   the compute stream has been made to wait for that copy (use())
+    // A page in transfer is never given to another handle and never read or written by a step: GPU pages leave
+    // through `pending_` (freed when their event has completed) and a step only touches pages that use() has
+    // brought to GPU_RESIDENT.
+    enum PageState : char { NO_PAGE = 0, GPU_RESIDENT, EVICTING, HOST_RESIDENT, RESTORING };
+    PageState state(int handle) const;
+
+    // A step declares its sequences first: none of them can be chosen as a victim while the step is prepared.
+    void begin_step(const std::vector<int> & slots);
+    // Pages a step needs from the pool: pages of its sequences that are not on the GPU, plus pages for
+    // new_positions[i] more positions of slots[i] (a private copy of a shared last page included).
+    int step_need(const std::vector<int> & slots, const std::vector<int> & new_positions) const;
+    // Whether that many can be had: free pages, pages being freed, and pages that evicting other sequences frees.
+    bool step_fits(const std::vector<int> & slots, const std::vector<int> & new_positions) const;
     void use(int slot);       // the slot takes part in the current step: resident, transfers awaited by the compute stream
     void evict(int slot);     // asynchronous; a no-op without the host tier
-    void restore(int slot);   // asynchronous (prefetch)
+    // Asynchronous. Either the whole sequence is brought back or nothing changes. may_evict: other sequences may be
+    // evicted for it (a step); false: only free pages are used (a prefetch never pushes anyone out). Returns whether
+    // the sequence is resident afterwards.
+    bool restore(int slot, bool may_evict = false);
     bool resident(int slot) const { return resident_[slot]; }
     const KvTierStats & tier_stats() const { return ts_; }
     int pages_reclaimable(const std::vector<int> * keep = nullptr) const;   // GPU pages that eviction of other sequences could free
     int room_for(const std::vector<int> & slots) const;   // pages a step with these sequences can allocate
+
+    // Invariants of the page bookkeeping; throws std::logic_error naming the first one that does not hold. For tests.
+    void check() const;
 
     int pages_in_use() const { return n_pages_ - (int) free_.size() - (int) pending_.size(); }
     int pages_total() const { return n_pages_; }
@@ -88,8 +114,13 @@ class KvManager {
 
   private:
     struct Ev;
+    struct Out;               // pages leaving the GPU in one call: their events
+    void page_out(int h, Out & o);     // the page has no resident user left: copy to the host if needed, give the GPU page back later
+    void finish_out(Out & o);
+    void drop_user(int h, Out & o);    // a resident sequence stops using the page
     int alloc();              // a handle with a GPU page
-    int alloc_gpu();
+    int alloc_gpu(bool may_evict = true);
+    void pend(int gpu, Ev * ev, int handle = -1, long seq = 0);
     void unref(int h);
     void set_table(int slot, int logical, int page);
     void reap(bool wait);
@@ -102,14 +133,18 @@ class KvManager {
     // handles (without the host tier a handle is its GPU page)
     std::vector<int> gpu_, host_, users_, free_handles_, free_host_;
     std::vector<long> restore_seq_;           // per handle: transfer that brings it to the GPU (0: none pending)
+    std::vector<long> evict_seq_;             // per handle: copy to the host still in flight (0: none); see reap()
+    long out_seq_ = 0;
     std::vector<char> resident_;
     std::vector<long> used_step_, last_use_;
-    std::vector<std::pair<int, Ev *>> pending_;   // GPU pages that become free when the event has completed
+    struct Pend { int gpu; Ev * ev; int handle; long seq; };   // handle >= 0: the entry ends that handle's copy to the host (seq)
+    std::vector<Pend> pending_;               // GPU pages that become free when the event has completed
     std::vector<std::pair<long, Ev *>> restores_; // transfers to the GPU not yet awaited by the compute stream
     std::vector<void *> host_chunks_;
     int host_alloc_ = 0;                      // host pages backed by pinned memory so far
     void * xfer_ = nullptr;
     long step_ = 0, clock_ = 0, seq_ = 0, awaited_ = 0;
+    int protect_ = -1;                        // the sequence being restored: never a victim of its own allocations
     KvTierStats ts_;
     long cow_ = 0;
     size_t bytes_ = 0, page_bytes_ = 0;

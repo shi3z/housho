@@ -84,6 +84,11 @@ struct SchedConfig {
     int  prefill_max      = 0;       // cap on prefill tokens per step even when nothing decodes (0: n_batch)
     int  max_snapshots    = 16;      // parked prefix snapshots kept before LRU eviction
     int  kv_reserve       = 64;      // cells kept free in the unified buffer
+    // Positions of generation counted in a job's memory commitment beside what is left of its prompt (see step()).
+    // Negative: all of max_tokens. That makes every admitted job finishable without a host tier, but it holds
+    // prompts back on an upper bound that is seldom reached (a turn may ask for 20,000 tokens and use 500), so the
+    // default counts a little: a pool that generation then really fills ends in explicit errors, not in a wait.
+    int  kv_commit_gen    = 256;
     bool trace            = false;   // keep one record per step (benchmarks)
     // Dynamic admission. A job is admitted when fewer than the current width are running, in priority order, and
     // then runs to its end; the others wait outside the batch. max_active fixes the width (0: no fixed limit).
@@ -147,6 +152,8 @@ struct Stats {
     int64_t  kv_free = 0;            // positions the backend's KV pool can still take (after the last step)
     uint64_t mem_waits = 0;          // times a context was set aside because the KV pool was full (it resumes later)
     int      mem_waiting = 0;        // contexts set aside right now
+    uint64_t mem_defers = 0;         // times a prompt was held back before its first token because the pool could not hold all of it
+    int      mem_deferred = 0;       // prompts held back right now
     int      live_contexts = 0;      // excluding parked snapshots
     int      parked_snapshots = 0;
     int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)
