@@ -1,0 +1,13 @@
+1. six contexts of 380 positions in a GPU pool of 27 pages (each needs six)
+  [PASS] filling under allocation pressure matches the reference
+2. four contexts in one step: every resident context is part of the last step
+  [PASS] the step matches the reference
+  [PASS] page bookkeeping is consistent after the step
+3. a prefetch that cannot fit: three pages are free, six are needed, nothing may be evicted
+  prefetch returned
+  [PASS] page bookkeeping is consistent after the prefetch that could not fit
+4. the context is used afterwards: forked, and both evaluated
+  [PASS] page bookkeeping is consistent after the fork
+  [PASS] page bookkeeping is consistent at the end
+  [PASS] 17 steps, 0 differ from the reference
+PASSED

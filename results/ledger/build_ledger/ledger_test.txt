@@ -1,0 +1,47 @@
+session results: {'done': 'done', 'deadline': 'timeout', 'fork': 'done', 'probe': 'timeout'}
+PASS A: one ledger record per session, named by task_id  [['deadline', 'done', 'fork', 'probe']]
+PASS A: the files on disk are the final records
+PASS A: the session stopped by the harness deadline has its tokens  [1410 generated, 238 prefill]
+PASS A: generated tokens, sum over sessions == scheduler total  [12550 vs 12550]
+PASS A: prefill tokens, sum over sessions == scheduler total  [8817 vs 8817]
+PASS A: GPU row shares add up to the busy time  [299.73 vs 299.73 s]
+PASS A: every session's measured pass time lies between its row share and the busy time  [{'probe': 298.0, 'done': 27.2, 'fork': 127.5, 'deadline': 68.1}]
+  probe: generated 6835 = thinking 6795.0 (in discarded turns 6795.0) + answer 0.0 + tool call 0.0 + discarded 6795.0 + probe 40 + fork plan 0 + lesson 0.0 + unclassified 0.0
+  probe: prefill 2704 = initial 2248.0 + new {'memory_lookup': 0.0, 'tool_output': 0.0} + recomputed {'compaction_rebuild': 0.0, 'fork': 0.0, 'thinking_strip': 0.0} + other 0.0 + probe 450 + fork plan 0 + unclassified 6.0
+PASS A: probe: branch accounts add up to the session  [6835 vs 6835]
+PASS A: probe: the agents' own counts equal the scheduler's count  [6835 vs 6835]
+  done: generated 441 = thinking 163.0 (in discarded turns 0.0) + answer 112.6 + tool call 165.4 + discarded 0.0 + probe 0 + fork plan 0 + lesson 0.0 + unclassified 0.0
+  done: prefill 2325 = initial 2198.0 + new {'memory_lookup': 0.0, 'tool_output': 102.0} + recomputed {'compaction_rebuild': 0.0, 'fork': 0.0, 'thinking_strip': 0.0} + other 23.0 + probe 0 + fork plan 0 + unclassified 2.0
+PASS A: done: branch accounts add up to the session  [441 vs 441]
+PASS A: done: the agents' own counts equal the scheduler's count  [441 vs 441]
+  fork: generated 3864 = thinking 1995.0 (in discarded turns 159.0) + answer 880.5 + tool call 708.5 + discarded 319.0 + probe 0 + fork plan 120 + lesson 0.0 + unclassified 0.0
+  fork: prefill 3550 = initial 2250.0 + new {'memory_lookup': 0.0, 'tool_output': 500.0} + recomputed {'compaction_rebuild': 0.0, 'fork': 466.0, 'thinking_strip': 0.0} + other 157.0 + probe 0 + fork plan 165 + unclassified 12.0
+PASS A: fork: branch accounts add up to the session  [3864 vs 3864]
+PASS A: fork: the agents' own counts equal the scheduler's count  [3864 vs 3864]
+  deadline: generated 1410 = thinking 1298.0 (in discarded turns 1284.0) + answer 15.6 + tool call 96.4 + discarded 1284.0 + probe 0 + fork plan 0 + lesson 0.0 + unclassified 0.0
+  deadline: prefill 238 = initial 73.0 + new {'memory_lookup': 0.0, 'tool_output': 150.0} + recomputed {'compaction_rebuild': 0.0, 'fork': 0.0, 'thinking_strip': 0.0} + other 14.0 + probe 0 + fork plan 0 + unclassified 1.0
+PASS A: deadline: branch accounts add up to the session  [1410 vs 1410]
+PASS A: deadline: the agents' own counts equal the scheduler's count  [1410 vs 1410]
+PASS A: thought fork: every branch is in the ledger with its tokens  [{"branches": 2, "fork_inherited_tokens": 4908, "generated_tokens": 3073, "gpu_row_share_s": 45.994152688, "plan_generated_tokens": 120, "prefill_tokens": 1037}]
+PASS A: probes: counted in their own account  [{"contexts": 6, "fork_inherited_tokens": 34986, "generated_tokens": 40, "gpu_row_share_s": 2.183078704, "prefill_tokens": 450, "probes_counted_by_agents": 6}]
+PASS A: per-turn records exist
+PASS A: per-turn records add up to the agent's count  [441 vs 441]
+PASS A: SIGTERM still ends the server as SIGTERM  [exit -15]
+PASS A: abandoned: record written at SIGTERM, marked not final  [state running, server received signal 15, generated 126, prefill 73]
+PASS A: running: record written at SIGTERM, marked not final  [state running, server received signal 15, generated 1076, prefill 238]
+PASS A: running: tokens generated before SIGTERM are in the record  [1076]
+PASS B: k1: after SIGKILL the last periodic record is on disk and parses  [generated 840 (>= 793 seen 1 s earlier)]
+PASS B: k1: that record is at most one period old  [0.43 s]
+PASS B: k1: every turn counted in the record has its per-turn line  [1 lines, 1 turns in the record]
+PASS B: k2: after SIGKILL the last periodic record is on disk and parses  [generated 845 (>= 798 seen 1 s earlier)]
+PASS B: k2: that record is at most one period old  [0.43 s]
+PASS B: k2: every turn counted in the record has its per-turn line  [0 lines, 0 turns in the record]
+PASS C: the server survived the pressure run
+session results: {'p4': 'timeout', 'p3': 'timeout', 'p5': 'timeout', 'p1': 'timeout', 'p2': 'timeout', 'p0': 'timeout'}
+PASS C: every session ended as done or by the harness deadline, none with an error  [{'p4': 'timeout', 'p3': 'timeout', 'p5': 'timeout', 'p1': 'timeout', 'p2': 'timeout', 'p0': 'timeout'}]
+PASS C: evictions and restores happened and are counted per session  [28 evictions, 24 restores over sessions; engine 29 / 24]
+PASS C: per-session eviction counts do not exceed the engine's totals  [pages to host 330 of 331]
+PASS C: generated tokens, sum over sessions == scheduler total  [18647 vs 18647]
+PASS C: no memory error, failed decode or bookkeeping violation in the server log  [[]]
+  mem_waits 22 mem_defers 10 kv {"auto_evictions": 29, "bytes_to_gpu": 1629683712, "bytes_to_host": 585695232, "evictions": 29, "host_pages_in_use": 0, "host_pinned_bytes": 905969664, "kv_tiered": true, "page_bytes": 1769472, "pages_dropped": 807, "pages_hit": 792, "pages_kept": 957, "pages_to_gpu": 921, "pages_to_host": 331, "restores": 24}
+ALL PASSED

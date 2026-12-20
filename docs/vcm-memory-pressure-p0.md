@@ -215,7 +215,8 @@ passed `test_kv_pressure` with the host tier and bookkeeping checks (33 checks) 
 | `build-native` (2026-12-20 15:18) | `e438a82` | development comparison A/B/C |
 | `build-native2` (17:00) | `3402618` | regression run 8, the failed pressure tests. Registered for the thinking-budget sweep, but no sweep job ran on it. |
 | `build-native3` (rebuilt during this work) | working tree, equal to `71d70fc` for the tests of sections 3.2 to 3.4 | the tests of this document |
-| `build-p0` (19:06) | `71d70fc` (the fix; later commits change documents and results only) | every run from here on. `housho-serve` SHA-256 `b6cafbac3293d2b1c5cbc2c60f5a5e16a3eeac238ddb6aff2a49eceb361e752e` |
+| `build-p0` (19:06) | `71d70fc` (the fix; later commits change documents and results only) | the pilot baseline `dev_ladder/pilot_D_1` and `dev_ladder/pilot_think_DYN`. `housho-serve` SHA-256 `b6cafbac3293d2b1c5cbc2c60f5a5e16a3eeac238ddb6aff2a49eceb361e752e` |
+| `build-ledger` (22:14) | `3aaba84` (server-side ledger: counters in the scheduler, the KV manager and the agent runtime; `docs/token-ledger.md`) | the registered runs, started again from the pilot baseline (`dev_ladder_ledger/`). `housho-serve` SHA-256 `5530d7e5dda9ea7dcd3ddaf336803d8ee15978a0cd82e609f13ea88dc84a0651`. The P0 tests were run again on it: `results/ledger/build_ledger/` |
 
 * The fault of 1.1 needs the host tier and evictions. Conditions A and B ran without the tier; C had it but never
   evicted (0 evictions, 0 restores). The deadlock of 1.2 needs a full pool; all three had 0 memory waits. The

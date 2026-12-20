@@ -1,0 +1,9 @@
+session,task,reward,status,wall_s,commands,changing_commands,last_change_s,share_of_wall_after,commands_after,model_time_after_s,generated_tokens,generated_after,generated_after_is,last_change_command
+s1,dna-assembly,0.0,cancelled,1800,26,1,1260,0.3,2,540,24699,7482,est.,"cd /app && python3 -c "" import json seqs=json.load(open('/tmp/seqs.json')) out=seqs['output']; inp=seqs['input']; egfp=seqs['egfp']; flag=seqs['flag']; snap=seq"
+s2,fix-ocaml-gc,1.0,done,3245,142,1,1665,0.487,74,1020,41005,15611,est.,"mkdir -p ""$(dirname '/app/ocaml/runtime/shared_heap.c')"" && : > '/app/ocaml/runtime/shared_heap.c'"
+s3,custom-memory-heap-crash,0.0,cancelled,1800,46,2,1308,0.274,17,489,24662,6738,est.,"mkdir -p ""$(dirname '/app/user.cpp')"" && : > '/app/user.cpp'"
+s4,large-scale-text-editing,1.0,cancelled,1200,17,2,583,0.514,8,567,14733,7668,est.,"cd /app && cat > /app/apply_macros.vim <<'EOF' call setreg('a', "":s/\\s*\\(\\w\\+\\)\\s*,\\s*\\(\\w\\+\\)\\s*,\\s*\\(\\w\\+\\)\\s*/\\3;\\2;\\1/\r"") call setreg("
+s5,install-windows-3.11,0.0,cancelled,3600,301,39,3578,0.006,4,21,59011,368,est.,"mkdir -p ""$(dirname '/app/vm/fat.py')"" && : > '/app/vm/fat.py'"
+s6,mailman,1.0,done,1639,68,0,,,0,,21604,,,
+s7,qemu-startup,0.0,cancelled,900,31,0,,,0,,11330,,,
+s8,rstan-to-pystan,1.0,cancelled,1799,68,7,1321,0.266,8,327,18299,4489,est.,"nohup bash -lc 'cd /app && (time python3 -u pystan_analysis.py > /app/run2.log 2>&1; echo ""EXIT=$?"" >> /app/run2.log)' > /tmp/housho-bg-1.log 2>&1 < /dev/null &"

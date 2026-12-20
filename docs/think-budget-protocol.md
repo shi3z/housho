@@ -61,6 +61,18 @@ binary, `build-p0`, built from the commit that contains the fix; the `_b3` suffi
 budgets, conditions, their order, the stopping rules and the scoring are unchanged. Each job records its binary
 in `binary.txt`. The development comparison A/B/C ran on an earlier binary and is not pooled with these runs.
 
+**Binary, second change (2026-12-20, after two runs).** Two runs were made on `build-p0`: the pilot baseline
+(`dev_ladder/pilot_D_1`, 4 of 8 solved) and the first condition of plan 2 (`dev_ladder/pilot_think_DYN`, 2 of 8).
+They showed that the cost of a trial stopped by the time limit, 13 of these 16 trials, was not recorded per task. The
+server now keeps a ledger (`docs/token-ledger.md`); that is a new binary, `build-ledger` (commit `3aaba84`), and the
+registered runs start again on it from the pilot baseline, in a directory of their own,
+`results/official_benchmarks/dev_ladder_ledger/`. Model, tasks, budgets, conditions, their order, the stopping rules
+and the scoring are unchanged; the ledger adds counters and nothing reads them to decide anything (the same greedy
+prompts give the same text on both binaries, `results/ledger/build_ledger/same_output.txt`). The two `build-p0` runs
+are kept as they are, with per-task costs recovered from the server's session files
+(`recovered_costs.csv`). They are a second sample of the same conditions on another binary: they are reported
+beside the `build-ledger` runs, labelled, and are not added to them.
+
 The 8-token novelty of DYN is not productivity: reasoning that restates what it needs can score low, and new
 wording of an old idea scores high. The probe condition measures the reasoning instead of its wording.
 
