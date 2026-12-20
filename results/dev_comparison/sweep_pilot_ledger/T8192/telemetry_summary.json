@@ -1,0 +1,39 @@
+{
+ "samples": 7233,
+ "sample_interval_s": 0.5,
+ "duration_s": 3616.0,
+ "busy_share": 0.787,
+ "busy": {
+  "tok_s": 72.5,
+  "temp_c": 78.88,
+  "temp_c_max": 85.0,
+  "sm_clock_mhz": 1360.96,
+  "power_w": 182.98,
+  "gpu_util": 98.91
+ },
+ "energy_wh": 173.1,
+ "vram_process_mib_max": 77578.0,
+ "by_throttle_reason": {
+  "none": {
+   "share": 0.489,
+   "tok_s": 43.83,
+   "sm_clock_mhz": 1409.99,
+   "power_w": 176.91,
+   "temp_c": 73.53
+  },
+  "sw_power_cap": {
+   "share": 0.001,
+   "tok_s": 11.25,
+   "sm_clock_mhz": 1396.88,
+   "power_w": 277.68,
+   "temp_c": 83.38
+  },
+  "sw_thermal": {
+   "share": 0.509,
+   "tok_s": 100.21,
+   "sm_clock_mhz": 1313.78,
+   "power_w": 188.55,
+   "temp_c": 84.0
+  }
+ }
+}

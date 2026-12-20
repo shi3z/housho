@@ -1,0 +1,5 @@
+bin build-ledger
+sha256 5530d7e5dda9ea7dcd3ddaf336803d8ee15978a0cd82e609f13ea88dc84a0651
+built 2026-12-20T22:14:14+09:00
+source bf70d8ad1219ad0740d21530bf9f8f0937b61dee
+started_here yes

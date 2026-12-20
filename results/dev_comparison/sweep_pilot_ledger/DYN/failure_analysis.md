@@ -1,0 +1,42 @@
+| Quantity | custom-memory-heap-crash | dna-assembly | fix-ocaml-gc | install-windows-3.11 | large-scale-text-editing | mailman | qemu-startup | rstan-to-pystan |
+|---|---|---|---|---|---|---|---|---|
+| status | cancelled | cancelled | done | cancelled | cancelled | cancelled | cancelled | cancelled |
+| turns | 17 | 21 | 56 | 67 | 24 | 21 | 12 | 48 |
+| generated_tokens | 25176 | 24782 | 22058 | 59992 | 15090 | 25199 | 11265 | 21168 |
+| tok_s_this_agent | 14.0 | 13.8 | 11.7 | 16.7 | 12.6 | 14.0 | 12.5 | 11.8 |
+| commands | 20 | 23 | 45 | 87 | 24 | 34 | 14 | 52 |
+| wrote_code | 1 | 1 | 0 | 1 | 1 | 0 | 1 | 1 |
+| write_commands | 3 | 1 | 0 | 5 | 6 | 0 | 3 | 5 |
+| first_write_at | 0.03 | 0.23 | None | 0.29 | 0.24 | None | 0.25 | 0.51 |
+| last_write_at | 0.98 | 0.23 | None | 0.98 | 0.89 | None | 0.53 | 0.81 |
+| first_write_s | 51 | 422 | None | 1032 | 285 | None | 224 | 919 |
+| first_check_s | None | 43 | None | 513 | None | 23 | 233 | 128 |
+| commands_per_1000_generated | 0.79 | 0.93 | 2.04 | 1.45 | 1.59 | 1.35 | 1.24 | 2.46 |
+| think_tokens | 22347 | 21648 | 16819 | 42231 | 12265 | 21964 | 8289 | 13084 |
+| think_long_turns | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| gpu_share_s | 1752 | 1748 | 1529 | 3226 | 1103 | 1760 | 856 | 1489 |
+| ran_own_checks | 0 | 1 | 0 | 1 | 0 | 1 | 1 | 1 |
+| check_commands | 0 | 1 | 0 | 44 | 0 | 3 | 4 | 21 |
+| check_nonzero_exit | 0 | 0 | 0 | 3 | 0 | 1 | 0 | 2 |
+| pytest_series |  |  |  |  |  |  |  |  |
+| files_fetched | 3 | 0 | 2 | 3 | 1 | 1 | 2 | 4 |
+| file_fetches_incl_runtime | 9 | 0 | 24 | 3 | 4 | 3 | 3 | 14 |
+| most_fetched_file_times | 6 | 0 | 22 | 1 | 4 | 3 | 2 | 9 |
+| agent_rereads_after_paging_out | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| reread_chars | 11654 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| failed_commands | 0 | 4 | 5 | 9 | 1 | 4 | 2 | 4 |
+| same_error_3x_kinds | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| same_error_max_repeat | 0 | 2 | 2 | 1 | 1 | 1 | 1 | 1 |
+| think_share | 0.89 | 0.87 | 0.76 | 0.7 | 0.81 | 0.87 | 0.74 | 0.62 |
+| think_closes | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| think_loops | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| cutoffs | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| discarded_tokens | 29 | 183 | 0 | 0 | 272 | 635 | 1300 | 393 |
+| stalls | 1 | 1 | 3 | 4 | 0 | 0 | 0 | 2 |
+| compactions | 5 | 2 | 8 | 8 | 2 | 6 | 1 | 5 |
+| memory_calls | 0 | 0 | 6 | 6 | 1 | 1 | 0 | 2 |
+| prompt_tokens_memory_results | 0 | 0 | 2068 | 3269 | 268 | 1067 | 0 | 1402 |
+| rebuild_s | 41 | 11 | 54 | 54 | 16 | 33 | 7 | 52 |
+| tool_s | 6 | 38 | 303 | 316 | 79 | 4 | 36 | 256 |
+| longest_gap_between_commands_s | 350 | 1149 | 202 | 245 | 210 | 271 | 318 | 190 |
+| class | code written, never checked | stopped changing code before 60 % of the time | no code written | still writing and checking at the limit | code written, never checked | no code written | mostly deliberation, few actions | still writing and checking at the limit |

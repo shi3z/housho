@@ -9,29 +9,13 @@
 | qemu-startup | 0.0 | AgentTimeoutError | 900 | not recorded |  |
 | rstan-to-pystan | 1.0 | AgentTimeoutError | 1800 | not recorded |  |
 
-Solved without budget: 4 of 8
+Solved in this run, with the limits it had: 4 of 8
 
-| Time budget (s) | Solved within it |
-|---|---|
-| 300 | 0 of 8 |
-| 600 | 0 of 8 |
-| 900 | 0 of 8 |
-| 1200 | 0 of 8 |
-| 1800 | 2 of 8 |
-| 2700 | 3 of 8 |
-| 3600 | 4 of 8 |
+Solved tasks, consumption when the run ended (not a success rate at that budget):
 
-| Generated-token budget | Solved within it |
-|---|---|
-| 5000 | 0 of 8 |
-| 10000 | 0 of 8 |
-| 15000 | 0 of 8 |
-| 20000 | 0 of 8 |
-| 25000 | 1 of 8 |
-| 30000 | 1 of 8 |
-| 40000 | 1 of 8 |
-| 50000 | 2 of 8 |
-| 60000 | 2 of 8 |
-| 80000 | 2 of 8 |
-
-2 solved task(s) were stopped by the time limit and have no token count; the token table leaves them out, so it is a lower bound.
+| Task | Agent time (s) | Generated tokens, all branches |
+|---|---|---|
+| fix-ocaml-gc | 3245 | 41005.0 |
+| large-scale-text-editing | 1200 | not recorded |
+| mailman | 1639 | 21604.0 |
+| rstan-to-pystan | 1800 | not recorded |

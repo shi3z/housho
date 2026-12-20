@@ -1,0 +1,3 @@
+harbor run: pilot, mode D, 8 concurrent tasks, 1 attempts -> results/official_benchmarks/dev_ladder_ledger/pilot_think_T8192 (housho bf70d8a, 2026-12-21T03:21:50+09:00)
+harbor exit 0
+server args: seqs 24 ctx-per-seq 65536 HOUSHO_NATIVE_BATCH=1024 snapshots 4 --prefill-chunk 1024; session options: {"think_budget": 8192, "max_tokens": 12000}; env HOUSHO_GDN_CHUNK=unset HOUSHO_ATTN_KERNEL=default HOUSHO_MOE_GROUP=16 HOUSHO_NATIVE_KV_GIB=12 HOUSHO_KV_HOST_GIB=0

@@ -1,0 +1,235 @@
+{
+ "job": "pilot_think_AIR",
+ "trials": 8,
+ "solved": 1,
+ "errors": 8,
+ "generated_tokens": 365445,
+ "generated_tokens_trials_counted": 8,
+ "generated_tokens_trials_unknown": 0,
+ "generated_tokens_source": "ledger",
+ "discarded_tokens": 30823.0,
+ "ended_by_output_limit": 0,
+ "gpu_busy_hours": 0.831,
+ "solved_per_gpu_hour": 1.203,
+ "vram_process_mib_max": 77578.0,
+ "energy_wh": 202.9,
+ "by_task": {
+  "custom-memory-heap-crash": 0.0,
+  "dna-assembly": 0.0,
+  "fix-ocaml-gc": 1.0,
+  "install-windows-3.11": 0.0,
+  "large-scale-text-editing": 0.0,
+  "mailman": 0.0,
+  "qemu-startup": 0.0,
+  "rstan-to-pystan": 0.0
+ },
+ "useful_throughput": {
+  "wall_s": 4318.0,
+  "gpu_busy_s": 3574.7,
+  "gpu_idle_share": 0.172,
+  "generated_tokens": 365445,
+  "prefill_tokens": 708589,
+  "prefill_per_generated": 1.94,
+  "total_tok_s_wall": 84.6,
+  "total_tok_s_busy": 102.2,
+  "effective_tok_s_wall": 77.5,
+  "discarded_share": 0.084,
+  "reread_tokens_est": 0,
+  "reread_share_of_prefill": 0.0,
+  "mean_active_batch": 8.86,
+  "ms_per_step": 82.4,
+  "tool_wait_s_sum": 2413.0,
+  "llm_s_sum": 10329.4,
+  "prefill_by_kind": {
+   "new: initial": 4380,
+   "new: tool output": 265750,
+   "new: memory and experience results": 71659,
+   "again: compaction rebuild": 340356,
+   "again: answer after dropping deliberation": 0,
+   "again: thought fork": 35283,
+   "other (turn markers, notices)": 7612,
+   "reused from snapshots (not evaluated)": 66712
+  },
+  "solved_per_gpu_busy_hour": 1.007,
+  "generated_tokens_per_solved": 365445
+ },
+ "ledger": {
+  "generated": {
+   "sum": 365445,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "thinking": {
+   "sum": 275970.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "thinking_in_discarded": {
+   "sum": 28597.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "answer": {
+   "sum": 16095.4,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "tool_call": {
+   "sum": 69519.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "discarded": {
+   "sum": 30823.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "gen_probe": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "gen_fork_plan": {
+   "sum": 1686,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "gen_unclassified": {
+   "sum": -51.4,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "prefill": {
+   "sum": 708589,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_initial": {
+   "sum": 4380.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_new_tool": {
+   "sum": 265750.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_new_mem": {
+   "sum": 71659.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_re_compaction": {
+   "sum": 340356.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_re_strip": {
+   "sum": 0.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_re_fork": {
+   "sum": 35283.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_other": {
+   "sum": 7612.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_probe": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "pf_unclassified": {
+   "sum": -20408.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "fork_branches": {
+   "sum": 71,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "fork_generated": {
+   "sum": 254262,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "fork_prefill": {
+   "sum": 478524,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "kv_evictions": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "kv_restores": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "kv_bytes_to_host": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "kv_bytes_to_gpu": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "state_evictions": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "mem_waits": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "mem_defers": {
+   "sum": 0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "gpu_step_s": {
+   "sum": 15609.9,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "gpu_row_share_s": {
+   "sum": 3574.6,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "wall_s": {
+   "sum": 16501.8,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "queue_s": {
+   "sum": 2.8,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "exec_s": {
+   "sum": 2413.0,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "turns": {
+   "sum": 755,
+   "trials_counted": 8,
+   "trials_unknown": 0
+  },
+  "records_not_final": 0,
+  "trials_without_record": 0
+ }
+}

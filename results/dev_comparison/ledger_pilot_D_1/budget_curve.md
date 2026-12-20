@@ -9,27 +9,10 @@
 | qemu-startup | 0.0 | cancelled | 900 | 11744.0 | 17 |
 | rstan-to-pystan | 0.0 | cancelled | 1800 | 23126.0 | 41 |
 
-Solved without budget: 1 of 8
+Solved in this run, with the limits it had: 1 of 8
 
-| Time budget (s) | Solved within it |
-|---|---|
-| 300 | 0 of 8 |
-| 600 | 0 of 8 |
-| 900 | 0 of 8 |
-| 1200 | 0 of 8 |
-| 1800 | 0 of 8 |
-| 2700 | 1 of 8 |
-| 3600 | 1 of 8 |
+Solved tasks, consumption when the run ended (not a success rate at that budget):
 
-| Generated-token budget | Solved within it |
-|---|---|
-| 5000 | 0 of 8 |
-| 10000 | 0 of 8 |
-| 15000 | 0 of 8 |
-| 20000 | 0 of 8 |
-| 25000 | 0 of 8 |
-| 30000 | 1 of 8 |
-| 40000 | 1 of 8 |
-| 50000 | 1 of 8 |
-| 60000 | 1 of 8 |
-| 80000 | 1 of 8 |
+| Task | Agent time (s) | Generated tokens, all branches |
+|---|---|---|
+| fix-ocaml-gc | 2081 | 25765.0 |

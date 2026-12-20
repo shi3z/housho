@@ -1,0 +1,6 @@
+DYN: run (solved so far: {'T512': None, 'T3000': 1, 'T8192': None, 'T16384': None, 'DYN': None})
+T512: run (solved so far: {'T512': None, 'T3000': 1, 'T8192': None, 'T16384': None, 'DYN': 3})
+AIR: run (solved so far: {'T512': 4, 'T3000': 1, 'T8192': None, 'T16384': None, 'DYN': 3})
+T8192: run (solved so far: {'T512': 4, 'T3000': 1, 'T8192': None, 'T16384': None, 'DYN': 3})
+T16384: run (solved so far: {'T512': 4, 'T3000': 1, 'T8192': 2, 'T16384': None, 'DYN': 3})
+AIRI: run (solved so far: {'T512': 4, 'T3000': 1, 'T8192': 2, 'T16384': 4, 'DYN': 3})

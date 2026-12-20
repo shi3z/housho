@@ -9,6 +9,8 @@ import csv, json, glob, os, sys
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+sys.exit("scaling_curve.py is withdrawn: it counted a task as solved within a budget from the final result of a run without that budget. "
+         "Success at a budget is reported only from runs stopped at that budget and scored (think_sweep.sh, BASE_OPTIONS token_budget / time_budget_s).")
 prefix = sys.argv[1]
 INK, MUTED, GRID = "#1f2430", "#6b7280", "#e5e7eb"
 COLORS = ["#2a78d6", "#d9772b", "#2e9d6b", "#8a5bd6", "#c2415d", "#5a6b7d", "#b08900", "#178a9e"]   # fixed order, by condition as given
