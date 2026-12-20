@@ -1,0 +1,5 @@
+bin build-p0
+sha256 b6cafbac3293d2b1c5cbc2c60f5a5e16a3eeac238ddb6aff2a49eceb361e752e
+built 2026-12-20T19:06:54+09:00
+source fbd4778e2e2dc90541fb95b9feba84dfe71af69a
+started_here yes

@@ -1,0 +1,53 @@
+{
+ "job": "pilot_D_1",
+ "trials": 8,
+ "solved": 4,
+ "errors": 6,
+ "generated_tokens": 62609,
+ "discarded_tokens": 0.0,
+ "ended_by_output_limit": 0,
+ "gpu_busy_hours": 0.88,
+ "solved_per_gpu_hour": 4.547,
+ "vram_process_mib_max": 77578.0,
+ "energy_wh": 186.1,
+ "by_task": {
+  "custom-memory-heap-crash": 0.0,
+  "dna-assembly": 0.0,
+  "fix-ocaml-gc": 1.0,
+  "install-windows-3.11": 0.0,
+  "large-scale-text-editing": 1.0,
+  "mailman": 1.0,
+  "qemu-startup": 0.0,
+  "rstan-to-pystan": 1.0
+ },
+ "useful_throughput": {
+  "wall_s": 3666.0,
+  "gpu_busy_s": 3555.2,
+  "gpu_idle_share": 0.03,
+  "generated_tokens": 215343,
+  "prefill_tokens": 461186,
+  "prefill_per_generated": 2.14,
+  "total_tok_s_wall": 58.7,
+  "total_tok_s_busy": 60.6,
+  "effective_tok_s_wall": 58.7,
+  "discarded_share": 0.0,
+  "reread_tokens_est": 5256,
+  "reread_share_of_prefill": 0.011,
+  "mean_active_batch": 3.87,
+  "ms_per_step": 57.8,
+  "tool_wait_s_sum": 603.6,
+  "llm_s_sum": 4166.4,
+  "prefill_by_kind": {
+   "new: initial": 351,
+   "new: tool output": 92374,
+   "new: memory and experience results": 4846,
+   "again: compaction rebuild": 73680,
+   "again: answer after dropping deliberation": 0,
+   "again: thought fork": 0,
+   "other (turn markers, notices)": 1230,
+   "reused from snapshots (not evaluated)": 40888
+  },
+  "solved_per_gpu_busy_hour": 4.05,
+  "generated_tokens_per_solved": 53836
+ }
+}

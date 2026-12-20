@@ -1,0 +1,9 @@
+task,trial,reward,exception,agent_s,mode,status,turns,tool_calls,generated_tokens,tok_discard,tok_code,lead_prompt_tokens,compactions,rereads,budget_grows,stalls,cutoffs,think_closes,exec_calls,thought_forks,branches,branches_stopped,branches_pruned,branches_restarted,branch_generated,exp_searches,exp_reads,exp_shown,think_tokens,think_checkpoints,think_extends,think_loops,answer_extends,reread_chars,pf_initial,pf_tool,pf_mem,pf_strip,pf_fork,pf_other,compact_evaluated,compact_reused,think_stripped,think_strips,branch_prompt,branch_state_adopted,branch_plans,lead_cached_tokens,llm_s,exec_s,wall_s,device_energy_j
+custom-memory-heap-crash,custom-memory-heap-crash__rD2Fef9,0.0,AgentTimeoutError,1801.603777,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+dna-assembly,dna-assembly__z2Cpp7K,0.0,AgentTimeoutError,1800.440536,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+fix-ocaml-gc,fix-ocaml-gc__eXdAF7q,1.0,,3245.034771,D,done,104,122,41005,0.0,67.7,142243,10,4,2,6,0,1,142,0,0,0,0,0,0,0,[],[],32386,0,0,0,0,18923,110,72932,3188,0,0,906,41408,21520,0,0,0,0,0,23672,2617.6,564.6,3244.9,598867.4
+install-windows-3.11,install-windows-3.11__BjvNQSg,0.0,AgentTimeoutError,3600.025851,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+large-scale-text-editing,large-scale-text-editing__CsmW8Bs,1.0,AgentTimeoutError,1200.106449,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+mailman,mailman__BeybSWg,1.0,,1638.675612,D,done,41,53,21604,0.0,420.6,71180,7,0,2,2,0,1,68,0,0,0,0,0,0,0,[],[],16317,0,0,0,0,0,241,19442,1658,0,0,324,32272,15064,0,0,0,0,0,17216,1548.8,39.0,1638.5,305984.6
+qemu-startup,qemu-startup__RU5jPQB,0.0,AgentTimeoutError,900.071601,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+rstan-to-pystan,rstan-to-pystan__wW5WLz5,1.0,AgentTimeoutError,1800.070475,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,

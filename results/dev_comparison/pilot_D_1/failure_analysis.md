@@ -1,0 +1,42 @@
+| Quantity | fix-ocaml-gc | mailman |
+|---|---|---|
+| status | done | done |
+| turns | 104 | 41 |
+| generated_tokens | 41005 | 21604 |
+| tok_s_this_agent | 12.6 | 13.2 |
+| commands | 81 | 48 |
+| wrote_code | 0 | 1 |
+| write_commands | 0 | 2 |
+| first_write_at | None | 0.77 |
+| last_write_at | None | 0.81 |
+| first_write_s | None | 1260 |
+| first_check_s | None | 14 |
+| commands_per_1000_generated | 1.98 | 2.22 |
+| think_tokens | 32386 | 16317 |
+| think_long_turns | 0 | 0 |
+| gpu_share_s | 2618 | 1549 |
+| ran_own_checks | 0 | 1 |
+| check_commands | 0 | 7 |
+| check_nonzero_exit | 0 | 3 |
+| pytest_series |  |  |
+| files_fetched | 2 | 2 |
+| file_fetches_incl_runtime | 34 | 6 |
+| most_fetched_file_times | 32 | 3 |
+| agent_rereads_after_paging_out | 4 | 0 |
+| reread_chars | 18923 | 0 |
+| failed_commands | 8 | 8 |
+| same_error_3x_kinds | 1 | 0 |
+| same_error_max_repeat | 3 | 1 |
+| think_share | 0.79 | 0.76 |
+| think_closes | 1 | 1 |
+| think_loops | 0 | 0 |
+| cutoffs | 0 | 0 |
+| discarded_tokens | 0 | 0 |
+| stalls | 6 | 2 |
+| compactions | 10 | 7 |
+| memory_calls | 10 | 2 |
+| prompt_tokens_memory_results | 3188 | 1658 |
+| rebuild_s | 65 | 48 |
+| tool_s | 565 | 39 |
+| longest_gap_between_commands_s | 220 | 219 |
+| class | no code written | still writing and checking at the limit |
