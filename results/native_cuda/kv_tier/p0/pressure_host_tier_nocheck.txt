@@ -1,0 +1,64 @@
+host tier on; pool 9664 positions
+1. six contexts of 3,000 tokens in a pool that holds about three
+  first turn: 6 finished, 0 explicit errors, 0 still waiting after 240 s
+  [PASS] first turn: no job waits for ever
+  [PASS] first turn: with the host tier every job finishes
+2. a second turn for all six
+  second turn: 6 finished, 0 explicit errors, 0 still waiting after 240 s
+  [PASS] second turn: no job waits for ever
+  [PASS] second turn: with the host tier every job finishes
+4. four more turns for all six: contexts leave and come back again and again
+  turn: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn: no job waits for ever
+  [PASS] every job of the turn finished
+  turn: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn: no job waits for ever
+  [PASS] every job of the turn finished
+  turn: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn: no job waits for ever
+  [PASS] every job of the turn finished
+  turn: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn: no job waits for ever
+  [PASS] every job of the turn finished
+5. forks under pressure: two children; a child continues its parent with the same prompt (copy on write of the shared last page)
+  parents, children and the rest: 8 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] parents, children and the rest: no job waits for ever
+  [PASS] 2/2 children generated exactly what their parent generated
+6. compaction under pressure: three contexts are rebuilt (released, a new shorter prompt) while the others run
+  rebuilt contexts and running ones: 5 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] rebuilt contexts and running ones: no job waits for ever
+  [PASS] every job finished
+7. sessions end while their pages are being moved out
+  turn beside the ending sessions: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn beside the ending sessions: no job waits for ever
+  [PASS] every job finished
+8. jobs cancelled while their contexts are being brought back
+  turn with three cancelled: 3 finished, 3 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn with three cancelled: no job waits for ever
+  next turn: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] next turn: no job waits for ever
+  [PASS] every context works after the cancellation
+  turn with three cancelled: 3 finished, 3 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn with three cancelled: no job waits for ever
+  next turn: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] next turn: no job waits for ever
+  [PASS] every context works after the cancellation
+  turn with three cancelled: 3 finished, 3 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] turn with three cancelled: no job waits for ever
+  next turn: 6 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] next turn: no job waits for ever
+  [PASS] every context works after the cancellation
+9. the same history, under pressure and with the pool to itself
+  replay: 1 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] replay: no job waits for ever
+  replayed context: 1 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] replayed context: no job waits for ever
+  context that lived through the pressure: 1 finished, 0 cancelled, 0 explicit errors, 0 still waiting
+  [PASS] context that lived through the pressure: no job waits for ever
+  [PASS] the survivor (5556 tokens of history) generates the same 64 tokens as the replay
+3. a context that does not fit even alone
+  [PASS] the oversized request ends
+  [PASS] it ends with an explicit error (KV cache is full)
+{"kv_tiered":true,"evictions":82,"auto_evictions":82,"restores":77,"pages_to_host":750,"pages_to_gpu":4142,"pages_dropped":3811,"pages_kept":128,"pages_hit":194,"bytes_to_host":1327104000,"bytes_to_gpu":7329153024,"host_pages_in_use":0,"host_pinned_bytes":905969664,"page_bytes":1769472}
+mem_waits 0
+ALL PASSED (0 failed)

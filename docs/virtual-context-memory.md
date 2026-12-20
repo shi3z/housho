@@ -6,6 +6,12 @@ sampler's generator. The recurrent state already moved between the GPU and pinne
 ([native-memory-and-agents.md](native-memory-and-agents.md)); the positional pages now do too
 (`src/native/cuda/kv.cu`, off unless `HOUSHO_KV_HOST_GIB` is set).
 
+> **2026-12-20.** Under memory pressure through the scheduler this failed (an illegal memory access with the host
+> tier, an endless wait without it). The page manager now has explicit page states, an all-or-nothing restore and
+> an exact admission of every step, and the scheduler commits memory to a prompt before it starts it. Causes,
+> changes and the tests are in [vcm-memory-pressure-p0.md](vcm-memory-pressure-p0.md); where the description
+> below differs from that document, that document is current.
+
 ## What is implemented
 
 * **Pages with reference counts on two tiers.** A page lives on the GPU, in pinned host memory, or both. Forks

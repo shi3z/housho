@@ -1,0 +1,19 @@
+host tier on; pool 9664 positions
+1. six contexts of 3,000 tokens in a pool that holds about three
+  first turn: 6 finished, 0 explicit errors, 0 still waiting after 240 s
+  [PASS] first turn: no job waits for ever
+  [PASS] first turn: with the host tier every job finishes
+2. a second turn for all six
+  job ended with: decode failed (-1)
+  job ended with: decode failed (-1)
+  job ended with: decode failed (-1)
+  job ended with: decode failed (-1)
+  job ended with: decode failed (-1)
+  job ended with: decode failed (-1)
+  second turn: 0 finished, 6 explicit errors, 0 still waiting after 240 s
+  [PASS] second turn: no job waits for ever
+  [FAIL] second turn: with the host tier every job finishes
+3. a context that does not fit even alone
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  event: an illegal memory access was encountered
+timeout: the monitored command dumped core

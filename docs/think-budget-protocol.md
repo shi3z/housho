@@ -51,9 +51,15 @@ Stopping rules:
 
 ## Plan 3: what "productive thinking" means, and an ablation of thinking control
 
-Added on 2026-12-20 after plan 2 was registered and before any of its runs had started. Plan 2 runs unchanged,
-with the binary it was registered with (`build-native2`, commit 3402618); the conditions below use a later
-binary (`build-native3`) and their jobs carry the suffix `_b3`.
+Added on 2026-12-20 after plan 2 was registered and before any of its runs had started.
+
+**Binary (changed on 2026-12-20, before any run of plans 2 and 3).** Plan 2 was registered with `build-native2`
+(commit 3402618) and plan 3 with a later build. Both were replaced before any of their runs started, because the
+memory-pressure test found defects in the engine's page management and in the scheduler's handling of a full
+pool (`docs/vcm-memory-pressure-p0.md`). All conditions of plans 2 and 3, and the pilot baseline, run on one
+binary, `build-p0`, built from the commit that contains the fix; the `_b3` suffix is not used. Model, tasks,
+budgets, conditions, their order, the stopping rules and the scoring are unchanged. Each job records its binary
+in `binary.txt`. The development comparison A/B/C ran on an earlier binary and is not pooled with these runs.
 
 The 8-token novelty of DYN is not productivity: reasoning that restates what it needs can score low, and new
 wording of an old idea scores high. The probe condition measures the reasoning instead of its wording.

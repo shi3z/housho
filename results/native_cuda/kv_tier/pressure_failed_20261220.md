@@ -1,5 +1,8 @@
 # Memory-pressure test through the scheduler: both runs failed (2026-12-20)
 
+> Resolved later the same day: causes, fix and the tests that now pass are in `docs/vcm-memory-pressure-p0.md`
+> (outputs in `p0/`). The text below is the record as written at the time of the failure.
+
 `tests/test_kv_pressure.cpp`, binary `build-native2/test_kv_pressure` (source of commit 1b33c52), real model,
 positional pool 0.25 GiB (about 9,400 positions), six contexts of 3,000 tokens each generating 64 tokens.
 
