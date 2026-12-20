@@ -14,7 +14,6 @@
  "mean_decoding_contexts": 15.67,
  "rows_per_s": 348.1,
  "generated_tok_s": 49.1,
- "sessions_without_progress": 11,
  "gpu": {
   "temp_c": 84,
   "sm_clock_mhz": 1080,
@@ -124,5 +123,6 @@
    "generated_after": 1564,
    "commands": 0
   }
- ]
+ ],
+ "note": "Per-session generated-token counters are updated at the end of a turn, so an unchanged counter does not mean an idle session."
 }

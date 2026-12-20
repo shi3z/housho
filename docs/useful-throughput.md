@@ -52,27 +52,24 @@ corrects the first reading. Over 120 s:
 | Rows (prompt + generated) per second | 348.1 |
 | Time per step | 331 ms |
 | Prompt rows per step | 99.1 |
-| Decoding contexts per step (time-weighted) | 8.69 |
-| Sessions that neither generated a token nor ran a command | 11 of 17 |
+| Decoding contexts per step (time-weighted) | 15.7 |
 | GPU | 84 °C, thermally throttled, clock 1,080 MHz (nominal 1,410) |
 
-* The engine was not short of work: it evaluated about 350 rows per second, close to what it does in the
-  416.8 tok/s measurement. **86 % of those rows were prompt tokens.** The useful rate is low because of what the
-  rows are, not because the batch is empty. With more sessions the earlier "empty batch" picture turned into
-  this one.
-* A step with about 100 prompt rows takes 331 ms, and every decoding context gets one token per step: under
-  prefill load each agent generates about 3 tokens per second.
-* Prompt room is divided equally among all waiting contexts, so a 12,000–24,000 token rebuild advances by a few
-  rows per step and takes many minutes; one session had made no progress for 17 minutes. Nothing starves for
-  ever, but everything is slow at once.
+* With 17 sessions the batch is no longer empty: almost every session is decoding in every step.
+* The engine evaluated about 350 rows per second, close to what it does in the 416.8 tok/s measurement.
+  **86 % of those rows were prompt tokens.** The useful rate is low because of what the rows are.
+* Every decoding context gets one token per step, and a step that also carries about 100 prompt rows takes
+  331 ms. So each agent generates about 3 tokens per second; a turn with 3,000 tokens of thinking takes a
+  quarter of an hour. From the two earlier operating points (7 rows in 56 ms, 115 rows in 331 ms) a step costs
+  roughly 35 ms plus 2.9 ms per row; 16 decoders without prompt rows would take about 80 ms per step, four times
+  the present generation rate. This is an estimate from two points, not a measurement.
 
 Consequences drawn (implemented, **not run**: the GPU is occupied by the baseline, whose configuration and
 server stay as they are):
 
 * fewer prompt tokens in the first place: `strip_thinking`, `compact_target`, `stable_prefix`
-  ([prefill-amplification.md](prefill-amplification.md));
-* `--prefill-policy 1`: shortest remaining prompt first with an age limit, instead of equal shares, so that
-  prompts finish one after another and contexts return to generating sooner. Whether long runs are also cheaper
-  per row in mixed steps, as they are in pure prefill (746 tok/s), has to be measured.
+  ([prefill-amplification.md](prefill-amplification.md)). This is the lever the numbers point to.
+* `--prefill-policy 1` (shortest remaining prompt first with an age limit, instead of equal shares) changes who
+  waits, not how many rows there are; it is not expected to raise the total rate by itself.
 
 At the measured rate the two baseline conditions will take days, not hours.
