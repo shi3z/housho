@@ -264,7 +264,7 @@ struct AgentResult {
     int btf_skipped_no_room = 0;
     int btf_skipped_live_state = 0, btf_skipped_no_isolation = 0, btf_hard_stops = 0, btf_isolated_branches = 0;
     int fork_skipped_live_state = 0, fork_skipped_no_isolation = 0;   // thought fork with branch_isolate
-    long btf_eval_generated = 0, btf_eval_prefill = 0;
+    long btf_eval_generated = 0, btf_eval_prefill = 0, btf_plan_prefill = 0;   // prompt tokens of plans and evaluations: counted, not charged to the bound
     int btf_knowledge_facts = 0, btf_knowledge_refuted = 0;
     int btf_adopt_solved = 0, btf_adopt_partial = 0, btf_findings_only = 0;
     long btf_generated = 0, btf_plan_tokens = 0, btf_report_tokens = 0, btf_cap = 0, btf_prompt_evaluated = 0, btf_inherited = 0;

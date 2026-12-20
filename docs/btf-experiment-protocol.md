@@ -8,9 +8,13 @@ runs (different binary, different server arguments). Written before any run of t
 
 1. Isolation regression tests passed on every image of the task set and on the relay
    (`results/btf/isolation/*.json`, no failed check). Status: passed 2026-12-21.
+   The same test passed inside trial containers that Harbor itself created, one per task of the set
+   (`tests/harbor_isolation_agent.py`, `results/btf/isolation_harbor/*.json`).
 2. On the binary to be used (`build-btf`): `same_output_check` against the binary of the registered runs,
-   `test_agent_native`, the ledger test and `tests/btf_test.py` passed (`results/btf/build_btf/`). Status: not
-   run yet (needs the GPU).
+   `test_correctness_native` (a fork continues bit-identically to a clean context on the GPU),
+   `test_agent_native`, the ledger test and `tests/btf_test.py` (every branch inherits the lead's pages and
+   recurrent state; budget; isolation as the runtime uses it) passed (`results/btf/build_btf/`). Status: not
+   run yet (needs the GPU). Until then no performance evaluation of BTF starts.
 3. The binary is the verified one (SHA-256 equal to `results/btf/build_btf/binary.txt`). A change to the binary
    after verification means verifying again and starting the experiment again, not continuing it.
 4. The registered plan has finished: DYNP, TM, DYNT, AIRP, the baseline repeats, the second runs and the
@@ -37,7 +41,8 @@ Other shares are not run in this experiment.
   Terminal-Bench 4.1 or SWE-bench Verified is involved. 8 concurrent sessions on one server, as in the pilot.
 * Two budget arms, each condition in both:
   * **Equal tokens**: every task stops at 40,000 generated tokens, enforced by the runtime
-    (`token_budget`; lead, branches, plans, evaluations and findings all count), or at the task's official
+    (`token_budget`; generated tokens of the lead, plans, branches, evaluations and findings all count; prompt
+    tokens are not part of this budget and are reported separately per kind), or at the task's official
     time limit if that comes first. The official verifier scores the environment as it is at the stop. No
     success is attributed to a budget at which the task was not actually stopped.
   * **Equal time**: the task's official time limit only. The fork's bound is the same absolute number as in

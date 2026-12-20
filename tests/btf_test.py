@@ -13,7 +13,7 @@ not a condition of any comparison). Every branch runs in a sandbox of its own (b
   noiso      the harness offers no sandboxes: no fork (branches are never run unisolated in a remote environment).
   plain      the same task without btf: the flag off changes nothing (no btf counters).
 Checks: forks of 2 to 4 branches, each with a hypothesis and a check, each in a sandbox; tokens of all forks
-(plan, branches, evaluations with their prompts, findings) within the bound plus a small overshoot per branch;
+(generated tokens of plan, branches, evaluations and findings) within the bound plus a small overshoot per branch;
 every branch has ended and has a logged outcome; checkpoint decisions are recorded with their evidence; findings
 are stored per branch (report, changes, diff, checks) whether adopted or not; adoption is one of the three
 recorded kinds; nothing of a branch is left in the container; nothing is written to the experience store; the
@@ -117,7 +117,7 @@ try:
                "traces": {k: [t for t in v if t.get("sandbox") or t.get("op")] for k, v in traces.items()}}, open(os.path.join(OUT, "btf_test.json"), "w"), indent=1)
     KEYS = ("status", "turns", "generated_tokens", "btf_forks", "btf_branches", "btf_rungs", "btf_eliminated", "btf_generated", "btf_cap", "btf_adopt_solved", "btf_adopt_partial",
             "btf_findings_only", "btf_skipped_no_budget", "btf_skipped_no_plan", "btf_skipped_live_state", "btf_skipped_no_isolation", "btf_hard_stops", "btf_plan_tokens",
-            "btf_report_tokens", "btf_eval_generated", "btf_eval_prefill", "btf_knowledge_facts", "btf_knowledge_refuted")
+            "btf_report_tokens", "btf_eval_generated", "btf_eval_prefill", "btf_plan_prefill", "btf_prompt_evaluated", "btf_inherited", "btf_knowledge_facts", "btf_knowledge_refuted")
     for k, r in res.items(): print(k, {x: r.get(x) for x in KEYS}, "own test exit afterwards:", final.get(k))
     check(all(str(r.get("status", "")).split(":")[0] in ("done", "budget", "max_turns") for r in res.values()), "every session ended by itself or at its budget", str({k: r.get("status") for k, r in res.items()}))
     for label in ("rule", "semantic"):
@@ -141,12 +141,18 @@ try:
         check(sum(1 for o, k in ops if o == "exec") > 0, L + "branch commands went to sandboxes", f"{sum(1 for o, k in ops if o == 'exec')} commands")
         # budget
         check(b.get("btf_cap") == 8000, L + "the bound is the share of the task budget", str(b.get("btf_cap")))
-        check(b.get("btf_generated", 0) <= b.get("btf_cap", 0) + 100 * max(1, len(log)), L + "tokens of all forks (plan, branches, evaluations and their prompts, findings) within the bound, overshoot under 100 per branch",
+        check(b.get("btf_generated", 0) <= b.get("btf_cap", 0) + 100 * max(1, len(log)), L + "generated tokens of all forks (plan, branches, evaluations, findings) within the bound, overshoot under 100 per branch",
               f"{b.get('btf_generated')} of {b.get('btf_cap')}")
         lb = [x for x in led.get(label, {}).get("branches", []) if x["role"] == "branch"]
         check(len(lb) == len(log) and all(x["ended"] for x in lb), L + "the ledger has every branch, ended", f"{len(lb)} in ledger, {len(log)} logged")
-        parts = sum(x["generated"] for x in log) + b.get("btf_plan_tokens", 0) + b.get("btf_eval_generated", 0) + b.get("btf_eval_prefill", 0)
-        check(parts == b.get("btf_generated"), L + "the fork total is the sum of its parts (branches, plan, evaluations with prompts)", f"{parts} vs {b.get('btf_generated')}")
+        parts = sum(x["generated"] for x in log) + b.get("btf_plan_tokens", 0) + b.get("btf_eval_generated", 0)
+        check(parts == b.get("btf_generated"), L + "the fork total is the sum of its generated parts (plan, branches with their findings, evaluations)", f"{parts} vs {b.get('btf_generated')}")
+        # state inheritance on the GPU: a branch starts from the lead's pages and recurrent state and evaluates only what is new
+        inh = [x["inherited"] for x in log]
+        check(bool(log) and all(i > 0 for i in inh), L + "every branch inherited the lead's context at the fork (nothing of it evaluated again)", f"inherited {inh}")
+        lf = [x for x in lb if x.get("scheduler", {}).get("conversation", {}).get("fork_inherited_tokens", 0) > 0]
+        check(len(lf) == len(lb) and bool(lb), L + "the scheduler counted a fork with inherited tokens for every branch", f"{len(lf)} of {len(lb)}")
+        print(L + "prompt tokens: plan", b.get("btf_plan_prefill"), "| branches", b.get("btf_prompt_evaluated"), "| evaluations", b.get("btf_eval_prefill"), "| inherited without evaluation", b.get("btf_inherited"), "(reported apart from the generated budget)")
         # evaluation
         check(bool(ev) and all(e.get("decision") for e in ev), L + "checkpoint decisions recorded with their evidence", f"{len(ev)} evaluations, {b.get('btf_rungs')} checkpoints")
         sem = [e for e in ev if e.get("method") == "semantic"]

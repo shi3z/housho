@@ -876,7 +876,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
     const bool iso = remote && lc.branch_isolate && (bool) cfg_.remote_sandbox;
     const bool semantic = lc.btf_eval == "semantic";
     const long left0 = cap - btf_used_.load();                   // everything this fork may spend: plan, branches, evaluations, findings
-    long eval_spent = 0;                                         // evaluations: generated and prompt tokens, both charged
+    long eval_spent = 0;                                         // evaluations: generated tokens (charged to the bound); their prompt tokens are counted apart
 
     // 1. hypotheses, each with a way to check it, named by the lead from its own state (a copy that shares the pages)
     struct Plan { std::string hyp, check; };
@@ -896,7 +896,9 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         p.max_tokens = 90 * n;
         p.temperature = 0;
         p.priority = lc.priority;
-        const GenResult r = sched_.generate(tmp, eng.tokenize(ask), p).get();
+        const std::vector<Token> ask_toks = eng.tokenize(ask);
+        lead.res_.btf_plan_prefill += (long) ask_toks.size();
+        const GenResult r = sched_.generate(tmp, ask_toks, p).get();
         sched_.release(tmp);
         std::vector<Token> toks = r.tokens;
         if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
@@ -954,7 +956,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
     lead.res_.btf_forks++;
     lead.res_.btf_branches += n;
     const int inherited = sched_.length(from);
-    const long share0 = std::max(0L, (left0 - plan_tokens - (reserve + (semantic ? std::max(60, lc.btf_eval_tokens) + 330 : 0)) * n) / n);      // a branch's share of the fork's budget: it cannot pass it
+    const long share0 = std::max(0L, (left0 - plan_tokens - (reserve + (semantic ? std::max(60, lc.btf_eval_tokens) : 0)) * n) / n);      // a branch's share of the fork's budget: it cannot pass it
     const long rung0 = std::max(500L, lc.btf_rung_tokens);                          // the first checkpoint, not a bound on a turn
     for (int k = 0; k < n; ++k) {
         if (!iso) {
@@ -1019,8 +1021,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
 
     auto live_gen = [&](const Branch & b) -> long { return b.done ? b.res.generated_tokens : (b.acct ? (long) b.acct->decode_tokens.load() : 0); };
     auto all_gen = [&] { long s = 0; for (const Branch & b : br) s += live_gen(b); return s; };
-    // one semantic evaluation: its generated tokens and (an upper estimate of) its prompt; kept back per branch like the findings
-    const long eval_cost = semantic ? std::max(60, lc.btf_eval_tokens) + 330 : 0;
+    // one semantic evaluation: its generated tokens, kept back per branch like the findings
+    const long eval_cost = semantic ? std::max(60, lc.btf_eval_tokens) : 0;
     int evals_pending = 0, n_alive_eval = n;                                       // evaluations still to be paid at this checkpoint
     auto own_check_passed = [](const AgentResult & r) { return r.last_test.rfind("exit status 0", 0) == 0; };
     auto evaluate = [&](int k, int rung) {
@@ -1060,7 +1062,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             const std::vector<Token> q = eng.tokenize(ask);
             // only if the fork can pay for it (and for the ones still due, and for everyone's findings); else the rule decides
             const long can = left0 - plan_tokens - all_gen() - eval_spent - reserve * (long) n_alive_eval - eval_cost * (long) std::max(0, evals_pending - 1);
-            if ((long) q.size() + std::max(60, lc.btf_eval_tokens) > can) {
+            if (std::max(60, lc.btf_eval_tokens) > can) {
                 e.method = "rule (no budget left for an evaluation)";
                 b.last = e;
                 return e;
@@ -1078,7 +1080,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             e.text = trim(eng.detokenize(toks));
             e.eval_generated = (long) r.tokens.size();
             e.eval_prefill = (long) q.size();
-            eval_spent += e.eval_generated + e.eval_prefill;
+            eval_spent += e.eval_generated;
             lead.res_.btf_eval_generated += e.eval_generated;
             lead.res_.btf_eval_prefill += e.eval_prefill;
             add_generated(e.eval_generated, false);
@@ -1371,7 +1373,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
     out += best >= 0 ? "\nCheck the result yourself (run the tests) and go on from there; do not redo what is done.]"
                      : "\nDo not repeat a refuted hypothesis. Go on with the request yourself.]";
     btf_used_ += spent + eval_spent;
-    lead.res_.btf_generated += spent + eval_spent;               // evaluations: generated and prompt tokens, both charged to the fork
+    lead.res_.btf_generated += spent + eval_spent;               // generated tokens only: plan, branches, evaluations, findings
     for (int k = 0; k < n; ++k) {
         std::lock_guard<std::recursive_mutex> lk(mu_);
         Agent & w = *agents_[br[k].id];

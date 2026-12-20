@@ -12,12 +12,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from branch_sandbox import Sandboxes, SandboxError
 
 IMAGE = os.environ.get("IMAGE", "python:3.12-slim")
+# CONTAINER=<id or name>: test against that running container instead of starting one (a trial container made by the
+# benchmark harness itself, see tests/harbor_isolation_agent.py). It is written to; use a throw-away trial only.
+EXISTING = os.environ.get("CONTAINER", "")
 results = []
 def check(ok, what, detail=""):
     print(("PASS " if ok else "FAIL ") + what + (f"  [{str(detail)[:160]}]" if detail != "" else ""), flush=True)
     results.append({"check": what, "ok": bool(ok), "detail": str(detail)[:400]})
 
-name = "housho-sbxtest-" + uuid.uuid4().hex[:8]
+name = EXISTING or "housho-sbxtest-" + uuid.uuid4().hex[:8]
 def lead(cmd, timeout=60):
     r = subprocess.run(["docker", "exec", "-w", "/app", name, "bash", "-c", cmd], capture_output=True, timeout=timeout)
     return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
@@ -28,7 +31,7 @@ UCONN = "use Socket; socket(my $s, AF_UNIX, SOCK_STREAM, 0) or die; my $p = $ARG
 TCP = "use IO::Socket::INET; my $c = IO::Socket::INET->new(PeerAddr => $ARGV[0], PeerPort => $ARGV[1], Timeout => 3);\nif ($c) { my $l = <$c>; $l = '' unless defined $l; chomp $l; print \"GOT $l\\n\" } else { print \"NO\\n\" }\n"
 GET = "perl /app/tcp.pl 127.0.0.1 "
 
-subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "none", "--memory", "1g", "--cpus", "2", "--pids-limit", "512", "--entrypoint", "sh", IMAGE,
+if not EXISTING: subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--network", "none", "--memory", "1g", "--cpus", "2", "--pids-limit", "512", "--entrypoint", "sh", IMAGE,
                 "-c", "sleep infinity"], check=True, stdout=subprocess.DEVNULL)
 sb = None
 try:
@@ -133,8 +136,8 @@ try:
     check("No such file" in mounts_after, "nothing of the sandboxes is left in the container's mount namespace", mounts_after)
 finally:
     if sb: sb.close()
-    subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not EXISTING: subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 fails = [r["check"] for r in results if not r["ok"]]
-if len(sys.argv) > 1: json.dump({"image": IMAGE, "checks": results, "passed": len(results) - len(fails), "failed": len(fails)}, open(sys.argv[1], "w"), indent=1)
+if len(sys.argv) > 1: json.dump({"image": IMAGE if not EXISTING else "", "container": EXISTING, "checks": results, "passed": len(results) - len(fails), "failed": len(fails)}, open(sys.argv[1], "w"), indent=1)
 print(f"{len(results) - len(fails)} passed, {len(fails)} failed" + ("" if not fails else f": {fails}"))
 sys.exit(1 if fails else 0)

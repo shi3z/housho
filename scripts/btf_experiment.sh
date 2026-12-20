@@ -12,7 +12,14 @@ import glob, json, sys
 fs = glob.glob("results/btf/isolation/*.json")
 sys.exit(0 if len(fs) >= 11 and all(json.load(open(f))["failed"] == 0 and json.load(open(f))["passed"] > 0 for f in fs) else 1)
 P
-for t in same_output test_agent_native ledger_test btf_test; do [ "$(cat $V/$t.exit 2>/dev/null)" = 0 ] || gate "$t has not passed on $BIN ($V)"; done
+python3 - <<'P' || gate "the isolation test has not passed in a trial container made by Harbor for every task (results/btf/isolation_harbor)"
+import glob, json, sys
+fs = glob.glob("results/btf/isolation_harbor/*.json")
+sys.exit(0 if len(fs) >= 8 and all(json.load(open(f)).get("failed") == 0 and json.load(open(f)).get("passed", 0) > 0 for f in fs) else 1)
+P
+# state inheritance on the GPU: a fork continues bit-identically to a clean context (test_correctness_native), and
+# every branch of a budgeted fork starts from the lead's pages and recurrent state (btf_test)
+for t in same_output test_correctness_native test_agent_native ledger_test btf_test; do [ "$(cat $V/$t.exit 2>/dev/null)" = 0 ] || gate "$t has not passed on $BIN ($V)"; done
 [ "$(sha256sum $BIN/housho-serve | cut -d' ' -f1)" = "$(grep '^sha256' $V/binary.txt | cut -d' ' -f2)" ] || gate "$BIN/housho-serve is not the verified binary"
 for p in queue_ledger.sh repeat_D.sh follow_up.sh; do pgrep -x $p > /dev/null && gate "the registered queue is still running ($p)"; done
 mkdir -p $OUT
@@ -20,7 +27,7 @@ export HOUSHO_MOE_GROUP=16 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=12
 for RUN in 1 2; do
     [ $RUN = 1 ] && ORDER="AIRN AIRS BTFR30 BTFS30" || ORDER="BTFS30 BTFR30 AIRS AIRN"       # reversed in the second run
     for ARM in tok time; do
-        # tok: every task stops at 40,000 generated tokens (all branches, plans, evaluations, findings count) or at the
+        # tok: every task stops at 40,000 generated tokens (lead, plans, branches, evaluations, findings) or at the
         # task's time limit, whichever is first. time: the task's time limit only; the fork's bound is the same 12,000.
         [ $ARM = tok ] && O='{"token_budget":40000}' || O='{"btf_task_tokens":40000}'
         for C in $ORDER; do

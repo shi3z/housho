@@ -72,11 +72,12 @@ verified facts and refuted hypotheses are kept as knowledge of the task.
 7. **Budget: two different numbers.**
    * The *bound* of the fork is hard: all forks of a task together may spend `btf_share` of the task's
      generated-token budget (`token_budget` of the session, or `btf_task_tokens` when the run has none; without
-     either there is no fork). It covers the plan, the branches, the findings reports, and the evaluations
-     **including their prompt tokens**. Each live branch has a share of what is left; the number of tokens a
-     turn may generate is limited by that share, a findings report (`btf_report_reserve`, default 400 tokens
-     per branch) and, with the semantic evaluator, an evaluation per branch are kept back before shares are
-     computed. When the bound is reached, branches stop and control returns to the lead.
+     either there is no fork). It covers the generated tokens of the plan, the branches, the evaluations and
+     the findings reports. Prompt tokens are not charged to it; they are counted separately per kind (plan,
+     branches, evaluations, and what branches inherited without evaluating). Each live branch has a share of
+     what is left; the number of tokens a turn may generate is limited by that share, a findings report
+     (`btf_report_reserve`, default 400 tokens per branch) and, with the semantic evaluator, an evaluation per
+     branch are kept back before shares are computed. When the bound is reached, branches stop and control returns to the lead.
    * A *checkpoint* (5) is only a point of evaluation and can be passed by the remainder of a turn.
    The session's own total (`token_budget`) counts everything as before: lead, branches, plans, evaluations.
 8. **What comes back.**
@@ -112,8 +113,9 @@ verified facts and refuted hypotheses are kept as knowledge of the task.
 
 Per session: `btf_forks`, the four `btf_skipped_*` counters and `btf_skipped_no_plan`, `btf_branches`,
 `btf_isolated_branches`, `btf_rungs`, `btf_eliminated`, `btf_hard_stops`, `btf_adopt_solved`, `btf_adopt_partial`,
-`btf_findings_only`, `btf_generated` (everything charged to the bound), `btf_plan_tokens`, `btf_report_tokens`,
-`btf_eval_generated`, `btf_eval_prefill`, `btf_cap`, `btf_prompt_evaluated`, `btf_inherited`, `btf_s`,
+`btf_findings_only`, `btf_generated` (generated tokens charged to the bound), `btf_plan_tokens`,
+`btf_report_tokens`, `btf_eval_generated`, `btf_cap`, prompt tokens apart from the bound (`btf_plan_prefill`,
+`btf_prompt_evaluated` of branches, `btf_eval_prefill`, `btf_inherited` not evaluated), `btf_s`,
 `btf_knowledge_facts`, `btf_knowledge_refuted`, `btf_evals[]` and `btf_branch_log[]` (hypothesis, check, sandbox,
 status, verdict, findings and their parsed sections, changes, checks, patch size, addresses, generated, prompt
 evaluated, inherited, checkpoints, outcome). Sandbox operations are logged per trial by the harness
