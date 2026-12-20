@@ -253,10 +253,15 @@ task benchmark; the token rates are those of this synthetic load.
 | 16 | 0 | 38 / 25 | 29.9 GB / 39.1 GB | 0 | 9.6 | 566 | 0.97 | 68 / 1,972 ms |
 
 * All three settings ended normally: no illegal access, no hang, no error line in the logs, no memory wait.
-  With 16 contexts the pool was under continuous pressure (38 evictions, 25 restores, 15,859 pages dropped and
-  recomputed rather than restored).
+  With 16 contexts the pool was under continuous pressure (38 evictions, 25 restores). 15,859 pages left the GPU
+  without a copy because a valid host copy of them already existed (`pages_dropped`); they were restored from it
+  later. No page was computed again. (An earlier version of this line said "dropped and recomputed"; that was a
+  misreading of the counter.)
 * At 16 contexts the GPU spends almost all of its time evaluating prompts again: 59 prompt tokens per generated
   token, 1.6 completed turns per context in five minutes. The setting works; it is not a useful operating point.
+  Cause, analysed in [prefill-amplification.md](prefill-amplification.md): the load generator itself rebuilds
+  each context at its length limit (about 20 prompt tokens per new token by construction), and the scheduler
+  starved the decoding contexts beside the prompt chunks. Evictions caused none of the prompt tokens.
 * The GPU was at its thermal limit throughout (84 °C mean in all three; throttled in 57, 60 and 60 of 60 samples; 77.7 GiB of
   VRAM in use at 16 contexts). The rates above are throttled rates and are not compared across settings
   as engine speeds.
