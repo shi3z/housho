@@ -15,7 +15,7 @@
 #   OPT-ALL  OPT-M + the mode in ALL_MODE (default DP) + SCHED_ARGS
 set -u
 MODEL=$1; CONDS=$2
-export OUT=results/official_benchmarks/dev_opt
+export OUT=${CHAIN_OUT:-results/official_benchmarks/dev_opt}
 for C in $CONDS; do
     while [ "$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader)" -gt "${COOL:-62}" ]; do sleep 10; done
     unset HOUSHO_GDN_CHUNK HOUSHO_ATTN_KERNEL HOUSHO_MOE_GROUP HOUSHO_NATIVE_BATCH HOUSHO_NATIVE_KV_GIB HOUSHO_KV_HOST_GIB; SERVE_ARGS=""; MODE=D; OPTIONS=""; CTXS=32768
@@ -65,7 +65,8 @@ for C in $CONDS; do
     esac
     # the same budget for every condition: wall time and generated tokens per task (official limits are far larger: 8 h)
     OPTIONS=$(python3 -c "import json,sys; o=json.loads(sys.argv[1] or '{}'); o.update(time_budget_s=float(sys.argv[2]), token_budget=int(sys.argv[3])); print(json.dumps(o))" "$OPTIONS" "${TIME_BUDGET_S:-2700}" "${TOKEN_BUDGET:-120000}")
-    JOB=${C}_dev8_$(date +%Y%m%d_%H%M) SERVE_ARGS="$SERVE_ARGS" OPTIONS="$OPTIONS" SEQS=${SEQS:-24} CTX=$CTXS scripts/run_terminal_bench.sh "$MODEL" dev $MODE 8 1
+    # TASKSET: dev (Terminal-Bench 4.1 development tasks, default) or a part of the Terminal-Bench 2.0 pool such as ladder:0-16
+    JOB=${C}_dev8_$(date +%Y%m%d_%H%M) SERVE_ARGS="$SERVE_ARGS" OPTIONS="$OPTIONS" SEQS=${SEQS:-24} CTX=$CTXS OUT_LADDER=$OUT scripts/run_terminal_bench.sh "$MODEL" "${TASKSET:-dev}" $MODE ${CONCURRENT:-8} 1
     D=$(ls -d $OUT/${C}_dev8_* | tail -1)
     python3 scripts/summarize_harbor_job.py "$D" > "$D/summary.txt" 2>&1
     echo "$C done: $D ($(date -Is))"
