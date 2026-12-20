@@ -89,6 +89,7 @@ struct AgentConfig {
                                          // new branch from the fork point that is told what failed; at most as many
                                          // replacements as branches
     int   branch_stall_turns = 8;
+    int   branch_same_error = 4;         // ... or that meets the same error this many times in a row
     bool  branch_share_state = true;     // false: branches start from an empty context with the request (control:
                                          // independent agents, no inherited inference state)
     float branch_temperature = 0.7f;     // sampling of branches 1..N-1; branch 0 continues as the agent would have
@@ -367,7 +368,8 @@ private:
     bool branched_ = false;
     Token think_end_ = -1;
     long think_forced_ = 0;
-    std::atomic<int> live_stall_{0};         // turns since the last progress, readable by the runtime's threads                  // a thought fork was made for the current request
+    std::atomic<int> live_stall_{0};
+    std::atomic<int> live_same_error_{0};         // turns since the last progress, readable by the runtime's threads                  // a thought fork was made for the current request
     void touch_file(const std::string & rel, bool whole_read, bool wrote, Addr a_res);
     void note_progress();
     std::string working_memory(std::string * pages, long room_chars);

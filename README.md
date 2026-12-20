@@ -1,72 +1,60 @@
 # HOUSHO (鳳翔)
 
-A single-process, native runtime for multi-agent LLM work: one model instance, one inference scheduler, shared
-prefix memory, and (in progress) persistent agentic context memory.
+A single-process, native runtime for LLM agents: one model instance on one GPU, one inference scheduler, an agent
+runtime that owns the agents' state, and no external inference server. The goal is not tokens per second for
+their own sake: it is to get more solved tasks out of the *same* model weights through the system around them
+(context that does not thrash, cheap forks of a reasoning state, search guided by verification, memory of past
+work). Speed is the means.
 
-**Status: early.** Phases 1-3 of the plan are implemented and measured; the agent runtime, persistent memory and
-Engramer integration are not written yet. The 400 tok/s target is **not** reached: see the numbers below.
+Model: Qwen3.8 Flash Next, GGUF UD-IQ4_XS, unmodified weights. Hardware: one NVIDIA A100 80GB.
+Inference path: HOUSHO's own CUDA engine. No llama.cpp, GGML, PyTorch or vLLM in it; llama.cpp appears only as a
+numerical reference in tests. The earlier llama.cpp-based backend is [history](docs/history-llamacpp-backend.md).
 
-Target model: Qwen3.8 Flash Next, UD-IQ4_XS GGUF, on one NVIDIA A100 80GB. Backend: llama.cpp, branch
-`qwen3.8-flash-next` of `unslothai/llama.cpp` (commit `6c5afc86a`), linked as a library and not modified.
+## Status (2026-12-20)
 
-## What exists
+**No official benchmark score exists yet.** What is measured, what is only implemented, and what is missing:
 
-| Part | Where | State |
-|---|---|---|
-| Engine: one model, one context, loaded once | `src/inference` | working |
-| Scheduler: continuous batching, chunked prefill, priorities, cancel, pause, resume | `src/scheduler` | working |
-| Logical contexts: fork, release, prefix snapshots with LRU eviction | `src/scheduler` | working |
-| Telemetry: per-step trace, NVML memory and utilisation | `src/telemetry` | working |
-| Correctness tests against clean execution | `tests/test_correctness.cpp` | 27 checks pass (per-sequence KV) |
-| Scaling benchmark | `benchmarks/bench_scaling.cpp` | working |
-| Agent runtime, tools, persistent memory, Engramer | `src/agent`, `src/memory`, `src/engramer` | not started |
+| Part | State |
+|---|---|
+| Native CUDA engine (48 layers, 512 experts, delta-net state) | validated against the CPU reference; **416.8 generated tok/s sustained for six minutes** with 128 synthetic agents (contexts below 768 positions, greedy, GPU thermally throttled at 84 °C). 800 and 1,000 tok/s are not reached |
+| GPU sampling (temperature, top-k, top-p, repetition penalty, per-agent seeds) | token sequences identical to the host path; reproducible per seed |
+| Agent runtime on the native engine | regression test passes (30 checks, run 5) |
+| Session server `housho-serve` + Harbor adapter | runs official Terminal-Bench 4.1 tasks end to end, graded by the official verifier |
+| Terminal-Bench 4.1 | smoke run 1 (5 tasks): reward 0/5, **invalid as a measurement** (runtime defect, see below); smoke run 2 in progress; baseline over all tasks not run |
+| Virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection) | implemented; effect on a benchmark not measured |
+| Thinking budget (runtime closes an over-long deliberation instead of discarding the turn) | implemented after smoke run 1; effect not measured |
+| Thought fork (branches continue from copied attention cache and recurrent state) | implemented; never run on the model |
+| Verifier-guided search (prune stalled or error-repeating branches, restart with what failed) | implemented; never run on the model |
+| Experience memory (structured records of past tasks, searched by the agent, no embeddings) | implemented; never run on the model |
+| Chunk-wise parallel scan for the delta-net prefill | CPU prototype agrees with the sequential rule (error about 1e-7 in float32); no CUDA version |
+| SWE-bench Verified, SWE-Atlas-QnA, Terminal-Bench-Science | not run |
+| FrontierCode-AA, Vals Code Migration | not evaluated: tasks or tests are not public |
 
-## Measured so far
+Method and conditions: [docs/benchmark-methodology.md](docs/benchmark-methodology.md).
+Results as they come: [docs/benchmark-results.md](docs/benchmark-results.md).
 
-One A100 80GB, 1,047-token shared prefix, eight different coding tasks cycled over the agents, 256 generated tokens
-per agent, greedy. "Steady" counts generated tokens over the interval in which all agents decode; prompt tokens are
-never counted. Raw records: `results/scaling_split_fork.jsonl`, `results/scaling_split_none.jsonl`.
+### What the first official smoke run found
 
-| Agents | Steady decode tok/s | End-to-end tok/s (forked prefix) | End-to-end tok/s (no sharing) | Per-agent tok/s | ITL p95 ms | Max TTFT s (fork / none) |
-|---:|---:|---:|---:|---:|---:|---:|
-| 1 | 51.6 | 50.7 | 40.1 | 51.6 | 19.6 | 0.11 / 1.3 |
-| 2 | 81.2 | 78.4 | 50.2 | 40.2 | 25.3 | 0.24 / 3.7 |
-| 4 | 112.4 | 107.3 | 53.8 | 28.0 | 37.7 | 0.44 / 9.6 |
-| 8 | 136.2 | 129.0 | 56.5 | 17.0 | 60.8 | 0.87 / 21.2 |
-| 16 | 175.5 | 162.0 | 53.9 | 10.9 | 98.4 | 2.0 / 50.8 |
-| 32 | 212.7 | 189.7 | 52.5 | 6.6 | 166.7 | 4.6 / 111.4 |
-| 48 | 234.2 | 199.9 | - | 4.8 | 256.7 | 8.5 / - |
-| 64 | 245.2 | 205.6 | - | 3.8 | 314.0 | 12.4 / - |
+All five sessions failed for a reason that had nothing to do with the tasks: a turn's thinking ran into the
+4,000-token output limit, the runtime discarded the whole turn, and the model started the same deliberation
+again. 63–97 % of the generated tokens were thrown away. Like the file re-read loop found in the in-house
+benchmark, this is state the model had built being dropped by the runtime. The fix keeps the thinking in the
+context and lets the same turn continue
+([run record](results/official_benchmarks/terminal_bench/tb41_smoke_D_n5_k1/README.md)).
 
-- Decode step time is about `18 ms + 3.6 ms x agents`, so batching alone saturates near 280 tok/s. Reaching 400
-  needs a lower per-token cost inside the backend (MoE dispatch is the first suspect; not profiled yet).
-- Sharing the prefix by fork raises end-to-end throughput at 32 agents from 52.5 to 189.7 tok/s, because 33,504
-  prompt tokens are not evaluated again.
-- The stock `llama-batched-bench` reports 283 tok/s at 32 sequences with the same context length, but it decodes 32
-  copies of the same sequence. With identical tasks HOUSHO measures 224 tok/s, with different tasks 213.
+### Reproducibility
 
-## Correctness findings
+Text the runtime shows the model carries no wall-clock time, process number or device detail. Two sessions with
+the same input and seed, batched together on the GPU, were identical in all 26 commands and 3,150 tokens
+([record](results/official_benchmarks/dev_smoke/repro/README.md)). Runs started minutes apart differ because the
+task container's own clock is visible in tool output.
 
-- Fork and snapshot reuse are **bit-identical** to a clean context holding the same tokens, when batch boundaries
-  are the same (`tests/test_correctness.cpp`, sections 2 and 3).
-- The backend is not invariant to batch boundaries: one sequence whose prefill is merely cut at different places
-  differs by a mean of 0.14-0.27 logits (max 1.2) (`tests/probe_noise.cpp`). Sequences decoded together are compared
-  against this floor, not against zero.
-- `kv_unified=1` (one KV buffer for all sequences, forks share cells by reference) is **not correct** for this model
-  once sequences diverge: the backend's block-sparse attention maps cells to blocks by position per stream, so two
-  sequences at the same positions overwrite each other's block table
-  (`llama_memory_hybrid_idx_context::set_input_qsa`). HOUSHO therefore runs with per-sequence KV streams; a fork
-  copies the parent's stream on the GPU and evaluates nothing.
-- With per-sequence streams the backend packs only consecutive sequence ids into one forward pass. The scheduler
-  orders every batch by sequence id; keeping the decoding contexts contiguous when agents idle is not done yet.
+## Native engine
 
-## Native engine (separate from the results above)
-
-The numbers above come from the old llama.cpp-based backend. A from-scratch engine lives in `src/native`: own GGUF
+The engine in `src/native` is written from scratch: own GGUF
 reader, CPU reference of the model, CUDA kernels for the A100, tokenizer and chat template; no llama.cpp or GGML code
 in the library or in the binaries built on it. The agent runtime (scheduler, agent control, memory, tools) now also
-builds on it (`housho_rt_native`) and passes its own tests with the real model. The software-development benchmark
-has not been repeated on it yet, so the old backend stays in the repository. Results of the two are kept separate.
+builds on it (`housho_rt_native`) and passes its own tests with the real model. Results of the old backend and of this engine are kept separate.
 
 - [Memory layout, recurrent state, prefill, many agents](docs/native-memory-and-agents.md) (2026-12-19/20):
   - IQ3_S expert matrices are read as stored (3.4375 bits/weight) inside the Tensor Core kernel, bitwise equal to
@@ -104,14 +92,7 @@ has not been repeated on it yet, so the old backend stays in the repository. Res
 
 ## Build
 
-```
-cmake -S . -B build -DLLAMA_DIR=$HOME/llama.cpp     # a built tree of the branch above
-cmake --build build -j
-./build/test_correctness <model.gguf> 0
-./build/bench_scaling --model <model.gguf> --unified 0 --share fork --agents 1,2,4,8,16,32
-```
-
-Native engine (CUDA 12, no llama.cpp needed for the `*_native` and `native_*` targets):
+CUDA 12; no llama.cpp needed for the `*_native`, `native_*` and `housho-serve` targets:
 
 ```
 cmake -S . -B build-native -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
@@ -121,10 +102,24 @@ cmake --build build-native -j
 ./build-native/native_cuda_agent_bench <model.gguf> tests/data/long_code.tokens --agents 64,128,256 --seconds 90
 ```
 
+Official benchmark through Harbor (0.30.0), tasks of Terminal-Bench 4.1.0 cloned at tag `v4.1.0`:
+
+```
+scripts/run_terminal_bench.sh <model.gguf> smoke D 5 1      # subset, mode, concurrent tasks, attempts
+python3 scripts/summarize_harbor_job.py results/official_benchmarks/terminal_bench/<job>
+```
+
 ## Known limitations
 
-- No agent runtime, tools, persistent memory or Engramer integration yet.
-- 400 tok/s is not reached (245 tok/s at 64 agents).
-- Forks copy KV data (per-sequence streams); reference-counted cell sharing is blocked by the backend issue above.
-- Per-subsystem VRAM attribution is not reported yet; only process totals from NVML.
-- Not tested on any model other than Qwen3.8 Flash Next IQ4_XS.
+- No official benchmark score yet; every architecture claim above marked "not measured" is exactly that.
+- The in-house software benchmark (runs 1–5 in `results/swe_history`) is kept for regression tests only. Run 5 on
+  the native engine passed stage 1 in every condition and nothing after it; E8 was interrupted on request.
+- A context that does not fit the KV pool waits for memory; a context alone in the pool that still does not fit
+  fails after one retry.
+- Memory addresses shown to cooperating agents depend on thread interleaving, so multi-agent runs are not
+  bit-reproducible.
+- The GPU spends most of a long run in thermal throttling (84 °C, about 1,300 MHz instead of 1,410 MHz). No safety
+  limit has been changed.
+- One GPU: the three Terminal-Bench tasks that need a GPU of their own are not run and are counted as unsolved in
+  the 66-task figure.
+- Only Qwen3.8 Flash Next UD-IQ4_XS has been tested.

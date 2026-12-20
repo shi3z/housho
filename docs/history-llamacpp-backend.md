@@ -1,0 +1,58 @@
+# History: the llama.cpp-based backend (2026-12, retired)
+
+HOUSHO began on top of llama.cpp (branch `qwen3.8-flash-next` of `unslothai/llama.cpp`, commit `6c5afc86a`), linked
+as a library. That backend is no longer the inference path: the native CUDA engine replaced it. llama.cpp is kept
+only as a numerical reference in tests. The text below is the README of that time, unchanged, so that its numbers
+stay attached to the backend they were measured on. They must not be mixed with native-engine results.
+
+## What exists
+
+| Part | Where | State |
+|---|---|---|
+| Engine: one model, one context, loaded once | `src/inference` | working |
+| Scheduler: continuous batching, chunked prefill, priorities, cancel, pause, resume | `src/scheduler` | working |
+| Logical contexts: fork, release, prefix snapshots with LRU eviction | `src/scheduler` | working |
+| Telemetry: per-step trace, NVML memory and utilisation | `src/telemetry` | working |
+| Correctness tests against clean execution | `tests/test_correctness.cpp` | 27 checks pass (per-sequence KV) |
+| Scaling benchmark | `benchmarks/bench_scaling.cpp` | working |
+| Agent runtime, tools, persistent memory, Engramer | `src/agent`, `src/memory`, `src/engramer` | not started |
+
+## Measured so far
+
+One A100 80GB, 1,047-token shared prefix, eight different coding tasks cycled over the agents, 256 generated tokens
+per agent, greedy. "Steady" counts generated tokens over the interval in which all agents decode; prompt tokens are
+never counted. Raw records: `results/scaling_split_fork.jsonl`, `results/scaling_split_none.jsonl`.
+
+| Agents | Steady decode tok/s | End-to-end tok/s (forked prefix) | End-to-end tok/s (no sharing) | Per-agent tok/s | ITL p95 ms | Max TTFT s (fork / none) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 51.6 | 50.7 | 40.1 | 51.6 | 19.6 | 0.11 / 1.3 |
+| 2 | 81.2 | 78.4 | 50.2 | 40.2 | 25.3 | 0.24 / 3.7 |
+| 4 | 112.4 | 107.3 | 53.8 | 28.0 | 37.7 | 0.44 / 9.6 |
+| 8 | 136.2 | 129.0 | 56.5 | 17.0 | 60.8 | 0.87 / 21.2 |
+| 16 | 175.5 | 162.0 | 53.9 | 10.9 | 98.4 | 2.0 / 50.8 |
+| 32 | 212.7 | 189.7 | 52.5 | 6.6 | 166.7 | 4.6 / 111.4 |
+| 48 | 234.2 | 199.9 | - | 4.8 | 256.7 | 8.5 / - |
+| 64 | 245.2 | 205.6 | - | 3.8 | 314.0 | 12.4 / - |
+
+- Decode step time is about `18 ms + 3.6 ms x agents`, so batching alone saturates near 280 tok/s. Reaching 400
+  needs a lower per-token cost inside the backend (MoE dispatch is the first suspect; not profiled yet).
+- Sharing the prefix by fork raises end-to-end throughput at 32 agents from 52.5 to 189.7 tok/s, because 33,504
+  prompt tokens are not evaluated again.
+- The stock `llama-batched-bench` reports 283 tok/s at 32 sequences with the same context length, but it decodes 32
+  copies of the same sequence. With identical tasks HOUSHO measures 224 tok/s, with different tasks 213.
+
+## Correctness findings
+
+- Fork and snapshot reuse are **bit-identical** to a clean context holding the same tokens, when batch boundaries
+  are the same (`tests/test_correctness.cpp`, sections 2 and 3).
+- The backend is not invariant to batch boundaries: one sequence whose prefill is merely cut at different places
+  differs by a mean of 0.14-0.27 logits (max 1.2) (`tests/probe_noise.cpp`). Sequences decoded together are compared
+  against this floor, not against zero.
+- `kv_unified=1` (one KV buffer for all sequences, forks share cells by reference) is **not correct** for this model
+  once sequences diverge: the backend's block-sparse attention maps cells to blocks by position per stream, so two
+  sequences at the same positions overwrite each other's block table
+  (`llama_memory_hybrid_idx_context::set_input_qsa`). HOUSHO therefore runs with per-sequence KV streams; a fork
+  copies the parent's stream on the GPU and evaluates nothing.
+- With per-sequence streams the backend packs only consecutive sequence ids into one forward pass. The scheduler
+  orders every batch by sequence id; keeping the decoding contexts contiguous when agents idle is not done yet.
+

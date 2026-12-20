@@ -72,18 +72,46 @@ third-party sources and neither is in the inference path.
 
 ## 3. Conditions
 
-| | Agent | Context | Search over past context | Agents |
-|---|---|---|---|---|
-| A | mini-swe-agent (Harbor built-in) on HOUSHO's compatible API | the harness's own | - | 1 |
-| B | HOUSHO | fixed budget, plain compaction | no | 1 |
-| C | HOUSHO | persistent virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection) | no | 1 |
-| D | HOUSHO | as C | yes (`mem_*` tools) | 1 |
-| E, F, G, H | HOUSHO | as D | yes | up to 2, 4, 8, 16 |
-| I | HOUSHO | as D | yes | decided by the runtime |
+The letter is the adapter's `mode` (`benchmarks/harness/housho_harbor.py`).
+
+| Mode | What runs | Status |
+|---|---|---|
+| A | mini-swe-agent (Harbor built-in) on HOUSHO's compatible API: the standard agent | not run |
+| B | HOUSHO single agent, fixed context budget, plain compaction | not run |
+| C | B + virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection) | not run |
+| D | C + search over the session's own archived context (`mem_*` tools) | smoke runs only |
+| E | D + experience memory (records of other tasks, searched by the agent) | implemented, not run |
+| T2, T4, T8, T16 | D + thought fork: at the first write, N branches continue from the copied attention cache and recurrent state, each in its own workspace copy | implemented, not run |
+| V2 … V16 | T + verifier-guided search: branches without progress or repeating one error end early; replacements start from the fork point and are told what failed | implemented, not run |
+| I2 … I16 | control for T: N independent attempts without inherited state (each prefills the whole context again) | implemented, not run |
+| N2 … N16 | D with up to N cooperating worker agents | implemented, not run |
+| F2 … F16 | V + experience memory: everything together | implemented, not run |
+| EW | D on *training* tasks, writing experience records; never used on evaluation tasks | implemented, not run |
+
+Every mode runs with a thinking budget of 3,000 tokens per turn (the runtime closes the think block and the
+turn goes on); without it a long deliberation is lost at the output limit (smoke run 1).
 
 Same checkpoint, quantisation, GPU, tasks and task time limits in every condition. Generated tokens, tool calls
-and time are summed over all agents of a trial. Two comparisons are planned: equal token budget per task, and
-equal wall-clock time. No embedding retrieval is used anywhere.
+and time are summed over all agents and branches of a trial.
+
+### Separating more computation from better architecture
+
+More branches spend more tokens, so a higher success rate alone proves nothing. The comparison is made at an
+equal budget of generated tokens per task (`token_budget`): a single agent that may think and retry for the whole
+budget (D), independent attempts sharing it (I), state-inheriting branches (T) and guided branches (V). At equal
+budget, I against D shows what parallel attempts are worth, T against I what inheriting the state is worth (the
+tokens I spends on prefilling again are prompt tokens and are reported separately as GPU time), and V against T
+what the verification signal is worth.
+
+### Experience memory
+
+Records are accumulated on 88 tasks of Terminal-Bench 2.0 (`benchmarks/experience/training_set.json`); none of
+them shares a name with a 4.1 task, and the one with a near-identical instruction is excluded. A record is
+marked verified or failed from the training task's own verifier. Rewards, tests and solutions of evaluation
+tasks never enter the store; evaluation sessions only read it. The effect is measured as E against D on the
+evaluation tasks with the store before and after accumulation. No embedding retrieval is used anywhere: the
+agent searches by words it chooses, and the runtime lists records sharing words with the task text. Each
+session records which records were listed and which the agent opened.
 
 ## 4. Task subsets
 

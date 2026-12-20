@@ -550,7 +550,12 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
                         std::lock_guard<std::recursive_mutex> lk(mu_);
                         stall = agents_[br[k].id]->live_stall_.load();
                     }
-                    if (stall >= lead.cfg_.branch_stall_turns) {
+                    int same_err = 0;
+                    {
+                        std::lock_guard<std::recursive_mutex> lk(mu_);
+                        same_err = agents_[br[k].id]->live_same_error_.load();
+                    }
+                    if (stall >= lead.cfg_.branch_stall_turns || same_err >= lead.cfg_.branch_same_error) {
                         br[k].stopped = br[k].pruned = true;
                         cancel(br[k].id);
                         lead.res_.branches_pruned++;
@@ -2352,6 +2357,11 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     if (news) note_progress();
                     tests_.push_back(t);
                     if (t.exit != 0) failed_.push_back({"run " + cut(t.command, 80), t.summary, a_res});
+                }
+                {                                                // how often the latest error has now come in a row
+                    int same = 0;
+                    for (size_t k = failed_.size(); k > 0 && failed_[k - 1].error == failed_.back().error; --k) same++;
+                    live_same_error_ = failed_.empty() || !failed ? (is_test ? 0 : live_same_error_.load()) : same;
                 }
             }
             if (is_test) {

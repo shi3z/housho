@@ -502,6 +502,13 @@ int main(int argc, char ** argv) {
         if (s->state != "queued") j["result"] = result_json(S, *s);
         res.set_content(j.dump(), "application/json");
     });
+    // Operator stop: the agent is cancelled, the session stays, and the harness receives its result as usual.
+    http.Post(R"(/v1/sessions/([a-z0-9]+)/stop)", [&](const httplib::Request & req, httplib::Response & res) {
+        auto s = find(req.matches[1]);
+        if (!s) return bad(res, 404, "no such session");
+        if (s->rt && s->agent) s->rt->cancel(s->agent);
+        res.set_content("{}", "application/json");
+    });
     http.Delete(R"(/v1/sessions/([a-z0-9]+))", [&](const httplib::Request & req, httplib::Response & res) {
         auto s = find(req.matches[1]);
         if (!s) return bad(res, 404, "no such session");
