@@ -22,7 +22,7 @@ static json to_json(const Experience & e) {
         return a;
     };
     auto str = [](const std::string & x) { return json::parse(clean_utf8(x)); };
-    return {{"id", e.id}, {"source", str(e.source)}, {"goal", str(e.goal)}, {"structure", str(e.structure)}, {"outcome", e.outcome},
+    return {{"id", e.id}, {"kind", e.kind}, {"derived_from", e.derived_from}, {"source", str(e.source)}, {"goal", str(e.goal)}, {"structure", str(e.structure)}, {"outcome", e.outcome},
             {"steps_ok", arr(e.steps_ok)}, {"steps_failed", arr(e.steps_failed)}, {"errors", arr(e.errors)}, {"verification", str(e.verification)},
             {"code", str(e.code)}, {"lesson", str(e.lesson)}, {"checkpoint", str(e.checkpoint)}, {"generated_tokens", e.generated_tokens}, {"turns", e.turns}};
 }
@@ -30,6 +30,8 @@ static json to_json(const Experience & e) {
 static Experience from_json(const json & j) {
     Experience e;
     e.id = j.value("id", 0L);
+    e.kind = j.value("kind", "episode");
+    if (j.contains("derived_from")) e.derived_from = j["derived_from"].get<std::vector<long>>();
     e.source = j.value("source", "");
     e.goal = j.value("goal", "");
     e.structure = j.value("structure", "");
@@ -56,6 +58,7 @@ ExperienceStore::ExperienceStore(const std::string & dir) {
         if (line.empty()) continue;
         try { recs_.push_back(from_json(json::parse(line))); } catch (...) {}
     }
+    frozen_ = std::filesystem::exists(dir + "/FROZEN");
 }
 
 void ExperienceStore::save() const {
@@ -67,8 +70,45 @@ void ExperienceStore::save() const {
     std::filesystem::rename(tmp, path_);
 }
 
+static uint64_t fnv64(const std::string & s, uint64_t h) {
+    for (unsigned char c : s) h = (h ^ c) * 1099511628211ull;
+    return h;
+}
+
+std::string ExperienceStore::digest() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    uint64_t a = 1469598103934665603ull, b = 0x9e3779b97f4a7c15ull;
+    for (const auto & e : recs_) {
+        const std::string line = to_json(e).dump();
+        a = fnv64(line, a);
+        b = fnv64(line, b ^ a);
+    }
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%zu-%016llx%016llx", recs_.size(), (unsigned long long) a, (unsigned long long) b);
+    return buf;
+}
+
+std::string ExperienceStore::freeze() {
+    const std::string d = digest();
+    std::lock_guard<std::mutex> lk(mu_);
+    frozen_ = true;
+    std::ofstream(path_.substr(0, path_.rfind('/')) + "/FROZEN") << d << "\n";
+    return d;
+}
+
+bool ExperienceStore::frozen() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return frozen_;
+}
+
+std::vector<Experience> ExperienceStore::all() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return recs_;
+}
+
 long ExperienceStore::add(Experience e) {
     std::lock_guard<std::mutex> lk(mu_);
+    if (frozen_) return 0;
     long mx = 0;
     for (const auto & r : recs_) mx = std::max(mx, r.id);
     e.id = mx + 1;
@@ -79,6 +119,7 @@ long ExperienceStore::add(Experience e) {
 
 bool ExperienceStore::set_outcome(const std::string & source, long id, const std::string & outcome) {
     std::lock_guard<std::mutex> lk(mu_);
+    if (frozen_) return false;
     bool any = false;
     for (auto & r : recs_)
         if ((id ? r.id == id : r.source == source)) { r.outcome = outcome; any = true; }
@@ -136,8 +177,10 @@ std::vector<ExperienceHit> ExperienceStore::search(const std::string & words, in
         for (const auto & x : q)
             if (docs[i].count(x)) s += std::log(1.0 + n / (double) df[x]);
         if (s <= 0) continue;
+        if (recs_[i].kind == "strategy") s *= 1.5;               // a strategy is meant to transfer; an episode is one case
         if (recs_[i].outcome == "verified") s *= 1.25;           // a checked result is worth more than an unchecked one
-        hits.push_back({recs_[i].id, s, recs_[i].outcome, recs_[i].goal.substr(0, 200), recs_[i].structure.substr(0, 160)});
+        hits.push_back({recs_[i].id, s, recs_[i].kind == "strategy" ? std::string("strategy") : recs_[i].outcome, recs_[i].goal.substr(0, 200),
+                        recs_[i].structure.substr(0, 160)});
     }
     std::sort(hits.begin(), hits.end(), [](const ExperienceHit & a, const ExperienceHit & b) { return a.score != b.score ? a.score > b.score : a.id < b.id; });
     if ((int) hits.size() > k) hits.resize(k);
@@ -161,11 +204,20 @@ std::string ExperienceStore::render(const Experience & e, size_t max_chars) {
         for (size_t i = v.size() > cap ? v.size() - cap : 0; i < v.size(); ++i) s += "- " + v[i].substr(0, 400) + "\n";
         return s.empty() ? std::string("(none)\n") : s;
     };
-    std::string s = "Experience #" + std::to_string(e.id) + " (outcome: " + e.outcome + "; an earlier, different task: adapt, do not copy blindly)\n";
-    s += "## Goal\n" + e.goal.substr(0, 1200) + "\n## Kind of problem\n" + e.structure + "\n## Lesson\n" + (e.lesson.empty() ? "(none recorded)" : e.lesson) +
-         "\n## What was done\n" + list(e.steps_ok, 20) + "## What failed\n" + list(e.steps_failed, 12) + "## Errors met\n" + list(e.errors, 8) +
-         "## How it was verified\n" + (e.verification.empty() ? "(not recorded)" : e.verification) + "\n";
-    if (!e.code.empty()) s += "## Code\n" + e.code + "\n";
+    std::string s;
+    if (e.kind == "strategy") {
+        s = "Strategy #" + std::to_string(e.id) + " (drawn from " + std::to_string(e.derived_from.size()) + " earlier attempts at other tasks; a guide, check it against this task)\n";
+        s += "## Applies when\n" + e.goal + "\n## Principles\n" + e.lesson + "\n## Procedure\n" + list(e.steps_ok, 20) + "## Pitfalls\n" + list(e.steps_failed, 12) +
+             "## How to verify\n" + (e.verification.empty() ? "(not recorded)" : e.verification) + "\n## Episodes behind it\n";
+        for (long id : e.derived_from) s += "#" + std::to_string(id) + " ";
+        s += "\n";
+    } else {
+        s = "Experience #" + std::to_string(e.id) + " (outcome: " + e.outcome + "; an earlier, different task: adapt, do not copy blindly)\n";
+        s += "## Goal\n" + e.goal.substr(0, 1200) + "\n## Kind of problem\n" + e.structure + "\n## Lesson\n" + (e.lesson.empty() ? "(none recorded)" : e.lesson) +
+             "\n## What was done\n" + list(e.steps_ok, 20) + "## What failed\n" + list(e.steps_failed, 12) + "## Errors met\n" + list(e.errors, 8) +
+             "## How it was verified\n" + (e.verification.empty() ? "(not recorded)" : e.verification) + "\n";
+        if (!e.code.empty()) s += "## Code\n" + e.code + "\n";
+    }
     if (s.size() > max_chars) s = s.substr(0, max_chars) + "\n[... truncated ...]\n";
     return s;
 }

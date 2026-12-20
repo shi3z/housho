@@ -1,0 +1,46 @@
+{
+ "training_tasks": 89,
+ "evaluation_tasks": 66,
+ "method": "Compared per category by 6-word shingles (containment = shared / smaller set): instruction (the specification), environment (initial files and build recipe), tests, solution. File names of environment are compared too. Only this report leaves the script; no test or solution text is copied.",
+ "threshold": "listed when any text category >= 0.10 or >= half of the non-generic environment file names are shared",
+ "max_containment": {
+  "instruction": 0.946,
+  "environment": 0.103,
+  "tests": 0.737,
+  "solution": 0.218,
+  "files": 0.333
+ },
+ "pairs": [
+  {
+   "training": "filter-js-from-html",
+   "evaluation": "html-js-filter",
+   "instruction": 0.946,
+   "environment": 0.0,
+   "tests": 0.737,
+   "solution": 0.218,
+   "files": 0.0
+  },
+  {
+   "training": "db-wal-recovery",
+   "evaluation": "lake-temp-glm",
+   "instruction": 0.0,
+   "environment": 0.103,
+   "tests": 0.0,
+   "solution": 0.0,
+   "files": 0.0
+  },
+  {
+   "training": "db-wal-recovery",
+   "evaluation": "vf2-speedup-networkx",
+   "instruction": 0.0,
+   "environment": 0.103,
+   "tests": 0.0,
+   "solution": 0.0,
+   "files": 0.0
+  }
+ ],
+ "exclude_from_training": [
+  "db-wal-recovery",
+  "filter-js-from-html"
+ ]
+}

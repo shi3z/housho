@@ -47,6 +47,8 @@ struct Scheduler::Job {
 struct Scheduler::Ctx {
     CtxId id = 0;
     int seq = -1;
+    std::mt19937_64 rng_saved;              // generator of the last job, as it stood after its last token
+    bool has_rng = false;
     std::shared_ptr<Span> tail;             // history chain; null when empty
     int len = 0;                            // evaluated tokens (the backend's n_past)
     std::vector<Token> pending;             // logical history not yet evaluated
@@ -298,6 +300,7 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
             return;
         }
         Ctx & c = *it->second;
+        if (params.resume_sampler && c.has_rng) job->rng = c.rng_saved;
         const bool fresh = c.len == 0 && c.n_pending() == 0;
         int base = c.len + (int) c.n_pending();
         if (fresh && !prompt.empty()) {
@@ -402,6 +405,8 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     j.r.t_total = seconds_since(j.t_submit);
     c.decoding = false;
     c.snapshot_at = -1;
+    c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
+    c.has_rng = true;
     j.promise.set_value(std::move(j.r));
     c.job.reset();
 }

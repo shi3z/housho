@@ -37,6 +37,10 @@ MODES = {
     "D": dict(agents=1, memory_tools=True, **VIRTUAL),
     "NA": dict(agents=0, memory_tools=True, **VIRTUAL),
 }
+# Reasoning budget variants of D. D itself (think_budget 3000, fixed) is the frozen baseline configuration.
+MODES["R8"] = dict(MODES["D"], think_budget=8000, max_tokens=12000)       # max_tokens bounds the whole turn in fixed mode
+MODES["R16"] = dict(MODES["D"], think_budget=16000, max_tokens=20000)
+MODES["RA"] = dict(MODES["D"], think_budget=2000, think_adaptive=True, think_budget_max=16000, answer_budget_max=12000)
 MODES["EW"] = dict(MODES["D"], experience="write")    # training tasks only: a record of the attempt is added to the experience store
 MODES["E"] = dict(MODES["D"], experience="read")      # D + experience memory (records of other tasks, searched by the agent)
 for _n in (2, 4, 8, 16):
@@ -56,8 +60,8 @@ class HoushoAgent(BaseAgent):
         if self.mode not in MODES:
             raise ValueError(f"unknown mode {mode}; one of {sorted(MODES)}")
         # think_budget is part of every condition: without it a turn whose thinking reaches the output limit is lost
-        self.session_options = dict(MODES[self.mode], max_turns=int(max_turns), token_budget=int(token_budget), context_budget=int(context_budget),
-                                    think_budget=int(think_budget))
+        self.session_options = dict(dict(think_budget=int(think_budget)), **MODES[self.mode], max_turns=int(max_turns), token_budget=int(token_budget),
+                                    context_budget=int(context_budget))
         if options:
             self.session_options.update(json.loads(options) if isinstance(options, str) else options)
 

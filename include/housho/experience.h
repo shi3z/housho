@@ -15,6 +15,13 @@ namespace housho {
 
 struct Experience {
     long id = 0;
+    // "episode": one attempt at one task, as the runtime observed it.
+    // "strategy": what several episodes have in common, written once by the model from their records: when it
+    // applies, the principles, a procedure, the pitfalls, how to verify. A strategy names no task and carries no
+    // task's code; `derived_from` lists its episodes. For a strategy the fields read: goal = when it applies,
+    // lesson = principles, steps_ok = procedure, steps_failed = pitfalls.
+    std::string kind = "episode";
+    std::vector<long> derived_from;
     std::string source;                  // where it came from (task name of the training set); never shown to the model
     std::string goal;                    // the task as it was given
     std::string structure;               // kind of problem: languages, tools, key terms (derived by the runtime)
@@ -40,6 +47,12 @@ public:
     std::vector<ExperienceHit> search(const std::string & words, int k, const std::string & exclude_source = "") const;
     bool get(long id, Experience * out) const;
     size_t size() const;
+    std::vector<Experience> all() const;
+    // Freezing ends all writing (add and set_outcome refuse) and returns a digest of the store's content. An
+    // evaluation run freezes the store first and records the digest: nothing an evaluation does can enter it.
+    std::string freeze();
+    bool frozen() const;
+    std::string digest() const;
     static std::string render(const Experience & e, size_t max_chars);
     static std::string render_hits(const std::vector<ExperienceHit> & hits);
 
@@ -48,6 +61,7 @@ private:
     std::string path_;
     mutable std::mutex mu_;
     std::vector<Experience> recs_;
+    bool frozen_ = false;
 };
 
 }  // namespace housho

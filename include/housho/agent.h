@@ -36,6 +36,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <unordered_set>
 #include <set>
 #include <string>
 #include <thread>
@@ -84,6 +85,12 @@ struct AgentConfig {
                                          // closing of the think block is appended to the context (not generated), and
                                          // the same turn goes on to its action with the thinking so far intact. Without
                                          // it a turn whose thinking runs into max_tokens is lost as a whole.
+    bool  think_adaptive = false;        // pause at think_budget, then extend or close by what the thinking added
+    int   think_budget_max = 16000;      // adaptive: most thinking tokens of one turn (half of it unless the work is stuck)
+    float think_novelty_min = 0.35f;     // adaptive: a stretch of thinking with a smaller share of new 8-token sequences
+                                         // than this repeats itself and is closed
+    int   answer_budget_max = 12000;     // adaptive: the answer after the thinking starts with max_tokens and is
+                                         // extended (resumed, not regenerated) up to this when it is cut off
     bool  verifier_search = false;       // thought fork: branches that stop making progress (no file change and no new
                                          // test outcome for branch_stall_turns turns) are ended early and replaced by a
                                          // new branch from the fork point that is told what failed; at most as many
@@ -134,6 +141,9 @@ struct AgentResult {
     long lesson_tokens = 0;
     int exp_searches = 0;
     std::vector<long> exp_reads;                                 // experience records this agent opened, in order
+    int think_checkpoints = 0, think_extends = 0, think_loops = 0, answer_extends = 0;
+    long think_tokens = 0;
+    long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
     int think_closes = 0;                                        // turns whose thinking the runtime ended
     int branches_pruned = 0, branches_restarted = 0;             // verifier search: ended for lack of progress, started in their place
     int thought_forks = 0, branches = 0, branches_stopped = 0;   // forks made, branches run, branches ended early
@@ -367,6 +377,7 @@ private:
     int access_seq_ = 0, turns_since_progress_ = 0;
     bool branched_ = false;
     Token think_end_ = -1;
+    std::unordered_set<uint64_t> think_seen_;    // 8-token sequences of earlier thinking (repetition check)
     long think_forced_ = 0;
     std::atomic<int> live_stall_{0};
     std::atomic<int> live_same_error_{0};         // turns since the last progress, readable by the runtime's threads                  // a thought fork was made for the current request

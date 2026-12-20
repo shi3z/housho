@@ -9,6 +9,7 @@
 #include <fstream>
 #include <sstream>
 
+#include <unordered_set>
 #include <nlohmann/json.hpp>
 
 namespace housho {
@@ -291,8 +292,8 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
         s += "\nYour active context is limited and is compacted from time to time. Keep what you must not lose in your notes (set_notes).";
     }
     if (cfg.experience_tools && cfg_.experience) {
-        s += "\nThere is an experience archive with records of earlier, different tasks: what was tried, what failed and why, how results were "
-             "checked. When the task or an error resembles something that may have been met before, look there (exp_search, then exp_read). "
+        s += "\nThere is an experience archive from earlier, different tasks: strategies (what transfers to a kind of problem: principles, "
+             "procedure, pitfalls, verification) and the records behind them (what was tried, what failed and why, how results were checked). When the task or an error resembles something that may have been met before, look there (exp_search, then exp_read). "
              "A record is another task's history, not the answer to this one: check what you take from it.";
     }
     if (cfg.can_spawn) {
@@ -2057,18 +2058,27 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         p.seed = (uint64_t) id_ * 7919 + res_.turns;
         p.priority = cfg_.priority;
         p.cache_prefix = n_sys;
-        // thinking budget: count tokens until the think block closes
+        // Thinking budget. Tokens are counted until the think block closes.
+        //   fixed:    at think_budget the runtime closes the block (appended to the context) and the turn goes on.
+        //   adaptive: at each checkpoint the generation is paused. Attention cache, recurrent state and sampler stay
+        //             where they are; the runtime looks at what the last stretch of thinking added and either lets
+        //             it go on (nothing is evaluated again) or closes it. The answer has its own budget.
         const bool think_limit = cfg_.think_budget > 0 && cfg_.reasoning != "off";
         if (think_limit && think_end_ < 0) {
             const std::vector<Token> te = eng.tokenize("</think>");
             think_end_ = te.size() == 1 ? te[0] : -2;            // -2: not a single token in this vocabulary, no limit
         }
-        int think_n = 0;
-        bool think_open = think_limit && think_end_ >= 0, think_over = false;
+        const bool adaptive = think_limit && cfg_.think_adaptive && think_end_ >= 0;
+        int think_n = 0, answer_n = 0;
+        int think_stop_at = cfg_.think_budget, answer_stop_at = cfg_.max_tokens;
+        bool think_open = think_limit && think_end_ >= 0, think_over = false, answer_over = false;
         p.on_token = [&, this](Token t) {                        // a budget ends a turn in the middle too
             if (think_open) {
                 if (t == think_end_) think_open = false;
-                else if (++think_n >= cfg_.think_budget) { think_over = true; return false; }
+                else if (++think_n >= think_stop_at) { think_over = true; return false; }
+            } else if (adaptive && ++answer_n >= answer_stop_at) {
+                answer_over = true;
+                return false;
             }
             return !rt_.over_budget();
         };
@@ -2076,10 +2086,71 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         n_sys = 0;
         const auto tl = Clock::now();
         set_state(AgentState::Ready);                            // wants the GPU; RUNNING once the scheduler takes it
+        static const char * kClose = "\n\nI have deliberated long enough. I will write down the decision in my notes if it matters and act now.\n</think>\n\n";
+        think_forced_ = 0;
+        // the context's own room bounds a turn whatever the budgets say
+        const long ctx_room = (long) eng.n_ctx_seq() - sch.length(ctx_) - (long) prompt.size() - 64;
+        p.max_tokens = (int) std::max<long>(16, std::min<long>(p.max_tokens, ctx_room));    // never ask for more than fits
+        if (adaptive) p.max_tokens = (int) std::max<long>(16, std::min<long>(std::min(room, ctx_room), (long) cfg_.think_budget_max + cfg_.answer_budget_max));
         GenResult r = sch.generate(ctx_, prompt, p).get();
-        if (think_over && r.reason == StopReason::Callback && !rt_.over_budget()) {
+        if (adaptive) {
+            // How far thinking may go in this turn: further when the work is stuck (no file change or new test
+            // outcome for some turns, or the last test failed), because that is when a new idea is needed.
+            const bool stuck = turns_since_progress_ >= 3 || (!tests_.empty() && tests_.back().exit != 0);
+            const int think_cap = stuck ? cfg_.think_budget_max : std::max(cfg_.think_budget, cfg_.think_budget_max / 2);
+            size_t seg_begin = 0;                                // first token of the stretch since the last checkpoint
+            std::unordered_set<uint64_t> & seen = think_seen_;
+            auto grams = [&](size_t from, size_t to, bool insert) {      // share of 8-token sequences not seen before
+                long fresh = 0, all = 0;
+                for (size_t i = from; i + 8 <= to; ++i) {
+                    uint64_t h = 1469598103934665603ull;
+                    for (size_t k = 0; k < 8; ++k) h = (h ^ (uint64_t) (uint32_t) r.tokens[i + k]) * 1099511628211ull;
+                    all++;
+                    if (insert) fresh += seen.insert(h).second; else fresh += !seen.count(h);
+                }
+                return all ? (double) fresh / (double) all : 1.0;
+            };
+            while ((think_over || answer_over) && r.reason == StopReason::Callback && !rt_.over_budget() && !cancel_) {
+                GenParams p2 = p;
+                p2.cache_prefix = 0;
+                p2.resume_sampler = true;
+                const long left = std::min(room, ctx_room) - (long) r.tokens.size() - 64;
+                if (left < 256) { r.reason = StopReason::MaxTokens; break; }
+                p2.max_tokens = (int) std::min<long>(left, (long) cfg_.think_budget_max + cfg_.answer_budget_max);
+                std::vector<Token> more;                          // empty: continue exactly where the generation stopped
+                if (think_over) {
+                    think_over = false;
+                    const double novelty = grams(seg_begin, r.tokens.size(), true);
+                    seg_begin = r.tokens.size();
+                    res_.think_checkpoints++;
+                    const bool looping = novelty < cfg_.think_novelty_min;
+                    if (!looping && think_n < think_cap) {
+                        think_stop_at = std::min(think_cap, think_n + std::max(cfg_.think_budget, think_n / 2));     // 1x, 1.5x, 2.25x ...
+                        res_.think_extends++;
+                    } else {
+                        if (looping) res_.think_loops++;
+                        res_.think_closes++;
+                        more = eng.tokenize(kClose);
+                        think_open = false;
+                        think_forced_ += (long) more.size();
+                    }
+                } else {
+                    answer_over = false;
+                    if (answer_stop_at >= cfg_.answer_budget_max) { r.reason = StopReason::MaxTokens; break; }
+                    answer_stop_at = std::min(cfg_.answer_budget_max, answer_stop_at * 2);     // a long file is not cut in the middle
+                    res_.answer_extends++;
+                }
+                GenResult r2 = sch.generate(ctx_, more, p2).get();
+                r.n_prompt += r2.n_prompt;
+                r.tokens.insert(r.tokens.end(), more.begin(), more.end());
+                r.tokens.insert(r.tokens.end(), r2.tokens.begin(), r2.tokens.end());
+                r.reason = r2.reason;
+                r.error = r2.error;
+            }
+            if (seen.size() > 200000) seen.clear();
+            res_.think_tokens += think_n;
+        } else if (think_over && r.reason == StopReason::Callback && !rt_.over_budget()) {
             // The thinking is closed by the runtime and the turn goes on in the same context: nothing is discarded.
-            static const char * kClose = "\n\nI have deliberated long enough. I will write down the decision in my notes if it matters and act now.\n</think>\n\n";
             const std::vector<Token> forced = eng.tokenize(kClose);
             think_open = false;
             think_over = false;
@@ -2091,13 +2162,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             r.n_prompt += r2.n_prompt;
             r.n_prompt_cached += r2.n_prompt_cached;
             r.tokens.insert(r.tokens.end(), forced.begin(), forced.end());
-            const size_t n_forced = forced.size();
             r.tokens.insert(r.tokens.end(), r2.tokens.begin(), r2.tokens.end());
             r.reason = r2.reason;
             r.error = r2.error;
-            think_forced_ = (long) n_forced;
+            think_forced_ = (long) forced.size();
+            res_.think_tokens += think_n;
         } else {
-            think_forced_ = 0;
+            res_.think_tokens += think_n;
         }
         set_state(AgentState::WaitIo);
         res_.llm_s += since(tl);
@@ -2333,6 +2404,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                         if (v != views_.end() && v->second.whole && !v->second.in_view && v->second.interval < interval_ &&
                             v->second.stamp == rt_.fs_stamp(rt_.resolve(rel))) {
                             res_.rereads++;                      // a page fault: unchanged content, paged out, fetched again
+                            res_.reread_chars += (long) out.size();
                             rereads_interval_++;
                         }
                         touch_file(rel, whole, false, a_res);

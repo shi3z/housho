@@ -25,7 +25,8 @@ for d in sorted(glob.glob(os.path.join(job, "harbor", "*__*"))):
     row["mode"] = s.get("mode")
     for k in ("status", "turns", "tool_calls", "generated_tokens", "tok_discard", "tok_code", "lead_prompt_tokens", "compactions", "rereads", "budget_grows",
               "stalls", "cutoffs", "think_closes", "exec_calls", "thought_forks", "branches", "branches_stopped", "branches_pruned", "branches_restarted",
-              "branch_generated", "exp_searches", "exp_reads", "exp_shown", "wall_s", "device_energy_j"):
+              "branch_generated", "exp_searches", "exp_reads", "exp_shown", "think_tokens", "think_checkpoints", "think_extends", "think_loops", "answer_extends",
+              "reread_chars", "llm_s", "exec_s", "wall_s", "device_energy_j"):
         v = res.get(k)
         row[k] = round(v, 1) if isinstance(v, float) else (json.dumps(v) if isinstance(v, list) else v)
     rows.append(row)
@@ -44,5 +45,28 @@ out = {"job": os.path.basename(job), "trials": n, "solved": solved, "errors": su
        "gpu_busy_hours": round(gpu_h, 3) if gpu_h else None, "solved_per_gpu_hour": round(solved / gpu_h, 3) if gpu_h else None,
        "vram_process_mib_max": tel.get("vram_process_mib_max"), "energy_wh": tel.get("energy_wh"),
        "by_task": {r["task"]: r["reward"] for r in rows}}
+# Useful throughput: what the GPU's time went into (server counters over the job) and what of it was kept.
+def load(n):
+    try: return json.load(open(os.path.join(job, n)))
+    except Exception: return {}
+b, a = load("stats_before.json"), load("stats_after.json")
+if a:
+    d = lambda k: (a.get(k) or 0) - (b.get(k) or 0)
+    up, busy, dec, pre = d("uptime_s"), d("busy_s"), d("decode_tokens"), d("prefill_tokens")
+    disc = out["discarded_tokens"]
+    reread_tok = sum(float(r.get("reread_chars") or 0) for r in rows) / 3.6
+    out["useful_throughput"] = {
+        "wall_s": round(up, 1), "gpu_busy_s": round(busy, 1), "gpu_idle_share": round(1 - busy / up, 3) if up else None,
+        "generated_tokens": dec, "prefill_tokens": pre, "prefill_per_generated": round(pre / dec, 2) if dec else None,
+        "total_tok_s_wall": round(dec / up, 1) if up else None, "total_tok_s_busy": round(dec / busy, 1) if busy else None,
+        "effective_tok_s_wall": round((dec - disc) / up, 1) if up else None,
+        "discarded_share": round(disc / dec, 3) if dec else None,
+        "reread_tokens_est": round(reread_tok), "reread_share_of_prefill": round(reread_tok / pre, 3) if pre else None,
+        "mean_active_batch": round(d("batch_time_s") / busy, 2) if busy else None,
+        "ms_per_step": round(1000 * busy / d("steps"), 1) if d("steps") else None,
+        "tool_wait_s_sum": round(sum(float(r.get("exec_s") or 0) for r in rows), 1),
+        "llm_s_sum": round(sum(float(r.get("llm_s") or 0) for r in rows), 1),
+        "solved_per_gpu_busy_hour": round(solved / (busy / 3600), 3) if busy else None,
+        "generated_tokens_per_solved": round(dec / solved) if solved else None}
 json.dump(out, open(os.path.join(job, "summary.json"), "w"), indent=1)
 print(json.dumps(out, indent=1))

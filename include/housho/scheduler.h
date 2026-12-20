@@ -46,6 +46,10 @@ struct GenParams {
     float    top_p       = 1.0f;
     int      top_k       = 64;       // candidates kept before top_p when temperature > 0
     uint64_t seed        = 0;         // each job has its own generator, seeded with this
+    // Continue a generation that was stopped on this context (callback or token limit) as if it had not been:
+    // the sampler's generator goes on from where it stood. With an empty prompt nothing is evaluated again; the
+    // attention cache and the recurrent state are the context's own and are simply still there.
+    bool  resume_sampler = false;
     float    repeat_penalty = 1.0f;  // > 1: logits of tokens among the last repeat_last_n of the context are divided
     int      repeat_last_n  = 64;    //      by it when positive, multiplied when negative (applied before top_k)
     bool     ignore_eog  = false;    // benchmarks: keep generating through end-of-turn tokens

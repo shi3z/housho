@@ -1,8 +1,9 @@
 {
  "source": "Harbor dataset terminal-bench@2.0 (89 tasks), downloaded 2026-12-20",
  "purpose": "Tasks on which experience records are accumulated. None of them is an evaluation task.",
- "disjointness": "No task name is shared with Terminal-Bench 4.1.0 (66 tasks). Instructions were compared by 6-word shingles: one task (filter-js-from-html) matches a 4.1 task (html-js-filter) at 0.93 and is excluded; no other pair exceeds 0.2.",
+ "disjointness": "No task name is shared with Terminal-Bench 4.1.0. Specification, initial files, tests and solutions were compared by 6-word shingles after removing boilerplate shared by six or more tasks (benchmarks/experience/overlap_tb20_tb41.json): filter-js-from-html matches html-js-filter (instruction 0.95, tests 0.74) and is excluded; db-wal-recovery shares 0.10 of its environment text with two 4.1 tasks and is excluded as a precaution. The check is lexical: tasks that pose a similar problem in different words are not detected by it.",
  "excluded": [
+  "db-wal-recovery",
   "filter-js-from-html"
  ],
  "order": "sha256('housho-exp-train-v1:' + task), ascending; a training run uses a prefix of this list",
@@ -23,7 +24,6 @@
   "path-tracing",
   "financial-document-processor",
   "qemu-alpine-ssh",
-  "db-wal-recovery",
   "portfolio-optimization",
   "llm-inference-batching-scheduler",
   "nginx-request-logging",

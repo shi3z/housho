@@ -21,6 +21,7 @@
 #include "housho/telemetry.h"
 
 #include <httplib.h>
+#include <set>
 #include <nlohmann/json.hpp>
 
 #include <atomic>
@@ -52,6 +53,7 @@ struct Session {
     int places = 1;                      // sequences reserved for it
     std::vector<long> exp_shown;         // experience records listed to the agent at the start
     long exp_written = 0;
+    std::string exp_digest;              // digest of the experience store when the session began
     std::unique_ptr<MemoryStore> mem;
     std::unique_ptr<Runtime> rt;
     AgentId agent = 0;
@@ -115,8 +117,9 @@ json result_json(Server & S, Session & s) {
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
         {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
-        {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
-        {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
+        {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
+        {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
+        {"answer_extends", r.answer_extends}, {"reread_chars", r.reread_chars}, {"think_tokens", r.think_tokens}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
         {"branch_inherited", r.branch_inherited}, {"branch_s", r.branch_s}, {"branch_adopted", r.branch_adopted}, {"context_budget", r.context_budget}, {"mem_calls", r.mem_calls}, {"cutoffs", r.cutoffs},
         {"repeat_calls", m.repeat_calls}, {"llm_s", r.llm_s}, {"exec_s", s.exec_s}, {"exec_calls", s.exec_calls}, {"lead_wait_s", m.lead_wait_s},
         {"tok_code", m.tok_code}, {"tok_plan", m.tok_plan}, {"tok_tool", m.tok_tool}, {"tok_coord", m.tok_coord}, {"tok_mem", m.tok_mem},
@@ -213,6 +216,9 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.experience_lesson = xp_write;
     ac.max_tokens = o.value("max_tokens", 4000);
     ac.think_budget = o.value("think_budget", 0);
+    ac.think_adaptive = o.value("think_adaptive", false);
+    ac.think_budget_max = o.value("think_budget_max", 16000);
+    ac.answer_budget_max = o.value("answer_budget_max", 12000);
     ac.temperature = o.value("temperature", 0.0f);
     ac.reasoning = o.value("reasoning", std::string("low"));
     ac.tool_output_chars = o.value("tool_output_chars", 6000);
@@ -232,13 +238,14 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         }
         std::string instruction = o.value("instruction", std::string());
         const std::string goal = instruction;
+        if (xp_read || xp_write) s.exp_digest = S.experience->digest() + (S.experience->frozen() ? " frozen" : "");
         if (xp_read) {
             // The runtime looks the task text up itself (no query is generated); the agent decides what to open.
             const auto hits = S.experience->search(goal, 3, xp_source);
             for (const auto & h : hits) s.exp_shown.push_back(h.id);
             if (!hits.empty())
-                instruction += "\n\n[Runtime: the experience archive has records of earlier, different tasks that share words with this one. "
-                               "Open one with exp_read if it looks useful; they are not solutions to this task.\n" + ExperienceStore::render_hits(hits) + "]";
+                instruction += "\n\n[Runtime: the experience archive has strategies and records from earlier, different tasks that share words with "
+                               "this one. Open one with exp_read if it looks useful; they are not solutions to this task.\n" + ExperienceStore::render_hits(hits) + "]";
         }
         s.agent = s.rt->spawn(0, instruction, ac);
         AgentResult r = s.rt->join(s.agent);
@@ -526,6 +533,100 @@ int main(int argc, char ** argv) {
         std::lock_guard<std::mutex> lk(S.mu);
         S.sessions.erase(s->id);
         res.set_content("{}", "application/json");
+    });
+    // Strategies: the model reads groups of related episode records and writes what they have in common, in a
+    // fixed form. Run once after the training tasks and before the store is frozen.
+    http.Post("/v1/experience/consolidate", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.experience) { bad(res, 404, "no experience store"); return; }
+        if (S.experience->frozen()) { bad(res, 409, "the store is frozen"); return; }
+        json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
+        const int group = o.is_object() ? o.value("group", 5) : 5;
+        std::vector<Experience> eps;
+        for (const auto & e : S.experience->all())
+            if (e.kind == "episode") eps.push_back(e);
+        std::set<long> used;
+        json made = json::array();
+        auto section = [](const std::string & t, const char * head, const char * next) {
+            const size_t a = t.find(head);
+            if (a == std::string::npos) return std::string();
+            const size_t b = next ? t.find(next, a) : std::string::npos;
+            std::string x = t.substr(a + strlen(head), b == std::string::npos ? std::string::npos : b - a - strlen(head));
+            while (!x.empty() && isspace((unsigned char) x.back())) x.pop_back();
+            while (!x.empty() && isspace((unsigned char) x.front())) x.erase(x.begin());
+            return x;
+        };
+        auto lines = [](const std::string & t) {
+            std::vector<std::string> v;
+            size_t i = 0;
+            while (i < t.size()) {
+                size_t j = t.find('\n', i);
+                if (j == std::string::npos) j = t.size();
+                std::string l = t.substr(i, j - i);
+                while (!l.empty() && (l.front() == '-' || l.front() == ' ' || isdigit((unsigned char) l.front()) || l.front() == '.')) l.erase(l.begin());
+                if (l.size() > 3) v.push_back(l);
+                i = j + 1;
+            }
+            return v;
+        };
+        for (const auto & seed : eps) {
+            if (used.count(seed.id)) continue;
+            std::vector<Experience> g{seed};
+            for (const auto & h : S.experience->search(seed.goal + " " + seed.structure + " " + seed.lesson, 4 * group)) {
+                Experience e;
+                if ((int) g.size() >= group) break;
+                if (h.id == seed.id || used.count(h.id) || !S.experience->get(h.id, &e) || e.kind != "episode") continue;
+                g.push_back(e);
+            }
+            if (g.size() < 2) continue;
+            std::string body;
+            Experience st;
+            st.kind = "strategy";
+            for (auto e : g) {
+                used.insert(e.id);
+                st.derived_from.push_back(e.id);
+                e.code.clear();
+                e.goal = e.goal.substr(0, 500);
+                body += ExperienceStore::render(e, 1800) + "\n";
+            }
+            const std::string prompt =
+                "<|im_start|>system\nYou distil reusable problem-solving strategies from records of past attempts.<|im_end|>\n<|im_start|>user\n" + body +
+                "These are records of attempts at different tasks (outcome verified = it passed, failed = it did not). Write what a solver of a NEW, "
+                "different task of this kind should know. Do not name the tasks or repeat their specifics; state what transfers. Use exactly this form:\n"
+                "APPLIES WHEN: <one or two sentences: the kind of problem>\nPRINCIPLES:\n- <up to 5 lines>\nPROCEDURE:\n1. <up to 6 steps>\n"
+                "PITFALLS:\n- <up to 5 lines: what failed and why>\nVERIFY: <how to check a result of this kind>\n<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+            GenParams p;
+            p.max_tokens = 700;
+            p.temperature = 0;
+            const CtxId c = sched.create();
+            const GenResult r = sched.generate(c, eng.tokenize(prompt), p).get();
+            sched.release(c);
+            std::vector<Token> toks = r.tokens;
+            if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
+            const std::string t = eng.detokenize(toks, false);
+            st.goal = section(t, "APPLIES WHEN:", "PRINCIPLES:");
+            st.lesson = section(t, "PRINCIPLES:", "PROCEDURE:");
+            st.steps_ok = lines(section(t, "PROCEDURE:", "PITFALLS:"));
+            st.steps_failed = lines(section(t, "PITFALLS:", "VERIFY:"));
+            st.verification = section(t, "VERIFY:", nullptr);
+            st.generated_tokens = (long) r.tokens.size();
+            if (st.goal.empty() || st.lesson.empty()) { made.push_back({{"episodes", st.derived_from}, {"error", "the reply did not have the form"}}); continue; }
+            std::string kinds;
+            for (const auto & e : g) kinds += e.structure + "; ";
+            st.structure = kinds.substr(0, 300);
+            const long id = S.experience->add(st);
+            made.push_back({{"id", id}, {"episodes", st.derived_from}, {"tokens", st.generated_tokens}});
+        }
+        res.set_content(json({{"strategies", made}, {"records", S.experience->size()}}).dump(1), "application/json");
+    });
+    http.Post("/v1/experience/freeze", [&](const httplib::Request &, httplib::Response & res) {
+        if (!S.experience) { bad(res, 404, "no experience store"); return; }
+        res.set_content(json({{"digest", S.experience->freeze()}, {"records", S.experience->size()}}).dump(), "application/json");
+    });
+    http.Get("/v1/experience", [&](const httplib::Request &, httplib::Response & res) {
+        if (!S.experience) { bad(res, 404, "no experience store"); return; }
+        int ep = 0, stg = 0, ver = 0;
+        for (const auto & e : S.experience->all()) { ep += e.kind == "episode"; stg += e.kind == "strategy"; ver += e.outcome == "verified"; }
+        res.set_content(json({{"episodes", ep}, {"strategies", stg}, {"verified", ver}, {"frozen", S.experience->frozen()}, {"digest", S.experience->digest()}}).dump(), "application/json");
     });
     // Outcome of a recorded attempt, set from outside by whoever verified it (training tasks only).
     http.Post("/v1/experience/outcome", [&](const httplib::Request & req, httplib::Response & res) {
