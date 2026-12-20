@@ -35,7 +35,7 @@ for C in $CONDS; do
         OPT-ALL) export HOUSHO_MOE_GROUP=16; MODE=${ALL_MODE:-DP}; SERVE_ARGS="${SCHED_ARGS:-}"; OPTIONS="${ALL_OPTIONS:-}" ;;
         # Second round, one engine configuration for all (tiled attention, expert groups of 16, 1,024 tokens per step,
         # 12 GiB of positional pages); the conditions differ in how the context is kept.
-        V2-CUR|V2-LONG28|V2-LONG60|V2-LEAN|V2-LEAN-NOSTRIP|V2-VCM)
+        V2-CUR|V2-LONG28|V2-LONG60|V2-LEAN|V2-LEAN-NOSTRIP|V2-VCM|LAD-D|LAD-E|LAD-F|LAD-G|LAD-E2|LAD-E4|LAD-E8|LAD-E16|LAD-I2|LAD-I4|LAD-I8|LAD-I16)
             export HOUSHO_MOE_GROUP=16 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=12; SERVE_ARGS="--prefill-chunk 1024"
             case $C in
                 V2-LONG28) OPTIONS='{"context_budget":28000,"context_budget_max":28000}' ;;
@@ -44,6 +44,20 @@ for C in $CONDS; do
                 # virtual context memory: contexts are kept (60,000 tokens), positional pages move to host memory under
                 # pressure instead of contexts being rebuilt; if a context does reach its limit it is rebuilt to half
                 # with a reusable prefix
+                # Intelligence ladder on top of the virtual context memory configuration (LAD-C is V2-VCM):
+                #   LAD-D + adaptive reasoning, LAD-E + adaptive thought fork (LAD-E<n>: n branches, LAD-I<n>: n independent
+                #   branches without inherited state, the control), LAD-F + verifier-guided search, LAD-G + experience memory
+                LAD-*) VCM='"context_budget":60000,"context_budget_max":60000,"compact_target":0.5,"stable_prefix":true,"strip_thinking":false'
+                    RA='"think_budget":2000,"think_adaptive":true,"think_budget_max":16000,"answer_budget_max":12000'
+                    CTXS=65536; export HOUSHO_KV_HOST_GIB=32
+                    case $C in
+                        LAD-D) MODE=RA; OPTIONS="{$VCM}" ;;
+                        LAD-E) MODE=TFA; OPTIONS="{$VCM,$RA}" ;;
+                        LAD-E*) MODE=TF${C#LAD-E}; OPTIONS="{$VCM,$RA}" ;;
+                        LAD-I*) MODE=I${C#LAD-I}; OPTIONS="{$VCM,$RA}" ;;
+                        LAD-F) MODE=VA; OPTIONS="{$VCM,$RA}" ;;
+                        LAD-G) MODE=GA; OPTIONS="{$VCM}" ;;
+                    esac ;;
                 V2-VCM) OPTIONS='{"context_budget":60000,"context_budget_max":60000,"compact_target":0.5,"stable_prefix":true}'; CTXS=65536; export HOUSHO_KV_HOST_GIB=32 ;;
                 V2-LEAN-NOSTRIP) OPTIONS='{"compact_target":0.5,"stable_prefix":true}' ;;
             esac ;;

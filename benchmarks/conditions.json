@@ -53,5 +53,15 @@
    "mode": "GA",
    "status": "implemented, not run"
   }
+ },
+ "development_ladder": {
+  "note": "Second ladder, on the virtual context memory configuration; run with scripts/dev_opt_chain.sh on the dev subset with one time and token budget per task. Ids do not collide with IS-* or the single-letter modes.",
+  "LAD-A": "V2-CUR: context budget 12,000 with compaction",
+  "LAD-B": "V2-LONG28: context budget 28,000",
+  "LAD-C": "V2-VCM: context budget 60,000, host tier for positional pages, stable prefix",
+  "LAD-D": "LAD-C + adaptive reasoning",
+  "LAD-E": "LAD-D + adaptive thought fork (LAD-E2/4/8/16 fixed branch counts; LAD-I2/4/8/16 independent branches as control)",
+  "LAD-F": "LAD-E + verifier-guided search",
+  "LAD-G": "LAD-F + experience memory (frozen store) "
  }
 }

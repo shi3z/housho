@@ -106,6 +106,35 @@ int main(int argc, char ** argv) {
         check(r.text.find("QX-4409-LIMA") != std::string::npos, "final answer has the release code recovered from memory");
     }
 
+    std::printf("3b. forced compaction with dropped deliberation, low-water rebuild and a stable prefix\n");
+    {
+        // Regression: right after a compaction the turn has no new input; the prompt-only call that precedes the
+        // checkpoint for dropping deliberation was then made with an empty prompt and ended the agent with an error.
+        AgentConfig c = cfg;
+        c.context_budget = 3500;
+        c.keep_recent = 700;
+        c.max_turns = 40;
+        c.strip_thinking = true;
+        c.compact_target = 0.5f;
+        c.stable_prefix = true;
+        std::string task = "Do these steps one at a time, one tool call per step:\n";
+        for (int i = 1; i <= 8; ++i) {
+            task += std::to_string(i) + ". write_file lean/part" + std::to_string(i) + ".txt with 40 lines, each 'part " + std::to_string(i) + " line N' for N = 1..40.\n";
+        }
+        task += "9. Finally reply with the number of files written.";
+        const AgentId a = rt.spawn(0, task, c);
+        const AgentResult r = rt.join(a);
+        report("agent", r);
+        check(r.status.rfind("error", 0) != 0, "no error after compaction (" + r.status + ")");
+        check(r.compactions >= 1, "context was compacted (" + std::to_string(r.compactions) + "x)");
+        check(r.turns > r.compactions, "turns went on after a compaction (" + std::to_string(r.turns) + " turns)");
+        int files = 0;
+        for (int i = 1; i <= 8; ++i) files += slurp(rc.workspace + "/lean/part" + std::to_string(i) + ".txt").find("line 40") != std::string::npos;
+        check(files == 8, std::to_string(files) + "/8 files complete");
+        check(r.think_strips >= 1, "deliberation was dropped from the history (" + std::to_string(r.think_strips) + " turns, " + std::to_string(r.think_stripped) + " tokens)");
+        std::printf("  rebuilt %ld tokens, reused %ld from the stable prefix\n", r.compact_evaluated, r.compact_reused);
+    }
+
     std::printf("4. subagents share the scheduler\n");
     {
         const Stats s0 = sched.stats();

@@ -18,19 +18,23 @@ numerical reference in tests. The earlier llama.cpp-based backend is [history](d
 |---|---|
 | Native CUDA engine (48 layers, 512 experts, delta-net state) | validated against the CPU reference; **416.8 generated tok/s sustained for six minutes** with 128 synthetic agents (contexts below 768 positions, greedy, GPU thermally throttled at 84 °C). 800 and 1,000 tok/s are not reached |
 | GPU sampling (temperature, top-k, top-p, repetition penalty, per-agent seeds) | token sequences identical to the host path; reproducible per seed |
-| Agent runtime on the native engine | regression test passes (30 checks, run 5) |
+| Agent runtime on the native engine | regression test passes (30 checks, run 7, exit code 0 recorded separately) |
 | Session server `housho-serve` + Harbor adapter | runs official Terminal-Bench 4.1 tasks end to end, graded by the official verifier |
-| Terminal-Bench 4.1 | smoke run 1 (5 tasks): reward 0/5, **invalid as a measurement** (runtime defect, see below); smoke run 2 and the single-agent baseline (modes B and D, 63 tasks, attempt 1) are running |
+| Terminal-Bench 4.1 | smoke run 1 (5 tasks): reward 0/5, **invalid as a measurement** (runtime defect, see below). Smoke run 2 and baseline attempt 1 (modes B and D) were **interrupted on request before any trial finished** and count as neither failure nor completion ([record](results/official_benchmarks/terminal_bench/interrupted_20261220/README.md)). No official score exists. A development comparison on eight fixed tasks is running. |
 | Virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection) | implemented; effect on a benchmark not measured |
 | Thinking budget (runtime closes an over-long deliberation instead of discarding the turn) | in the baseline configuration; effect not measured yet |
 | Adaptive reasoning (thinking paused at checkpoints and resumed in place, or closed when it repeats itself; separate answer budget) | implemented; never run on the model |
 | Thought fork (branches continue from copied attention cache and recurrent state) | implemented; never run on the model |
 | Verifier-guided search (prune stalled or error-repeating branches, restart with what failed) | implemented; never run on the model |
 | Experience memory (episodes and strategies distilled from them, searched by the agent, no embeddings; store frozen before evaluation) | implemented; never run on the model |
-| Chunk-wise delta rule for prefill | formulas agree with the sequential rule on the CPU (error about 2e-7); CUDA kernel written behind a flag, not run |
+| Chunk-wise delta rule for prefill | run on the GPU: **no speed-up** (0.90x to 1.01x), outputs differ from the sequential rule within float16-state rounding; not enabled ([report](docs/native-prefill.md)) |
 | Adaptive thought fork (branch count from free capacity, distinct lines of attack, continue in the winner's state) | implemented; never run on the model |
-| Lean compaction (deliberation not kept in context, low-water mark, append-only prefix) | implemented; never run on the model ([analysis](docs/prefill-amplification.md)) |
+| Lean compaction (deliberation not kept in context, low-water mark, append-only prefix) | functional check on a throw-away task passes after two fixes; the path right after a compaction has a regression test that has not been run yet; effect on real tasks not measured ([analysis](docs/prefill-amplification.md)) |
 | Useful throughput | measured for smoke run 1: mean batch 2.43, half of the tokens discarded ([analysis](docs/useful-throughput.md)) |
+| Attention kernels (register-tiled scores and weighted sum, indexer keys pooled per run) | **bitwise identical logits**; 8,192-token prompt 570 -> 817 tok/s, generation at 16 sequences 224 -> 259 tok/s; no measurable effect in the 17-agent mixed load ([report](docs/attention-kernels.md)) |
+| MoE expert groups of 16 tokens | bitwise identical logits; +4 % on an 8,192-token prompt ([report](docs/native-prefill.md)) |
+| Virtual context memory: attention pages on GPU and pinned host memory, eviction under pressure, prefetch | logits bitwise identical after evict/restore at 4K to 64K; restoring 65,536 positions takes 102 ms against 112 s of prompt evaluation; integrated in the scheduler, **first run on real tasks in progress** ([report](docs/virtual-context-memory.md)) |
+| 17-agent mixed load test | 86 to 87 % of prompt tokens are rebuilds after compaction; halving the rebuild doubles generation (39.6 -> 85.5 tok/s); 1,024-token steps give 70.8 tok/s; bounding steps for decode latency gives 16.0 and is not adopted ([report](docs/mixed-load.md)) |
 | SWE-bench Verified, SWE-Atlas-QnA, Terminal-Bench-Science | not run |
 | FrontierCode-AA, Vals Code Migration | not evaluated: tasks or tests are not public |
 
