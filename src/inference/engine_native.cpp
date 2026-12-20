@@ -6,6 +6,8 @@
 // choices come from the GPU; logits are read back only for the items that ask for them
 // through logits().
 #include "housho/engine.h"
+
+#include <unistd.h>
 #include <cstring>
 #include <cstdlib>
 
@@ -66,6 +68,12 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     o.kv_pages = (int) std::min<long>(((long) cfg.n_ctx + n.page_len - 1) / n.page_len + cfg.n_seq_max, budget_pages);
     // host tier for positional pages: HOUSHO_KV_HOST_GIB of pinned host memory (0: off, the default)
     o.kv_host_pages = (int) ((double) env_int("HOUSHO_KV_HOST_GIB", 0) * 1073741824.0 / ((double) n.page_len * 12 * 2304));
+    // disk tier under the host tier: HOUSHO_KV_DISK_GIB of a file at HOUSHO_KV_DISK_PATH (0: off, the default)
+    o.kv_disk_pages = (int) ((double) env_int("HOUSHO_KV_DISK_GIB", 0) * 1073741824.0 / ((double) n.page_len * 12 * 2304));
+    if (o.kv_disk_pages > 0) {
+        const char * dp = getenv("HOUSHO_KV_DISK_PATH");
+        o.kv_disk_path = dp && *dp ? dp : std::string(getenv("HOME") ? getenv("HOME") : "/var/tmp") + "/.cache/housho-kv-" + std::to_string((long) getpid()) + ".pages";
+    }
     n.gpu.reset(new QwenGpu(n.gguf, o));
     n.kv_check = env_int("HOUSHO_KV_CHECK", 0) != 0;
     cfg_.n_batch = n.max_tokens;
@@ -171,6 +179,43 @@ void Engine::prefetch(int seq) {
         if (n.kv_check) throw;
     }
 }
+bool Engine::prefetch_if_free(int seq) {
+    Native & n = *native_;
+    if (!n.gpu->kv_tiered()) return true;
+    const bool ok = n.gpu->prefetch_if_free(seq);
+    if (n.kv_check) n.gpu->kv_check();
+    return ok;
+}
+
+void Engine::privatize(int seq) {
+    Native & n = *native_;
+    n.gpu->kv_privatize(seq);
+    if (n.kv_check) n.gpu->kv_check();
+}
+
+void Engine::evict(int seq) {
+    Native & n = *native_;
+    if (!n.gpu->kv_tiered()) return;
+    n.gpu->evict(seq);
+    if (n.kv_check) n.gpu->kv_check();
+}
+
+// Transfer timing and the disk tier, JSON (see KvTierStats). Call after the work to be measured: completed timings only.
+std::string Engine::transfer_report() const {
+    const Native & n = *native_;
+    n.gpu->kv_poll();
+    const auto & t = n.gpu->kv_tier();
+    const auto & s = n.gpu->state_stats();
+    char b[1024];
+    snprintf(b, sizeof b, "{\"xfer_s\":%.4f,\"xfer_batches\":%ld,\"compute_stall_s\":%.4f,\"compute_stalls\":%ld,\"host_wait_s\":%.4f,\"host_waits\":%ld,"
+             "\"bytes_to_host\":%zu,\"bytes_to_gpu\":%zu,\"state_bytes_to_host\":%zu,\"state_bytes_to_gpu\":%zu,\"state_evictions\":%ld,\"state_reloads\":%ld,"
+             "\"pages_to_disk\":%ld,\"pages_from_disk\":%ld,\"bytes_to_disk\":%zu,\"bytes_from_disk\":%zu,\"disk_write_s\":%.4f,\"disk_read_s\":%.4f,"
+             "\"disk_pages_in_use\":%d,\"host_copies_dropped\":%ld,\"host_pages_in_use\":%d}",
+             t.xfer_s, t.xfer_batches, t.stall_s, t.stalls, t.host_wait_s, t.host_waits, t.bytes_to_host, t.bytes_to_gpu, s.bytes_d2h, s.bytes_h2d, s.evictions, s.reloads,
+             t.pages_to_disk, t.pages_from_disk, t.bytes_to_disk, t.bytes_from_disk, t.disk_write_s, t.disk_read_s, t.disk_pages_in_use, t.host_copies_dropped, t.host_pages_in_use);
+    return b;
+}
+
 std::string Engine::memory_report() const {
     const Native & n = *native_;
     const auto & t = n.gpu->kv_tier();

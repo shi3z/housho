@@ -109,6 +109,18 @@ struct SchedConfig {
     //      generating earlier and the evaluated runs are long. Results per context do not depend on the policy.
     int   prefill_policy = 0;
     float prefill_age_s  = 60;
+    // Rotation under memory pressure (engines with a host tier). 0 (default): off; a context that does not fit beside
+    // the running ones waits until one of them ends its turn, however long that takes.
+    // > 0: the contexts that fit on the GPU together run for this long, then the one that has run longest gives its
+    // place to the one that has waited longest (first come, first served; a context that finishes a turn and comes
+    // back queues again). Only as many leave as the incoming one needs, so the others go on without a pause; the
+    // outgoing pages are copied to the host and the incoming ones back beside the running steps, and the incoming
+    // context joins when its pages have room. Nothing is evaluated again: positions, recurrent state and the
+    // sampler of a context that waits stay as they are.
+    float rotate_quantum_s  = 0;
+    // A waiting context that has waited this long gets a place even if no running context has had its quantum
+    // (0: four quanta). With W contexts waiting ahead of it a context waits about W quanta at most.
+    float rotate_max_wait_s = 0;
 };
 
 // Where a context lives, for the agent control block.
@@ -154,6 +166,14 @@ struct Stats {
     int      mem_waiting = 0;        // contexts set aside right now
     uint64_t mem_defers = 0;         // times a prompt was held back before its first token because the pool could not hold all of it
     int      mem_deferred = 0;       // prompts held back right now
+    // rotation (rotate_quantum_s > 0)
+    uint64_t parks = 0;              // times a context was made to wait for a place (on arrival or by rotation)
+    uint64_t rotations = 0;          // times running contexts were moved out for a waiting one
+    uint64_t rotated_out = 0;        // contexts moved out by rotations
+    uint64_t seats_blocking = 0;     // incoming contexts seated without their pages having room yet (the step then waits)
+    double   park_wait_s = 0;        // total time contexts waited for a place
+    double   park_wait_max_s = 0;    // longest single wait
+    int      parked_now = 0;
     int      live_contexts = 0;      // excluding parked snapshots
     int      parked_snapshots = 0;
     int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)
@@ -234,6 +254,7 @@ private:
     bool evict_snapshot();
     void park_snapshot(Ctx & c);
     bool try_reuse(Ctx & c, const std::vector<Token> & prompt);
+    void rotate();                           // who is on the GPU for the next step (rotate_quantum_s > 0)
     void tier_flush(Ctx & c);                // add what the host tier did to the context's sequence since the last call to its account
     std::vector<Token> collect(const Ctx & c) const;
     Ctx & at(CtxId id);

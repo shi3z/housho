@@ -55,6 +55,19 @@ struct KvTierStats {
     long auto_evictions = 0;                    // sequences evicted by allocation pressure
     size_t bytes_to_host = 0, bytes_to_gpu = 0;
     int host_pages_in_use = 0;
+    // Transfer timing (measured with CUDA events on the two streams and a host clock; poll() collects what has completed).
+    //   xfer_s        time the transfer stream spent in copies between GPU and pinned host memory (start to end of each
+    //                 batch, taken on the transfer stream after its wait for the compute stream)
+    //   stall_s       time the compute stream had to wait for a copy to the GPU that a step needed (use())
+    //   host_wait_s   time the calling thread was blocked until a GPU page came free (a copy to the host still running)
+    // Copies that ran while neither of the two waits was pending overlapped with computation.
+    double xfer_s = 0, stall_s = 0, host_wait_s = 0;
+    long xfer_batches = 0, stalls = 0, host_waits = 0;
+    // Disk tier (off unless enable_disk was called): pages that left pinned host memory for a file and came back.
+    long pages_to_disk = 0, pages_from_disk = 0, host_copies_dropped = 0;
+    size_t bytes_to_disk = 0, bytes_from_disk = 0;
+    double disk_write_s = 0, disk_read_s = 0;
+    int disk_pages_in_use = 0;
 };
 
 class KvManager {
@@ -73,6 +86,10 @@ class KvManager {
     // dst must be empty. The two slots then share every page of src.
     void fork(int src, int dst);
     void release(int slot);
+    // Every page the slot shares with another sequence gets a private copy on the GPU (as the copy on write of
+    // append() does for the last page). For load tests: many independent long sequences made from one evaluated
+    // sequence, at the cost of a copy instead of an evaluation. Other sequences may be evicted for it.
+    void privatize(int slot);
 
     // Host tier
     bool tiered() const { return host_pages_ > 0; }
@@ -87,7 +104,9 @@ class KvManager {
     // A page in transfer is never given to another handle and never read or written by a step: GPU pages leave
     // through `pending_` (freed when their event has completed) and a step only touches pages that use() has
     // brought to GPU_RESIDENT.
-    enum PageState : char { NO_PAGE = 0, GPU_RESIDENT, EVICTING, HOST_RESIDENT, RESTORING };
+    //   HOST_RESIDENT -> DISK_RESIDENT  host memory was full: the page was written to the file (synchronously) and its
+    //                                  host page given to another; it returns through HOST_RESIDENT (read back) only
+    enum PageState : char { NO_PAGE = 0, GPU_RESIDENT, EVICTING, HOST_RESIDENT, RESTORING, DISK_RESIDENT };
     PageState state(int handle) const;
 
     // A step declares its sequences first: none of them can be chosen as a victim while the step is prepared.
@@ -104,6 +123,14 @@ class KvManager {
     // the sequence is resident afterwards.
     bool restore(int slot, bool may_evict = false);
     bool resident(int slot) const { return resident_[slot]; }
+    // restore(slot, false), but only if the free GPU pages suffice right now: never waits for a copy to the host to
+    // finish and never evicts. For bringing a sequence back beside running steps.
+    bool restore_if_free(int slot);
+    // Third tier: a file of disk_pages pages (unlinked at once; O_DIRECT where the file system allows it). When
+    // pinned host memory is full, the page that has been there longest is written to it. Throws if it cannot be opened.
+    void enable_disk(const char * path, int disk_pages);
+    bool disk() const { return fd_ >= 0; }
+    void poll();              // collect the timings of transfers that have completed
     const KvTierStats & tier_stats() const { return ts_; }
     const KvSlotStats & slot_stats(int slot) const { return slot_stats_[(size_t) slot]; }
     int pages_reclaimable(const std::vector<int> * keep = nullptr) const;   // GPU pages that eviction of other sequences could free
@@ -126,6 +153,10 @@ class KvManager {
     void page_out(int h, Out & o);     // the page has no resident user left: copy to the host if needed, give the GPU page back later
     void finish_out(Out & o);
     void drop_user(int h, Out & o);    // a resident sequence stops using the page
+    bool make_host_room();    // host memory is full: drop a redundant host copy, or write the oldest host page to the file
+    void load_from_disk(int h);   // DISK_RESIDENT -> HOST_RESIDENT (synchronous read)
+    void note_host(int h);
+    void free_disk_of(int h);
     int alloc();              // a handle with a GPU page
     int alloc_gpu(bool may_evict = true);
     void pend(int gpu, Ev * ev, int handle = -1, long seq = 0);
@@ -154,6 +185,16 @@ class KvManager {
     long step_ = 0, clock_ = 0, seq_ = 0, awaited_ = 0;
     int protect_ = -1;                        // the sequence being restored: never a victim of its own allocations
     KvTierStats ts_;
+    // disk tier
+    int fd_ = -1, disk_pages_ = 0;
+    std::vector<int> disk_, free_disk_;       // per handle: page of the file (-1: none); free pages of the file
+    std::vector<long> host_stamp_;            // per handle: when it got its host page (order of host_fifo_)
+    std::vector<std::pair<int, long>> host_fifo_;   // handles in the order they got a host page (stale entries are skipped)
+    size_t fifo_head_ = 0;
+    long stamp_ = 0;
+    struct Timed { void * a; void * b; int kind; };   // kind 0: a transfer batch, 1: a stall of the compute stream
+    std::vector<Timed> timers_;
+    void * timed_event(void * stream);
     std::vector<KvSlotStats> slot_stats_;
     long cow_ = 0;
     size_t bytes_ = 0, page_bytes_ = 0;

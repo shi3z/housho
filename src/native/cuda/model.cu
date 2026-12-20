@@ -257,6 +257,7 @@ void QwenGpu::init(const EngineOptions & o) {
             break;
         }
     kv_ = new KvManager(n_attn, c_.head_dim * c_.n_head_kv, c_.idx_dim, o.kv_pages, n_slots, max_positions, 64, o.kv_host_pages, xfer_);
+    if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);
     pos_.assign(n_slots, 0);
     window_.resize(n_slots);
     const size_t T = max_tokens;
@@ -410,6 +411,17 @@ void QwenGpu::make_resident(int slot, const std::vector<int> * keep) {
     }
     sbuf_[slot] = b;
 }
+
+bool QwenGpu::prefetch_if_free(int slot) {
+    if (!kv_->restore_if_free(slot)) return false;
+    std::vector<int> keep = {slot};
+    make_resident(slot, &keep);
+    last_used_[slot] = ++clock_;
+    return true;
+}
+
+void QwenGpu::kv_poll() { kv_->poll(); }
+void QwenGpu::kv_privatize(int slot) { kv_->privatize(slot); }
 
 void QwenGpu::prefetch(int slot) {
     kv_->restore(slot, false);       // only into free pages: a prefetch never pushes another sequence out; all or nothing

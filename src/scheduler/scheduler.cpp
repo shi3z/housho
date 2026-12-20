@@ -59,6 +59,10 @@ struct Scheduler::Ctx {
     bool mem_wait = false;                  // set aside: the KV pool had no room for its tokens
     int64_t mem_wait_free = 0;              // free positions when it was set aside
     bool mem_deferred = false;              // its prompt is held back: the pool cannot hold all of it beside the running ones
+    // rotation: a context with a job is seated (takes part in steps), parked (waits for a place) or neither yet
+    bool seated = false, parked = false;
+    int incoming = 0;                       // parked, a place has been made for it: 1 its pages are awaited, 2 they are coming back
+    Clock::time_point run_since, park_since, incoming_since;
     std::shared_ptr<Account> acct;          // who is charged for it (may be null)
     uint64_t inherited = 0;                 // tokens it had when it was forked
     bool forked = false;
@@ -364,7 +368,9 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         job->p = std::move(params);
         job->prefill_only = job->p.max_tokens <= 0 && job->p.forced.empty();
         c.job = std::move(job);
-        if (c.len > 0) eng_.prefetch(c.seq);     // host tier: the context's pages and state start coming back now, beside the running steps
+        // host tier: the context's pages and state start coming back now, beside the running steps (with rotation the
+        // context first gets a place; see rotate())
+        if (c.len > 0 && cfg_.rotate_quantum_s <= 0) eng_.prefetch(c.seq);
         if (c.pending.empty() && c.job->prefill_only && c.len > 0) {
             finish(c, StopReason::MaxTokens);    // a prompt that a parked snapshot served completely: nothing left to evaluate
         } else if (c.pending.empty()) {
@@ -452,6 +458,8 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     c.snapshot_at = -1;
     c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
     c.has_rng = true;
+    c.seated = c.parked = false;            // its place is free; the next job of the context queues again
+    c.incoming = 0;
     j.promise.set_value(std::move(j.r));
     c.job.reset();
 }
@@ -668,6 +676,112 @@ int Scheduler::current_width() const {
     return w;
 }
 
+// Rotation. Decides which contexts take part in the next step when not all of them fit on the GPU together; see
+// SchedConfig::rotate_quantum_s. It only sets seated / parked and starts transfers: no token is evaluated here, and a
+// parked context keeps everything (history, positions, recurrent state on one tier or another, sampler).
+void Scheduler::rotate() {
+    const auto now = Clock::now();
+    auto secs = [](Clock::duration d) { return std::chrono::duration<double>(d).count(); };
+    const int gen_cap = cfg_.kv_commit_gen >= 0 ? cfg_.kv_commit_gen : INT32_MAX;
+    auto need_of = [&](const Ctx & c) {
+        const int gen_left = c.job->prefill_only ? 0 : std::max(0, std::min(gen_cap, c.job->p.max_tokens - (int) c.job->r.tokens.size()));
+        return c.decoding ? std::max(1, gen_left) : (int) c.n_pending() + gen_left;
+    };
+    std::vector<Ctx *> seated, queue, fresh;
+    Ctx * incoming = nullptr;
+    for (auto & kv : ctxs_) {
+        Ctx & c = *kv.second;
+        if (!c.job || c.paused || !c.job->admitted) continue;
+        if (c.seated && c.mem_wait) {
+            // the running set outgrew the GPU and the step set this one aside: it queues like the others instead of
+            // waiting for somebody's turn to end, and its pages make room
+            c.mem_wait = false;
+            c.seated = false, c.parked = true, c.park_since = now;
+            st_.parks++;
+            eng_.evict(c.seq);
+        }
+        if (c.seated) seated.push_back(&c);
+        else if (c.parked) { queue.push_back(&c); if (c.incoming) incoming = &c; }
+        else fresh.push_back(&c);
+    }
+    std::sort(seated.begin(), seated.end(), [](const Ctx * a, const Ctx * b) { return a->run_since != b->run_since ? a->run_since < b->run_since : a->id < b->id; });
+    std::sort(queue.begin(), queue.end(), [](const Ctx * a, const Ctx * b) { return a->park_since != b->park_since ? a->park_since < b->park_since : a->id < b->id; });
+    std::sort(fresh.begin(), fresh.end(), [](const Ctx * a, const Ctx * b) { return a->job->t_submit != b->job->t_submit ? a->job->t_submit < b->job->t_submit : a->id < b->id; });
+    queue.insert(queue.end(), fresh.begin(), fresh.end());       // those that waited come before those that just arrived
+    auto seat = [&](Ctx * c) {
+        if (c->parked) {
+            const double w = secs(now - c->park_since);
+            st_.park_wait_s += w;
+            st_.park_wait_max_s = std::max(st_.park_wait_max_s, w);
+        }
+        c->parked = false, c->incoming = 0, c->seated = true, c->run_since = now;
+        seated.push_back(c);
+    };
+    auto park = [&](Ctx * c) {
+        if (!c->parked) { c->parked = true; c->park_since = now; st_.parks++; }
+        c->seated = false;
+    };
+    auto fits = [&](const std::vector<Ctx *> & set, Ctx * extra) {
+        std::vector<int> seqs, need;
+        for (Ctx * c : set) seqs.push_back(c->seq), need.push_back(need_of(*c));
+        if (extra) seqs.push_back(extra->seq), need.push_back(need_of(*extra));
+        return eng_.kv_fits(seqs, need);
+    };
+    // A context a place was made for: it joins when its pages have room without a wait (the copies of those that
+    // left run beside the steps), one step after its own copies were started; after 2 s it joins regardless.
+    if (incoming) {
+        if (incoming->incoming == 2) {
+            seat(incoming);
+        } else if (incoming->len == 0 || eng_.prefetch_if_free(incoming->seq)) {
+            incoming->incoming = 2;
+        } else if (secs(now - incoming->incoming_since) > 2.0) {
+            st_.seats_blocking++;
+            seat(incoming);
+        }
+        if (!incoming->seated) {                                 // nobody else is seated ahead of it meanwhile
+            for (Ctx * c : queue) park(c);
+            st_.parked_now = (int) queue.size();
+            return;
+        }
+        queue.erase(std::find(queue.begin(), queue.end(), incoming));
+    }
+    size_t qi = 0;
+    for (; qi < queue.size(); ++qi) {                            // in order, while they fit beside the seated ones
+        if (!fits(seated, queue[qi])) break;
+        seat(queue[qi]);
+    }
+    if (qi < queue.size() && seated.empty()) seat(queue[qi++]);  // alone and too large: the step reports it, waiting cannot help
+    if (qi < queue.size()) {
+        Ctx * head = queue[qi];
+        const double quantum = cfg_.rotate_quantum_s, max_wait = cfg_.rotate_max_wait_s > 0 ? cfg_.rotate_max_wait_s : 4 * quantum;
+        const double waited = head->parked ? secs(now - head->park_since) : 0;
+        // those that have had their quantum leave, longest-running first, only as many as the head of the queue needs
+        std::vector<Ctx *> stay = seated, out;
+        bool ok = false;
+        for (Ctx * v : seated) {
+            if (secs(now - v->run_since) < quantum && waited < max_wait) continue;
+            out.push_back(v);
+            stay.erase(std::find(stay.begin(), stay.end(), v));
+            if (fits(stay, head)) { ok = true; break; }
+        }
+        if (ok) {
+            for (Ctx * v : out) {
+                park(v);
+                eng_.evict(v->seq);                              // its pages start leaving now, beside the next steps
+            }
+            seated = stay;
+            st_.rotations++;
+            st_.rotated_out += out.size();
+            park(head);
+            head->incoming = 1, head->incoming_since = now;
+        }
+    }
+    for (; qi < queue.size(); ++qi) park(queue[qi]);
+    int n = 0;
+    for (auto & kv : ctxs_) n += kv.second->job && kv.second->parked;
+    st_.parked_now = n;
+}
+
 bool Scheduler::step() {
     // contexts set aside for memory come back when the pool has more room than when they left, or when nothing
     // else is running that could free any
@@ -717,6 +831,7 @@ bool Scheduler::step() {
             }
         }
     }
+    if (cfg_.rotate_quantum_s > 0 && eng_.kv_tiered()) rotate();
     defragment();
     std::vector<Engine::Item> items;
     struct Part { Ctx * c; int first; int n; };
@@ -739,7 +854,7 @@ bool Scheduler::step() {
     for (Ctx * cp : order) {
         Ctx & c = *cp;
         c.logits_item = -1;
-        if (!c.job || c.paused || !c.job->admitted || c.mem_wait) continue;
+        if (!c.job || c.paused || !c.job->admitted || c.mem_wait || c.parked) continue;
         if (cfg_.deterministic && cp != only) continue;
         if (c.decoding) {
             c.logits_item = (int) items.size();

@@ -30,6 +30,8 @@ struct EngineOptions {
     int max_positions = 256;
     int kv_pages = 16;      // physical pages of 64 positions
     int kv_host_pages = 0;  // pages of pinned host memory that positional pages can be evicted to (0: no host tier)
+    int kv_disk_pages = 0;  // pages of a file that host pages can move to when host memory is full (0: no disk tier)
+    std::string kv_disk_path;
     int n_layers = -1;      // < 0: all
     int max_outputs = 0;    // tokens per step whose logits are computed; 0: max_tokens
     int state_f16 = -1;     // delta-net matrices stored as float16; < 0: HOUSHO_GDN_STATE (f16 | f32), default f16
@@ -93,6 +95,11 @@ class QwenGpu {
     // stream and are ordered against the compute stream with events.
     void evict(int slot);     // GPU -> pinned host memory, asynchronous
     void prefetch(int slot);  // host -> GPU, asynchronous; evicts as step() does if needed
+    // The same, but only if the free GPU pages suffice now: evicts no positional page and waits for none. Returns
+    // whether the sequence's pages are on the GPU (or on their way) afterwards.
+    bool prefetch_if_free(int slot);
+    void kv_poll();           // collect transfer timings that have completed
+    void kv_privatize(int slot);   // load tests: private copies of every positional page the slot shares
     bool resident(int slot) const { return sbuf_[slot] >= 0; }
     bool on_host(int slot) const { return host_[slot] != nullptr; }
     int state_buffers_free() const { return (int) free_bufs_.size(); }

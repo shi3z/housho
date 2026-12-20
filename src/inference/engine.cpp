@@ -111,6 +111,10 @@ const float * Engine::logits(int i) const { return llama_get_logits_ith(ctx_, i)
 Token Engine::argmax(int) const { return -1; }
 int64_t Engine::kv_free_positions() const { return (int64_t) 1 << 40; }
 void Engine::prefetch(int) {}
+bool Engine::prefetch_if_free(int) { return true; }
+void Engine::evict(int) {}
+void Engine::privatize(int) {}
+std::string Engine::transfer_report() const { return "{}"; }
 bool Engine::kv_tiered() const { return false; }
 Engine::SeqTier Engine::seq_tier(int) const { return {}; }
 void Engine::tier_unit_bytes(size_t * a, size_t * b) const { *a = 0; *b = 0; }

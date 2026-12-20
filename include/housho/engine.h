@@ -80,6 +80,12 @@ public:
     bool kv_fits(const std::vector<int> & seqs, const std::vector<int> & new_positions) const;
     bool kv_tiered() const;                  // positional pages can go to host memory and come back
     void prefetch(int seq);                  // native engine with a host tier: bring a sequence's state back ahead of its step
+    bool prefetch_if_free(int seq);          // the same, only into GPU pages that are free now (no eviction, no wait); false: not done
+    void evict(int seq);                     // host tier: the sequence's pages and state start leaving the GPU (asynchronous)
+    // Load tests only, and only while no generation is running: every positional page the sequence shares with
+    // another gets a private copy (a GPU copy, no evaluation).
+    void privatize(int seq);
+    std::string transfer_report() const;     // JSON: transfer timing and disk tier counters (native engine)
     // What moved between the GPU and the host tier for one sequence slot, cumulative since the engine started
     // (never reset: take differences). Zeros when the backend has no host tier. Measurement only.
     struct SeqTier {
