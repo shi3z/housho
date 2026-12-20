@@ -127,12 +127,13 @@ cost of N agents is reported as N × the measured one and labelled derived.
 ## 7. Not done
 
 * Nothing here has run on the GPU. Compilation is the only check so far.
-* Parked prefix snapshots are still dropped when the pool is short (`evict_snapshot`), which makes a later request
-  evaluate that prefix again. They should go to the host tier like any context. The load matrix runs without
-  snapshots; the agent runs so far recorded no eviction at all, so this path has not cost anything measured.
+* Parked prefix snapshots: with a host tier their pages leave the GPU like those of any sequence that is not in
+  the step, and they are dropped only when no tier has room left. Without a host tier (the configuration of the
+  registered agent runs) they are dropped when the pool is short, and a later request evaluates that prefix again.
+  The agent runs so far recorded no such drop caused by memory.
 * Recurrent state has no file tier. Its host copies are pinned memory per slot.
 * File I/O is synchronous.
-* The agent server (`housho-serve`) has no option for rotation yet; only the scheduler and the bench have it.
-* The agent ledger does not yet split "rebuild after compaction" into "context limit" and "stall verdict" by
-  tokens; it counts the events (see the table in prefill-amplification.md).
+* `housho-serve --rotate-quantum <s>` and `--rotate-max-wait <s>` exist but no agent run has used them.
+* The agent result now splits the prompt tokens of compactions by trigger (`compact_evaluated_stall`,
+  `compactions_stall`; the rest is the context budget). Runs made before this change have the event counts only.
 * No agent run uses the host tier; the registered comparisons keep their configuration.
