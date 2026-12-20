@@ -59,11 +59,14 @@ for name, jobs in conds:
             open_end = any(b["role"] == "branch" and (b.get("counters") or {}).get("status") == "cancelled" and abs((b.get("t_end_s") or 0) - lead_end) < 1.0 for b in l["branches"])
             nf = sum((b.get("counters") or {}).get("thought_forks") or 0 for b in l["branches"])
             fin_forks += nf - (1 if open_end and nf else 0)
-        wall = tel.get("duration_s"); gpu_h = wall / 3600.0 if wall else None
+        # GPU time of the run: from the first session's creation to the last session's end. The official verifier
+        # runs after that with the GPU idle (up to 700 s in one run), so the telemetry's duration is not used.
+        cr = [l.get("created_unix_ms") for l in led.values() if l.get("created_unix_ms")]; en = [l.get("ended_unix_ms") for l in led.values() if l.get("ended_unix_ms")]
+        wall = (max(en) - min(cr)) / 1000.0 if cr and len(en) == len(led) else None; gpu_h = wall / 3600.0 if wall else None
         row = {"condition": name, "run": job, "tasks": n, "solved": solved, "success_rate": round(solved / n, 3), "timeouts": timeouts, "timeout_rate": round(timeouts / n, 3),
                "other_errors": other_err, "ended_by_itself": ended_self, "ended_by_itself_rate": round(ended_self / n, 3),
                "generated_all": gen, "generated_per_solved": round(gen / solved) if gen and solved else "",
-               "run_wall_s": wall, "solved_per_gpu_hour": round(solved / gpu_h, 2) if gpu_h else "",
+               "agents_wall_s": round(wall, 1) if wall else None, "run_with_verifier_s": tel.get("duration_s"), "solved_per_gpu_hour": round(solved / gpu_h, 2) if gpu_h else "",
                "thinking": think, "thinking_share": round(think / gen, 3) if gen and think is not None else "",
                "prefill_all": pre, "re_prefill": re_all, "re_prefill_compaction": re_c, "re_prefill_strip": re_s, "re_prefill_fork": re_f,
                "re_prefill_share": round(re_all / pre, 3) if pre and re_all is not None else "",

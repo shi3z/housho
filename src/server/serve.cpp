@@ -51,6 +51,8 @@
 
 using namespace housho;
 using json = nlohmann::json;
+static json btf_evals_json(const housho::AgentResult & r);
+static json btf_branches_json(const housho::AgentResult & r);
 
 namespace {
 
@@ -142,6 +144,11 @@ json result_json(Server & S, Session & s) {
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
         {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
+        {"btf_forks", r.btf_forks}, {"btf_skipped_no_budget", r.btf_skipped_no_budget}, {"btf_skipped_no_plan", r.btf_skipped_no_plan}, {"btf_branches", r.btf_branches},
+        {"btf_rungs", r.btf_rungs}, {"btf_eliminated", r.btf_eliminated}, {"btf_adopt_solved", r.btf_adopt_solved}, {"btf_adopt_partial", r.btf_adopt_partial},
+        {"btf_findings_only", r.btf_findings_only}, {"btf_generated", r.btf_generated}, {"btf_plan_tokens", r.btf_plan_tokens}, {"btf_report_tokens", r.btf_report_tokens},
+        {"btf_cap", r.btf_cap}, {"btf_prompt_evaluated", r.btf_prompt_evaluated}, {"btf_inherited", r.btf_inherited}, {"btf_s", r.btf_s},
+        {"btf_evals", btf_evals_json(r)}, {"btf_branch_log", btf_branches_json(r)},
         {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
         {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_long_turns", r.think_long_turns}, {"think_raises", r.think_raises}, {"probes", r.probes}, {"probes_unreadable", r.probes_unreadable}, {"probe_closes_ready", r.probe_closes_ready}, {"probe_closes_regress", r.probe_closes_regress}, {"probe_closes_stale", r.probe_closes_stale}, {"probe_kept", r.probe_kept}, {"probe_tokens", r.probe_tokens}, {"probe_continues", r.probe_continues}, {"probe_raises", r.probe_raises}, {"probe_skipped", r.probe_skipped}, {"probe_fork_s", r.probe_fork_s}, {"probe_gen_s", r.probe_gen_s}, {"probe_prompt_tokens", r.probe_prompt_tokens}, {"think_tier_turns", std::vector<int>(r.think_tier_turns, r.think_tier_turns + 5)}, {"air_hints", r.air_hints}, {"air_long", r.air_long}, {"air_forks", r.air_forks}, {"air_fork_no_room", r.air_fork_no_room}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
         {"answer_extends", r.answer_extends}, {"errors", [&] { json a = json::array(); for (const auto & e : r.errors) a.push_back(json::parse(clean(e))); return a; }()}, {"branch_plans", r.branch_plans}, {"branch_state_adopted", r.branch_state_adopted},
@@ -406,6 +413,13 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.thought_branches = o.value("thought_branches", 0);
     ac.branch_share_state = o.value("branch_share_state", true);
     ac.verifier_search = o.value("verifier_search", false);
+    ac.btf = o.value("btf", false);
+    ac.btf_branches = o.value("btf_branches", 3);
+    ac.btf_share = o.value("btf_share", 0.2);
+    ac.btf_task_tokens = o.value("btf_task_tokens", 0L);
+    ac.btf_rung_tokens = o.value("btf_rung_tokens", 3000L);
+    ac.btf_think_budget = o.value("btf_think_budget", 4096);
+    ac.btf_report_tokens = o.value("btf_report_tokens", 160);
     ac.branch_stall_turns = o.value("branch_stall_turns", 8);
     ac.branch_temperature = o.value("branch_temperature", 0.7f);
     ac.memory_tools = o.value("memory_tools", true);
@@ -745,7 +759,8 @@ int main(int argc, char ** argv) {
         s->created_ms = unix_ms();
         const int agents = o.value("agents", 1);
         // a thought fork needs a place per branch and one for the kept state
-        s->places = std::min(S.capacity, (agents == 1 ? 1 : agents > 1 ? agents : 5) + (o.value("thought_branches", 0) > 1 ? o.value("thought_branches", 0) * (o.value("verifier_search", false) ? 2 : 1) + 1 : 0));
+        s->places = std::min(S.capacity, (agents == 1 ? 1 : agents > 1 ? agents : 5) + (o.value("btf", false) ? std::max(2, std::min(4, o.value("btf_branches", 3))) + 2 :
+                                           o.value("thought_branches", 0) > 1 ? o.value("thought_branches", 0) * (o.value("verifier_search", false) ? 2 : 1) + 1 : 0));
         {
             std::lock_guard<std::mutex> lk(S.mu);
             S.sessions[s->id] = s;
@@ -1022,3 +1037,18 @@ int main(int argc, char ** argv) {
     ledger.join();
     return 0;
 }
+static json btf_evals_json(const AgentResult & r) {
+    json a = json::array();
+    for (const auto & e : r.btf_evals)
+        a.push_back({{"fork", e.fork}, {"rung", e.rung}, {"branch", e.branch}, {"generated", e.generated}, {"checks", e.checks}, {"checks_passed", e.checks_passed},
+                     {"last_check_exit", e.last_check_exit}, {"changes", e.changes}, {"files_seen", e.files_seen}, {"same_error", e.same_error}, {"score", e.score}, {"decision", e.decision}});
+    return a;
+}
+static json btf_branches_json(const AgentResult & r) {
+    json a = json::array();
+    for (const auto & b : r.btf_branch_log)
+        a.push_back({{"fork", b.fork}, {"branch", b.branch}, {"hypothesis", b.hypothesis}, {"check", b.check}, {"status", b.status}, {"verdict", b.verdict}, {"report", b.report},
+                     {"generated", b.generated}, {"prompt_evaluated", b.prompt_evaluated}, {"inherited", b.inherited}, {"rungs", b.rungs}, {"outcome", b.outcome}});
+    return a;
+}
+

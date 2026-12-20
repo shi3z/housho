@@ -78,6 +78,13 @@ MODES["DYNT"] = dict(MODES["DYN"], think_loop_detect=False, think_raise=False, t
 MODES["DYNR"] = dict(MODES["DYN"], think_answer_reserve=12288)            # tiers + n-gram repetition check + raising (DYN with the reserve)
 MODES["DYNP"] = dict(MODES["DYN"], think_probe=True, think_answer_reserve=12288)   # tiers + productivity probe
 MODES["AIRP"] = dict(AIR, think_probe=True, think_answer_reserve=12288)
+# Budgeted thought fork (docs/budgeted-thought-fork.md): AIR's runtime with the fork replaced by hypothesis branches
+# under successive halving, all forks of a task bounded by a share of the task's generated-token budget. The task's
+# budget comes from the session's token_budget, or from btf_task_tokens when the run has none.
+BTF = dict(AIR, thought_branches=3, thought_branches_max=4, verifier_search=False, btf=True, btf_branches=3, btf_rung_tokens=3000, btf_think_budget=4096)
+MODES["BTF10"] = dict(BTF, btf_share=0.1)
+MODES["BTF20"] = dict(BTF, btf_share=0.2)
+MODES["BTF30"] = dict(BTF, btf_share=0.3)
 MODES["AIRPX"] = dict(MODES["AIRP"], experience="read")
 MODES["AIRPI"] = dict(MODES["AIRP"], branch_share_state=False, branch_adopt_state=False)
 MODES["EW"] = dict(MODES["D"], experience="write")    # training tasks only: a record of the attempt is added to the experience store
