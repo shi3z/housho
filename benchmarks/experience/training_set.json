@@ -95,5 +95,20 @@
   "crack-7z-hash",
   "gpt2-codegolf",
   "code-from-image"
- ]
+ ],
+ "split": {
+  "note": "Fixed on 2026-12-20 before any run on these tasks. train = tasks[0:47]: experience training (snapshots at 5, 10, 20, 40, 47). pilot = tasks[47:55]: used only to choose the time and token budget at which the baseline solves 20 to 60 % (results there are tuning data, never reported as an evaluation). ladder = tasks[55:87]: development evaluation of runtime conditions; never written to the experience store, not used for choosing budgets. None is a Terminal-Bench 4.1 task.",
+  "train": [
+   0,
+   47
+  ],
+  "pilot": [
+   47,
+   55
+  ],
+  "ladder": [
+   55,
+   87
+  ]
+ }
 }

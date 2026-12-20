@@ -212,9 +212,17 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     const std::string xp = S.experience ? o.value("experience", std::string("off")) : std::string("off");
     const bool xp_read = xp == "read" || xp == "both", xp_write = xp == "write" || xp == "both";
     const std::string xp_source = o.value("experience_source", std::string());
-    rc.experience = xp_read ? S.experience : nullptr;
+    // Comparison conditions. experience_kinds: "all", "episode" (raw records of attempts), "strategy" (what was
+    // distilled from them). experience_view: "tools" (the agent searches and opens records itself; the start of the
+    // task lists the matches) or "shown" (control: the runtime puts the best matching records into the task text
+    // once and the agent has no experience tools).
+    const std::string xp_kinds = o.value("experience_kinds", std::string("all"));
+    const std::string xp_kind = xp_kinds == "all" ? std::string() : xp_kinds;
+    const bool xp_shown = o.value("experience_view", std::string("tools")) == "shown";
+    rc.experience = xp_read && !xp_shown ? S.experience : nullptr;
     rc.experience_exclude = xp_source;
-    ac.experience_tools = xp_read;
+    rc.experience_kind = xp_kind;
+    ac.experience_tools = xp_read && !xp_shown;
     ac.experience_lesson = xp_write;
     ac.max_tokens = o.value("max_tokens", 4000);
     ac.think_budget = o.value("think_budget", 0);
@@ -250,9 +258,18 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         if (xp_read || xp_write) s.exp_digest = S.experience->digest() + (S.experience->frozen() ? " frozen" : "");
         if (xp_read) {
             // The runtime looks the task text up itself (no query is generated); the agent decides what to open.
-            const auto hits = S.experience->search(goal, 3, xp_source);
+            const auto hits = S.experience->search(goal, 3, xp_source, xp_kind);
             for (const auto & h : hits) s.exp_shown.push_back(h.id);
-            if (!hits.empty())
+            if (!hits.empty() && xp_shown) {
+                std::string txt;
+                const size_t each = (size_t) o.value("experience_shown_chars", 9000) / hits.size();
+                for (const auto & h : hits) {
+                    Experience e;
+                    if (S.experience->get(h.id, &e)) txt += "\n--- record " + std::to_string(h.id) + " ---\n" + ExperienceStore::render(e, each);
+                }
+                instruction += "\n\n[Runtime: records from earlier, different tasks that share words with this one. They are not solutions to this task; "
+                               "use what applies.\n" + txt + "]";
+            } else if (!hits.empty())
                 instruction += "\n\n[Runtime: the experience archive has strategies and records from earlier, different tasks that share words with "
                                "this one. Open one with exp_read if it looks useful; they are not solutions to this task.\n" + ExperienceStore::render_hits(hits) + "]";
         }

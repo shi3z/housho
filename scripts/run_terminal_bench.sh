@@ -11,6 +11,9 @@ PORT=${PORT:-8088}
 OUT=${OUT:-results/official_benchmarks/terminal_bench}
 TASKS=$TB/tasks
 EXPERIENCE=${EXPERIENCE:-results/official_benchmarks/experience/store}     # experience store (used by modes E, EW, F*)
+case $SUBSET in ladder|ladder:*|pilot|pilot:*)                 # development pool on Terminal-Bench 2.0 tasks that are never used for experience
+    TASKS=${TB2:-$HOME/git/housho-ext/tb2/terminal-bench}; OUT=${OUT_LADDER:-results/official_benchmarks/dev_ladder} ;;
+esac
 case $SUBSET in train:*)                         # experience training: tasks of Terminal-Bench 2.0, never evaluation tasks
     TASKS=${TB2:-$HOME/git/housho-ext/tb2/terminal-bench}; OUT=results/official_benchmarks/experience_training ;;
 esac
@@ -34,6 +37,8 @@ case $SUBSET in
     cpu) for t in $(python3 -c "import json; d=json.load(open('benchmarks/terminal_bench/subsets.json')); print(' '.join(r['task'] for r in d['tasks'] if not r['gpus']))"); do INCLUDE+=(-i "$t"); done ;;
     train:*)                                    # train:N = the first N tasks of the list, train:A-B = tasks A+1 .. B
         for t in $(python3 -c "import json; r='${SUBSET#train:}'; a,b=(r.split('-')+[None])[:2] if '-' in r else ('0',r); print(' '.join(json.load(open('benchmarks/experience/training_set.json'))['tasks'][int(a):int(b)]))"); do INCLUDE+=(-i "$t"); done ;;
+    ladder|ladder:*|pilot|pilot:*)              # pilot / ladder = the whole part, <part>:A-B = tasks A+1 .. B of it
+        for t in $(python3 -c "import json; d=json.load(open('benchmarks/experience/training_set.json')); part='${SUBSET%%:*}'; a,b=d['split'][part]; p=d['tasks'][a:b]; r='${SUBSET#*:}' if ':' in '${SUBSET}' else ''; x,y=(r.split('-') if r else ('0',str(len(p)))); print(' '.join(p[int(x):int(y)]))"); do INCLUDE+=(-i "$t"); done ;;
     all) ;;
     *) INCLUDE+=(-i "$SUBSET") ;;                # a single task name
 esac

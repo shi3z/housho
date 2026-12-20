@@ -44,7 +44,8 @@ public:
     explicit ExperienceStore(const std::string & dir);
     long add(Experience e);                                      // appends; returns the id
     bool set_outcome(const std::string & source, long id, const std::string & outcome);   // id 0: all of `source`
-    std::vector<ExperienceHit> search(const std::string & words, int k, const std::string & exclude_source = "") const;
+    // `kind`: "" for every record, or "episode" / "strategy" to search only those
+    std::vector<ExperienceHit> search(const std::string & words, int k, const std::string & exclude_source = "", const std::string & kind = "") const;
     bool get(long id, Experience * out) const;
     size_t size() const;
     std::vector<Experience> all() const;

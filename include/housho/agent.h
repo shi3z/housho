@@ -219,6 +219,7 @@ struct RuntimeConfig {
     // serves first: CriticalPath orders by the predicted generation still depending on a task (its own plus the
     // longest chain behind it); Fifo starts tasks in the order they were posted and gives all agents equal priority.
     ExperienceStore * experience = nullptr;      // shared by all runtimes of a server; nullptr: no experience memory
+    std::string experience_kind;         // "" for all records, or only "episode" / "strategy" (comparison conditions)
     std::string experience_exclude;      // records of this source are never shown (a task does not see its own record)
     Policy policy = Policy::CriticalPath;
     int project = 0;                     // label only: which project this runtime belongs to (benchmarks)

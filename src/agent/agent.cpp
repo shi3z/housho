@@ -2805,13 +2805,14 @@ void Runtime::builtin_tools() {
                   [this](const ToolArgs & a, Agent & ag) -> std::string {
                       ag.res_.exp_searches++;
                       const int k = arg(a, "k").empty() ? 5 : std::max(1, std::min(10, atoi(arg(a, "k").c_str())));
-                      return ExperienceStore::render_hits(cfg_.experience->search(arg(a, "words"), k, cfg_.experience_exclude));
+                      return ExperienceStore::render_hits(cfg_.experience->search(arg(a, "words"), k, cfg_.experience_exclude, cfg_.experience_kind));
                   }});
         add_tool({"exp_read", "Read one record of the experience archive.", {{"id", "integer", "Record number from exp_search"}},
                   [this](const ToolArgs & a, Agent & ag) -> std::string {
                       Experience e;
                       const long id = atol(arg(a, "id").c_str());
-                      if (!cfg_.experience->get(id, &e) || (!cfg_.experience_exclude.empty() && e.source == cfg_.experience_exclude)) return "error: no such record";
+                      if (!cfg_.experience->get(id, &e) || (!cfg_.experience_exclude.empty() && e.source == cfg_.experience_exclude) ||
+                          (!cfg_.experience_kind.empty() && e.kind != cfg_.experience_kind)) return "error: no such record";
                       ag.res_.exp_reads.push_back(id);
                       return ExperienceStore::render(e, 7000);
                   }});

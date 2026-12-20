@@ -155,7 +155,7 @@ static std::vector<std::string> words_of(const std::string & s) {
 }
 
 // Word overlap weighted by how rare a word is among the records. The searcher is the agent: it chooses the words.
-std::vector<ExperienceHit> ExperienceStore::search(const std::string & words, int k, const std::string & exclude_source) const {
+std::vector<ExperienceHit> ExperienceStore::search(const std::string & words, int k, const std::string & exclude_source, const std::string & kind) const {
     std::lock_guard<std::mutex> lk(mu_);
     std::vector<std::set<std::string>> docs;
     std::map<std::string, int> df;
@@ -173,6 +173,7 @@ std::vector<ExperienceHit> ExperienceStore::search(const std::string & words, in
     const double n = (double) recs_.size();
     for (size_t i = 0; i < recs_.size(); ++i) {
         if (!exclude_source.empty() && recs_[i].source == exclude_source) continue;
+        if (!kind.empty() && recs_[i].kind != kind) continue;
         double s = 0;
         for (const auto & x : q)
             if (docs[i].count(x)) s += std::log(1.0 + n / (double) df[x]);

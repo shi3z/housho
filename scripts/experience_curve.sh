@@ -11,7 +11,7 @@ MODEL=$1; N=${2:-8}
 ROOT=results/official_benchmarks/experience
 LIVE=$ROOT/store_live
 PORT=${PORT:-8088}
-TOTAL=$(python3 -c "import json; print(len(json.load(open('benchmarks/experience/training_set.json'))['tasks']))")
+TOTAL=$(python3 -c "import json; print(json.load(open('benchmarks/experience/training_set.json'))['split']['train'][1])")   # the training part only; tasks beyond it are the development pool
 mkdir -p "$LIVE"
 snapshot() {                                     # $1 = number of training tasks behind it
     local S=$ROOT/store_$1
