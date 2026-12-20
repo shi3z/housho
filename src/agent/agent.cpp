@@ -2160,8 +2160,39 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
 
         // thought fork: keep the state from before this turn until it is known whether the turn starts changing files
         CtxId pre_ctx = -1;
+        // adaptive intelligence runtime: where on the escalation ladder this turn is
+        bool air_long = false, air_fork_due = false;
+        if (cfg_.adaptive_runtime && !is_worker) {
+            int fail_streak = 0;
+            for (size_t i = tests_.size(); i > 0 && tests_[i - 1].exit != 0; --i) fail_streak++;
+            const int eff = std::max(turns_since_progress_, fail_streak >= 2 ? cfg_.air_stall + fail_streak - 2 : 0);
+            if (eff < cfg_.air_stall) {
+                air_stage_ = 0;
+            } else {
+                if (air_stage_ < 1) {
+                    air_stage_ = 1;
+                    if (cfg_.experience_tools && rt_.config().experience && !pending.empty()) {
+                        pending += "<|im_start|>user\n[Runtime: nothing has moved for " + std::to_string(eff) + " turns (no file change, no new test outcome). "
+                                   "Before trying again, search the experience archive (exp_search) for a strategy for this kind of problem or this error, "
+                                   "and read what looks relevant.]<|im_end|>\n";
+                        res_.air_hints++;
+                    }
+                }
+                if (eff >= cfg_.air_stall + 1) {
+                    air_stage_ = std::max(air_stage_, 2);
+                    air_long = true;
+                    res_.air_long++;
+                }
+                // fork at the third step, and again every four turns if that did not get the work moving
+                if (eff >= cfg_.air_stall + 3 && (eff - cfg_.air_stall - 3) % 4 == 0 && cfg_.branch_of == 0) {
+                    air_stage_ = 3;
+                    air_fork_due = true;
+                }
+            }
+        }
         const std::string pre_tail = sep_ + pending;
-        const bool may_branch = (cfg_.thought_branches > 1 || cfg_.thought_branches < 0) && !branched_ && cfg_.branch_of == 0 && !is_worker && rt_.workers_running() == 0;
+        const bool may_branch = (cfg_.thought_branches > 1 || cfg_.thought_branches < 0) && (cfg_.adaptive_runtime ? air_fork_due : !branched_) && cfg_.branch_of == 0 &&
+                                !is_worker && rt_.workers_running() == 0;
         if (may_branch && cfg_.branch_share_state && head.empty()) pre_ctx = sch.create(ctx_);
         // strip_thinking: the turn's input is evaluated first and the state after it is kept as a checkpoint (a fork:
         // shared attention pages, a copy of the recurrent state). The turn is generated on top. Afterwards the agent
@@ -2225,7 +2256,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         if (cfg_.think_action && think_limit) {
             const size_t nt = tests_.size();
             const bool failing = nt >= 2 && tests_[nt - 1].exit != 0 && tests_[nt - 2].exit != 0;
-            const bool stuck = turns_since_progress_ >= 3 || failing;
+            const bool stuck = cfg_.adaptive_runtime ? air_long : (turns_since_progress_ >= 3 || failing);
             if (res_.turns == 0 || stuck) {
                 think_stop_at = std::max(cfg_.think_budget, cfg_.think_action_long);
                 res_.think_long_turns++;
@@ -2394,7 +2425,9 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         {
             bool writes = false;
             for (const Call & c : calls) writes |= c.name == "write_file" || c.name == "edit_file";
-            const int n_branch = may_branch && writes && (pre_ctx >= 0 || !cfg_.branch_share_state) ? rt_.branch_count(*this, pre_ctx) : 0;
+            // adaptive runtime: the fork is due because the work is stuck, whatever this turn was about to do
+            const int n_branch = may_branch && (writes || air_fork_due) && (pre_ctx >= 0 || !cfg_.branch_share_state) ? rt_.branch_count(*this, pre_ctx) : 0;
+            if (air_fork_due && may_branch) (n_branch >= 2 ? res_.air_forks : res_.air_fork_no_room)++;
             if (n_branch >= 2) {
                 // This turn is not executed: the request is attempted in branches that start from the state before
                 // it (branch 0 samples as this agent does, so it repeats the turn).

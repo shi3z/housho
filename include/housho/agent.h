@@ -108,6 +108,14 @@ struct AgentConfig {
     // an idea with a small action instead of reasoning about it; the first turn (planning) and turns where the work
     // is stuck (no file change or new test outcome for three turns, or two failed test runs in a row) get
     // think_action_long. Closing is the same in-context closing as with a fixed budget: nothing is discarded.
+    // Adaptive intelligence runtime: think_action for ordinary turns, and when the work stops moving (turns without
+    // a file change or a new test outcome, or failing test runs in a row) the runtime escalates, one step per
+    // turn as long as nothing moves: (1) points the agent to the experience archive, (2) gives the long thinking
+    // budget, (3) forks the thought into as many branches as batch slots and attention memory allow, each with
+    // its own line of attack and copy of the workspace, and continues in the adopted branch's state. Any progress
+    // returns it to ordinary turns.
+    bool  adaptive_runtime = false;
+    int   air_stall = 3;                 // turns without progress at which escalation starts
     bool  think_action = false;
     int   think_action_long = 4096;
     bool  think_adaptive = false;        // pause at think_budget, then extend or close by what the thinking added
@@ -169,6 +177,7 @@ struct AgentResult {
     int think_checkpoints = 0, think_extends = 0, think_loops = 0, answer_extends = 0;
     long think_tokens = 0;
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
+    int air_hints = 0, air_long = 0, air_forks = 0, air_fork_no_room = 0;   // escalation steps taken
     int think_long_turns = 0;                                    // action-guided: turns that were given the long budget
     int think_closes = 0;                                        // turns whose thinking the runtime ended
     std::vector<std::string> errors;                             // first lines of the errors met (at most the last 40)
@@ -415,6 +424,7 @@ private:
     std::string last_file_;                  // previous file accessed (for the successor statistics)
     int access_seq_ = 0, turns_since_progress_ = 0;
     bool branched_ = false;
+    int air_stage_ = 0;
     Token think_end_ = -1;
     long pc_tool_ = 0, pc_mem_ = 0, pc_fork_ = 0, pc_init_ = 0;   // characters of the pending prompt by kind
     CtxId kept_ctx_ = -1;                    // keep_ctx: the context at the end of the run

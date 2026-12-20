@@ -19,6 +19,8 @@ for C in $CONDS; do
     O=$(python3 -c "import json,sys; o=json.loads(sys.argv[1]); o.update(json.loads(sys.argv[2])); print(json.dumps(o))" "$O" "${BASE_OPTIONS:-{\}}")
     JOB=${SET//:/_}_think_$C${TAG:-}
     [ -e "$OUT/$JOB/summary.json" ] && continue
+    # stopping rules fixed in advance (docs/think-budget-protocol.md); decisions are logged
+    python3 scripts/think_sweep_gate.py "$OUT" "${SET//:/_}" "$C" >> "$OUT/sweep_decisions_${SET//:/_}.txt" || continue
     JOB=$JOB OPTIONS=$O SERVE_ARGS="--prefill-chunk 1024" SEQS=24 CTX=32768 OUT_LADDER=$OUT scripts/run_terminal_bench.sh "$MODEL" "$SET" D ${CONCURRENT:-8} 1
     python3 scripts/summarize_harbor_job.py "$OUT/$JOB" > "$OUT/$JOB/summary.txt" 2>&1 || true
     python3 -I scripts/failure_analysis.py "$OUT/$JOB" > /dev/null || true
