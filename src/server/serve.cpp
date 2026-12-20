@@ -50,6 +50,8 @@ struct Session {
     json options;
     std::string state = "queued";        // queued, running, done
     int places = 1;                      // sequences reserved for it
+    std::vector<long> exp_shown;         // experience records listed to the agent at the start
+    long exp_written = 0;
     std::unique_ptr<MemoryStore> mem;
     std::unique_ptr<Runtime> rt;
     AgentId agent = 0;
@@ -75,6 +77,7 @@ struct Server {
     Scheduler * sched = nullptr;
     GpuMonitor * gpu = nullptr;
     std::string data_dir;
+    ExperienceStore * experience = nullptr;
     int capacity = 0;                    // sequences sessions may use together
     std::mutex mu;
     std::condition_variable cv;
@@ -112,7 +115,8 @@ json result_json(Server & S, Session & s) {
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
         {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
-        {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
+        {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
+        {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
         {"branch_inherited", r.branch_inherited}, {"branch_s", r.branch_s}, {"branch_adopted", r.branch_adopted}, {"context_budget", r.context_budget}, {"mem_calls", r.mem_calls}, {"cutoffs", r.cutoffs},
         {"repeat_calls", m.repeat_calls}, {"llm_s", r.llm_s}, {"exec_s", s.exec_s}, {"exec_calls", s.exec_calls}, {"lead_wait_s", m.lead_wait_s},
         {"tok_code", m.tok_code}, {"tok_plan", m.tok_plan}, {"tok_tool", m.tok_tool}, {"tok_coord", m.tok_coord}, {"tok_mem", m.tok_mem},
@@ -198,7 +202,17 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.memory_tools = o.value("memory_tools", true);
     ac.engramer = o.value("engramer", false);
     ac.max_turns = o.value("max_turns", 500);
+    // experience memory: "off", "read" (tools and an index of matching records), "write" (a record of this session
+    // is added at its end), "both". `experience_source` names the task; a task never sees records of its own source.
+    const std::string xp = S.experience ? o.value("experience", std::string("off")) : std::string("off");
+    const bool xp_read = xp == "read" || xp == "both", xp_write = xp == "write" || xp == "both";
+    const std::string xp_source = o.value("experience_source", std::string());
+    rc.experience = xp_read ? S.experience : nullptr;
+    rc.experience_exclude = xp_source;
+    ac.experience_tools = xp_read;
+    ac.experience_lesson = xp_write;
     ac.max_tokens = o.value("max_tokens", 4000);
+    ac.think_budget = o.value("think_budget", 0);
     ac.temperature = o.value("temperature", 0.0f);
     ac.reasoning = o.value("reasoning", std::string("low"));
     ac.tool_output_chars = o.value("tool_output_chars", 6000);
@@ -216,8 +230,25 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
             s.energy_j0 = S.energy_j.load();
             s.st0 = S.sched->stats();
         }
-        s.agent = s.rt->spawn(0, o.value("instruction", std::string()), ac);
+        std::string instruction = o.value("instruction", std::string());
+        const std::string goal = instruction;
+        if (xp_read) {
+            // The runtime looks the task text up itself (no query is generated); the agent decides what to open.
+            const auto hits = S.experience->search(goal, 3, xp_source);
+            for (const auto & h : hits) s.exp_shown.push_back(h.id);
+            if (!hits.empty())
+                instruction += "\n\n[Runtime: the experience archive has records of earlier, different tasks that share words with this one. "
+                               "Open one with exp_read if it looks useful; they are not solutions to this task.\n" + ExperienceStore::render_hits(hits) + "]";
+        }
+        s.agent = s.rt->spawn(0, instruction, ac);
         AgentResult r = s.rt->join(s.agent);
+        if (xp_write) {
+            Experience e = s.rt->experience_record(s.agent);
+            e.source = xp_source;
+            e.goal = cut_utf8(goal, 3000);
+            e.checkpoint = "session " + s.id + " (archived timeline in its memory directory)";
+            s.exp_written = S.experience->add(e);
+        }
         std::lock_guard<std::mutex> lk(s.mu);
         s.result = r;
         s.metrics = s.rt->metrics();
@@ -350,6 +381,7 @@ json parse_tool_calls(const std::string & text, const json & tools, std::string 
 }  // namespace
 
 int main(int argc, char ** argv) {
+    std::string experience_dir;
     EngineConfig ec;
     ec.kv_unified = false;
     ec.quiet = true;
@@ -366,6 +398,7 @@ int main(int argc, char ** argv) {
         else if (is("--data")) data_dir = argv[++i];
         else if (is("--prefill-chunk")) sc.prefill_chunk = atoi(argv[++i]);
         else if (is("--snapshots")) snapshots = atoi(argv[++i]);
+        else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
     if (ec.model_path.empty()) {
@@ -386,6 +419,11 @@ int main(int argc, char ** argv) {
     S.sched = &sched;
     S.gpu = &gpu;
     S.data_dir = data_dir;
+    std::unique_ptr<ExperienceStore> xp_store;
+    if (!experience_dir.empty()) {
+        xp_store.reset(new ExperienceStore(experience_dir));
+        S.experience = xp_store.get();
+    }
     S.capacity = std::max(1, seqs - snapshots);
     S.kv_total = sched.stats().kv_free;
     if (S.kv_total <= 0) S.kv_total = (int64_t) seqs * ctx_per_seq;
@@ -481,6 +519,14 @@ int main(int argc, char ** argv) {
         std::lock_guard<std::mutex> lk(S.mu);
         S.sessions.erase(s->id);
         res.set_content("{}", "application/json");
+    });
+    // Outcome of a recorded attempt, set from outside by whoever verified it (training tasks only).
+    http.Post("/v1/experience/outcome", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.experience) { bad(res, 404, "no experience store"); return; }
+        json o = json::parse(req.body, nullptr, false);
+        if (o.is_discarded()) { bad(res, 400, "bad json"); return; }
+        const bool ok = S.experience->set_outcome(o.value("source", std::string()), o.value("id", 0L), o.value("outcome", std::string("unverified")));
+        res.set_content(json({{"updated", ok}, {"records", S.experience->size()}}).dump(), "application/json");
     });
     http.Get("/v1/stats", [&](const httplib::Request &, httplib::Response & res) {
         const Stats st = sched.stats();

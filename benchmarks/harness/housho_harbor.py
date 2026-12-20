@@ -37,7 +37,10 @@ MODES = {
     "D": dict(agents=1, memory_tools=True, **VIRTUAL),
     "NA": dict(agents=0, memory_tools=True, **VIRTUAL),
 }
+MODES["EW"] = dict(MODES["D"], experience="write")    # training tasks only: a record of the attempt is added to the experience store
+MODES["E"] = dict(MODES["D"], experience="read")      # D + experience memory (records of other tasks, searched by the agent)
 for _n in (2, 4, 8, 16):
+    MODES[f"F{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, verifier_search=True, experience="read", **VIRTUAL)
     MODES[f"T{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, **VIRTUAL)
     MODES[f"V{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, verifier_search=True, **VIRTUAL)
     MODES[f"I{_n}"] = dict(agents=1, memory_tools=True, thought_branches=_n, branch_share_state=False, **VIRTUAL)
@@ -46,13 +49,15 @@ for _n in (2, 4, 8, 16):
 
 class HoushoAgent(BaseAgent):
     def __init__(self, logs_dir, model_name=None, server="http://127.0.0.1:8088", mode="D", max_turns=500, token_budget=0,
-                 context_budget=12000, options=None, **kwargs):
+                 context_budget=12000, think_budget=3000, options=None, **kwargs):
         super().__init__(logs_dir, model_name, **kwargs)
         self.server = server
         self.mode = str(mode)
         if self.mode not in MODES:
             raise ValueError(f"unknown mode {mode}; one of {sorted(MODES)}")
-        self.session_options = dict(MODES[self.mode], max_turns=int(max_turns), token_budget=int(token_budget), context_budget=int(context_budget))
+        # think_budget is part of every condition: without it a turn whose thinking reaches the output limit is lost
+        self.session_options = dict(MODES[self.mode], max_turns=int(max_turns), token_budget=int(token_budget), context_budget=int(context_budget),
+                                    think_budget=int(think_budget))
         if options:
             self.session_options.update(json.loads(options) if isinstance(options, str) else options)
 
@@ -85,6 +90,9 @@ class HoushoAgent(BaseAgent):
             context.cost_usd = 0.0
             context.metadata = {"housho": {k: v for k, v in res.items() if k != "final_text"}, "housho_mode": self.mode}
 
-        result, trace = await run_session_async(self.server, instruction, execute, progress=account, workspace=workdir, **self.session_options)
+        opts = dict(self.session_options)
+        if opts.get("experience", "off") != "off":
+            opts["experience_source"] = Path(self.logs_dir).parent.name.split("__")[0]    # the task's name: it never sees its own record
+        result, trace = await run_session_async(self.server, instruction, execute, progress=account, workspace=workdir, **opts)
         account(result)
         (Path(self.logs_dir) / "housho_session.json").write_text(json.dumps({"mode": self.mode, "options": self.session_options, "result": result, "trace": trace}, indent=1))

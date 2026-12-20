@@ -1,0 +1,3 @@
+harbor run: smoke, mode D, 5 concurrent tasks, 1 attempts -> results/official_benchmarks/terminal_bench/tb41_smoke_D_n5_k1
+2026-12-20T09:21:32+09:00 operator ended session s1 (layout-config-recreation) with DELETE after ~82 min so that the corrected runtime could be tested; its trial is graded on the state reached
+harbor exit 0

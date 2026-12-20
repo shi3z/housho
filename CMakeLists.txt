@@ -31,6 +31,7 @@ add_library(housho STATIC
   src/scheduler/scheduler.cpp
   src/telemetry/telemetry.cpp
   src/memory/memory.cpp
+  src/memory/experience.cpp
   src/agent/agent.cpp
 )
 target_include_directories(housho PUBLIC include
@@ -175,6 +176,7 @@ if(CMAKE_CUDA_COMPILER)
     src/scheduler/scheduler.cpp
     src/telemetry/telemetry.cpp
     src/memory/memory.cpp
+    src/memory/experience.cpp
     src/agent/agent.cpp
   )
   target_include_directories(housho_rt_native PUBLIC include PRIVATE third_party ${NVML_INCLUDE})

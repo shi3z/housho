@@ -1,0 +1,48 @@
+{
+    "schema_version": 1,
+    "id": "d0f08110-6cfc-41bc-8409-6741c3ad44ba",
+    "started_at": "2026-12-20T08:00:40.337500",
+    "updated_at": "2026-12-20T09:23:41.246134",
+    "finished_at": "2026-12-20T09:23:41.246134",
+    "n_total_trials": 5,
+    "stats": {
+        "n_completed_trials": 5,
+        "n_errored_trials": 1,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "housho__housho/qwen3.8-flash-next-ud-iq4_xs__tasks": {
+                "n_trials": 5,
+                "n_errors": 1,
+                "metrics": [
+                    {
+                        "mean": 0.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.0": [
+                            "bun-sourcemap-leak__5invCUn",
+                            "ks-solver-cpp__jzi6exU",
+                            "layout-config-recreation__N9oPNC2",
+                            "takens-embedding-lean__AhbpSAq",
+                            "wdm-design__F7FkbRd"
+                        ]
+                    }
+                },
+                "exception_stats": {
+                    "HTTPError": [
+                        "layout-config-recreation__N9oPNC2"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": 184576,
+        "n_cache_tokens": 40888,
+        "n_output_tokens": 209701,
+        "cost_usd": 0.0
+    }
+}

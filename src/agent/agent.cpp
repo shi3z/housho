@@ -242,6 +242,7 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
     for (const Tool & t : tools_) {
         if (t.name != name) continue;
         if (!cfg.memory_tools && t.name.rfind("mem_", 0) == 0) return nullptr;
+        if (!(cfg.experience_tools && cfg_.experience) && t.name.rfind("exp_", 0) == 0) return nullptr;
         if (!cfg.can_spawn && (t.name == "spawn" || t.name == "fork" || t.name == "join" || t.name == "yield" || t.name == "cancel")) return nullptr;
         if (cfg_.sandbox_image.empty() && !cfg_.remote_exec && t.name == "run") return nullptr;
         return &t;
@@ -289,6 +290,11 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
     } else {
         s += "\nYour active context is limited and is compacted from time to time. Keep what you must not lose in your notes (set_notes).";
     }
+    if (cfg.experience_tools && cfg_.experience) {
+        s += "\nThere is an experience archive with records of earlier, different tasks: what was tried, what failed and why, how results were "
+             "checked. When the task or an error resembles something that may have been met before, look there (exp_search, then exp_read). "
+             "A record is another task's history, not the answer to this one: check what you take from it.";
+    }
     if (cfg.can_spawn) {
         s += "\nYou can split a job among parallel workers. Decide the module layout and the interfaces first and write them down (set_notes). "
              "Then post one fork per module that can be built and tested on its own, all in one reply, each with the files it owns, and build a part "
@@ -305,7 +311,7 @@ static std::string join_str(const std::vector<std::string> & v, const char * sep
 thread_local std::string Runtime::tl_root;
 
 std::string Runtime::branch_dir(int k) const {
-    return cfg_.remote_exec ? "/tmp/housho-branches/" + std::to_string((long) getpid()) + "-" + std::to_string(cfg_.project) + "/" + std::to_string(k)
+    return cfg_.remote_exec ? "/tmp/housho-branches/" + std::to_string(cfg_.project) + "/" + std::to_string(k)
                             : cfg_.workspace + "/.housho-branches/" + std::to_string(k);
 }
 
@@ -1106,7 +1112,7 @@ std::string Runtime::commit(Agent & lead) {
     if (adaptive && n_places < 1) {
         met_.plans_declined++;
         drop_staged();
-        return "Declined: the GPU has no free place for a worker right now. Do the work yourself.";
+        return "Declined: no capacity for a worker right now. Do the work yourself.";
     }
     lead_places_[lead.id()] = std::max(1, n_places);
     met_.tasks += (int) fresh.size();
@@ -1395,9 +1401,7 @@ std::string Runtime::lock_file(Agent & ag, const std::string & rel) {
     }
     locks_[rel] = ag.id();
     ag.locks_.insert(rel);
-    char b[64];
-    std::snprintf(b, sizeof(b), " (waited %.0f s)", seconds_since(t0));
-    return "locked " + rel + (h ? b : "");
+    return "locked " + rel + (h ? " (after waiting for its holder)" : "");    // no wall-clock time in text the model reads
 }
 
 std::string Runtime::unlock_file(Agent & ag, const std::string & rel) {
@@ -2048,21 +2052,57 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         p.seed = (uint64_t) id_ * 7919 + res_.turns;
         p.priority = cfg_.priority;
         p.cache_prefix = n_sys;
-        p.on_token = [this](Token) { return !rt_.over_budget(); };       // a budget ends a turn in the middle too
+        // thinking budget: count tokens until the think block closes
+        const bool think_limit = cfg_.think_budget > 0 && cfg_.reasoning != "off";
+        if (think_limit && think_end_ < 0) {
+            const std::vector<Token> te = eng.tokenize("</think>");
+            think_end_ = te.size() == 1 ? te[0] : -2;            // -2: not a single token in this vocabulary, no limit
+        }
+        int think_n = 0;
+        bool think_open = think_limit && think_end_ >= 0, think_over = false;
+        p.on_token = [&, this](Token t) {                        // a budget ends a turn in the middle too
+            if (think_open) {
+                if (t == think_end_) think_open = false;
+                else if (++think_n >= cfg_.think_budget) { think_over = true; return false; }
+            }
+            return !rt_.over_budget();
+        };
         p.on_scheduled = [this] { set_state(AgentState::Running); };
         n_sys = 0;
         const auto tl = Clock::now();
         set_state(AgentState::Ready);                            // wants the GPU; RUNNING once the scheduler takes it
-        const GenResult r = sch.generate(ctx_, prompt, p).get();
+        GenResult r = sch.generate(ctx_, prompt, p).get();
+        if (think_over && r.reason == StopReason::Callback && !rt_.over_budget()) {
+            // The thinking is closed by the runtime and the turn goes on in the same context: nothing is discarded.
+            static const char * kClose = "\n\nI have deliberated long enough. I will write down the decision in my notes if it matters and act now.\n</think>\n\n";
+            const std::vector<Token> forced = eng.tokenize(kClose);
+            think_open = false;
+            think_over = false;
+            GenParams p2 = p;
+            p2.cache_prefix = 0;
+            p2.max_tokens = (int) std::max<long>(16, std::min<long>(cfg_.max_tokens, room - (long) r.tokens.size()));
+            GenResult r2 = sch.generate(ctx_, forced, p2).get();
+            res_.think_closes++;
+            r.n_prompt += r2.n_prompt;
+            r.n_prompt_cached += r2.n_prompt_cached;
+            r.tokens.insert(r.tokens.end(), forced.begin(), forced.end());
+            const size_t n_forced = forced.size();
+            r.tokens.insert(r.tokens.end(), r2.tokens.begin(), r2.tokens.end());
+            r.reason = r2.reason;
+            r.error = r2.error;
+            think_forced_ = (long) n_forced;
+        } else {
+            think_forced_ = 0;
+        }
         set_state(AgentState::WaitIo);
         res_.llm_s += since(tl);
         res_.turns++;
         turns_this++;
-        const double n_gen = (double) r.tokens.size();
-        res_.generated_tokens += (long) r.tokens.size();
+        const double n_gen = (double) ((long) r.tokens.size() - think_forced_);     // the forced closing is prompt, not generation
+        res_.generated_tokens += (long) n_gen;
         res_.prompt_tokens += r.n_prompt;
         res_.cached_tokens += r.n_prompt_cached;
-        rt_.add_generated((long) r.tokens.size(), is_worker);
+        rt_.add_generated((long) n_gen, is_worker);
         if (r.reason == StopReason::Error) { res_.status = "error: " + r.error; break; }
         if (r.reason == StopReason::Cancelled) {
             add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
@@ -2166,7 +2206,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         }
         if (calls.empty() && inbox.empty()) {
             res_.text = content;
-            res_.status = closed ? "done" : "done (turn hit the token limit)";
+            res_.status = closed ? "done" : "stopped (output limit)";    // not an answer: the turn was cut off repeatedly
             publish(sch.length(ctx_));
             if (!next_request()) break;
             take_request(false);
@@ -2381,6 +2421,24 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             sep_.clear();
         }
     }
+    if (cfg_.experience_lesson && ctx_ >= 0 && !cancel_ && res_.status.rfind("error", 0) != 0 && res_.status != "cancelled") {
+        // One turn for the experience archive, from the state the work ended in. It changes nothing in the workspace.
+        const std::string ask = sep_ + "<|im_start|>user\n[Runtime: the work on this task has ended. For the experience archive write at most 12 "
+                                "short lines, facts only and no tool call: (1) what kind of problem this was, (2) the approach that worked or came "
+                                "closest, (3) what failed and why, (4) how the result can be checked, (5) what to do first next time.]<|im_end|>\n"
+                                "<|im_start|>assistant\n<think>\n\n</think>\n\n";
+        GenParams p;
+        p.max_tokens = 500;
+        p.temperature = 0;
+        p.priority = cfg_.priority;
+        const GenResult r = sch.generate(ctx_, eng.tokenize(ask), p).get();
+        if (r.reason == StopReason::Eog || r.reason == StopReason::MaxTokens) {
+            std::vector<Token> toks = r.tokens;
+            if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
+            res_.lesson = trim(eng.detokenize(toks));
+            res_.lesson_tokens = (long) r.tokens.size();
+        }
+    }
     if (ctx_ >= 0) sch.release(ctx_);
     ctx_ = -1;
     res_.wall_s = since(t0);
@@ -2419,7 +2477,69 @@ static std::string write_refusal(Runtime & rt, Agent & ag, const std::string & r
     return "error: " + rel + " belongs to task " + key + " until it finishes. Work on something else; file_lock waits for it if you need this file next.";
 }
 
+Experience Runtime::experience_record(AgentId id) {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    Experience e;
+    auto it = agents_.find(id);
+    if (it == agents_.end()) return e;
+    const Agent & a = *it->second;
+    std::map<std::string, int> ext;
+    for (const auto & kv : a.views_) {
+        const size_t d = kv.first.rfind('.');
+        if (kv.second.writes > 0 && d != std::string::npos && kv.first.size() - d <= 6) ext[kv.first.substr(d)]++;
+    }
+    std::string kinds;
+    for (const auto & kv : ext) kinds += (kinds.empty() ? "" : " ") + kv.first;
+    std::map<std::string, int> cmds;
+    for (const auto & t : a.tests_) {
+        const size_t sp = t.command.find_first_of(" \n");
+        cmds[t.command.substr(0, sp)]++;
+    }
+    std::string tools;
+    for (const auto & kv : cmds) tools += (tools.empty() ? "" : " ") + kv.first;
+    e.structure = "files changed: " + (kinds.empty() ? "none" : kinds) + "; commands: " + (tools.empty() ? "none" : tools);
+    for (const auto & c : a.changes_) e.steps_ok.push_back(c);
+    for (const auto & t : a.tests_) e.steps_ok.push_back("ran `" + cut(t.command, 160) + "` -> exit " + std::to_string(t.exit) + (t.summary.empty() ? "" : ": " + cut(t.summary, 160)));
+    for (const auto & f : a.failed_) {
+        e.steps_failed.push_back(cut(f.what, 200) + " -> " + cut(f.error, 300));
+        e.errors.push_back(cut(f.error, 300));
+    }
+    if (!a.tests_.empty()) {
+        const auto & t = a.tests_.back();
+        e.verification = "last check by the agent: `" + cut(t.command, 300) + "` -> exit " + std::to_string(t.exit);
+    }
+    long room = 6000;
+    for (const auto & kv : a.views_) {
+        if (kv.second.writes == 0 || kv.second.text.empty() || room <= 0) continue;
+        const std::string body = cut(kv.second.text, (size_t) std::min<long>(room, 3000));
+        e.code += "--- " + kv.first + "\n" + body + "\n";
+        room -= (long) body.size();
+    }
+    e.lesson = a.res_.lesson;
+    e.generated_tokens = a.res_.generated_tokens;
+    e.turns = a.res_.turns;
+    return e;
+}
+
 void Runtime::builtin_tools() {
+    if (cfg_.experience) {
+        add_tool({"exp_search", "Search the experience archive: records of earlier, different tasks (what was tried, what failed and why, how it was verified). "
+                                "Give the words to look for: technologies, error text, problem type. Returns record numbers; open one with exp_read.",
+                  {{"words", "string", "Words to look for"}, {"k", "integer", "Number of hits, default 5", false}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      ag.res_.exp_searches++;
+                      const int k = arg(a, "k").empty() ? 5 : std::max(1, std::min(10, atoi(arg(a, "k").c_str())));
+                      return ExperienceStore::render_hits(cfg_.experience->search(arg(a, "words"), k, cfg_.experience_exclude));
+                  }});
+        add_tool({"exp_read", "Read one record of the experience archive.", {{"id", "integer", "Record number from exp_search"}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      Experience e;
+                      const long id = atol(arg(a, "id").c_str());
+                      if (!cfg_.experience->get(id, &e) || (!cfg_.experience_exclude.empty() && e.source == cfg_.experience_exclude)) return "error: no such record";
+                      ag.res_.exp_reads.push_back(id);
+                      return ExperienceStore::render(e, 7000);
+                  }});
+    }
     add_tool({"read_file", "Read a text file from the workspace.",
               {{"path", "string", "File path"}, {"offset", "integer", "First line to return (1-based), default 1", false},
                {"limit", "integer", "Maximum number of lines, default 400", false}},

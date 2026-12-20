@@ -1,0 +1,63 @@
+1. file tools
+  agent: done, 3 turns, 2 tool calls (0 memory), 0 compactions, 484 generated, 2825 prompt (0 cached), 23.6s
+  [PASS] agent finished
+  [PASS] file written through the tool
+  [PASS] final report quotes the file
+  [PASS] paths outside the workspace are refused
+2. memory written by one agent is found by another
+  agent: done, 3 turns, 2 tool calls (2 memory), 0 compactions, 246 generated, 3203 prompt (2736 cached), 10.7s
+  [PASS] agent used the memory tools
+  [PASS] answer has the stored value (54817)
+3. a fact survives context compaction only through memory
+  agent: done, 20 turns, 19 tool calls (3 memory), 18 compactions, 4336 generated, 74850 prompt (51984 cached), 215.8s
+  [PASS] context was compacted (18x)
+  [PASS] 8/8 files complete
+  [PASS] final answer has the release code recovered from memory
+4. subagents share the scheduler
+  [PASS] 6/6 concurrent agents wrote their own file
+  [PASS] system prefix served from the shared snapshot (6 hits)
+  1110 decode tokens in 463 steps: 2.40 tokens per step
+4b. system calls: fork, ownership, structured results, no polling
+  lead: done, 7 turns, 10 tool calls (0 memory), 0 compactions, 909 generated, 3455 prompt (2736 cached), 52.8s
+  ID  PPID TASK         STATE        SEQ   CTX  SHARED  TOKENS  TOOLS PRI CHILD PEND  FILES
+   1     0 -            COMPLETED     -1      0      0     484      2   0     0    0  
+   2     0 -            COMPLETED     -1      0      0     246      2   0     0    0  
+   3     0 -            COMPLETED     -1      0      0    4336     19   0     0    0  
+   4     0 -            COMPLETED     -1      0      0     111      1   0     0    0  
+   5     0 -            COMPLETED     -1      0      0     115      1   0     0    0  
+   6     0 -            COMPLETED     -1      0      0     194      2   0     0    0  
+   7     0 -            COMPLETED     -1      0      0     458      2   0     0    0  
+   8     0 -            COMPLETED     -1      0      0     117      1   0     0    0  
+   9     0 -            COMPLETED     -1      0      0     115      1   0     0    0  
+  10     0 -            RUNNING        0   3417   3330     453      3   0     3    0  
+  11    10 sum          RUNNING        1   3538   3330       0      0   2     0    0  board/sum.txt 
+  12    10 word         RUNNING        2   3530   3330       0      0   2     0    0  board/word.txt 
+  13    10 count        RUNNING        3   3526   3330       0      0   2     0    0  board/count.txt 
+  turns 7, tasks 3 done 3 failed 0, peak workers 3, lead blocked 12.9 s, lead 909 / worker 927 tokens, hand-over 879 tokens, refusals 3
+  system calls 6, rejected 0; forks 3 (inherited 9993 context tokens, workers prefilled 825); tokens: code 4 plan 1018 tool 398 coordination 415 discarded 0
+  [PASS] three tasks posted and done
+  [PASS] workers started as forks of the lead's context
+  [PASS] workers ran in parallel (peak 3)
+  [PASS] all three result files are right
+  [PASS] writes outside a task's files were refused (3)
+  [PASS] lead integrated the results
+  [PASS] every system call was well formed (6 calls)
+  [PASS] no polling: 3 waiting calls for 3 tasks (7 turns)
+  [PASS] each result carries its changed file and its timeline address
+  [PASS] lead went through WAIT_CHILD and was woken by the runtime (3 waits)
+  lead: done, 5 turns, 5 tool calls (0 memory), 0 compactions, 517 generated, 2933 prompt (2736 cached), 21.3s
+  [PASS] a split without parallel width was declined
+  [PASS] the lead did the ordered work itself
+4d. the control block survives context compaction
+  lead: done, 9 turns, 19 tool calls (0 memory), 7 compactions, 4705 generated, 30520 prompt (21888 cached), 218.9s
+  [PASS] the lead's context was compacted (7x)
+  [PASS] task board, requests and changed files stayed in the control block across compaction
+  [PASS] both workers finished and were delivered
+  [PASS] 8/8 files written
+  [PASS] the constraint from the first message held in 8/8 files, before and after compaction
+4c. budget
+  [PASS] generation stopped at the token budget (budget, 300 tokens)
+5. cancel
+  [PASS] agent cancelled mid-generation (cancelled, 1.756674 s)
+memory: 580 segments, 103.1 KiB on disk, 3 searches (18.6 us avg), 335 reads
+ALL PASSED (0 failed)

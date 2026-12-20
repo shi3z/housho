@@ -1,0 +1,278 @@
+{
+ "result": {
+  "avoided_read_chars": 0,
+  "branch_adopted": -1,
+  "branch_generated": 0,
+  "branch_inherited": 0,
+  "branch_s": 0.0,
+  "branches": 0,
+  "branches_pruned": 0,
+  "branches_restarted": 0,
+  "branches_stopped": 0,
+  "budget_grows": 0,
+  "compactions": 0,
+  "context_budget": 12000,
+  "cutoffs": 0,
+  "device_busy_s": 137.70356438099805,
+  "device_decode_tokens": 6300,
+  "device_energy_j": 24774.99906437096,
+  "device_prefill_tokens": 1832,
+  "exec_calls": 26,
+  "exec_s": 1.2340476919999999,
+  "exp_reads": [],
+  "exp_searches": 0,
+  "exp_shown": [],
+  "exp_written": 0,
+  "failed_task_tokens": 0,
+  "files_kept": 0,
+  "final_text": "Done. Both files are created and the test suite passes (17/17).\n\n**`/app/wordfreq.py`** \u2014 `top_words(text, n)`:\n- Lowercases the text and tokenizes with `[a-z0-9]+`, so punctuation is ignored and acts as a word separator (`\"foo, bar\"` \u2192 `foo`, `bar`; `\"don't\"` \u2192 `don`, `t`).\n- Counts with `Counter`, then sorts by `(-count, word)` \u2192 highest count first, ties alphabetical ascending.\n- Returns a list of `(word, count)` tuples; `n <= 0`/`None` and empty/punctuation-only/`None` input all return `[]`; `n` larger than the vocabulary returns everything.\n\n**`/app/test_wordfreq.py`** \u2014 `unittest` cases covering frequency ordering, alphabetical tie-breaking, count-beats-alphabetical, case-insensitivity, punctuation being ignored/separating, apostrophes, digits, whitespace variants, `n` edge cases (0, negative, oversized), empty/`None`/punctuation-only input, return types, and repeatability.\n\nVerification: `cd /app && python3 -m unittest test_wordfreq` \u2192 `Ran 17 tests ... OK`. Two initial failures were my own wrong expectations in tests (miscounted tokens), not implementation bugs \u2014 corrected the expectations.",
+  "fork_inherited_tokens": 0,
+  "forks": 0,
+  "generated_tokens": 3150,
+  "lead_cached_tokens": 2152,
+  "lead_generated": 3150,
+  "lead_prompt_tokens": 3059,
+  "lead_wait_s": 0.0,
+  "lesson_tokens": 0,
+  "llm_s": 137.40848938399998,
+  "mem_calls": 1,
+  "page_build_s": 0.0,
+  "pages_unused": 0,
+  "pages_used": 0,
+  "rebuild_s": 0.0,
+  "repeat_calls": 0,
+  "rereads": 0,
+  "spawns": 0,
+  "stalls": 0,
+  "status": "done",
+  "tasks": 0,
+  "tasks_done": 0,
+  "tasks_failed": 0,
+  "think_closes": 0,
+  "thought_forks": 0,
+  "tok_code": 1325.7394185568237,
+  "tok_coord": 0.0,
+  "tok_discard": 0.0,
+  "tok_mem": 117.76452282157676,
+  "tok_plan": 1200.8847339049153,
+  "tok_rewrite": 0.0,
+  "tok_tool": 505.6113247166843,
+  "tool_calls": 9,
+  "turns": 10,
+  "wall_s": 138.793798802,
+  "worker_generated": 0,
+  "worker_prefill_tokens": 0,
+  "workers_peak": 0,
+  "check_exit": 0
+ },
+ "trace": [
+  {
+   "command": "pwd && ls -la /app 2>&1 | head -20",
+   "dur_s": 0.051750519,
+   "exit_code": 0,
+   "output_bytes": 100,
+   "output_head": "/app\ntotal 8\ndrwxr-xr-x 2 root root 4096 Dec 20 00:40 .\ndrwxr-xr-x 1 root root 4096 Dec 20 00:40 ..\n",
+   "t": 4.194932581
+  },
+  {
+   "command": "mkdir -p \"$(dirname '/app/wordfreq.py')\" && : > '/app/wordfreq.py'",
+   "dur_s": 0.046168857,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 29.693955994
+  },
+  {
+   "command": "printf %s 'IiIiV29yZCBmcmVxdWVuY3kgaGVscGVycy4iIiIKCmltcG9ydCByZQpmcm9tIGNvbGxlY3Rpb25zIGltcG9ydCBDb3VudGVyCgpfX2FsbF9fID0gWyJ0b3Bfd29yZHMiXQoKIyBBIHdvcmQgaXMgYSBydW4gb2YgbGV0dGVycy9kaWdpdHMvdW5kZXJzY29yZXM7IGFueXRoaW5nIGVsc2UKIyAod2hpdGVzcGFjZSBhbmQgcHVuY3R1YXRpb24pIGFjdHMgYXMgYSBzZXBhcmF0b3IgYW5kIGlzIGlnbm9yZWQuCl9XT1JEX1JFID0gcmUuY29tcGlsZShyIlthLXowLTldKyIpCgoKZGVmIHRvcF93b3Jkcyh0ZXh0LCBuKToKICAgICIiIlJldHVybiB0aGUgYGBuYGAgbW9zdCBmcmVxdWVudCBsb3dlcmNhc2Ugd29yZHMgaW4gYGB0ZXh0YGAuCgogICAgV29yZHMgYXJlIGNvbXBhcmVkIGNhc2UtaW5zZW5zaXRpdmVseSBhbmQgcmV0dXJuZWQgbG93ZXJjYXNlZC4KICAgIFB1bmN0dWF0aW9uIGlzIGlnbm9yZWQ6IGl0IG5ldmVyIGFwcGVhcnMgaW4gdGhlIHJlc3VsdHMgYW5kIGl0CiAgICBzZXBhcmF0ZXMgd29yZHMgKHNvIGBgImRvbid0ImBgIGNvdW50cyBhcyBgYGRvbmBgIGFuZCBgYHRgYCwgYW5kCiAgICBgYCJmb28sIGJhciJgYCBjb3VudHMgYXMgYGBmb29gYCBhbmQgYGBiYXJgYCkuCgogICAgVGllcyBvbiBjb3VudCBhcmUgYnJva2VuIGFscGhhYmV0aWNhbGx5IChhc2NlbmRpbmcpLgoKICAgIEFyZ3M6CiAgICAgICAgdGV4dDogaW5wdXQgc3RyaW5nIChgYE5vbmVgYCBpcyB0cmVhdGVkIGFzIGVtcHR5KS4KICAgICAgICBuOiBtYXhpbXVtIG51bWJlciBvZiBwYWlycyB0byByZXR1cm47IGBgbiA8PSAwYGAgcmV0dXJucyBgYFtdYGAuCgogICAgUmV0dXJuczoKICAgICAgICBBIGxpc3Qgb2YgYGAod29yZCwgY291bnQpYGAgdHVwbGVzLCBtb3N0IGZyZXF1ZW50IGZpcnN0LgogICAgIiIiCiAgICBpZiBub3QgdGV4dDoKICAgICAgICByZXR1cm4gW10KCiAgICBjb3VudHMgPSBDb3VudGVyKF9XT1JEX1JFLmZpbmRhbGwodGV4dC5sb3dlcigpKSkKICAgIG9yZGVyZWQgPSBzb3J0ZWQoY291bnRzLml0ZW1zKCksIGtleT1sYW1iZGEgaXRlbTogKC1pdGVtWzFdLCBpdGVtWzBdKSkKCiAgICBpZiBuIGlzIE5vbmUgb3IgbiA8IDA6CiAgICAgICAgbiA9IDAKICAgIHJldHVybiBvcmRlcmVkWzpuXQo=' | base64 -d >> '/app/wordfreq.py'",
+   "dur_s": 0.042421198,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 29.740147803
+  },
+  {
+   "command": "test -f '/app/wordfreq.py' && head -c 4000000 -- '/app/wordfreq.py'",
+   "dur_s": 0.039425087,
+   "exit_code": 0,
+   "output_bytes": 1130,
+   "output_head": "\"\"\"Word frequency helpers.\"\"\"\n\nimport re\nfrom collections import Counter\n\n__all__ = [\"top_words\"]\n\n# A word is a run of letters/digits/underscores; anything else\n# (whitespace and punctuation) acts as a separator and is ignored.\n_WORD_RE = re.compile(r\"[a-z0-9]+\")\n\n\ndef top_words(text, n):\n    \"\"\"Return the ``n`` most frequent lowercase words in ``text``.\n\n    Words are compared case-insensitively and returned lowercased.\n    Punctuation is ignored: it never appears in the results and it\n    separates words (so ``\"don't\"`` counts as ``don`` and ``t``, and\n    ``\"foo, bar\"`` counts as ``foo`` and ``bar``).\n\n    Ties on count are broken alphabetically (ascending).\n\n    Args:\n        text: input string (``None`` is treated as empty).\n        n: maximum number of pairs to return; ``n <= 0`` returns ``[]``.\n\n    Returns:\n        A list of ``(word, count)`` tuples, most frequent first.\n    \"\"\"\n    if not text:\n        return []\n\n    counts = Counter(_WORD_RE.findall(text.lower()))\n    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))\n\n    if n is None or n < 0:\n        n = 0\n    return ordered[:n]\n",
+   "t": 29.782666985
+  },
+  {
+   "command": "stat -c '%s %Y' -- '/app/wordfreq.py' 2>/dev/null",
+   "dur_s": 0.049158573,
+   "exit_code": 0,
+   "output_bytes": 16,
+   "output_head": "1130 1797727281\n",
+   "t": 29.822124413
+  },
+  {
+   "command": "mkdir -p \"$(dirname '/app/test_wordfreq.py')\" && : > '/app/test_wordfreq.py'",
+   "dur_s": 0.055736967,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 72.661284527
+  },
+  {
+   "command": "printf %s 'IiIiVW5pdCB0ZXN0cyBmb3Igd29yZGZyZXEudG9wX3dvcmRzLiIiIgoKaW1wb3J0IHVuaXR0ZXN0Cgpmcm9tIHdvcmRmcmVxIGltcG9ydCB0b3Bfd29yZHMKCgpjbGFzcyBUZXN0VG9wV29yZHModW5pdHRlc3QuVGVzdENhc2UpOgogICAgZGVmIHRlc3RfYmFzaWNfZnJlcXVlbmN5KHNlbGYpOgogICAgICAgIHRleHQgPSAiYXBwbGUgYmFuYW5hIGFwcGxlIGNoZXJyeSBiYW5hbmEgYXBwbGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDIpLAogICAgICAgICAgICBbKCJhcHBsZSIsIDMpLCAoImJhbmFuYSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfcmV0dXJuc19hbGxfd2hlbl9uX2xhcmdlcl90aGFuX3ZvY2FidWxhcnkoc2VsZik6CiAgICAgICAgdGV4dCA9ICJvbmUgdHdvIHR3byIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMTApLAogICAgICAgICAgICBbKCJ0d28iLCAyKSwgKCJvbmUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X3RpZXNfYnJva2VuX2FscGhhYmV0aWNhbGx5KHNlbGYpOgogICAgICAgIHRleHQgPSAiemV0YSBhbHBoYSBtaWtlIGFscGhhIHpldGEgbWlrZSIKICAgICAgICAjIGFsbCB0aHJlZSB0aWUgYXQgMiAtPiBwdXJlIGFscGhhYmV0aWNhbCBvcmRlcgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwoCiAgICAgICAgICAgIHRvcF93b3Jkcyh0ZXh0LCAzKSwKICAgICAgICAgICAgWygiYWxwaGEiLCAyKSwgKCJtaWtlIiwgMiksICgiemV0YSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfY291bnRfYmVhdHNfYWxwaGFiZXRpY2FsX29yZGVyKHNlbGYpOgogICAgICAgIHRleHQgPSAiemVicmEgemVicmEgemVicmEgYXBwbGUgYmFuYW5hIGJhbmFuYSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMyksCiAgICAgICAgICAgIFsoInplYnJhIiwgMyksICgiYmFuYW5hIiwgMiksICgiYXBwbGUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X2Nhc2VfaW5zZW5zaXRpdmVfYW5kX2xvd2VyY2FzZWQoc2VsZik6CiAgICAgICAgdGV4dCA9ICJQeXRob24gUFlUSE9OIHB5dGhvbiBDb2RlIGNvZGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDUpLAogICAgICAgICAgICBbKCJweXRob24iLCAzKSwgKCJjb2RlIiwgMildLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9wdW5jdHVhdGlvbl9pZ25vcmVkKHNlbGYpOgogICAgICAgIHRleHQgPSAiSGVsbG8sIHdvcmxkISBIZWxsbyAtLSB3b3JsZDsgJ2hlbGxvJyB3b3JsZC4uLiB3b3JsZCIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMSksCiAgICAgICAgICAgIFsoImhlbGxvIiwgMyldLAogICAgICAgICkKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMiksCiAgICAgICAgICAgIFsoImhlbGxvIiwgMyksICgid29ybGQiLCA0KV0sCiAgICAgICAgKSBpZiBGYWxzZSBlbHNlIE5vbmUgICMgcGxhY2Vob2xkZXIgcmVtb3ZlZCBiZWxvdwoKICAgIGRlZiB0ZXN0X3B1bmN0dWF0aW9uX3NlcGFyYXRlc193b3JkcyhzZWxmKToKICAgICAgICB0ZXh0ID0gImZvbyxiYXIgZm9vLWJhciBmb28uYmFyIgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKHRleHQsIDUpLCBbKCJmb28iLCA0KSwgKCJiYXIiLCAzKV0pCgogICAgZGVmIHRlc3RfYXBvc3Ryb3BoZXNfc3BsaXRfd29yZHMoc2VsZik6CiAgICAgICAgdGV4dCA9ICJkb24ndCBzdG9wIgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwoCiAgICAgICAgICAgIHRvcF93b3Jkcyh0ZXh0LCA1KSwKICAgICAgICAgICAgWygic3RvcCIsIDEpLCAoInQiLCAxKSwgKCJkb24iLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X2RpZ2l0c19rZXB0KHNlbGYpOgogICAgICAgIHRleHQgPSAiYTEgYjIgYTEgMyAzIGExIgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwoCiAgICAgICAgICAgIHRvcF93b3Jkcyh0ZXh0LCAyKSwKICAgICAgICAgICAgWygiYTEiLCAzKSwgKCIzIiwgMildLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9uZXdsaW5lc19hbmRfdGFic19hcmVfc2VwYXJhdG9ycyhzZWxmKToKICAgICAgICB0ZXh0ID0gImFcdGJcbiBhIFxuXG4gYiBcdCBhIgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKHRleHQsIDMpLCBbKCJhIiwgMyksICgiYiIsIDIpXSkKCiAgICBkZWYgdGVzdF9uX3plcm9fcmV0dXJuc19lbXB0eV9saXN0KHNlbGYpOgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKCJhIGIgYyIsIDApLCBbXSkKCiAgICBkZWYgdGVzdF9uZWdhdGl2ZV9uX3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcygiYSBiIGMiLCAtMyksIFtdKQoKICAgIGRlZiB0ZXN0X2VtcHR5X3RleHRfcmV0dXJuc19lbXB0eV9saXN0KHNlbGYpOgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKCIiLCA1KSwgW10pCgogICAgZGVmIHRlc3Rfbm9uZV90ZXh0X3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcyhOb25lLCA1KSwgW10pCgogICAgZGVmIHRlc3Rfb25seV9wdW5jdHVhdGlvbl9yZXR1cm5zX2VtcHR5X2xpc3Qoc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCh0b3Bfd29yZHMoIi4uLiAhISEgPz8/ICwsLCIsIDUpLCBbXSkKCiAgICBkZWYgdGVzdF9yZXR1cm5fdHlwZV9pc19saXN0X29mX3R1cGxlcyhzZWxmKToKICAgICAgICByZXN1bHQgPSB0b3Bfd29yZHMoInggeCB5IiwgMikKICAgICAgICBzZWxmLmFzc2VydElzSW5zdGFuY2UocmVzdWx0LCBsaXN0KQogICAgICAgIGZvciBpdGVtIGluIHJlc3VsdDoKICAgICAgICAgICAgc2VsZ",
+   "dur_s": 0.051619418,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 72.717053739
+  },
+  {
+   "command": "test -f '/app/test_wordfreq.py' && head -c 4000000 -- '/app/test_wordfreq.py'",
+   "dur_s": 0.029027369,
+   "exit_code": 0,
+   "output_bytes": 3443,
+   "output_head": "\"\"\"Unit tests for wordfreq.top_words.\"\"\"\n\nimport unittest\n\nfrom wordfreq import top_words\n\n\nclass TestTopWords(unittest.TestCase):\n    def test_basic_frequency(self):\n        text = \"apple banana apple cherry banana apple\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"apple\", 3), (\"banana\", 2)],\n        )\n\n    def test_returns_all_when_n_larger_than_vocabulary(self):\n        text = \"one two two\"\n        self.assertEqual(\n            top_words(text, 10),\n            [(\"two\", 2), (\"one\", 1)],\n        )\n\n    def test_ties_broken_alphabetically(self):\n        text = \"zeta alpha mike alpha zeta mike\"\n        # all three tie at 2 -> pure alphabetical order\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"alpha\", 2), (\"mike\", 2), (\"zeta\", 2)],\n        )\n\n    def test_count_beats_alphabetical_order(self):\n        text = \"zebra zebra zebra apple banana banana\"\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"zebra\", 3), (\"banana\", 2), (\"apple\", 1)],\n        )\n\n    def test_case_insensitive_and_lowercased(self):\n        text = \"Python PYTHON python Code code\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"python\", 3), (\"code\", 2)],\n        )\n\n    def test_punctuation_ignored(self):\n        text = \"Hello, world! Hello -- world; 'hello' world... world\"\n        self.assertEqual(\n            top_words(text, 1),\n            [(\"hello\", 3)],\n        )\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"hello\", 3), (\"world\", 4)],\n        ) if False else None  # placeholder removed below\n\n    def test_punctuation_separates_words(self):\n        text = \"foo,bar foo-bar foo.bar\"\n        self.assertEqual(top_words(text, 5), [(\"foo\", 4), (\"bar\", 3)])\n\n    def test_apostrophes_split_words(self):\n        text = \"don't stop\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"stop\", 1), (\"t\", 1), (\"don\", 1)],\n        )\n\n    def test_digits_kept(self):\n",
+   "t": 72.768851001
+  },
+  {
+   "command": "stat -c '%s %Y' -- '/app/test_wordfreq.py' 2>/dev/null",
+   "dur_s": 0.029608622,
+   "exit_code": 0,
+   "output_bytes": 16,
+   "output_head": "3443 1797727324\n",
+   "t": 72.797921658
+  },
+  {
+   "command": "test -f '/app/test_wordfreq.py' && head -c 4000000 -- '/app/test_wordfreq.py'",
+   "dur_s": 0.045756149,
+   "exit_code": 0,
+   "output_bytes": 3443,
+   "output_head": "\"\"\"Unit tests for wordfreq.top_words.\"\"\"\n\nimport unittest\n\nfrom wordfreq import top_words\n\n\nclass TestTopWords(unittest.TestCase):\n    def test_basic_frequency(self):\n        text = \"apple banana apple cherry banana apple\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"apple\", 3), (\"banana\", 2)],\n        )\n\n    def test_returns_all_when_n_larger_than_vocabulary(self):\n        text = \"one two two\"\n        self.assertEqual(\n            top_words(text, 10),\n            [(\"two\", 2), (\"one\", 1)],\n        )\n\n    def test_ties_broken_alphabetically(self):\n        text = \"zeta alpha mike alpha zeta mike\"\n        # all three tie at 2 -> pure alphabetical order\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"alpha\", 2), (\"mike\", 2), (\"zeta\", 2)],\n        )\n\n    def test_count_beats_alphabetical_order(self):\n        text = \"zebra zebra zebra apple banana banana\"\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"zebra\", 3), (\"banana\", 2), (\"apple\", 1)],\n        )\n\n    def test_case_insensitive_and_lowercased(self):\n        text = \"Python PYTHON python Code code\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"python\", 3), (\"code\", 2)],\n        )\n\n    def test_punctuation_ignored(self):\n        text = \"Hello, world! Hello -- world; 'hello' world... world\"\n        self.assertEqual(\n            top_words(text, 1),\n            [(\"hello\", 3)],\n        )\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"hello\", 3), (\"world\", 4)],\n        ) if False else None  # placeholder removed below\n\n    def test_punctuation_separates_words(self):\n        text = \"foo,bar foo-bar foo.bar\"\n        self.assertEqual(top_words(text, 5), [(\"foo\", 4), (\"bar\", 3)])\n\n    def test_apostrophes_split_words(self):\n        text = \"don't stop\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"stop\", 1), (\"t\", 1), (\"don\", 1)],\n        )\n\n    def test_digits_kept(self):\n",
+   "t": 81.593439558
+  },
+  {
+   "command": "mkdir -p \"$(dirname '/app/test_wordfreq.py')\" && : > '/app/test_wordfreq.py'",
+   "dur_s": 0.048152059,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 81.639240728
+  },
+  {
+   "command": "printf %s 'IiIiVW5pdCB0ZXN0cyBmb3Igd29yZGZyZXEudG9wX3dvcmRzLiIiIgoKaW1wb3J0IHVuaXR0ZXN0Cgpmcm9tIHdvcmRmcmVxIGltcG9ydCB0b3Bfd29yZHMKCgpjbGFzcyBUZXN0VG9wV29yZHModW5pdHRlc3QuVGVzdENhc2UpOgogICAgZGVmIHRlc3RfYmFzaWNfZnJlcXVlbmN5KHNlbGYpOgogICAgICAgIHRleHQgPSAiYXBwbGUgYmFuYW5hIGFwcGxlIGNoZXJyeSBiYW5hbmEgYXBwbGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDIpLAogICAgICAgICAgICBbKCJhcHBsZSIsIDMpLCAoImJhbmFuYSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfcmV0dXJuc19hbGxfd2hlbl9uX2xhcmdlcl90aGFuX3ZvY2FidWxhcnkoc2VsZik6CiAgICAgICAgdGV4dCA9ICJvbmUgdHdvIHR3byIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMTApLAogICAgICAgICAgICBbKCJ0d28iLCAyKSwgKCJvbmUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X3RpZXNfYnJva2VuX2FscGhhYmV0aWNhbGx5KHNlbGYpOgogICAgICAgIHRleHQgPSAiemV0YSBhbHBoYSBtaWtlIGFscGhhIHpldGEgbWlrZSIKICAgICAgICAjIGFsbCB0aHJlZSB0aWUgYXQgMiAtPiBwdXJlIGFscGhhYmV0aWNhbCBvcmRlcgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwoCiAgICAgICAgICAgIHRvcF93b3Jkcyh0ZXh0LCAzKSwKICAgICAgICAgICAgWygiYWxwaGEiLCAyKSwgKCJtaWtlIiwgMiksICgiemV0YSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfY291bnRfYmVhdHNfYWxwaGFiZXRpY2FsX29yZGVyKHNlbGYpOgogICAgICAgIHRleHQgPSAiemVicmEgemVicmEgemVicmEgYXBwbGUgYmFuYW5hIGJhbmFuYSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMyksCiAgICAgICAgICAgIFsoInplYnJhIiwgMyksICgiYmFuYW5hIiwgMiksICgiYXBwbGUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X2Nhc2VfaW5zZW5zaXRpdmVfYW5kX2xvd2VyY2FzZWQoc2VsZik6CiAgICAgICAgdGV4dCA9ICJQeXRob24gUFlUSE9OIHB5dGhvbiBDb2RlIGNvZGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDUpLAogICAgICAgICAgICBbKCJweXRob24iLCAzKSwgKCJjb2RlIiwgMildLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9wdW5jdHVhdGlvbl9pZ25vcmVkKHNlbGYpOgogICAgICAgIHRleHQgPSAiSGVsbG8sIHdvcmxkISBIZWxsbyAtLSB3b3JsZDsgJ2hlbGxvJyB3b3JsZC4uLiB3b3JsZCIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMiksCiAgICAgICAgICAgIFsoIndvcmxkIiwgNCksICgiaGVsbG8iLCAzKV0sCiAgICAgICAgKQogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKHRleHQsIDEpLCBbKCJ3b3JsZCIsIDQpXSkKCiAgICBkZWYgdGVzdF9wdW5jdHVhdGlvbl9zZXBhcmF0ZXNfd29yZHMoc2VsZik6CiAgICAgICAgdGV4dCA9ICJmb28sYmFyIGZvby1iYXIgZm9vLmJhciIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3Jkcyh0ZXh0LCA1KSwgWygiZm9vIiwgNCksICgiYmFyIiwgMyldKQoKICAgIGRlZiB0ZXN0X2Fwb3N0cm9waGVzX3NwbGl0X3dvcmRzKHNlbGYpOgogICAgICAgIHRleHQgPSAiZG9uJ3Qgc3RvcCIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgNSksCiAgICAgICAgICAgIFsoInN0b3AiLCAxKSwgKCJ0IiwgMSksICgiZG9uIiwgMSldLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9kaWdpdHNfa2VwdChzZWxmKToKICAgICAgICB0ZXh0ID0gImExIGIyIGExIDMgMyBhMSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMiksCiAgICAgICAgICAgIFsoImExIiwgMyksICgiMyIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfbmV3bGluZXNfYW5kX3RhYnNfYXJlX3NlcGFyYXRvcnMoc2VsZik6CiAgICAgICAgdGV4dCA9ICJhXHRiXG4gYSBcblxuIGIgXHQgYSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3Jkcyh0ZXh0LCAzKSwgWygiYSIsIDMpLCAoImIiLCAyKV0pCgogICAgZGVmIHRlc3Rfbl96ZXJvX3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcygiYSBiIGMiLCAwKSwgW10pCgogICAgZGVmIHRlc3RfbmVnYXRpdmVfbl9yZXR1cm5zX2VtcHR5X2xpc3Qoc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCh0b3Bfd29yZHMoImEgYiBjIiwgLTMpLCBbXSkKCiAgICBkZWYgdGVzdF9lbXB0eV90ZXh0X3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcygiIiwgNSksIFtdKQoKICAgIGRlZiB0ZXN0X25vbmVfdGV4dF9yZXR1cm5zX2VtcHR5X2xpc3Qoc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCh0b3Bfd29yZHMoTm9uZSwgNSksIFtdKQoKICAgIGRlZiB0ZXN0X29ubHlfcHVuY3R1YXRpb25fcmV0dXJuc19lbXB0eV9saXN0KHNlbGYpOgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKCIuLi4gISEhID8/PyAsLCwiLCA1KSwgW10pCgogICAgZGVmIHRlc3RfcmV0dXJuX3R5cGVfaXNfbGlzdF9vZl90dXBsZXMoc2VsZik6CiAgICAgICAgcmVzdWx0ID0gdG9wX3dvcmRzKCJ4IHggeSIsIDIpCiAgICAgICAgc2VsZi5hc3NlcnRJc0luc3RhbmNlKHJlc3VsdCwgbGlzdCkKICAgICAgICBmb3IgaXRlbSBpbiByZXN1bHQ6CiAgICAgICAgICAgIHNlbGYuYXNzZXJ0SXNJbnN0YW5jZShpdGVtLCB0dXBsZSkKICAgICAgICAgICAgc2VsZi5hc3NlcnRFcXVhbChsZW4oaXRlbSksIDIpCiAgICAgICAgI",
+   "dur_s": 0.033698457,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 81.687420731
+  },
+  {
+   "command": "test -f '/app/test_wordfreq.py' && head -c 4000000 -- '/app/test_wordfreq.py'",
+   "dur_s": 0.028861271,
+   "exit_code": 0,
+   "output_bytes": 3360,
+   "output_head": "\"\"\"Unit tests for wordfreq.top_words.\"\"\"\n\nimport unittest\n\nfrom wordfreq import top_words\n\n\nclass TestTopWords(unittest.TestCase):\n    def test_basic_frequency(self):\n        text = \"apple banana apple cherry banana apple\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"apple\", 3), (\"banana\", 2)],\n        )\n\n    def test_returns_all_when_n_larger_than_vocabulary(self):\n        text = \"one two two\"\n        self.assertEqual(\n            top_words(text, 10),\n            [(\"two\", 2), (\"one\", 1)],\n        )\n\n    def test_ties_broken_alphabetically(self):\n        text = \"zeta alpha mike alpha zeta mike\"\n        # all three tie at 2 -> pure alphabetical order\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"alpha\", 2), (\"mike\", 2), (\"zeta\", 2)],\n        )\n\n    def test_count_beats_alphabetical_order(self):\n        text = \"zebra zebra zebra apple banana banana\"\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"zebra\", 3), (\"banana\", 2), (\"apple\", 1)],\n        )\n\n    def test_case_insensitive_and_lowercased(self):\n        text = \"Python PYTHON python Code code\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"python\", 3), (\"code\", 2)],\n        )\n\n    def test_punctuation_ignored(self):\n        text = \"Hello, world! Hello -- world; 'hello' world... world\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"world\", 4), (\"hello\", 3)],\n        )\n        self.assertEqual(top_words(text, 1), [(\"world\", 4)])\n\n    def test_punctuation_separates_words(self):\n        text = \"foo,bar foo-bar foo.bar\"\n        self.assertEqual(top_words(text, 5), [(\"foo\", 4), (\"bar\", 3)])\n\n    def test_apostrophes_split_words(self):\n        text = \"don't stop\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"stop\", 1), (\"t\", 1), (\"don\", 1)],\n        )\n\n    def test_digits_kept(self):\n        text = \"a1 b2 a1 3 3 a1\"\n        self.assertEqual(\n            top_words(te",
+   "t": 81.721196237
+  },
+  {
+   "command": "stat -c '%s %Y' -- '/app/test_wordfreq.py' 2>/dev/null",
+   "dur_s": 0.031380446,
+   "exit_code": 0,
+   "output_bytes": 16,
+   "output_head": "3360 1797727333\n",
+   "t": 81.750103816
+  },
+  {
+   "command": "test -f '/app/test_wordfreq.py' && head -c 4000000 -- '/app/test_wordfreq.py'",
+   "dur_s": 0.053770314,
+   "exit_code": 0,
+   "output_bytes": 3360,
+   "output_head": "\"\"\"Unit tests for wordfreq.top_words.\"\"\"\n\nimport unittest\n\nfrom wordfreq import top_words\n\n\nclass TestTopWords(unittest.TestCase):\n    def test_basic_frequency(self):\n        text = \"apple banana apple cherry banana apple\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"apple\", 3), (\"banana\", 2)],\n        )\n\n    def test_returns_all_when_n_larger_than_vocabulary(self):\n        text = \"one two two\"\n        self.assertEqual(\n            top_words(text, 10),\n            [(\"two\", 2), (\"one\", 1)],\n        )\n\n    def test_ties_broken_alphabetically(self):\n        text = \"zeta alpha mike alpha zeta mike\"\n        # all three tie at 2 -> pure alphabetical order\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"alpha\", 2), (\"mike\", 2), (\"zeta\", 2)],\n        )\n\n    def test_count_beats_alphabetical_order(self):\n        text = \"zebra zebra zebra apple banana banana\"\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"zebra\", 3), (\"banana\", 2), (\"apple\", 1)],\n        )\n\n    def test_case_insensitive_and_lowercased(self):\n        text = \"Python PYTHON python Code code\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"python\", 3), (\"code\", 2)],\n        )\n\n    def test_punctuation_ignored(self):\n        text = \"Hello, world! Hello -- world; 'hello' world... world\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"world\", 4), (\"hello\", 3)],\n        )\n        self.assertEqual(top_words(text, 1), [(\"world\", 4)])\n\n    def test_punctuation_separates_words(self):\n        text = \"foo,bar foo-bar foo.bar\"\n        self.assertEqual(top_words(text, 5), [(\"foo\", 4), (\"bar\", 3)])\n\n    def test_apostrophes_split_words(self):\n        text = \"don't stop\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"stop\", 1), (\"t\", 1), (\"don\", 1)],\n        )\n\n    def test_digits_kept(self):\n        text = \"a1 b2 a1 3 3 a1\"\n        self.assertEqual(\n            top_words(te",
+   "t": 97.032531561
+  },
+  {
+   "command": "mkdir -p \"$(dirname '/app/test_wordfreq.py')\" && : > '/app/test_wordfreq.py'",
+   "dur_s": 0.056554652,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 97.086345433
+  },
+  {
+   "command": "printf %s 'IiIiVW5pdCB0ZXN0cyBmb3Igd29yZGZyZXEudG9wX3dvcmRzLiIiIgoKaW1wb3J0IHVuaXR0ZXN0Cgpmcm9tIHdvcmRmcmVxIGltcG9ydCB0b3Bfd29yZHMKCgpjbGFzcyBUZXN0VG9wV29yZHModW5pdHRlc3QuVGVzdENhc2UpOgogICAgZGVmIHRlc3RfYmFzaWNfZnJlcXVlbmN5KHNlbGYpOgogICAgICAgIHRleHQgPSAiYXBwbGUgYmFuYW5hIGFwcGxlIGNoZXJyeSBiYW5hbmEgYXBwbGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDIpLAogICAgICAgICAgICBbKCJhcHBsZSIsIDMpLCAoImJhbmFuYSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfcmV0dXJuc19hbGxfd2hlbl9uX2xhcmdlcl90aGFuX3ZvY2FidWxhcnkoc2VsZik6CiAgICAgICAgdGV4dCA9ICJvbmUgdHdvIHR3byIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMTApLAogICAgICAgICAgICBbKCJ0d28iLCAyKSwgKCJvbmUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X3RpZXNfYnJva2VuX2FscGhhYmV0aWNhbGx5KHNlbGYpOgogICAgICAgIHRleHQgPSAiemV0YSBhbHBoYSBtaWtlIGFscGhhIHpldGEgbWlrZSIKICAgICAgICAjIGFsbCB0aHJlZSB0aWUgYXQgMiAtPiBwdXJlIGFscGhhYmV0aWNhbCBvcmRlcgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwoCiAgICAgICAgICAgIHRvcF93b3Jkcyh0ZXh0LCAzKSwKICAgICAgICAgICAgWygiYWxwaGEiLCAyKSwgKCJtaWtlIiwgMiksICgiemV0YSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfY291bnRfYmVhdHNfYWxwaGFiZXRpY2FsX29yZGVyKHNlbGYpOgogICAgICAgIHRleHQgPSAiemVicmEgemVicmEgemVicmEgYXBwbGUgYmFuYW5hIGJhbmFuYSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMyksCiAgICAgICAgICAgIFsoInplYnJhIiwgMyksICgiYmFuYW5hIiwgMiksICgiYXBwbGUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X2Nhc2VfaW5zZW5zaXRpdmVfYW5kX2xvd2VyY2FzZWQoc2VsZik6CiAgICAgICAgdGV4dCA9ICJQeXRob24gUFlUSE9OIHB5dGhvbiBDb2RlIGNvZGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDUpLAogICAgICAgICAgICBbKCJweXRob24iLCAzKSwgKCJjb2RlIiwgMildLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9wdW5jdHVhdGlvbl9pZ25vcmVkKHNlbGYpOgogICAgICAgIHRleHQgPSAiSGVsbG8sIHdvcmxkISBIZWxsbyAtLSB3b3JsZDsgJ2hlbGxvJyB3b3JsZC4uLiB3b3JsZCIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMiksCiAgICAgICAgICAgIFsoIndvcmxkIiwgNCksICgiaGVsbG8iLCAzKV0sCiAgICAgICAgKQogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKHRleHQsIDEpLCBbKCJ3b3JsZCIsIDQpXSkKCiAgICBkZWYgdGVzdF9wdW5jdHVhdGlvbl9zZXBhcmF0ZXNfd29yZHMoc2VsZik6CiAgICAgICAgdGV4dCA9ICJmb28sYmFyIGZvby1iYXIgZm9vLmJhciIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3Jkcyh0ZXh0LCA1KSwgWygiZm9vIiwgNCksICgiYmFyIiwgMyldKQoKICAgIGRlZiB0ZXN0X2Fwb3N0cm9waGVzX3NwbGl0X3dvcmRzKHNlbGYpOgogICAgICAgIHRleHQgPSAiZG9uJ3Qgc3RvcCIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgNSksCiAgICAgICAgICAgIFsoImRvbiIsIDEpLCAoInN0b3AiLCAxKSwgKCJ0IiwgMSldLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9kaWdpdHNfa2VwdChzZWxmKToKICAgICAgICB0ZXh0ID0gImExIGIyIGExIDMgMyBhMSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMiksCiAgICAgICAgICAgIFsoImExIiwgMyksICgiMyIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfbmV3bGluZXNfYW5kX3RhYnNfYXJlX3NlcGFyYXRvcnMoc2VsZik6CiAgICAgICAgdGV4dCA9ICJhXHRiXG4gYSBcblxuIGIgXHQgYSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3Jkcyh0ZXh0LCAzKSwgWygiYSIsIDMpLCAoImIiLCAyKV0pCgogICAgZGVmIHRlc3Rfbl96ZXJvX3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcygiYSBiIGMiLCAwKSwgW10pCgogICAgZGVmIHRlc3RfbmVnYXRpdmVfbl9yZXR1cm5zX2VtcHR5X2xpc3Qoc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCh0b3Bfd29yZHMoImEgYiBjIiwgLTMpLCBbXSkKCiAgICBkZWYgdGVzdF9lbXB0eV90ZXh0X3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcygiIiwgNSksIFtdKQoKICAgIGRlZiB0ZXN0X25vbmVfdGV4dF9yZXR1cm5zX2VtcHR5X2xpc3Qoc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCh0b3Bfd29yZHMoTm9uZSwgNSksIFtdKQoKICAgIGRlZiB0ZXN0X29ubHlfcHVuY3R1YXRpb25fcmV0dXJuc19lbXB0eV9saXN0KHNlbGYpOgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKCIuLi4gISEhID8/PyAsLCwiLCA1KSwgW10pCgogICAgZGVmIHRlc3RfcmV0dXJuX3R5cGVfaXNfbGlzdF9vZl90dXBsZXMoc2VsZik6CiAgICAgICAgcmVzdWx0ID0gdG9wX3dvcmRzKCJ4IHggeSIsIDIpCiAgICAgICAgc2VsZi5hc3NlcnRJc0luc3RhbmNlKHJlc3VsdCwgbGlzdCkKICAgICAgICBmb3IgaXRlbSBpbiByZXN1bHQ6CiAgICAgICAgICAgIHNlbGYuYXNzZXJ0SXNJbnN0YW5jZShpdGVtLCB0dXBsZSkKICAgICAgICAgICAgc2VsZi5hc3NlcnRFcXVhbChsZW4oaXRlbSksIDIpCiAgICAgICAgI",
+   "dur_s": 0.048083823,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 97.142930216
+  },
+  {
+   "command": "test -f '/app/test_wordfreq.py' && head -c 4000000 -- '/app/test_wordfreq.py'",
+   "dur_s": 0.040599917,
+   "exit_code": 0,
+   "output_bytes": 3360,
+   "output_head": "\"\"\"Unit tests for wordfreq.top_words.\"\"\"\n\nimport unittest\n\nfrom wordfreq import top_words\n\n\nclass TestTopWords(unittest.TestCase):\n    def test_basic_frequency(self):\n        text = \"apple banana apple cherry banana apple\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"apple\", 3), (\"banana\", 2)],\n        )\n\n    def test_returns_all_when_n_larger_than_vocabulary(self):\n        text = \"one two two\"\n        self.assertEqual(\n            top_words(text, 10),\n            [(\"two\", 2), (\"one\", 1)],\n        )\n\n    def test_ties_broken_alphabetically(self):\n        text = \"zeta alpha mike alpha zeta mike\"\n        # all three tie at 2 -> pure alphabetical order\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"alpha\", 2), (\"mike\", 2), (\"zeta\", 2)],\n        )\n\n    def test_count_beats_alphabetical_order(self):\n        text = \"zebra zebra zebra apple banana banana\"\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"zebra\", 3), (\"banana\", 2), (\"apple\", 1)],\n        )\n\n    def test_case_insensitive_and_lowercased(self):\n        text = \"Python PYTHON python Code code\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"python\", 3), (\"code\", 2)],\n        )\n\n    def test_punctuation_ignored(self):\n        text = \"Hello, world! Hello -- world; 'hello' world... world\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"world\", 4), (\"hello\", 3)],\n        )\n        self.assertEqual(top_words(text, 1), [(\"world\", 4)])\n\n    def test_punctuation_separates_words(self):\n        text = \"foo,bar foo-bar foo.bar\"\n        self.assertEqual(top_words(text, 5), [(\"foo\", 4), (\"bar\", 3)])\n\n    def test_apostrophes_split_words(self):\n        text = \"don't stop\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"don\", 1), (\"stop\", 1), (\"t\", 1)],\n        )\n\n    def test_digits_kept(self):\n        text = \"a1 b2 a1 3 3 a1\"\n        self.assertEqual(\n            top_words(te",
+   "t": 97.191091066
+  },
+  {
+   "command": "stat -c '%s %Y' -- '/app/test_wordfreq.py' 2>/dev/null",
+   "dur_s": 0.045047969,
+   "exit_code": 0,
+   "output_bytes": 16,
+   "output_head": "3360 1797727348\n",
+   "t": 97.231750125
+  },
+  {
+   "command": "cd /app && python3 -m unittest -v test_wordfreq 2>&1 | tail -30",
+   "dur_s": 0.097646565,
+   "exit_code": 0,
+   "output_bytes": 1760,
+   "output_head": "test_negative_n_returns_empty_list (test_wordfreq.TestTopWords.test_negative_n_returns_empty_list) ... ok\ntest_newlines_and_tabs_are_separators (test_wordfreq.TestTopWords.test_newlines_and_tabs_are_separators) ... ok\ntest_none_text_returns_empty_list (test_wordfreq.TestTopWords.test_none_text_returns_empty_list) ... ok\ntest_only_punctuation_returns_empty_list (test_wordfreq.TestTopWords.test_only_punctuation_returns_empty_list) ... ok\ntest_punctuation_ignored (test_wordfreq.TestTopWords.test_punctuation_ignored) ... ok\ntest_punctuation_separates_words (test_wordfreq.TestTopWords.test_punctuation_separates_words) ... FAIL\ntest_return_type_is_list_of_tuples (test_wordfreq.TestTopWords.test_return_type_is_list_of_tuples) ... ok\ntest_returns_all_when_n_larger_than_vocabulary (test_wordfreq.TestTopWords.test_returns_all_when_n_larger_than_vocabulary) ... ok\ntest_ties_broken_alphabetically (test_wordfreq.TestTopWords.test_ties_broken_alphabetically) ... ok\n\n======================================================================\nFAIL: test_punctuation_separates_words (test_wordfreq.TestTopWords.test_punctuation_separates_words)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/app/test_wordfreq.py\", line 55, in test_punctuation_separates_words\n    self.assertEqual(top_words(text, 5), [(\"foo\", 4), (\"bar\", 3)])\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Lists differ: [('bar', 3), ('foo', 3)] != [('foo', 4), ('bar', 3)]\n\nFirst differing element 0:\n('bar', 3)\n('foo', 4)\n\n- [('bar', 3), ('foo', 3)]\n+ [('foo', 4), ('bar', 3)]\n\n----------------------------------------------------------------------\nRan 17 tests in 0.001s\n\nFAILED (failures=1)\n",
+   "t": 99.735109698
+  },
+  {
+   "command": "test -f '/app/test_wordfreq.py' && head -c 4000000 -- '/app/test_wordfreq.py'",
+   "dur_s": 0.046745918,
+   "exit_code": 0,
+   "output_bytes": 3360,
+   "output_head": "\"\"\"Unit tests for wordfreq.top_words.\"\"\"\n\nimport unittest\n\nfrom wordfreq import top_words\n\n\nclass TestTopWords(unittest.TestCase):\n    def test_basic_frequency(self):\n        text = \"apple banana apple cherry banana apple\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"apple\", 3), (\"banana\", 2)],\n        )\n\n    def test_returns_all_when_n_larger_than_vocabulary(self):\n        text = \"one two two\"\n        self.assertEqual(\n            top_words(text, 10),\n            [(\"two\", 2), (\"one\", 1)],\n        )\n\n    def test_ties_broken_alphabetically(self):\n        text = \"zeta alpha mike alpha zeta mike\"\n        # all three tie at 2 -> pure alphabetical order\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"alpha\", 2), (\"mike\", 2), (\"zeta\", 2)],\n        )\n\n    def test_count_beats_alphabetical_order(self):\n        text = \"zebra zebra zebra apple banana banana\"\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"zebra\", 3), (\"banana\", 2), (\"apple\", 1)],\n        )\n\n    def test_case_insensitive_and_lowercased(self):\n        text = \"Python PYTHON python Code code\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"python\", 3), (\"code\", 2)],\n        )\n\n    def test_punctuation_ignored(self):\n        text = \"Hello, world! Hello -- world; 'hello' world... world\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"world\", 4), (\"hello\", 3)],\n        )\n        self.assertEqual(top_words(text, 1), [(\"world\", 4)])\n\n    def test_punctuation_separates_words(self):\n        text = \"foo,bar foo-bar foo.bar\"\n        self.assertEqual(top_words(text, 5), [(\"foo\", 4), (\"bar\", 3)])\n\n    def test_apostrophes_split_words(self):\n        text = \"don't stop\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"don\", 1), (\"stop\", 1), (\"t\", 1)],\n        )\n\n    def test_digits_kept(self):\n        text = \"a1 b2 a1 3 3 a1\"\n        self.assertEqual(\n            top_words(te",
+   "t": 109.524549457
+  },
+  {
+   "command": "mkdir -p \"$(dirname '/app/test_wordfreq.py')\" && : > '/app/test_wordfreq.py'",
+   "dur_s": 0.056704367,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 109.571340061
+  },
+  {
+   "command": "printf %s 'IiIiVW5pdCB0ZXN0cyBmb3Igd29yZGZyZXEudG9wX3dvcmRzLiIiIgoKaW1wb3J0IHVuaXR0ZXN0Cgpmcm9tIHdvcmRmcmVxIGltcG9ydCB0b3Bfd29yZHMKCgpjbGFzcyBUZXN0VG9wV29yZHModW5pdHRlc3QuVGVzdENhc2UpOgogICAgZGVmIHRlc3RfYmFzaWNfZnJlcXVlbmN5KHNlbGYpOgogICAgICAgIHRleHQgPSAiYXBwbGUgYmFuYW5hIGFwcGxlIGNoZXJyeSBiYW5hbmEgYXBwbGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDIpLAogICAgICAgICAgICBbKCJhcHBsZSIsIDMpLCAoImJhbmFuYSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfcmV0dXJuc19hbGxfd2hlbl9uX2xhcmdlcl90aGFuX3ZvY2FidWxhcnkoc2VsZik6CiAgICAgICAgdGV4dCA9ICJvbmUgdHdvIHR3byIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMTApLAogICAgICAgICAgICBbKCJ0d28iLCAyKSwgKCJvbmUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X3RpZXNfYnJva2VuX2FscGhhYmV0aWNhbGx5KHNlbGYpOgogICAgICAgIHRleHQgPSAiemV0YSBhbHBoYSBtaWtlIGFscGhhIHpldGEgbWlrZSIKICAgICAgICAjIGFsbCB0aHJlZSB0aWUgYXQgMiAtPiBwdXJlIGFscGhhYmV0aWNhbCBvcmRlcgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwoCiAgICAgICAgICAgIHRvcF93b3Jkcyh0ZXh0LCAzKSwKICAgICAgICAgICAgWygiYWxwaGEiLCAyKSwgKCJtaWtlIiwgMiksICgiemV0YSIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfY291bnRfYmVhdHNfYWxwaGFiZXRpY2FsX29yZGVyKHNlbGYpOgogICAgICAgIHRleHQgPSAiemVicmEgemVicmEgemVicmEgYXBwbGUgYmFuYW5hIGJhbmFuYSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMyksCiAgICAgICAgICAgIFsoInplYnJhIiwgMyksICgiYmFuYW5hIiwgMiksICgiYXBwbGUiLCAxKV0sCiAgICAgICAgKQoKICAgIGRlZiB0ZXN0X2Nhc2VfaW5zZW5zaXRpdmVfYW5kX2xvd2VyY2FzZWQoc2VsZik6CiAgICAgICAgdGV4dCA9ICJQeXRob24gUFlUSE9OIHB5dGhvbiBDb2RlIGNvZGUiCiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCgKICAgICAgICAgICAgdG9wX3dvcmRzKHRleHQsIDUpLAogICAgICAgICAgICBbKCJweXRob24iLCAzKSwgKCJjb2RlIiwgMildLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9wdW5jdHVhdGlvbl9pZ25vcmVkKHNlbGYpOgogICAgICAgIHRleHQgPSAiSGVsbG8sIHdvcmxkISBIZWxsbyAtLSB3b3JsZDsgJ2hlbGxvJyB3b3JsZC4uLiB3b3JsZCIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMiksCiAgICAgICAgICAgIFsoIndvcmxkIiwgNCksICgiaGVsbG8iLCAzKV0sCiAgICAgICAgKQogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKHRleHQsIDEpLCBbKCJ3b3JsZCIsIDQpXSkKCiAgICBkZWYgdGVzdF9wdW5jdHVhdGlvbl9zZXBhcmF0ZXNfd29yZHMoc2VsZik6CiAgICAgICAgdGV4dCA9ICJmb28sYmFyIGZvby1iYXIgZm9vLmJhciIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3Jkcyh0ZXh0LCA1KSwgWygiYmFyIiwgMyksICgiZm9vIiwgMyldKQoKICAgIGRlZiB0ZXN0X2Fwb3N0cm9waGVzX3NwbGl0X3dvcmRzKHNlbGYpOgogICAgICAgIHRleHQgPSAiZG9uJ3Qgc3RvcCIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgNSksCiAgICAgICAgICAgIFsoImRvbiIsIDEpLCAoInN0b3AiLCAxKSwgKCJ0IiwgMSldLAogICAgICAgICkKCiAgICBkZWYgdGVzdF9kaWdpdHNfa2VwdChzZWxmKToKICAgICAgICB0ZXh0ID0gImExIGIyIGExIDMgMyBhMSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKAogICAgICAgICAgICB0b3Bfd29yZHModGV4dCwgMiksCiAgICAgICAgICAgIFsoImExIiwgMyksICgiMyIsIDIpXSwKICAgICAgICApCgogICAgZGVmIHRlc3RfbmV3bGluZXNfYW5kX3RhYnNfYXJlX3NlcGFyYXRvcnMoc2VsZik6CiAgICAgICAgdGV4dCA9ICJhXHRiXG4gYSBcblxuIGIgXHQgYSIKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3Jkcyh0ZXh0LCAzKSwgWygiYSIsIDMpLCAoImIiLCAyKV0pCgogICAgZGVmIHRlc3Rfbl96ZXJvX3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcygiYSBiIGMiLCAwKSwgW10pCgogICAgZGVmIHRlc3RfbmVnYXRpdmVfbl9yZXR1cm5zX2VtcHR5X2xpc3Qoc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCh0b3Bfd29yZHMoImEgYiBjIiwgLTMpLCBbXSkKCiAgICBkZWYgdGVzdF9lbXB0eV90ZXh0X3JldHVybnNfZW1wdHlfbGlzdChzZWxmKToKICAgICAgICBzZWxmLmFzc2VydEVxdWFsKHRvcF93b3JkcygiIiwgNSksIFtdKQoKICAgIGRlZiB0ZXN0X25vbmVfdGV4dF9yZXR1cm5zX2VtcHR5X2xpc3Qoc2VsZik6CiAgICAgICAgc2VsZi5hc3NlcnRFcXVhbCh0b3Bfd29yZHMoTm9uZSwgNSksIFtdKQoKICAgIGRlZiB0ZXN0X29ubHlfcHVuY3R1YXRpb25fcmV0dXJuc19lbXB0eV9saXN0KHNlbGYpOgogICAgICAgIHNlbGYuYXNzZXJ0RXF1YWwodG9wX3dvcmRzKCIuLi4gISEhID8/PyAsLCwiLCA1KSwgW10pCgogICAgZGVmIHRlc3RfcmV0dXJuX3R5cGVfaXNfbGlzdF9vZl90dXBsZXMoc2VsZik6CiAgICAgICAgcmVzdWx0ID0gdG9wX3dvcmRzKCJ4IHggeSIsIDIpCiAgICAgICAgc2VsZi5hc3NlcnRJc0luc3RhbmNlKHJlc3VsdCwgbGlzdCkKICAgICAgICBmb3IgaXRlbSBpbiByZXN1bHQ6CiAgICAgICAgICAgIHNlbGYuYXNzZXJ0SXNJbnN0YW5jZShpdGVtLCB0dXBsZSkKICAgICAgICAgICAgc2VsZi5hc3NlcnRFcXVhbChsZW4oaXRlbSksIDIpCiAgICAgICAgI",
+   "dur_s": 0.030611762,
+   "exit_code": 0,
+   "output_bytes": 0,
+   "output_head": "",
+   "t": 109.62807127
+  },
+  {
+   "command": "test -f '/app/test_wordfreq.py' && head -c 4000000 -- '/app/test_wordfreq.py'",
+   "dur_s": 0.031874724,
+   "exit_code": 0,
+   "output_bytes": 3360,
+   "output_head": "\"\"\"Unit tests for wordfreq.top_words.\"\"\"\n\nimport unittest\n\nfrom wordfreq import top_words\n\n\nclass TestTopWords(unittest.TestCase):\n    def test_basic_frequency(self):\n        text = \"apple banana apple cherry banana apple\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"apple\", 3), (\"banana\", 2)],\n        )\n\n    def test_returns_all_when_n_larger_than_vocabulary(self):\n        text = \"one two two\"\n        self.assertEqual(\n            top_words(text, 10),\n            [(\"two\", 2), (\"one\", 1)],\n        )\n\n    def test_ties_broken_alphabetically(self):\n        text = \"zeta alpha mike alpha zeta mike\"\n        # all three tie at 2 -> pure alphabetical order\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"alpha\", 2), (\"mike\", 2), (\"zeta\", 2)],\n        )\n\n    def test_count_beats_alphabetical_order(self):\n        text = \"zebra zebra zebra apple banana banana\"\n        self.assertEqual(\n            top_words(text, 3),\n            [(\"zebra\", 3), (\"banana\", 2), (\"apple\", 1)],\n        )\n\n    def test_case_insensitive_and_lowercased(self):\n        text = \"Python PYTHON python Code code\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"python\", 3), (\"code\", 2)],\n        )\n\n    def test_punctuation_ignored(self):\n        text = \"Hello, world! Hello -- world; 'hello' world... world\"\n        self.assertEqual(\n            top_words(text, 2),\n            [(\"world\", 4), (\"hello\", 3)],\n        )\n        self.assertEqual(top_words(text, 1), [(\"world\", 4)])\n\n    def test_punctuation_separates_words(self):\n        text = \"foo,bar foo-bar foo.bar\"\n        self.assertEqual(top_words(text, 5), [(\"bar\", 3), (\"foo\", 3)])\n\n    def test_apostrophes_split_words(self):\n        text = \"don't stop\"\n        self.assertEqual(\n            top_words(text, 5),\n            [(\"don\", 1), (\"stop\", 1), (\"t\", 1)],\n        )\n\n    def test_digits_kept(self):\n        text = \"a1 b2 a1 3 3 a1\"\n        self.assertEqual(\n            top_words(te",
+   "t": 109.658763778
+  },
+  {
+   "command": "stat -c '%s %Y' -- '/app/test_wordfreq.py' 2>/dev/null",
+   "dur_s": 0.055088932,
+   "exit_code": 0,
+   "output_bytes": 16,
+   "output_head": "3360 1797727361\n",
+   "t": 109.69068205
+  },
+  {
+   "command": "cd /app && python3 -m unittest -v test_wordfreq 2>&1 | tail -8 && echo \"---\" && python3 -c \"\nfrom wordfreq import top_words\nprint(top_words('Betty bought a bit of better butter; Betty bought better butter.', 4))\n\"",
+   "dur_s": 0.088553757,
+   "exit_code": 0,
+   "output_bytes": 499,
+   "output_head": "test_return_type_is_list_of_tuples (test_wordfreq.TestTopWords.test_return_type_is_list_of_tuples) ... ok\ntest_returns_all_when_n_larger_than_vocabulary (test_wordfreq.TestTopWords.test_returns_all_when_n_larger_than_vocabulary) ... ok\ntest_ties_broken_alphabetically (test_wordfreq.TestTopWords.test_ties_broken_alphabetically) ... ok\n\n----------------------------------------------------------------------\nRan 17 tests in 0.000s\n\nOK\n---\n[('better', 2), ('betty', 2), ('bought', 2), ('butter', 2)]\n",
+   "t": 114.094044166
+  }
+ ]
+}
