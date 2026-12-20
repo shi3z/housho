@@ -135,6 +135,8 @@ __global__ void k_l2(float * co, int cd, int Sd, float eps) {
     x[threadIdx.x] = v * (1.0f / fmaxf(sqrtf((float) sum), eps));
 }
 
+__device__ __forceinline__ float c_load(const float * co, int t, int cd, int off) { return co[(size_t) t * cd + off]; }
+
 // Delta rule on one value head of one sequence; one block per (head, token), one thread
 // per state column j. State element (i, j) is stored at [i][j], so the threads of a block
 // read and write coalesced rows.
@@ -247,6 +249,120 @@ __global__ void k_gdn_update_run(const float * co, const float * alpha, const fl
     } else {
         float * S = (float *) base + (size_t) h * Sd * Sd + j;
         for (int i = 0; i < Sd; ++i) S[(size_t) i * Sd] = col[i];
+    }
+}
+
+// The delta rule over a run in chunks of C tokens (C <= 32), instead of token by token.
+//
+// Within a chunk the state after token t is a linear function of the state S0 at the chunk's start:
+//   S_t = G0(t) S0 + sum_{s<=t} G(t,s) k_s u_s^T,      G(t,s) = prod_{r=s+1..t} g_r,  G0(t) = prod_{r<=t} g_r
+// with the corrections u_s the solution of a unit lower-triangular system (this is not a prefix sum: every
+// token's correction depends on all earlier ones through the keys' inner products and the gates between them)
+//   u_s = b_s ( v_s - G0(s) S0^T k_s - sum_{r<s} G(s,r) (k_r . k_s) u_r )
+// and the outputs  o_t = ( G0(t) S0^T q_t + sum_{s<=t} G(t,s) (k_s . q_t) u_s ) / sqrt(d).
+// The products with S0, the inner products, the outputs and the new state are independent per element and are
+// spread over all threads of the block; only the substitution is sequential, over C steps per column.
+// With float16 storage the state is rounded once per chunk, not once per token: the result is closer to the
+// float32 rule than the token-by-token path and therefore not bit-equal to it.
+// One block per (head, run), 512 threads. ws: two float arrays of C * Sd per block (S0^T k -> u, and S0^T q).
+__global__ void k_gdn_update_chunk(const float * co, const float * alpha, const float * beta, const float * dt, const float * a, void * state, size_t stride,
+                                   int half_store, const int * run_start, const int * run_len, const int * run_buf, int Sd, int Hk, int Hv, int C, float * ws,
+                                   float * o) {
+    __shared__ float K[32 * 128];
+    __shared__ float Q[32 * 128];
+    __shared__ float A[32 * 32];          // A[s][r] = k_s . k_r
+    __shared__ float P[32 * 32];          // P[t][s] = q_t . k_s
+    __shared__ float L[32];               // log G0(s), inclusive
+    __shared__ float Bt[32];
+    const int h = blockIdx.x, r = blockIdx.y, tid = threadIdx.x, nt = blockDim.x;
+    const int kd = Sd * Hk, cd = 2 * kd + Sd * Hv;
+    const float qscale = 1.0f / sqrtf((float) Sd);
+    char * base = (char *) state + (size_t) run_buf[r] * stride;
+    float * U = ws + ((size_t) r * Hv + h) * 2 * C * Sd;
+    float * QS = U + (size_t) C * Sd;
+    const int per = nt / Sd;              // threads per state column
+    const int j = tid % Sd, part = tid / Sd;
+    for (int t0 = run_start[r], te = run_start[r] + run_len[r]; t0 < te; t0 += C) {
+        const int n = min(C, te - t0);
+        __syncthreads();
+        for (int e = tid; e < n * Sd; e += nt) {
+            const float * c = co + (size_t) (t0 + e / Sd) * cd;
+            Q[e] = c[(h % Hk) * Sd + e % Sd];
+            K[e] = c[kd + (h % Hk) * Sd + e % Sd];
+        }
+        if (tid == 0) {
+            float acc = 0;
+            for (int s = 0; s < n; ++s) {
+                acc += softplusf(alpha[(t0 + s) * Hv + h] + dt[h]) * a[h];
+                L[s] = acc;
+                Bt[s] = sigmoidf(beta[(t0 + s) * Hv + h]);
+            }
+        }
+        __syncthreads();
+        for (int e = tid; e < n * n; e += nt) {
+            const int x = e / n, y = e % n;
+            float ak = 0, pq = 0;
+            if (y <= x) {
+                for (int i = 0; i < Sd; ++i) {
+                    ak += K[x * Sd + i] * K[y * Sd + i];
+                    pq += Q[x * Sd + i] * K[y * Sd + i];
+                }
+            }
+            A[x * 32 + y] = ak;
+            P[x * 32 + y] = pq;
+        }
+        // S0^T k_s and S0^T q_t for this thread's column and its share of the tokens
+        {
+            float col[128];
+            if (half_store) {
+                const __half * S = (const __half *) base + (size_t) h * Sd * Sd + j;
+                for (int i = 0; i < Sd; ++i) col[i] = __half2float(S[(size_t) i * Sd]);
+            } else {
+                const float * S = (const float *) base + (size_t) h * Sd * Sd + j;
+                for (int i = 0; i < Sd; ++i) col[i] = S[(size_t) i * Sd];
+            }
+            for (int s = part; s < n; s += per) {
+                float ks = 0, qs = 0;
+                for (int i = 0; i < Sd; ++i) {
+                    ks += col[i] * K[s * Sd + i];
+                    qs += col[i] * Q[s * Sd + i];
+                }
+                U[s * Sd + j] = ks;
+                QS[s * Sd + j] = qs;
+            }
+        }
+        __syncthreads();
+        if (part == 0) {                  // substitution: one thread per column
+            float u[32];
+            for (int s = 0; s < n; ++s) {
+                float x = c_load(co, t0 + s, cd, 2 * kd + h * Sd + j) - expf(L[s]) * U[s * Sd + j];
+                for (int q = 0; q < s; ++q) x -= expf(L[s] - L[q]) * A[s * 32 + q] * u[q];
+                u[s] = Bt[s] * x;
+            }
+            for (int s = 0; s < n; ++s) U[s * Sd + j] = u[s];
+        }
+        __syncthreads();
+        for (int t = part; t < n; t += per) {
+            float acc = expf(L[t]) * QS[t * Sd + j];
+            for (int s = 0; s <= t; ++s) acc += expf(L[t] - L[s]) * P[t * 32 + s] * U[s * Sd + j];
+            o[(size_t) (t0 + t) * Sd * Hv + h * Sd + j] = acc * qscale;
+        }
+        {                                 // the state at the chunk's end, rows shared among the column's threads
+            const float gall = expf(L[n - 1]);
+            float w[32];
+            for (int s = 0; s < n; ++s) w[s] = expf(L[n - 1] - L[s]) * U[s * Sd + j];
+            for (int i = part; i < Sd; i += per) {
+                float add = 0;
+                for (int s = 0; s < n; ++s) add += K[s * Sd + i] * w[s];
+                if (half_store) {
+                    __half * S = (__half *) base + (size_t) h * Sd * Sd + (size_t) i * Sd + j;
+                    *S = __float2half(__half2float(*S) * gall + add);
+                } else {
+                    float * S = (float *) base + (size_t) h * Sd * Sd + (size_t) i * Sd + j;
+                    *S = *S * gall + add;
+                }
+            }
+        }
     }
 }
 
@@ -930,6 +1046,17 @@ LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_to
     return s;
 }
 
+// HOUSHO_GDN_CHUNK=<2..32>: chunked delta rule for runs (off unless set; not validated on the GPU yet).
+static const int kChunkRuns = 16;
+static int gdn_chunk() {
+    static const int c = [] {
+        const char * e = getenv("HOUSHO_GDN_CHUNK");
+        const int v = e ? atoi(e) : 0;
+        return v < 2 ? 0 : std::min(v, 32);
+    }();
+    return c;
+}
+
 static bool Sd_check(const RecLayerW & w) { return w.Sd > 128 || w.K > 9; }
 
 void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const int * d_slots, float * d_res, int T) {
@@ -953,6 +1080,12 @@ void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const Runs & r
         // experiments: rounding of the stored state per buffer; single tokens only
         if (runs.n != T) throw std::runtime_error("rec_forward: state rounding experiments need one token per sequence");
         k_gdn_update<<<dim3(w.Hv, T), Sd>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, st.sim, runs.buf, Sd, w.Hk, w.Hv, s.o);
+    } else if (gdn_chunk() > 0 && runs.n <= kChunkRuns && T >= 4 * runs.n) {
+        // few long runs (prefill of a few sequences): the chunked form uses threads the token-by-token form leaves idle
+        static float * ws = nullptr;      // 2 * C * Sd floats per (run, head); allocated once
+        if (!ws) ck(cudaMalloc(&ws, (size_t) kChunkRuns * w.Hv * 2 * 32 * Sd * sizeof(float)), "cudaMalloc gdn chunk workspace");
+        k_gdn_update_chunk<<<dim3(w.Hv, runs.n), 512>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk,
+                                                        w.Hv, gdn_chunk(), ws, s.o);
     } else {
         k_gdn_update_run<<<dim3(w.Hv, runs.n), Sd>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk, w.Hv,
                                                      s.o);

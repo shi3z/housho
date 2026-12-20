@@ -1,0 +1,13 @@
+seed 1 chunk  2: state max err 1.79e-07 (max |S| 0.694), output max err 4.47e-08 (max |o| 0.0879) ok
+seed 1 chunk  8: state max err 1.79e-07 (max |S| 0.694), output max err 4.47e-08 (max |o| 0.0879) ok
+seed 1 chunk 16: state max err 2.38e-07 (max |S| 0.694), output max err 5.22e-08 (max |o| 0.0879) ok
+seed 1 chunk 32: state max err 1.79e-07 (max |S| 0.694), output max err 6.71e-08 (max |o| 0.0879) ok
+seed 2 chunk  2: state max err 2.38e-07 (max |S| 0.929), output max err 4.47e-08 (max |o| 0.0847) ok
+seed 2 chunk  8: state max err 1.79e-07 (max |S| 0.929), output max err 4.47e-08 (max |o| 0.0847) ok
+seed 2 chunk 16: state max err 2.09e-07 (max |S| 0.929), output max err 4.84e-08 (max |o| 0.0847) ok
+seed 2 chunk 32: state max err 1.79e-07 (max |S| 0.929), output max err 4.47e-08 (max |o| 0.0847) ok
+seed 3 chunk  2: state max err 1.79e-07 (max |S| 0.838), output max err 4.84e-08 (max |o| 0.0875) ok
+seed 3 chunk  8: state max err 1.79e-07 (max |S| 0.838), output max err 4.47e-08 (max |o| 0.0875) ok
+seed 3 chunk 16: state max err 1.79e-07 (max |S| 0.838), output max err 5.22e-08 (max |o| 0.0875) ok
+seed 3 chunk 32: state max err 2.98e-07 (max |S| 0.838), output max err 3.73e-08 (max |o| 0.0875) ok
+ALL OK
