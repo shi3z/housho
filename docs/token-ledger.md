@@ -129,10 +129,13 @@ The memory-pressure fix was checked again on this binary, since the counters tou
 
 ## What is not established
 
-* The ledger was checked against the scheduler's totals in runs of minutes with up to six sessions. The first runs
-  of hours with eight tasks are the pilot and the sweep that follow it.
-* `answer` and `tool call` are a division of a turn's tokens by characters, not token counts; only their sum with
-  thinking is exact.
+* The ledger has been checked against the scheduler's totals in one run of an hour with eight tasks (below) and in
+  runs of minutes. Runs with thought forks, probes or evictions at that length have not been checked yet.
+* `answer` and `tool call` are a division of a turn's tokens by characters, not token counts. The division can
+  give them slightly more than the turn's tokens that were not thinking (the thinking count is exact, its share by
+  characters is not), so `unclassified` can be a small negative number: at most 114 tokens of 25,156 in one session
+  of the pilot, 242 of 210,271 over the run. Totals and thinking are not affected. Not corrected, because it would
+  change the binary during the registered comparison.
 * `gpu_row_share_s` is an attribution. No measured GPU time per session exists other than `gpu_step_s`, which
   overlaps between sessions.
 * A session abandoned by its harness keeps running and keeps using the GPU until its own limits end it. The record
@@ -171,3 +174,60 @@ table for this run was wrong; with these counts the four solved tasks ended with
 Reproduce: `python3 tests/ledger_test.py build-ledger/housho-serve <model.gguf> <out dir>`;
 `python3 tests/same_output_check.py build-p0/housho-serve build-ledger/housho-serve <model.gguf>`;
 `python3 scripts/recover_session_costs.py <job dir>`; `python3 scripts/plot_ledger.py <prefix> <job dir>`.
+
+## First hour-long run on the ledger: pilot baseline on `build-ledger`
+
+`results/dev_comparison/ledger_pilot_D_1/` (condition D, the same eight tasks, official limits, 3,613 s). Every
+session has a final record, including the seven the harness cancelled at the time limit; no value is unknown. The
+sessions' sums equal the scheduler's totals: 210,271 generated and 350,388 prompt tokens.
+
+| Task | Reward | Ended | Wall (s) | Generated | Thinking | Discarded | Prompt evaluated | of which new tool output | of which again after compaction |
+|---|---|---|---|---|---|---|---|---|---|
+| custom-memory-heap-crash | 0 | time limit | 1,800 | 25,210 | 21,925 | 2,655 | 59,019 | 21,195 | 34,884 |
+| dna-assembly | 0 | time limit | 1,800 | 25,156 | 18,488 | 3,172 | 14,260 | 5,427 | 8,006 |
+| fix-ocaml-gc | 1 | done | 2,080 | 25,765 | 20,793 | 0 | 83,964 | 48,623 | 32,901 |
+| install-windows-3.11 | 0 | time limit | 3,600 | 58,605 | 40,851 | 318 | 85,904 | 19,130 | 64,491 |
+| large-scale-text-editing | 0 | time limit | 1,200 | 15,381 | 12,521 | 901 | 11,084 | 2,417 | 8,064 |
+| mailman | 0 | time limit | 1,800 | 25,284 | 22,209 | 1,548 | 42,631 | 15,354 | 26,732 |
+| qemu-startup | 0 | time limit | 900 | 11,744 | 8,248 | 1,708 | 14,387 | 4,979 | 9,104 |
+| rstan-to-pystan | 0 | time limit | 1,800 | 23,126 | 15,183 | 0 | 39,139 | 13,811 | 23,706 |
+
+![Tokens per task, pilot baseline on build-ledger](figures/ledger_pilot_D_1_tokens.png)
+
+* 76 % of the generated tokens were thinking (160,218 of 210,271). 10,303 tokens (4.9 %) were discarded, nearly all
+  of them the turn in progress when the time limit cancelled the session.
+* 59 % of the prompt tokens evaluated were evaluated again after a compaction (207,888 of 350,388); 37 % were new
+  tool output.
+* No eviction, `mem_waits 0`, `mem_defers 0`, peak process VRAM 77.6 GiB. The GPU was thermally limited for 51 % of
+  the samples (81.8 C mean while busy, 85 C maximum).
+
+### The same condition solved four of eight on `build-p0` and one of eight here
+
+Both runs are condition D on the same tasks with the same limits; agents decode greedily. The command histories
+still part within the first two to five commands in seven of the eight tasks
+(`results/dev_comparison/ledger_pilot_D_1/divergence_vs_build_p0.md`, `scripts/compare_runs_divergence.py`):
+
+| Task | Identical leading commands | `build-p0` | `build-ledger` |
+|---|---|---|---|
+| custom-memory-heap-crash | 4 | 0 | 0 |
+| dna-assembly | 2 | 0 | 0 |
+| fix-ocaml-gc | 76 | 1 | 1 |
+| install-windows-3.11 | 2 | 0 | 0 |
+| large-scale-text-editing | 5 | 1 | 0 |
+| mailman | 4 | 1 | 0 |
+| qemu-startup | 2 | 0 | 0 |
+| rstan-to-pystan | 4 | 1 | 0 |
+
+What this does and does not show:
+
+* Throughput is not the difference: the three tasks that were solved before and not now generated as many or more
+  tokens in the same time (15,381 against 14,733; 25,284 against 21,604; 23,126 against 18,299).
+* A single sequence decoded alone gives identical text on both binaries (`same_output.txt`). The runs differ
+  anyway, so something that varies between runs (which sequences share a pass, the timing and content of command
+  output) is enough to change a greedy agent's next command early on. Which of these it is has not been isolated.
+* One run per binary cannot tell a change caused by the binary from the variation between runs of one binary.
+  The baseline is therefore repeated twice on `build-ledger` after the registered queue (`pilot_D_2`,
+  `pilot_D_3`; same condition, nothing changed). Until then: **a difference of three solved tasks out of eight
+  between two single runs is not evidence for or against any condition**, and the sweep's single runs have to be
+  read with that in mind.
+* The 20 to 60 % band the pilot was meant to find holds for one of the two runs (50 %) and not the other (12.5 %).

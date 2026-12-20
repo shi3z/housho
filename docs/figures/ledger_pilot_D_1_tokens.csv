@@ -1,0 +1,67 @@
+task,reward,panel,class,tokens
+custom-memory-heap-crash,0.0,generated,thinking,19270.0
+custom-memory-heap-crash,0.0,generated,answer,505.8
+custom-memory-heap-crash,0.0,generated,tool call,2788.3
+custom-memory-heap-crash,0.0,generated,discarded,2655.0
+dna-assembly,0.0,generated,thinking,15488.0
+dna-assembly,0.0,generated,answer,292.0
+dna-assembly,0.0,generated,tool call,6318.1
+dna-assembly,0.0,generated,discarded,3172.0
+fix-ocaml-gc,1.0,generated,thinking,20793.0
+fix-ocaml-gc,1.0,generated,answer,1282.3
+fix-ocaml-gc,1.0,generated,tool call,3700.8
+install-windows-3.11,0.0,generated,thinking,40560.0
+install-windows-3.11,0.0,generated,answer,2058.6
+install-windows-3.11,0.0,generated,tool call,15721.4
+install-windows-3.11,0.0,generated,discarded,318.9
+large-scale-text-editing,0.0,generated,thinking,11620.0
+large-scale-text-editing,0.0,generated,answer,565.4
+large-scale-text-editing,0.0,generated,tool call,2347.7
+large-scale-text-editing,0.0,generated,discarded,901.0
+mailman,0.0,generated,thinking,20661.0
+mailman,0.0,generated,answer,501.0
+mailman,0.0,generated,tool call,2574.0
+mailman,0.0,generated,discarded,1548.0
+qemu-startup,0.0,generated,thinking,6540.0
+qemu-startup,0.0,generated,answer,375.6
+qemu-startup,0.0,generated,tool call,3120.4
+qemu-startup,0.0,generated,discarded,1708.0
+rstan-to-pystan,0.0,generated,thinking,15183.0
+rstan-to-pystan,0.0,generated,answer,970.3
+rstan-to-pystan,0.0,generated,tool call,6973.1
+custom-memory-heap-crash,0.0,prefill,initial,2436.0
+custom-memory-heap-crash,0.0,prefill,new: tool output,21195.0
+custom-memory-heap-crash,0.0,prefill,new: memory lookup,251.0
+custom-memory-heap-crash,0.0,prefill,again: compaction,34884.0
+custom-memory-heap-crash,0.0,prefill,other,253.0
+dna-assembly,0.0,prefill,initial,481.0
+dna-assembly,0.0,prefill,new: tool output,5427.0
+dna-assembly,0.0,prefill,again: compaction,8006.0
+dna-assembly,0.0,prefill,other,346.0
+fix-ocaml-gc,1.0,prefill,initial,110.0
+fix-ocaml-gc,1.0,prefill,new: tool output,48623.0
+fix-ocaml-gc,1.0,prefill,new: memory lookup,1746.0
+fix-ocaml-gc,1.0,prefill,again: compaction,32901.0
+fix-ocaml-gc,1.0,prefill,other,584.0
+install-windows-3.11,0.0,prefill,initial,230.0
+install-windows-3.11,0.0,prefill,new: tool output,19130.0
+install-windows-3.11,0.0,prefill,new: memory lookup,1137.0
+install-windows-3.11,0.0,prefill,again: compaction,64491.0
+install-windows-3.11,0.0,prefill,other,916.0
+large-scale-text-editing,0.0,prefill,initial,329.0
+large-scale-text-editing,0.0,prefill,new: tool output,2417.0
+large-scale-text-editing,0.0,prefill,again: compaction,8064.0
+large-scale-text-editing,0.0,prefill,other,274.0
+mailman,0.0,prefill,initial,241.0
+mailman,0.0,prefill,new: tool output,15354.0
+mailman,0.0,prefill,again: compaction,26732.0
+mailman,0.0,prefill,other,304.0
+qemu-startup,0.0,prefill,initial,96.0
+qemu-startup,0.0,prefill,new: tool output,4979.0
+qemu-startup,0.0,prefill,again: compaction,9104.0
+qemu-startup,0.0,prefill,other,208.0
+rstan-to-pystan,0.0,prefill,initial,457.0
+rstan-to-pystan,0.0,prefill,new: tool output,13811.0
+rstan-to-pystan,0.0,prefill,new: memory lookup,718.0
+rstan-to-pystan,0.0,prefill,again: compaction,23706.0
+rstan-to-pystan,0.0,prefill,other,447.0

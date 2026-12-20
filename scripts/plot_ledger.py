@@ -19,8 +19,9 @@ rows = []
 tp = os.path.join(job, "trials.csv")
 if os.path.exists(tp) and any(r.get("led_generated") not in (None, "") for r in csv.DictReader(open(tp))):
     for r in csv.DictReader(open(os.path.join(job, "trials.csv"))):
-        g = {"thinking": f(r, "led_thinking"), "answer": f(r, "led_answer"), "tool call": f(r, "led_tool_call"), "discarded": f(r, "led_discarded"),
-             "probe": f(r, "led_gen_probe"), "fork plan": f(r, "led_gen_fork_plan"), "unclassified": f(r, "led_gen_unclassified")}
+        th, thd = f(r, "led_thinking"), f(r, "led_thinking_in_discarded") or 0   # discarded turns hold their thinking: not twice
+        g = {"thinking": th - thd if th is not None else None, "answer": f(r, "led_answer"), "tool call": f(r, "led_tool_call"), "discarded": f(r, "led_discarded"),
+             "probe": f(r, "led_gen_probe"), "fork plan": f(r, "led_gen_fork_plan"), "unclassified": max(0.0, f(r, "led_gen_unclassified") or 0.0)}
         p = {"initial": f(r, "led_pf_initial"), "new: tool output": f(r, "led_pf_new_tool"), "new: memory lookup": f(r, "led_pf_new_mem"),
              "again: compaction": f(r, "led_pf_re_compaction"), "again: thinking strip": f(r, "led_pf_re_strip"), "again: fork": f(r, "led_pf_re_fork"),
              "other": (f(r, "led_pf_other") or 0) + (f(r, "led_pf_unclassified") or 0) + (f(r, "led_pf_probe") or 0) if f(r, "led_prefill") is not None else None}

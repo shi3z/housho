@@ -1,0 +1,9 @@
+task,status,turns,generated_tokens,tok_s_this_agent,commands,wrote_code,write_commands,first_write_at,last_write_at,first_write_s,first_check_s,commands_per_1000_generated,think_tokens,think_long_turns,gpu_share_s,ran_own_checks,check_commands,check_nonzero_exit,pytest_series,files_fetched,file_fetches_incl_runtime,most_fetched_file_times,agent_rereads_after_paging_out,reread_chars,failed_commands,same_error_3x_kinds,same_error_max_repeat,think_share,think_closes,think_loops,cutoffs,discarded_tokens,stalls,compactions,memory_calls,prompt_tokens_memory_results,rebuild_s,tool_s,longest_gap_between_commands_s,class
+custom-memory-heap-crash,cancelled,24,25210,14.0,33,1,7,0.03,0.79,57,,1.31,21925,0,1738,0,0,0,,3,5,2,0,0,1,0,1,0.87,2,0,0,2655,1,7,2,251,52,7,274,"code written, never checked"
+dna-assembly,cancelled,19,25156,14.0,21,1,9,0.06,0.89,114,44,0.83,18488,0,1773,1,12,1,,0,0,0,0,0,1,0,1,0.73,5,0,0,3172,1,2,0,0,12,13,351,still writing and checking at the limit
+fix-ocaml-gc,done,60,25765,12.4,57,0,0,,,,,2.21,20793,0,1771,0,0,0,,2,15,13,1,922,5,0,2,0.81,1,0,0,0,4,8,5,1746,47,260,216,no code written
+install-windows-3.11,cancelled,75,58605,16.3,87,1,18,0.17,0.58,617,376,1.48,40851,0,3064,1,33,3,,8,40,25,0,0,5,0,2,0.7,4,0,0,318,2,9,3,1137,87,448,169,stopped changing code before 60 % of the time
+large-scale-text-editing,cancelled,21,15381,12.8,21,1,9,0.22,0.92,264,,1.37,12521,0,1158,0,0,0,,1,4,4,0,0,3,0,1,0.81,1,0,0,901,0,2,0,0,12,26,231,"code written, never checked"
+mailman,cancelled,25,25284,14.1,33,0,0,,,,23,1.31,22209,0,1754,1,4,1,,1,3,3,0,0,3,0,1,0.88,4,0,0,1548,1,6,0,0,40,4,271,no code written
+qemu-startup,cancelled,17,11744,13.1,18,1,3,0.19,0.31,171,57,1.53,8248,0,882,1,9,2,,1,4,4,0,0,3,0,1,0.7,1,0,0,1708,0,2,0,0,14,3,228,"mostly deliberation, few actions"
+rstan-to-pystan,cancelled,41,23126,12.9,42,1,5,0.42,0.95,762,236,1.82,15183,0,1636,1,24,1,,3,7,4,0,0,2,0,1,0.66,2,0,0,0,1,4,1,718,35,126,352,still writing and checking at the limit

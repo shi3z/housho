@@ -166,3 +166,11 @@ flagged.
   and the host tier has no effect to report.
 
 `scripts/compare_dev_conditions.py` lists both groups in separate rows; neither is credited with the other's effect.
+
+## Note on reading single runs (added after the pilot was repeated on `build-ledger`)
+
+The unchanged baseline solved 4 of 8 on `build-p0` and 1 of 8 on `build-ledger`, with greedy decoding and command
+histories that part within the first few commands ([token-ledger.md](token-ledger.md)). The registered conditions
+and their order are unchanged. Two further runs of the baseline on `build-ledger` are appended after the queue to
+measure the spread between runs of one condition; differences between conditions smaller than that spread will be
+reported as not distinguishable.

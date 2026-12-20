@@ -28,6 +28,18 @@ labels = {}
 try:
     for r in csv.DictReader(open(os.path.join(job, "recovered_costs.csv"))): labels[r["session"]] = r
 except Exception: pass
+# Server-side ledger: the task a session was labelled with when it was opened. Reward: the official result, joined
+# here after the run from trials.csv (never available to the agent).
+rewards = {}
+try:
+    for r in csv.DictReader(open(os.path.join(job, "trials.csv"))): rewards[r["task"]] = r.get("reward", "")
+except Exception: pass
+for lp in glob.glob(os.path.join(job, "serve", "ledger", "s*.json")):
+    if lp.endswith(".turns.jsonl"): continue
+    try: l = json.load(open(lp))
+    except Exception: continue
+    if l.get("task_id") and l.get("session_id") not in labels:
+        labels[l["session_id"]] = {"task": l["task_id"], "reward": rewards.get(l["task_id"], "")}
 rows = []
 for p in sorted(glob.glob(os.path.join(job, "serve", "s*", "session.json")), key=lambda p: int(re.search(r"/s(\d+)/", p).group(1))):
     s = json.load(open(p)); sid = s["id"]; r = s.get("result", {}); tr = s.get("trace", [])

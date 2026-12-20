@@ -1,0 +1,9 @@
+session,task,reward,status,wall_s,commands,changing_commands,last_change_s,share_of_wall_after,commands_after,model_time_after_s,generated_tokens,generated_after,generated_after_is,last_change_command
+s1,custom-memory-heap-crash,0.0,cancelled,1800,53,1,924,0.486,33,871,25210,13143,exact,"mkdir -p ""$(dirname '/app/user.cpp')"" && : > '/app/user.cpp'"
+s2,dna-assembly,0.0,cancelled,1800,21,6,1594,0.114,0,205,25156,3172,exact,cd /app && cat > /tmp/j2.py << 'PYEOF' seqs={}; name=None for line in open('sequences.fasta'): line=line.strip() if not line: continue if line.startswith('>'): 
+s3,fix-ocaml-gc,1.0,done,2080,92,1,1635,0.214,24,190,25765,3207,exact,"mkdir -p ""$(dirname '/app/ocaml/runtime/shared_heap.c')"" && : > '/app/ocaml/runtime/shared_heap.c'"
+s4,large-scale-text-editing,0.0,cancelled,1200,35,8,950,0.208,7,248,15381,3265,exact,printf %s 'Y2FsbCBzZXRyZWcoJ2EnLCAiOnNcXHZcXHMqKFxcdyspXFxzKixcXHMqKFxcdyspXFxzKixcXHMqKFxcdyspXFxzKi9cXDM7XFwyO1xcMS9lXHIiKQpjYWxsIHNldHJlZygnYicsICJWVSIpCmNhb
+s5,install-windows-3.11,0.0,cancelled,3600,215,41,3546,0.015,5,53,58605,1245,exact,"mkdir -p ""$(dirname '/app/qemu/fat.py')"" && : > '/app/qemu/fat.py'"
+s6,mailman,0.0,cancelled,1800,43,0,,,0,,25284,,,
+s7,qemu-startup,0.0,cancelled,900,30,0,,,0,,11744,,,
+s8,rstan-to-pystan,0.0,cancelled,1800,67,2,1715,0.047,1,17,23126,283,exact,"nohup bash -lc 'cd /app && stdbuf -oL -eL python3 pystan_analysis.py > /app/run_pystan.log 2>&1; echo ""EXIT:$?"" >> /app/run_pystan.log' > /tmp/housho-bg-0.log 2"

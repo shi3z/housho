@@ -29,7 +29,7 @@ def led_cols(recs):
         vals = [g(l, *ks) for l in recs]
         return None if any(v is None for v in vals) else round(sum(vals), 1)
     c = {"led_sessions": len(recs), "led_final": all(l.get("final") for l in recs), "led_state": "+".join(str(l.get("status") or l.get("server_end") or l.get("state")) for l in recs),
-         "led_generated": tot("generated", "total"), "led_thinking": tot("generated", "thinking"), "led_answer": tot("generated", "answer"),
+         "led_generated": tot("generated", "total"), "led_thinking": tot("generated", "thinking"), "led_thinking_in_discarded": tot("generated", "thinking_in_discarded_turns"), "led_answer": tot("generated", "answer"),
          "led_tool_call": tot("generated", "tool_call"), "led_discarded": tot("generated", "discarded"), "led_gen_probe": tot("generated", "probe"),
          "led_gen_fork_plan": tot("generated", "fork_plan"), "led_gen_unclassified": tot("generated", "unclassified"),
          "led_prefill": tot("prefill", "total"), "led_pf_initial": tot("prefill", "initial"),
@@ -43,7 +43,7 @@ def led_cols(recs):
          "led_gpu_step_s": tot("gpu", "gpu_step_s"), "led_gpu_row_share_s": tot("gpu", "gpu_row_share_s"), "led_wall_s": tot("wall_s"), "led_queue_s": tot("queue_s"),
          "led_exec_s": tot("exec_s"), "led_turns": tot("counters_through", "turns")}
     return c
-LED = ["led_sessions", "led_final", "led_state", "led_generated", "led_thinking", "led_answer", "led_tool_call", "led_discarded", "led_gen_probe", "led_gen_fork_plan",
+LED = ["led_sessions", "led_final", "led_state", "led_generated", "led_thinking", "led_thinking_in_discarded", "led_answer", "led_tool_call", "led_discarded", "led_gen_probe", "led_gen_fork_plan",
        "led_gen_unclassified", "led_prefill", "led_pf_initial", "led_pf_new_tool", "led_pf_new_mem", "led_pf_re_compaction", "led_pf_re_strip", "led_pf_re_fork", "led_pf_other",
        "led_pf_probe", "led_pf_unclassified", "led_fork_branches", "led_fork_generated", "led_fork_prefill", "led_kv_evictions", "led_kv_restores", "led_kv_bytes_to_host",
        "led_kv_bytes_to_gpu", "led_state_evictions", "led_mem_waits", "led_mem_defers", "led_gpu_step_s", "led_gpu_row_share_s", "led_wall_s", "led_queue_s", "led_exec_s", "led_turns"]
