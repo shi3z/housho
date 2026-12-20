@@ -17,7 +17,7 @@ for C in $CONDS; do
         T*) O="{\"think_budget\":${C#T}}" ;;
         RA) O='{"think_budget":2000,"think_adaptive":true,"think_budget_max":16000,"answer_budget_max":12000}' ;;
         AG*) O="{\"think_budget\":${C#AG},\"think_action\":true,\"think_action_long\":4096}" ;;
-        AIR|AIRI|AIR512) O='{}'; MODE=$C ;;                  # adaptive intelligence runtime and its no-inheritance control (harness modes)
+        AIR|AIRI|AIR512|TM|DYNT|DYNR|DYNP|AIRP|AIRPI) O='{}'; MODE=$C ;;                  # adaptive intelligence runtime and its no-inheritance control (harness modes)
         *) echo "unknown condition $C"; exit 2 ;;
     esac
     O=$(python3 -c "import json,sys; o=json.loads(sys.argv[1]); o.update(json.loads(sys.argv[2])); print(json.dumps(o))" "$O" "${BASE_OPTIONS:-{\}}")

@@ -49,6 +49,57 @@ Stopping rules:
 3. Everything else always runs. AIR and AIRI run here as functional checks without an experience store.
 4. Skips are decided by `scripts/think_sweep_gate.py` and logged in `sweep_decisions_pilot.txt`.
 
+## Plan 3: what "productive thinking" means, and an ablation of thinking control
+
+Added on 2026-12-20 after plan 2 was registered and before any of its runs had started. Plan 2 runs unchanged,
+with the binary it was registered with (`build-native2`, commit 3402618); the conditions below use a later
+binary (`build-native3`) and their jobs carry the suffix `_b3`.
+
+The 8-token novelty of DYN is not productivity: reasoning that restates what it needs can score low, and new
+wording of an old idea scores high. The probe condition measures the reasoning instead of its wording.
+
+**Productivity probe.** At a check the generation is paused; the paused context is forked (shared attention
+pages, a copy of the recurrent state) and the fork is asked, inside the deliberation, for four lines:
+new idea since the last check (yes/no), open questions left (a number), next action ready (yes/no), going back
+to an idea already rejected (yes/no). The fork is released; the agent's own context never contains the question.
+Rules:
+
+| Signal | Effect |
+|---|---|
+| new idea, or fewer open questions than at the last check | continue; at the bound, raise it to the next tier |
+| no new idea and an action ready | close and act |
+| going back to a rejected idea without a new one | close |
+| no new idea and open questions not falling, on two checks | close (on one check if the n-gram measure also says repetition twice) |
+| low n-gram novelty alone | never closes (counted as `probe_kept`) |
+| unreadable answer | never closes; the tier bound still applies |
+
+Outside a turn the runtime already tracks whether thinking led anywhere: file changes and changed test outcomes
+reset the stall counter that selects the tier and drives escalation. Probe tokens count against every budget and
+are reported separately, never as useful generation. The probe is the model's own report; whether it is a better
+signal than n-grams is what the comparison tests, on solved tasks, not on the probe's opinion.
+
+**Ablation** (pilot tasks first, same rules as stage 1):
+
+| Id | Thinking control |
+|---|---|
+| TM | none: the model alone ends its thinking (turn limit 40,000 tokens) |
+| T3000 (and T512, T8192, T16384) | fixed budget |
+| DYNT | tiers only: bound by situation, closed at the bound, no repetition check, no raising |
+| DYN | tiers + n-gram repetition check + raising (plan 2) |
+| DYNP | tiers + productivity probe |
+| AIR / AIRP | adaptive intelligence runtime on DYN / on DYNP |
+
+DYNT, DYNP and AIRP keep 12,288 positions of the context free for the answer and its tool call whatever the
+thinking bound is (`think_answer_reserve`); with 65,536 positions per context and a context budget of at most
+24,000, the 32,768 tier fits. DYN and AIR of plan 2 have no such reserve: a turn that used the whole 32,768 tier
+near a full context could end without an answer; such turns are counted (`cutoffs`).
+
+Budgets: every comparison is made twice, at equal wall time and at equal generated tokens per task. The token
+total of a task is the session's: the lead, every thought-fork branch (adopted or not) and probes.
+
+**Scaling curve.** `scripts/scaling_curve.py` draws, per condition, the share of tasks solved within a given
+number of generated tokens and within a given wall time.
+
 ## Stage 2: development evaluation (32 tasks)
 
 Promoted from the pilot: T3000 always; the two other conditions with the most pilot tasks solved (ties: fewer

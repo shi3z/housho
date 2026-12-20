@@ -72,6 +72,14 @@ MODES["AIRI"] = dict(AIR, branch_share_state=False, branch_adopt_state=False)   
 # comparison condition only: 512 on ordinary turns, 4,096 on the first turn and when stuck
 MODES["AG"] = dict(MODES["D"], think_budget=512, think_action=True, think_action_long=4096)
 MODES["AIR512"] = dict(AIR, think_budget=512, think_adaptive=False, think_dynamic=False, think_action=True, think_action_long=4096)
+# Ablation of thinking control (docs/think-budget-protocol.md, plan 3). Added after DYN/AIR were registered; those are unchanged.
+MODES["TM"] = dict(MODES["D"], think_budget=0, max_tokens=40000)          # the model alone decides when its thinking ends
+MODES["DYNT"] = dict(MODES["DYN"], think_loop_detect=False, think_raise=False, think_answer_reserve=12288)    # tiers only
+MODES["DYNR"] = dict(MODES["DYN"], think_answer_reserve=12288)            # tiers + n-gram repetition check + raising (DYN with the reserve)
+MODES["DYNP"] = dict(MODES["DYN"], think_probe=True, think_answer_reserve=12288)   # tiers + productivity probe
+MODES["AIRP"] = dict(AIR, think_probe=True, think_answer_reserve=12288)
+MODES["AIRPX"] = dict(MODES["AIRP"], experience="read")
+MODES["AIRPI"] = dict(MODES["AIRP"], branch_share_state=False, branch_adopt_state=False)
 MODES["EW"] = dict(MODES["D"], experience="write")    # training tasks only: a record of the attempt is added to the experience store
 MODES["E"] = dict(MODES["D"], experience="read")      # D + experience memory (records of other tasks, searched by the agent)
 for _n in (2, 4, 8, 16):

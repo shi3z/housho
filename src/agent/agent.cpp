@@ -2264,6 +2264,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             res_.think_tier_turns[dyn_tier]++;
             think_stop_at = std::min(cfg_.think_budget, dyn_cap);
         }
+        const int dyn_tier_cap0 = dyn_cap;
         const char * close_text = "\n\nI have deliberated long enough. I will write down the decision in my notes if it matters and act now.\n</think>\n\n";
         if (dyn_tier >= 0)
             close_text = "\n\nI am going over the same ground. I will stop here and settle it with a concrete step: run the check, read the code or make the change, and look at the result.\n</think>\n\n";
@@ -2307,7 +2308,14 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             // outcome for some turns, or the last test failed), because that is when a new idea is needed.
             const bool stuck = turns_since_progress_ >= 3 || (!tests_.empty() && tests_.back().exit != 0);
             int think_cap = dyn_tier >= 0 ? dyn_cap : stuck ? cfg_.think_budget_max : std::max(cfg_.think_budget, cfg_.think_budget_max / 2);
-            int low_streak = 0;
+            int low_streak = 0, probe_stale = 0, probe_open_prev = -1;
+            if (dyn_tier >= 0 && cfg_.think_answer_reserve > 0) {
+                // the answer and its tool call must still fit after the longest thinking of this turn
+                think_cap = (int) std::max<long>(std::min<long>(think_cap, 1024), std::min<long>(think_cap, ctx_room - cfg_.think_answer_reserve));
+                think_stop_at = std::min(think_stop_at, think_cap);
+            }
+            (void) dyn_tier_cap0;
+            const long think_room_max = cfg_.think_answer_reserve > 0 ? std::max<long>(1024, ctx_room - cfg_.think_answer_reserve) : (long) cfg_.think_budget_max;
             size_t seg_begin = 0;                                // first token of the stretch since the last checkpoint
             std::unordered_set<uint64_t> & seen = think_seen_;
             auto grams = [&](size_t from, size_t to, bool insert) {      // share of 8-token sequences not seen before
@@ -2339,10 +2347,63 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                         // before a new step looks the same. Two such stretches in a row are, or one with almost nothing new.
                         low_streak = looping ? low_streak + 1 : 0;
                         looping = low_streak >= 2 || novelty < 0.10;
-                        if (!looping && think_n >= think_cap && low_streak == 0 && novelty >= 0.6) {
+                        bool productive = low_streak == 0 && novelty >= 0.6;
+                        if (cfg_.think_probe) {
+                            // ask a fork of the paused context where the reasoning stands; the context itself is not touched
+                            int new_idea = -1, open_q = -1, ready = -1, regress = -1;
+                            const CtxId f = sch.create(ctx_);
+                            if (f >= 0) {
+                                static const char * kProbe = "\n\n(Checkpoint. Where does this reasoning stand? Four lines, nothing else.)\n"
+                                    "NEW_IDEA_SINCE_LAST_CHECKPOINT: yes or no\nOPEN_QUESTIONS_LEFT: a number\nNEXT_ACTION_READY: yes or no\n"
+                                    "GOING_BACK_TO_AN_IDEA_ALREADY_REJECTED: yes or no\n\nNEW_IDEA_SINCE_LAST_CHECKPOINT:";
+                                GenParams q;
+                                q.max_tokens = 40;
+                                q.temperature = 0.0f;
+                                q.priority = cfg_.priority;
+                                const GenResult g = sch.generate(f, eng.tokenize(kProbe), q).get();
+                                sch.release(f);
+                                res_.probes++;
+                                res_.probe_tokens += (long) g.tokens.size();
+                                res_.probe_prompt_tokens += g.n_prompt;
+                                rt_.add_generated((long) g.tokens.size(), is_worker);
+                                std::string t = "NEW_IDEA_SINCE_LAST_CHECKPOINT:" + eng.detokenize(g.tokens, false);
+                                for (char & ch : t) ch = (char) std::tolower((unsigned char) ch);
+                                auto yn = [&](const char * key) {
+                                    const size_t at = t.find(key);
+                                    if (at == std::string::npos) return -1;
+                                    const size_t eol = t.find('\n', at);
+                                    const std::string v = t.substr(at + strlen(key), eol == std::string::npos ? std::string::npos : eol - at - strlen(key));
+                                    return v.find("yes") != std::string::npos ? 1 : v.find("no") != std::string::npos ? 0 : -1;
+                                };
+                                new_idea = yn("new_idea_since_last_checkpoint:");
+                                ready = yn("next_action_ready:");
+                                regress = yn("going_back_to_an_idea_already_rejected:");
+                                const size_t oq = t.find("open_questions_left:");
+                                if (oq != std::string::npos) {
+                                    const size_t d = t.find_first_of("0123456789\n", oq + 20);
+                                    if (d != std::string::npos && t[d] != '\n') open_q = atoi(t.c_str() + d);
+                                }
+                            }
+                            if (new_idea < 0 || ready < 0) {
+                                res_.probes_unreadable++;                 // no verdict: decided by the bound alone
+                                looping = false;
+                            } else {
+                                const bool fewer_open = open_q >= 0 && probe_open_prev >= 0 && open_q < probe_open_prev;
+                                probe_stale = (new_idea == 0 && !fewer_open) ? probe_stale + 1 : 0;
+                                const bool c_ready = new_idea == 0 && ready == 1, c_regress = regress == 1 && new_idea == 0, c_stale = probe_stale >= 2;
+                                // n-gram repetition is only supporting evidence: it lets one stale check close instead of two
+                                looping = c_ready || c_regress || c_stale || (probe_stale >= 1 && low_streak >= 2);
+                                if (looping) (c_ready ? res_.probe_closes_ready : c_regress ? res_.probe_closes_regress : res_.probe_closes_stale)++;
+                                else if (low_streak >= 2 || novelty < 0.10) res_.probe_kept++;     // n-grams alone would have closed it
+                                productive = new_idea == 1 || fewer_open;
+                                if (open_q >= 0) probe_open_prev = open_q;
+                            }
+                        }
+                        if (!cfg_.think_loop_detect) looping = false;
+                        if (!looping && think_n >= think_cap && productive && cfg_.think_raise && think_cap < think_room_max) {
                             // still producing new content at the bound: raise it to the next tier
                             const int tiers[5] = {cfg_.think_tier_simple, cfg_.think_tier_normal, cfg_.think_tier_plan, cfg_.think_tier_design, cfg_.think_tier_hard};
-                            for (int k = 0; k < 5; ++k) if (tiers[k] > think_cap) { think_cap = std::min(tiers[k], cfg_.think_budget_max); res_.think_raises++; break; }
+                            for (int k = 0; k < 5; ++k) if (tiers[k] > think_cap) { think_cap = (int) std::min<long>(std::min(tiers[k], cfg_.think_budget_max), think_room_max); res_.think_raises++; break; }
                         }
                     }
                     if (!looping && think_n < think_cap) {

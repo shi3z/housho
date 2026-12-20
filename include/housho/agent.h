@@ -121,6 +121,18 @@ struct AgentConfig {
     // think_budget tokens: while it brings new content it goes on, and at the bound it is raised to the next tier;
     // it is closed when two checks in a row find it repeating itself (or one finds almost nothing new).
     bool  think_dynamic = false;
+    // Ablation switches of the dynamic budget (both on: the registered DYN condition).
+    bool  think_loop_detect = true;      // close thinking that repeats itself
+    bool  think_raise = true;            // raise the bound to the next tier while thinking is productive
+    // Room kept free in the context for the answer and the tool call after the thinking: the bound of a turn is
+    // never more than (context room - this). 0: no reserve (the first DYN runs).
+    int   think_answer_reserve = 0;
+    // Productivity probe: at a check the paused context is forked (shared attention pages, a copy of the
+    // recurrent state), the fork is asked for four status lines and released; the agent's own context never
+    // sees the question. With it, low n-gram novelty alone no longer closes thinking: it is closed when the
+    // fork reports no new idea and an action ready, a return to a rejected idea, or no new idea on two checks
+    // while the open questions did not go down. An unreadable answer never closes anything.
+    bool  think_probe = false;
     int   think_tier_simple = 1024, think_tier_normal = 4096, think_tier_plan = 8192, think_tier_design = 16384, think_tier_hard = 32768;
     bool  adaptive_runtime = false;
     int   air_stall = 3;                 // turns without progress at which escalation starts
@@ -187,6 +199,8 @@ struct AgentResult {
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
     int air_hints = 0, air_long = 0, air_forks = 0, air_fork_no_room = 0;   // escalation steps taken
     int think_tier_turns[5] = {0, 0, 0, 0, 0};                   // dynamic: turns by tier (simple, normal, plan, design, hard)
+    int probes = 0, probes_unreadable = 0, probe_closes_ready = 0, probe_closes_regress = 0, probe_closes_stale = 0, probe_kept = 0;
+    long probe_tokens = 0, probe_prompt_tokens = 0;              // spent on probes: counted in the budgets, never as useful generation
     int think_raises = 0;                                        // dynamic: bound raised to the next tier because thinking was still productive
     int think_long_turns = 0;                                    // action-guided: turns that were given the long budget
     int think_closes = 0;                                        // turns whose thinking the runtime ended
