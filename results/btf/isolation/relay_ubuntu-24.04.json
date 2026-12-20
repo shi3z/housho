@@ -1,0 +1,87 @@
+{
+ "image": "ubuntu:24.04",
+ "checks": [
+  {
+   "check": "the session is opened with branch isolation",
+   "ok": true,
+   "detail": "{'branch_isolation': True, 'btf': True, 'btf_eval': 'rule', 'btf_share': 0.2}"
+  },
+  {
+   "check": "probe of an idle container: no live state",
+   "ok": true,
+   "detail": "(0, '[]')"
+  },
+  {
+   "check": "sandboxes are created",
+   "ok": true,
+   "detail": "((0, ''), (0, ''))"
+  },
+  {
+   "check": "a branch command runs in the task's working directory, same absolute path",
+   "ok": true,
+   "detail": "(0, '/app\\n')"
+  },
+  {
+   "check": "one branch does not see another's file",
+   "ok": true,
+   "detail": "(1, 'cat: /app/a_only.txt: No such file or directory\\n')"
+  },
+  {
+   "check": "the environment itself does not see a branch's changes",
+   "ok": true,
+   "detail": "(2, \"v1\\nls: cannot access '/app/a_only.txt': No such file or directory\\n\")"
+  },
+  {
+   "check": "diff: the branch's changes and a patch",
+   "ok": true,
+   "detail": "{'/app/a_only.txt': 'added', '/app/f.txt': 'modified'}"
+  },
+  {
+   "check": "adopt: the branch's files are the environment's",
+   "ok": true,
+   "detail": "(0, (0, 'A\\nnew\\n'))"
+  },
+  {
+   "check": "the other branch keeps its own view",
+   "ok": true,
+   "detail": "(0, 'B\\n')"
+  },
+  {
+   "check": "sandboxes are dropped",
+   "ok": true,
+   "detail": "((0, '{\"ok\": true, \"processes_ended\": 0, \"processes_left\": 0, \"removed\": true}'), (0, '{\"ok\": true, \"processes_ended\": 0, \"processes_left\": 0, \"removed\": true}'))"
+  },
+  {
+   "check": "a command for a dropped sandbox fails; it does not fall through to the environment",
+   "ok": true,
+   "detail": "(-1, 'sandbox error: no such sandbox')"
+  },
+  {
+   "check": "probe reports running processes (the runtime then does not fork)",
+   "ok": true,
+   "detail": "(1, '[{\"host_pid\": 501913, \"pid\": 46, \"host_ppid\": 501092, \"comm\": \"perl\", \"cmdline\": \"perl -e use IO::Socket::INET; my $s = IO::Socket::INET->new(LocalAddr => q(127.0.0.1), LocalPort => 7777, Listen => 1) or die; sleep 600\"}]')"
+  },
+  {
+   "check": "sandbox operations are logged with the trial",
+   "ok": true,
+   "detail": "['probe', 'create', 'create', 'diff', 'adopt', 'drop', 'drop', 'probe', 'create', 'drop']"
+  },
+  {
+   "check": "the helper container is removed when the session ends",
+   "ok": true,
+   "detail": "['housho-relaytest-a6ca2f80', 'rstan-to-pystan__xduy3jq__env-main-1', 'mailman__cpjfu9l__env-main-1', 'qemu-startup__hneecu3__env-main-1', 'large-scale-text-editing__s3basyh__env-main-1', 'install-windows-3-11__xoepydr__env-main-1', 'fix-ocaml-gc__dzxuucn__env-main-1', 'dna-assembly__fyxwqpz__env-main-1', 'custom-memory-heap-crash__hsda3nn__env-main-1', 'docker-model-runner']"
+  },
+  {
+   "check": "no sandbox available: probe and create fail (no fork), nothing runs unisolated",
+   "ok": true,
+   "detail": "(-1, 'no branch sandboxes: the environment is not a Docker container this harness can ')"
+  },
+  {
+   "check": "a condition without branch isolation has no sandboxes",
+   "ok": true,
+   "detail": "{'call_id': 0, 'exit_code': -1, 'output': 'this harness has no branch sandboxes'}"
+  }
+ ],
+ "passed": 16,
+ "failed": 0
+}

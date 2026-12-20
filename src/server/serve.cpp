@@ -60,6 +60,8 @@ struct ExecReq {
     int id;
     std::string command;
     int timeout_s;
+    std::string op;                                                // "": a command for the environment; else a sandbox operation
+    int sandbox = 0;
 };
 
 struct Session {
@@ -149,6 +151,9 @@ json result_json(Server & S, Session & s) {
         {"btf_findings_only", r.btf_findings_only}, {"btf_generated", r.btf_generated}, {"btf_plan_tokens", r.btf_plan_tokens}, {"btf_report_tokens", r.btf_report_tokens},
         {"btf_cap", r.btf_cap}, {"btf_prompt_evaluated", r.btf_prompt_evaluated}, {"btf_inherited", r.btf_inherited}, {"btf_s", r.btf_s},
         {"btf_evals", btf_evals_json(r)}, {"btf_branch_log", btf_branches_json(r)},
+        {"btf_skipped_live_state", r.btf_skipped_live_state}, {"btf_skipped_no_room", r.btf_skipped_no_room}, {"btf_skipped_no_isolation", r.btf_skipped_no_isolation}, {"btf_hard_stops", r.btf_hard_stops},
+        {"btf_isolated_branches", r.btf_isolated_branches}, {"fork_skipped_live_state", r.fork_skipped_live_state}, {"fork_skipped_no_isolation", r.fork_skipped_no_isolation},
+        {"btf_eval_generated", r.btf_eval_generated}, {"btf_eval_prefill", r.btf_eval_prefill}, {"btf_knowledge_facts", r.btf_knowledge_facts}, {"btf_knowledge_refuted", r.btf_knowledge_refuted},
         {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
         {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_long_turns", r.think_long_turns}, {"think_raises", r.think_raises}, {"probes", r.probes}, {"probes_unreadable", r.probes_unreadable}, {"probe_closes_ready", r.probe_closes_ready}, {"probe_closes_regress", r.probe_closes_regress}, {"probe_closes_stale", r.probe_closes_stale}, {"probe_kept", r.probe_kept}, {"probe_tokens", r.probe_tokens}, {"probe_continues", r.probe_continues}, {"probe_raises", r.probe_raises}, {"probe_skipped", r.probe_skipped}, {"probe_fork_s", r.probe_fork_s}, {"probe_gen_s", r.probe_gen_s}, {"probe_prompt_tokens", r.probe_prompt_tokens}, {"think_tier_turns", std::vector<int>(r.think_tier_turns, r.think_tier_turns + 5)}, {"air_hints", r.air_hints}, {"air_long", r.air_long}, {"air_forks", r.air_forks}, {"air_fork_no_room", r.air_fork_no_room}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
         {"answer_extends", r.answer_extends}, {"errors", [&] { json a = json::array(); for (const auto & e : r.errors) a.push_back(json::parse(clean(e))); return a; }()}, {"branch_plans", r.branch_plans}, {"branch_state_adopted", r.branch_state_adopted},
@@ -366,12 +371,15 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     rc.verify_command = o.value("verify_command", std::string());
     rc.project = atoi(s.id.c_str() + 1);
     rc.policy = o.value("policy", std::string("cp")) == "fifo" ? Policy::Fifo : Policy::CriticalPath;
-    rc.remote_exec = [&S, &s](const std::string & command, int timeout_s) -> std::pair<int, std::string> {
+    // one relay for commands and for sandbox operations (branch_isolation: the harness provides branch sandboxes)
+    auto relay = [&S, &s](const std::string & op, int sandbox, const std::string & command, int timeout_s) -> std::pair<int, std::string> {
         const auto t0 = Clock::now();
         std::unique_lock<std::mutex> lk(s.mu);
         if (s.cancelled) return {-1, "session cancelled"};
         const int id = s.next_call++;
-        s.out.push_back({id, command, timeout_s});
+        ExecReq rq{id, command, timeout_s};
+        rq.op = op; rq.sandbox = sandbox;
+        s.out.push_back(rq);
         s.answers[id] = {false, {-1, ""}};
         s.cv.notify_all();
         // the harness enforces the command's timeout; this wait only covers a harness that went away
@@ -381,10 +389,16 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         const double dt = std::chrono::duration<double>(Clock::now() - t0).count();
         s.exec_s += dt;
         s.exec_calls++;
-        s.trace.push_back({{"t", std::chrono::duration<double>(t0 - s.t_start).count()}, {"dur_s", dt}, {"command", json::parse(clean(cut_utf8(command, 4000)))},
-                           {"exit_code", r.first}, {"output_bytes", r.second.size()}, {"output_head", json::parse(clean(cut_utf8(r.second, 2000)))}});
+        json tr = {{"t", std::chrono::duration<double>(t0 - s.t_start).count()}, {"dur_s", dt}, {"command", json::parse(clean(cut_utf8(command, 4000)))},
+                   {"exit_code", r.first}, {"output_bytes", r.second.size()}, {"output_head", json::parse(clean(cut_utf8(r.second, 2000)))}};
+        if (sandbox > 0) tr["sandbox"] = sandbox;
+        if (!op.empty() && op != "exec") tr["op"] = op;
+        s.trace.push_back(tr);
         return r;
     };
+    rc.remote_exec = [relay](const std::string & command, int timeout_s) { return relay("", 0, command, timeout_s); };
+    if (o.value("branch_isolation", false)) rc.remote_sandbox = relay;
+    rc.artifact_dir = S.data_dir + "/btf/" + s.id;
     // One line per finished turn, appended at once: <data>/ledger/<session>.turns.jsonl (what was generated when,
     // whatever happens to the session afterwards).
     const std::string turns_path = S.data_dir + "/ledger/" + s.id + ".turns.jsonl";
@@ -418,8 +432,12 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.btf_share = o.value("btf_share", 0.2);
     ac.btf_task_tokens = o.value("btf_task_tokens", 0L);
     ac.btf_rung_tokens = o.value("btf_rung_tokens", 3000L);
-    ac.btf_think_budget = o.value("btf_think_budget", 4096);
-    ac.btf_report_tokens = o.value("btf_report_tokens", 160);
+    ac.btf_think_budget = o.value("btf_think_budget", 0);
+    ac.btf_report_max = o.value("btf_report_max", 1200);
+    ac.btf_report_reserve = o.value("btf_report_reserve", 400);
+    ac.btf_eval = o.value("btf_eval", std::string("rule"));
+    ac.btf_eval_tokens = o.value("btf_eval_tokens", 240);
+    ac.branch_isolate = o.value("branch_isolation", false);
     ac.branch_stall_turns = o.value("branch_stall_turns", 8);
     ac.branch_temperature = o.value("branch_temperature", 0.7f);
     ac.memory_tools = o.value("memory_tools", true);
@@ -779,7 +797,9 @@ int main(int argc, char ** argv) {
         if (!s->out.empty()) {
             const ExecReq r = s->out.front();
             s->out.pop_front();
-            res.set_content(json({{"type", "exec"}, {"call_id", r.id}, {"command", json::parse(clean(r.command))}, {"timeout_s", r.timeout_s}}).dump(), "application/json");
+            json ev = {{"type", "exec"}, {"call_id", r.id}, {"command", json::parse(clean(r.command))}, {"timeout_s", r.timeout_s}};
+            if (!r.op.empty()) { ev["op"] = r.op; ev["sandbox"] = r.sandbox; }
+            res.set_content(ev.dump(), "application/json");
         } else if (s->state == "done") {
             res.set_content(json({{"type", "done"}, {"result", result_json(S, *s)}}).dump(), "application/json");
         } else {
@@ -1041,14 +1061,20 @@ static json btf_evals_json(const AgentResult & r) {
     json a = json::array();
     for (const auto & e : r.btf_evals)
         a.push_back({{"fork", e.fork}, {"rung", e.rung}, {"branch", e.branch}, {"generated", e.generated}, {"checks", e.checks}, {"checks_passed", e.checks_passed},
-                     {"last_check_exit", e.last_check_exit}, {"changes", e.changes}, {"files_seen", e.files_seen}, {"same_error", e.same_error}, {"score", e.score}, {"decision", e.decision}});
+                     {"last_check_exit", e.last_check_exit}, {"changes", e.changes}, {"files_seen", e.files_seen}, {"same_error", e.same_error}, {"score", e.score}, {"rule_score", e.rule_score}, {"decision", e.decision},
+                     {"method", e.method}, {"status", e.status}, {"evidence", e.evidence}, {"remaining", e.remaining}, {"facts", e.facts}, {"refuted", e.refuted}, {"more", e.more},
+                     {"eval_generated", e.eval_generated}, {"eval_prefill", e.eval_prefill}, {"text", json::parse(clean(e.text))}});
     return a;
 }
 static json btf_branches_json(const AgentResult & r) {
+    auto jl = [](const std::vector<std::string> & v) { json a = json::array(); for (const auto & x : v) a.push_back(json::parse(json(x).dump(-1, ' ', false, json::error_handler_t::replace))); return a; };
     json a = json::array();
     for (const auto & b : r.btf_branch_log)
         a.push_back({{"fork", b.fork}, {"branch", b.branch}, {"hypothesis", b.hypothesis}, {"check", b.check}, {"status", b.status}, {"verdict", b.verdict}, {"report", b.report},
-                     {"generated", b.generated}, {"prompt_evaluated", b.prompt_evaluated}, {"inherited", b.inherited}, {"rungs", b.rungs}, {"outcome", b.outcome}});
+                     {"generated", b.generated}, {"prompt_evaluated", b.prompt_evaluated}, {"inherited", b.inherited}, {"rungs", b.rungs}, {"outcome", b.outcome},
+                     {"sandbox", b.sandbox}, {"facts", jl(b.facts)}, {"refuted", jl(b.refuted)}, {"failed", jl(b.failed)}, {"reproduce", jl(b.reproduce)}, {"next", jl(b.next)},
+                     {"changes", json::parse(b.changes_json.empty() ? "[]" : b.changes_json, nullptr, false)}, {"checks", json::parse(b.checks_json.empty() ? "[]" : b.checks_json, nullptr, false)},
+                     {"patch_bytes", b.patch_bytes}, {"artifact_dir", b.artifact_dir}, {"report_addr", b.report_addr}, {"diff_addr", b.diff_addr}, {"checks_addr", b.checks_addr}});
     return a;
 }
 

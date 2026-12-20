@@ -162,8 +162,18 @@ struct AgentConfig {
     double btf_share = 0.2;              // share of the task's generated-token budget all forks together may spend
     long  btf_task_tokens = 0;           // the task's budget when the session has no token_budget of its own
     long  btf_rung_tokens = 3000;        // first rung: generated tokens per branch (independent of the lead's thinking budget)
-    int   btf_think_budget = 4096;       // a branch's thinking bound per turn (fixed; not the lead's tier)
-    int   btf_report_tokens = 160;       // a stopped branch's findings, at most this many tokens
+    int   btf_think_budget = 0;          // 0: a branch thinks under the lead's own configuration (DYN, DYNP, ...); > 0: fixed bound per turn
+    int   btf_report_max = 1200;         // a stopped branch's structured findings: no fixed small limit, bounded by this and by what the fork has left
+    int   btf_report_reserve = 400;      // tokens kept back per branch so that every branch can still report
+    std::string btf_eval = "rule";       // how branches are ranked at a checkpoint: "rule" (fixed rule over own checks and changes) or
+                                         // "semantic" (an evaluation generated from the branch's own state; file and command counts are auxiliary)
+    int   btf_eval_tokens = 240;         // semantic: generated tokens per evaluation (counted in the fork's budget, with its prompt tokens)
+    // Forks (thought fork and budgeted fork): every branch runs in a sandbox of its own (mount, PID, IPC and network
+    // namespace, OverlayFS root, the task's cgroup). With this set there is no fork when a sandbox cannot be had or
+    // when the environment has running processes a branch could not get a copy of.
+    bool  branch_isolate = false;
+    long  btf_hard0 = 0, btf_rung0 = 0;  // set by the runtime for a branch: its share and its first checkpoint
+    int   sandbox = 0;                   // set by the runtime: this agent's commands run in that sandbox (0: the environment itself)
     int   branch_same_error = 4;         // ... or that meets the same error this many times in a row
     bool  branch_share_state = true;     // false: branches start from an empty context with the request (control:
                                          // independent agents, no inherited inference state)
@@ -240,12 +250,22 @@ struct AgentResult {
     int branches_pruned = 0, branches_restarted = 0;             // verifier search: ended for lack of progress, started in their place
     // budgeted thought fork
     struct BtfEval { int fork = 0, rung = 0, branch = 0; long generated = 0; int checks = 0, checks_passed = 0, last_check_exit = -1, changes = 0, files_seen = 0, same_error = 0;
-                     double score = 0; std::string decision; };
-    struct BtfBranch { int fork = 0, branch = 0; std::string hypothesis, check, status, verdict, report; long generated = 0, prompt_evaluated = 0, inherited = 0; int rungs = 0;
-                       std::string outcome; };
+                     double score = 0, rule_score = 0; std::string decision;
+                     // semantic evaluation (empty / -1 when the rule was used or the evaluation could not be read)
+                     std::string method = "rule", status, evidence, remaining, text; int facts = -1, refuted = -1, more = -1; long eval_generated = 0, eval_prefill = 0; };
+    struct BtfBranch { int fork = 0, branch = 0, sandbox = 0; std::string hypothesis, check, status, verdict, report; long generated = 0, prompt_evaluated = 0, inherited = 0; int rungs = 0;
+                       std::string outcome;
+                       // structured findings, kept separately whether or not the branch was adopted
+                       std::vector<std::string> facts, refuted, failed, reproduce, next;
+                       std::string changes_json, checks_json, artifact_dir; long patch_bytes = 0; long report_addr = 0, diff_addr = 0, checks_addr = 0; };
     std::vector<BtfEval> btf_evals;
     std::vector<BtfBranch> btf_branch_log;
     int btf_forks = 0, btf_skipped_no_budget = 0, btf_skipped_no_plan = 0, btf_branches = 0, btf_rungs = 0, btf_eliminated = 0;
+    int btf_skipped_no_room = 0;
+    int btf_skipped_live_state = 0, btf_skipped_no_isolation = 0, btf_hard_stops = 0, btf_isolated_branches = 0;
+    int fork_skipped_live_state = 0, fork_skipped_no_isolation = 0;   // thought fork with branch_isolate
+    long btf_eval_generated = 0, btf_eval_prefill = 0;
+    int btf_knowledge_facts = 0, btf_knowledge_refuted = 0;
     int btf_adopt_solved = 0, btf_adopt_partial = 0, btf_findings_only = 0;
     long btf_generated = 0, btf_plan_tokens = 0, btf_report_tokens = 0, btf_cap = 0, btf_prompt_evaluated = 0, btf_inherited = 0;
     double btf_s = 0;
@@ -299,6 +319,11 @@ struct RuntimeConfig {
     // Thought fork: command that judges a branch's workspace (run in it; exit status 0 = good). Must only use what
     // the agent may see (compiler, the project's own tests). Empty: the branch's own last test run counts.
     std::string verify_command;
+    // Branch sandboxes, provided by the harness (benchmarks/harness/branch_sandbox.py): op is one of probe, create,
+    // exec, diff, adopt, drop. probe: exit code = number of running processes a branch could not get a copy of
+    // (< 0: no sandboxes available). Unset: the harness cannot isolate branches.
+    std::function<std::pair<int, std::string>(const std::string & op, int sandbox, const std::string & command, int timeout_s)> remote_sandbox;
+    std::string artifact_dir;            // where structured findings of branches are written ("": not written to disk)
     // Remote workspace: when set, every command and every file operation of the agents goes through this function
     // (command line, timeout in seconds) -> (exit status, output), and nothing touches the host's file system. The
     // other side is typically one task container of an evaluation harness; `workspace` is then its working
@@ -466,6 +491,9 @@ private:
     std::atomic<bool> cancel_{false};
     std::atomic<long> rung_limit_{0};        // budgeted fork: generated tokens after which this branch waits at its turn boundary (0: no limit)
     std::atomic<bool> paused_{false}, wrap_up_{false};   // waiting there; told to state its findings and end
+    std::atomic<long> hard_limit_{0};        // budgeted fork: generated tokens this branch may reach at all (its share of the fork's budget)
+    std::atomic<long> report_limit_{0};      // tokens its findings may take
+    std::string gate_tail_;                  // what is not yet evaluated in its context while it waits (for an evaluation from its state)
     std::thread th_;
     std::string inbox_;
     std::mutex inbox_mu_;
@@ -613,6 +641,17 @@ public:
     std::string budgeted_fork(Agent & lead, CtxId from, const std::string & history_tail, int n, CtxId * adopted_ctx, std::string * adopted_sep);
     long btf_cap(const AgentConfig & c) const;   // generated tokens all budgeted forks of this runtime may spend (0: no budget known, no fork)
     std::atomic<long> btf_used_{0};
+    std::atomic<int> next_sandbox_{1};
+    // Knowledge of this task only (verified facts and refuted hypotheses found by branches). It lives and dies with
+    // the runtime of one session and is never written to the experience store.
+    struct Knowledge { std::string kind, text, evidence; bool checked = false; int fork = 0, branch = 0; };
+    std::vector<Knowledge> knowledge_;
+    std::string knowledge_text(size_t max_chars) const;
+    void add_knowledge(const Knowledge & k);
+    int fork_isolation(const AgentConfig & c);
+    int free_contexts(const AgentConfig & c);
+    std::pair<int, std::string> rexec(const std::string & command, int timeout_s);   // in the calling agent's sandbox, if it has one
+    static thread_local int tl_sandbox;
     int branch_count(const Agent & lead, CtxId from);    // adaptive number of branches for a fork now (< 2: do not fork)
     std::string branch_dir(int k) const;         // as the tools address it
     static thread_local std::string tl_root;     // workspace root of the agent running on this thread ("": the workspace)

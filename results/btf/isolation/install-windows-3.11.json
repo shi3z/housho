@@ -1,0 +1,187 @@
+{
+ "image": "alexgshaw/install-windows-3.11:20251031",
+ "checks": [
+  {
+   "check": "an idle container has no live state",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "check": "running processes of the container are reported as live state (a parallel fork must then be refused)",
+   "ok": true,
+   "detail": "['perl server.pl 9000 /app/srv', 'perl usock.pl /app/lead.sock lead', 'perl usock.pl @leadabs lead']"
+  },
+  {
+   "check": "lead reaches its own service",
+   "ok": true,
+   "detail": "GOT lead\n"
+  },
+  {
+   "check": "each branch reads its own /app and /tmp through absolute paths",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "nothing a branch wrote or deleted is visible to the lead",
+   "ok": true,
+   "detail": "v1\nls: cannot access '/app/new_A.txt': No such file or directory\nls: cannot access '/tmp/t.txt': No such file or directory\nls: cannot access '/etc/branch.conf': No such file or directory\nls: cannot access '/app/sub': No such file or directory\ngone\n"
+  },
+  {
+   "check": "nothing branch A wrote or deleted is visible to branch B",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "a background process outlives the command that started it, inside its branch",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "a branch's background process is not visible to another branch or to the lead",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "the lead's processes are not visible to a branch",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "kill -9 -1 in a branch ends only that branch's processes",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "...and did end them",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "the same port serves a different service in each branch and in the lead",
+   "ok": true,
+   "detail": "('GOT A', 'GOT B', 'GOT lead')"
+  },
+  {
+   "check": "a branch cannot reach a service of the lead or of another branch on loopback",
+   "ok": true,
+   "detail": "NO\n"
+  },
+  {
+   "check": "lead reaches its own Unix sockets",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "a branch cannot connect to the lead's Unix sockets (path in the workspace, abstract)",
+   "ok": true,
+   "detail": "NO\nNO\n"
+  },
+  {
+   "check": "a branch reaches its own Unix sockets",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "another branch and the lead cannot connect to a branch's Unix sockets",
+   "ok": true,
+   "detail": "NO\nNO\nNO\nNO\n"
+  },
+  {
+   "check": "the lead's POSIX shared memory is not visible to a branch",
+   "ok": true,
+   "detail": "seg\n"
+  },
+  {
+   "check": "a branch's POSIX shared memory is not visible elsewhere",
+   "ok": true,
+   "detail": "lead_shm\n"
+  },
+  {
+   "check": "System V shared memory, queues and semaphores of a branch exist only in that branch",
+   "ok": true,
+   "detail": "(3, 0, 0)"
+  },
+  {
+   "check": "a branch's processes are in the task container's cgroup (its CPU and memory limits cover them)",
+   "ok": true,
+   "detail": "(4, {'0::/system.slice/docker-55e2de7273bfd732770686d6e97207d86d4f12ee466ed45d43fe69a7e3339e0f.scope'})"
+  },
+  {
+   "check": "a branch has the container's capability bounding set",
+   "ok": true,
+   "detail": "['00000000a80425fb']"
+  },
+  {
+   "check": "a branch cannot mount or make namespaces, like the container",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "a branch has no outside network",
+   "ok": true,
+   "detail": "NO\n"
+  },
+  {
+   "check": "a command over its time limit is ended",
+   "ok": true,
+   "detail": "124"
+  },
+  {
+   "check": "the lead's /tmp has none of the branches' files",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "the branch's changes are listed (modified, added, deleted), anywhere in the file system",
+   "ok": true,
+   "detail": "{'/app/file.txt': 'modified', '/app/new_A.txt': 'added', '/app/remove_me.txt': 'deleted', '/app/sub/s.txt': 'added', '/etc/branch.conf': 'added'}"
+  },
+  {
+   "check": "...with a unified diff of text files",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "adoption makes the branch's changes the container's: writes, new directories, deletions; the rest is untouched",
+   "ok": true,
+   "detail": "A\nonlyA\nA\ns\nls: cannot access '/app/remove_me.txt': No such file or directory\nk\n"
+  },
+  {
+   "check": "adoption ends the branch's processes and says which (they are not carried over)",
+   "ok": true,
+   "detail": "(4, 4)"
+  },
+  {
+   "check": "adoption of one branch does not change another branch's view of its own files",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "the lead's service is still the lead's after adoption",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "dropping a sandbox ends every process in it",
+   "ok": true,
+   "detail": "(1, {'ok': True, 'processes_ended': 1, 'processes_left': 0, 'removed': True})"
+  },
+  {
+   "check": "...and removes its files",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "check": "a dropped sandbox cannot be used",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "nothing of the sandboxes is left in the container's mount namespace",
+   "ok": true,
+   "detail": "50\nls: cannot access '/proc/s': No such file or directory\n"
+  }
+ ],
+ "passed": 36,
+ "failed": 0
+}

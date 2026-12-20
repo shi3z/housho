@@ -15,12 +15,12 @@ one run and 1 of 8 in another. Every difference in the table below is within tha
 | Run | Solved | Timeouts | Ended by itself | Generated, all branches and probes | per solved task | Solved per GPU-hour | Thinking share | Prompt evaluated again | share of prompt | Forks | finished | Branches | State adopted | Busy tok/s | Thermal-limited share |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | D (pilot_D_1) | 1/8 | 7 | 1 | 210,271 | 210,271 | 1.0 | 0.762 | 207,888 | 0.593 | 0 | 0 | 0 | 0 | 66.33 | 0.511 |
-| T512 (pilot_think_T512) | 4/8 | 6 | 2 | 189,310 | 47,328 | 3.98 | 0.581 | 247,774 | 0.559 | 0 | 0 | 0 | 0 | 63.2 | 0.63 |
-| DYN (pilot_think_DYN) | 3/8 | 7 | 1 | 204,730 | 68,243 | 2.98 | 0.775 | 179,916 | 0.537 | 0 | 0 | 0 | 0 | 66.81 | 0.524 |
-| T8192 (pilot_think_T8192) | 2/8 | 7 | 1 | 206,378 | 103,189 | 1.99 | 0.796 | 190,246 | 0.547 | 0 | 0 | 0 | 0 | 72.5 | 0.509 |
+| T512 (pilot_think_T512) | 4/8 | 6 | 2 | 189,310 | 47,328 | 4.0 | 0.581 | 247,774 | 0.559 | 0 | 0 | 0 | 0 | 63.2 | 0.63 |
+| DYN (pilot_think_DYN) | 3/8 | 7 | 1 | 204,730 | 68,243 | 3.0 | 0.775 | 179,916 | 0.537 | 0 | 0 | 0 | 0 | 66.81 | 0.524 |
+| T8192 (pilot_think_T8192) | 2/8 | 7 | 1 | 206,378 | 103,189 | 2.0 | 0.796 | 190,246 | 0.547 | 0 | 0 | 0 | 0 | 72.5 | 0.509 |
 | T16384 (pilot_think_T16384) | 4/8 | 7 | 1 | 213,119 | 53,280 | 4.0 | 0.783 | 208,914 | 0.533 | 0 | 0 | 0 | 0 | 67.29 | 0.54 |
-| AIR (pilot_think_AIR) | 1/8 | 8 | 0 | 365,445 | 365,445 | 0.83 | 0.755 | 375,639 | 0.53 | 7 | 2 | 71 | 0 | 122.12 | 0.907 |
-| AIRI (pilot_think_AIRI) | 1/8 | 7 | 1 | 319,197 | 319,197 | 0.98 | 0.699 | 356,528 | 0.357 | 5 | 3 | 71 | 0 | 116.54 | 0.944 |
+| AIR (pilot_think_AIR) | 1/8 | 8 | 0 | 365,445 | 365,445 | 1.0 | 0.755 | 375,639 | 0.53 | 7 | 2 | 71 | 0 | 122.12 | 0.907 |
+| AIRI (pilot_think_AIRI) | 1/8 | 7 | 1 | 319,197 | 319,197 | 1.0 | 0.699 | 356,528 | 0.357 | 5 | 3 | 71 | 0 | 116.54 | 0.944 |
 
 | Task | D | T512 | DYN | T8192 | T16384 | AIR | AIRI | Solved in |
 |---|---|---|---|---|---|---|---|---|
@@ -36,7 +36,8 @@ one run and 1 of 8 in another. Every difference in the table below is within tha
 `t`: the harness stopped the agent at the task's time limit (the workspace is scored as it was).
 
 Definitions. *Generated*: every token the scheduler decoded for the task's session, including branches that were
-not adopted, fork plans and probes. *Solved per GPU-hour*: solved tasks divided by the wall time of the run, during
+not adopted, fork plans and probes. *Solved per GPU-hour*: solved tasks divided by the agents' wall time (first session
+start to last session end; the official verifier, which runs afterwards without the GPU, is excluded), during
 which the GPU served only this run (measured; not an apportioning between sessions). *Prompt evaluated again*:
 prompt tokens evaluated after a compaction, a thinking strip or a fork, as the agents classified them. *Ended by
 itself*: the agent declared the task done before the harness's time limit. *Forks finished*: forks whose branches
@@ -103,7 +104,8 @@ branches that start from an empty context (`branch_share_state=False`, `branch_a
 | of which in branches | 478,524 | 799,464 |
 | Prompt tokens evaluated per branch | 6,740 | 11,260 |
 | Tokens branches inherited without evaluating them | 945,651 (13,319 per branch) | 0 |
-| Run wall time (s) | 4,318 | 3,660 |
+| Agents' wall time (s), first session start to last session end | 3,602 | 3,601 |
+| Job wall time including the official verifier (s) | 4,318 | 3,660 |
 
 * **Computation.** With the same number of branches, inheriting state cut the prompt tokens a branch evaluated by
   40 % (6,740 against 11,260) and the run's total by 29 %. 945,651 tokens of history reached branches as shared
@@ -132,12 +134,13 @@ scored. The tables that earlier reports derived from the final result of runs wi
 AIRI with `token_budget` 20,000 generated tokens per task (all branches count), stopped by the runtime and scored
 by the official verifier (`*_tok20k`).
 
-## Queue (2026-12-21 06:30)
+## Queue (2026-12-21 08:00)
 
-1. Running: long-context load test at 65,536 positions (`vcm_load.sh`, 4, 8 and 16 contexts). The fix for the
-   illegal memory access under pressure was verified on this binary before it
-   ([vcm-memory-pressure-p0.md](vcm-memory-pressure-p0.md)).
-2. Registered plan 3: DYNP, TM, DYNT, AIRP.
+1. Done: long-context load test at 65,536 positions with 4, 8 and 16 contexts; all three ended normally
+   ([vcm-memory-pressure-p0.md](vcm-memory-pressure-p0.md), section 6).
+2. Running: registered plan 3 (DYNP, then TM, DYNT, AIRP).
 3. Baseline repeats `pilot_D_2`, `pilot_D_3`.
-4. Second run of T512, DYN, T8192, T16384, AIR, AIRI.
+4. Verification of `build-btf` (tests only), then the second run of T512, DYN, T8192, T16384, AIR, AIRI.
 5. Token-budgeted runs.
+6. After all of the above and only if its preconditions hold: the separately registered fork comparison
+   ([btf-experiment-protocol.md](btf-experiment-protocol.md)).

@@ -28,9 +28,14 @@ def close_session(base, sid):
         pass
 
 
-def run_session(base, instruction, execute, deadline_s=None, **options):
+NO_SANDBOX = (-1, "this harness has no branch sandboxes")
+
+
+def run_session(base, instruction, execute, deadline_s=None, sandbox_op=None, **options):
     """execute(command, timeout_s) -> (exit_code, output). Returns (result, trace); status "timeout" if the
-    deadline passed first (the session is cancelled then)."""
+    deadline passed first (the session is cancelled then).
+    sandbox_op(op, sandbox, command, timeout_s) -> (exit_code, output) serves the events that carry "op" (sent only to
+    sessions opened with branch_isolation): probe, create, exec, diff, adopt, drop."""
     sid = open_session(base, instruction, **options)
     t0 = time.time()
     try:
@@ -42,7 +47,10 @@ def run_session(base, instruction, execute, deadline_s=None, **options):
                 return res, info.get("trace", [])
             ev = _call(base, "GET", f"/v1/sessions/{sid}/next?wait=20")
             if ev["type"] == "exec":
-                code, out = execute(ev["command"], ev["timeout_s"])
+                if ev.get("op"):
+                    code, out = sandbox_op(ev["op"], ev.get("sandbox", 0), ev["command"], ev["timeout_s"]) if sandbox_op else NO_SANDBOX
+                else:
+                    code, out = execute(ev["command"], ev["timeout_s"])
                 _call(base, "POST", f"/v1/sessions/{sid}/result", {"call_id": ev["call_id"], "exit_code": code, "output": out})
             elif ev["type"] == "done":
                 return ev["result"], _call(base, "GET", f"/v1/sessions/{sid}").get("trace", [])
@@ -50,9 +58,10 @@ def run_session(base, instruction, execute, deadline_s=None, **options):
         close_session(base, sid)
 
 
-async def run_session_async(base, instruction, execute, deadline_s=None, progress=None, **options):
+async def run_session_async(base, instruction, execute, deadline_s=None, progress=None, sandbox_op=None, **options):
     """execute is `async def (command, timeout_s) -> (exit_code, output)`. progress(result_so_far), if given, is
-    called about once a minute so that a harness that cancels this coroutine still has the accounting."""
+    called about once a minute so that a harness that cancels this coroutine still has the accounting.
+    sandbox_op is `async def (op, sandbox, command, timeout_s)`, as in run_session."""
     loop = asyncio.get_running_loop()
     call = lambda *a, **k: loop.run_in_executor(None, lambda: _call(base, *a, **k))
     sid = (await call("POST", "/v1/sessions", dict(options, instruction=instruction)))["id"]
@@ -62,7 +71,10 @@ async def run_session_async(base, instruction, execute, deadline_s=None, progres
 
     async def one(ev):
         try:
-            code, out = await execute(ev["command"], ev["timeout_s"])
+            if ev.get("op"):
+                code, out = (await sandbox_op(ev["op"], ev.get("sandbox", 0), ev["command"], ev["timeout_s"])) if sandbox_op else NO_SANDBOX
+            else:
+                code, out = await execute(ev["command"], ev["timeout_s"])
         except Exception as e:  # the environment failed, not the command: the agent gets to see it
             code, out = -1, f"environment error: {e}"
         await call("POST", f"/v1/sessions/{sid}/result", {"call_id": ev["call_id"], "exit_code": code, "output": out})

@@ -18,8 +18,11 @@ Modes (docs/benchmark-methodology.md):
     I2, I4, I8, I16   as T, but the branches start without the inherited state (control: independent agents)
     N2, N4, N8, N16   D + up to that many cooperating agents (task board);  NA: the runtime decides how many
 """
+import asyncio
 import json
+import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -81,10 +84,15 @@ MODES["AIRP"] = dict(AIR, think_probe=True, think_answer_reserve=12288)
 # Budgeted thought fork (docs/budgeted-thought-fork.md): AIR's runtime with the fork replaced by hypothesis branches
 # under successive halving, all forks of a task bounded by a share of the task's generated-token budget. The task's
 # budget comes from the session's token_budget, or from btf_task_tokens when the run has none.
-BTF = dict(AIR, thought_branches=3, thought_branches_max=4, verifier_search=False, btf=True, btf_branches=3, btf_rung_tokens=3000, btf_think_budget=4096)
-MODES["BTF10"] = dict(BTF, btf_share=0.1)
-MODES["BTF20"] = dict(BTF, btf_share=0.2)
-MODES["BTF30"] = dict(BTF, btf_share=0.3)
+# Every branch in a sandbox of its own (branch_sandbox.py); a branch thinks under the lead's own configuration; a
+# checkpoint every btf_rung_tokens (doubling); the fork's share of the task's generated-token budget is the bound.
+BTF = dict(AIR, thought_branches=3, thought_branches_max=4, verifier_search=False, btf=True, btf_branches=3, btf_rung_tokens=3000, btf_think_budget=0,
+           branch_isolation=True)
+for _s in (10, 20, 30):
+    MODES[f"BTFR{_s}"] = dict(BTF, btf_share=_s / 100, btf_eval="rule")          # control: branches ranked by the fixed rule
+    MODES[f"BTFS{_s}"] = dict(BTF, btf_share=_s / 100, btf_eval="semantic")      # ranked by an evaluation generated from each branch's state
+MODES["AIRN"] = dict(AIR, thought_branches=0)               # AIR's runtime without any fork (control of docs/btf-experiment-protocol.md)
+MODES["AIRS"] = dict(AIR, branch_isolation=True)          # AIR with every branch in a sandbox of its own; nothing else changed
 MODES["AIRPX"] = dict(MODES["AIRP"], experience="read")
 MODES["AIRPI"] = dict(MODES["AIRP"], branch_share_state=False, branch_adopt_state=False)
 MODES["EW"] = dict(MODES["D"], experience="write")    # training tasks only: a record of the attempt is added to the experience store
@@ -147,6 +155,54 @@ class HoushoAgent(BaseAgent):
         opts.update(task_id=trial.split("__")[0], trial_id=trial, condition=self.mode)
         if opts.get("experience", "off") != "off":
             opts["experience_source"] = Path(self.logs_dir).parent.name.split("__")[0]    # the task's name: it never sees its own record
-        result, trace = await run_session_async(self.server, instruction, execute, progress=account, workspace=workdir, **opts)
+        # Branch sandboxes (only for sessions opened with branch_isolation): made on first use, for Docker environments
+        # only. The helper is the harness's; the task container, its limits and its image are not changed.
+        boxes = {"sb": None, "failed": None, "log": []}
+
+        async def sandbox_op(op, sandbox, command, timeout_s):
+            t0 = time.time()
+            try:
+                if boxes["sb"] is None and boxes["failed"] is None:
+                    try:
+                        from branch_sandbox import Sandboxes
+                        r = await environment.exec("cat /etc/hostname")
+                        cid = (r.stdout or "").strip().splitlines()[-1] if r.return_code == 0 and (r.stdout or "").strip() else ""
+                        if not re.fullmatch(r"[0-9a-f]{12,64}", cid):
+                            raise RuntimeError("the environment is not a Docker container this harness can address")
+                        boxes["sb"] = await asyncio.to_thread(Sandboxes, cid)
+                    except Exception as e:
+                        boxes["failed"] = str(e)[:300]
+                sb = boxes["sb"]
+                if sb is None:
+                    code, out = -1, "no branch sandboxes: " + boxes["failed"]
+                elif op == "probe":
+                    live = await asyncio.to_thread(sb.live_state)
+                    code, out = len(live), json.dumps(live[:20])
+                elif op == "create":
+                    await asyncio.to_thread(sb.create, sandbox); code, out = 0, ""
+                elif op == "exec":
+                    code, out = await asyncio.to_thread(sb.exec, sandbox, command, workdir, int(timeout_s))
+                elif op == "diff":
+                    code, out = 0, json.dumps(await asyncio.to_thread(sb.diff, sandbox))
+                elif op == "adopt":
+                    code, out = 0, json.dumps(await asyncio.to_thread(sb.adopt, sandbox))
+                elif op == "drop":
+                    code, out = 0, json.dumps(await asyncio.to_thread(sb.drop, sandbox))
+                else:
+                    code, out = -1, "unknown sandbox operation " + op
+            except Exception as e:       # no sandbox, or the operation failed: the runtime does not fork, or the branch sees the error
+                code, out = -1, f"sandbox error: {e}"
+            if op != "exec":
+                boxes["log"].append({"op": op, "sandbox": sandbox, "exit_code": code, "s": round(time.time() - t0, 2), "note": out[:200] if code != 0 else ""})
+            return code, out
+
+        try:
+            result, trace = await run_session_async(self.server, instruction, execute, progress=account, workspace=workdir,
+                                                    sandbox_op=sandbox_op if opts.get("branch_isolation") else None, **opts)
+        finally:
+            if boxes["sb"] is not None:
+                await asyncio.shield(asyncio.to_thread(boxes["sb"].close))
+            if boxes["log"] or boxes["failed"]:
+                (Path(self.logs_dir) / "housho_sandboxes.json").write_text(json.dumps({"failed": boxes["failed"], "ops": boxes["log"]}, indent=1))
         account(result)
         (Path(self.logs_dir) / "housho_session.json").write_text(json.dumps({"mode": self.mode, "options": self.session_options, "result": result, "trace": trace}, indent=1))

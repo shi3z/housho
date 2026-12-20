@@ -234,7 +234,29 @@ Established by test: under the staged pressure above every job ends with a resul
 after repeated eviction and restore, forks and aborted transfers equal those of an engine that never evicts;
 the memory checker reports no invalid access; restore time is unchanged.
 
-Not established: any effect of the host tier on task success or throughput in agent runs (no run has evicted
-yet); behaviour with several agents at 65,536-token contexts for hours (`scripts/vcm_load.sh`, queued); the
+Not established: any effect of the host tier on task success or throughput in agent runs (no agent run has
+evicted yet); behaviour at 65,536-token contexts for hours (section 6 covers five minutes per setting); the
 engine-level tests use the first four layers, so the full depth is covered only by the scheduler-level test and
 the single-context check.
+
+## 6. Load at 65,536-token contexts (2026-12-21, `build-ledger`, after the fix)
+
+`scripts/vcm_load.sh`: synthetic agents, each holding a context of up to 65,536 positions that is rebuilt at
+56,000; 301 s per setting; KV pool 12 GiB with the host tier on. Raw output, per-step timings, GPU telemetry and
+host memory: `results/native_cuda/vcm_load/a{4,8,16}_ctx64k.*`. This is a load test of the memory tier, not a
+task benchmark; the token rates are those of this synthetic load.
+
+| Contexts | Exit | Evictions / restores | To host / back to GPU | Memory waits | Generated tok/s (all contexts) | Prefill tok/s | Rebuild share of prefill | Decode step p50 / p95 |
+|---|---|---|---|---|---|---|---|---|
+| 4 | 0 | 0 / 0 | 0 / 0 | 0 | 18.0 | 396 | 0.93 | 49 / 1,285 ms |
+| 8 | 0 | 7 / 5 | 9.7 GB / 8.1 GB | 0 | 29.8 | 408 | 0.93 | 61 / 1,584 ms |
+| 16 | 0 | 38 / 25 | 29.9 GB / 39.1 GB | 0 | 9.6 | 566 | 0.97 | 68 / 1,972 ms |
+
+* All three settings ended normally: no illegal access, no hang, no error line in the logs, no memory wait.
+  With 16 contexts the pool was under continuous pressure (38 evictions, 25 restores, 15,859 pages dropped and
+  recomputed rather than restored).
+* At 16 contexts the GPU spends almost all of its time evaluating prompts again: 59 prompt tokens per generated
+  token, 1.6 completed turns per context in five minutes. The setting works; it is not a useful operating point.
+* The GPU was at its thermal limit throughout (84 °C mean in all three; throttled in 57, 60 and 60 of 60 samples; 77.7 GiB of
+  VRAM in use at 16 contexts). The rates above are throttled rates and are not compared across settings
+  as engine speeds.

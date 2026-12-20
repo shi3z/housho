@@ -317,6 +317,7 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
 
 static std::string join_str(const std::vector<std::string> & v, const char * sep);
 thread_local std::string Runtime::tl_root;
+thread_local int Runtime::tl_sandbox = 0;
 
 std::string Runtime::branch_dir(int k) const {
     return cfg_.remote_exec ? "/tmp/housho-branches/" + std::to_string(cfg_.project) + "/" + std::to_string(k)
@@ -375,7 +376,7 @@ static std::pair<int, std::string> exec_capture(const std::vector<std::string> &
 // workspace as its only writable mount.
 std::pair<int, std::string> Runtime::shell(const std::string & command, int timeout_s) {
     if (cfg_.remote_exec)
-        return cfg_.remote_exec(tl_root.empty() ? command : "cd " + sh_quote(tl_root) + " && " + command, std::max(1, std::min(timeout_s, 3600)));
+        return rexec(tl_root.empty() ? command : "cd " + sh_quote(tl_root) + " && " + command, std::max(1, std::min(timeout_s, 3600)));
     const std::string in_box = tl_root.empty() ? command : "cd " + sh_quote("/work" + tl_root.substr(cfg_.workspace.size())) + " && " + command;
     if (cfg_.sandbox_image.empty() || cfg_.workspace.empty()) return {-1, "run is disabled: no sandbox image configured"};
     {
@@ -396,7 +397,7 @@ std::pair<int, std::string> Runtime::shell(const std::string & command, int time
 
 bool Runtime::fs_read(const std::string & abs, std::string * out) {
     if (cfg_.remote_exec) {
-        auto r = cfg_.remote_exec("test -f " + sh_quote(abs) + " && head -c 4000000 -- " + sh_quote(abs), 60);
+        auto r = rexec("test -f " + sh_quote(abs) + " && head -c 4000000 -- " + sh_quote(abs), 60);
         if (r.first != 0) return false;
         *out = r.second;
         return true;
@@ -412,10 +413,10 @@ bool Runtime::fs_read(const std::string & abs, std::string * out) {
 bool Runtime::fs_write(const std::string & abs, const std::string & content) {
     if (cfg_.remote_exec) {
         const std::string q = sh_quote(abs);
-        if (cfg_.remote_exec("mkdir -p \"$(dirname " + q + ")\" && : > " + q, 60).first != 0) return false;
+        if (rexec("mkdir -p \"$(dirname " + q + ")\" && : > " + q, 60).first != 0) return false;
         const std::string e = b64(content);
         for (size_t at = 0; at < e.size(); at += 60000) {            // one argument of a command line is limited
-            if (cfg_.remote_exec("printf %s " + sh_quote(e.substr(at, 60000)) + " | base64 -d >> " + q, 60).first != 0) return false;
+            if (rexec("printf %s " + sh_quote(e.substr(at, 60000)) + " | base64 -d >> " + q, 60).first != 0) return false;
         }
         return true;
     }
@@ -428,7 +429,7 @@ bool Runtime::fs_write(const std::string & abs, const std::string & content) {
 }
 
 bool Runtime::fs_remove(const std::string & abs) {
-    if (cfg_.remote_exec) return cfg_.remote_exec("test -f " + sh_quote(abs) + " && rm -f -- " + sh_quote(abs), 60).first == 0;
+    if (cfg_.remote_exec) return rexec("test -f " + sh_quote(abs) + " && rm -f -- " + sh_quote(abs), 60).first == 0;
     std::error_code ec;
     if (!fs::is_regular_file(abs, ec)) return false;
     fs::remove(abs, ec);
@@ -437,7 +438,7 @@ bool Runtime::fs_remove(const std::string & abs) {
 
 long Runtime::fs_stamp(const std::string & abs) {
     if (cfg_.remote_exec) {
-        auto r = cfg_.remote_exec("stat -c '%s %Y' -- " + sh_quote(abs) + " 2>/dev/null", 30);
+        auto r = rexec("stat -c '%s %Y' -- " + sh_quote(abs) + " 2>/dev/null", 30);
         long sz = 0, tm = 0;
         if (r.first != 0 || std::sscanf(r.second.c_str(), "%ld %ld", &sz, &tm) != 2) return 0;
         return (tm ^ (sz * 1000003L)) | 1L;
@@ -447,7 +448,7 @@ long Runtime::fs_stamp(const std::string & abs) {
 
 std::string Runtime::fs_list(const std::string & abs) {
     if (cfg_.remote_exec) {
-        auto r = cfg_.remote_exec("cd " + sh_quote(abs) + " && find . \\( -name .git -o -name __pycache__ -o -name node_modules -o -name .pytest_cache \\) -prune -o -type f -print 2>/dev/null"
+        auto r = rexec("cd " + sh_quote(abs) + " && find . \\( -name .git -o -name __pycache__ -o -name node_modules -o -name .pytest_cache \\) -prune -o -type f -print 2>/dev/null"
                                   " | head -n 300 | sed 's|^\\./||' | sort", 60);
         if (r.first != 0) return "error: cannot list " + abs;
         return r.second.empty() ? "(no files)" : r.second;
@@ -465,6 +466,8 @@ std::string Runtime::fs_list(const std::string & abs) {
     for (auto & n : names) out += n + "\n";
     return out.empty() ? "(no files)" : out;
 }
+
+int Runtime::free_contexts(const AgentConfig & c) { return c.branch_target_batch - sched_.stats().live_contexts + 1; }
 
 int Runtime::branch_count(const Agent & lead, CtxId from) {
     const AgentConfig & c = lead.cfg_;
@@ -517,7 +520,14 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         if ((int) plans.size() >= 2) lead.res_.branch_plans++; else plans.clear();
     }
     const std::string ws = cfg_.workspace;
-    struct Branch { AgentId id = 0; std::string dir; AgentResult res; bool done = false, stopped = false, pruned = false; int verify = -1; std::string verdict; long fails = 0; };
+    struct Branch { AgentId id = 0; std::string dir; int sandbox = 0; AgentResult res; bool done = false, stopped = false, pruned = false; int verify = -1; std::string verdict; long fails = 0; };
+    // branch_isolate: every branch in a sandbox of its own (same paths as the environment) instead of a copy of the workspace directory
+    const bool iso = (bool) cfg_.remote_exec && lead.cfg_.branch_isolate && (bool) cfg_.remote_sandbox;
+    auto make_env = [&](Branch & b) -> bool {
+        if (!iso) return true;
+        b.sandbox = next_sandbox_.fetch_add(1);
+        return cfg_.remote_sandbox("create", b.sandbox, "", 120).first == 0;
+    };
     std::vector<Branch> br(n);
     const int inherited = share ? sched_.length(from) : 0;
     // every branch gets its own copy of the workspace
@@ -544,11 +554,14 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         c.thought_branches = 0;
         c.stall_turns = 0;                                       // the runtime watches a branch's progress from outside
         c.keep_ctx = adopted_ctx != nullptr;
-        c.root = br[k].dir;
+        c.root = iso ? std::string() : br[k].dir;
+        c.sandbox = br[k].sandbox;
         c.branch_of = lead.id_;
         c.priority = lead.cfg_.priority;
         if (k > 0) c.temperature = lead.cfg_.branch_temperature;
-        const std::string where = cfg_.remote_exec ? " Your copy of the workspace is " + br[k].dir + " (commands start there; use relative paths)." : "";
+        const std::string where = iso ? " You work in a private copy of the whole environment: the same paths as before, your own processes, your own /tmp; nothing you do "
+                                        "there reaches the other attempts. Processes that were running before are not running in your copy, and there is no outside network in it."
+                                  : cfg_.remote_exec ? " Your copy of the workspace is " + br[k].dir + " (commands start there; use relative paths)." : "";
         std::string note = "[Runtime: from here on you are one of several independent attempts at the current request. Each attempt has its own "
                            "copy of the workspace; the best verified one is kept." + where + hint + " Complete the request, test it, then give your final report.]";
         std::string task;
@@ -562,8 +575,16 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         }
         br[k].id = spawn(lead.id_, task, c);
     };
+    if (iso) {
+        for (int k = 0; k < n; ++k) {
+            if (make_env(br[k])) continue;
+            for (int j = 0; j < k; ++j) cfg_.remote_sandbox("drop", br[j].sandbox, "", 180);
+            lead.res_.fork_skipped_no_isolation++;
+            return "[Runtime: go on with the request.]";
+        }
+    }
     for (int k = 0; k < n; ++k) {
-        prepare_dir(br[k].dir);
+        if (!iso) prepare_dir(br[k].dir);
         start(k, plans.empty() ? std::string() : " Your line of attack: " + plans[k % plans.size()] + " Follow it unless the facts rule it out; the other attempts follow other lines.");
     }
     // a branch that has ended gives its memory back at once, unless it is the one that may be adopted
@@ -586,9 +607,12 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
     auto verify = [&](Branch & b) {
         if (!cfg_.verify_command.empty()) {
             const std::string saved = tl_root;
-            tl_root = b.dir;
+            const int saved_box = tl_sandbox;
+            tl_root = iso ? std::string() : b.dir;
+            tl_sandbox = b.sandbox;
             const auto r = shell(cfg_.verify_command, 600);
             tl_root = saved;
+            tl_sandbox = saved_box;
             b.verify = r.first;
             const std::string out = trim(r.second);
             const size_t nl = out.rfind('\n');
@@ -657,7 +681,8 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
                 nb.dir = branch_dir((int) br.size());
                 br.push_back(nb);
                 const int k2 = (int) br.size() - 1;
-                prepare_dir(br[k2].dir);
+                if (iso) { if (!make_env(br[k2])) { br.pop_back(); continue; } }     // no environment of its own: no restart
+                else prepare_dir(br[k2].dir);
                 start(k2, " Earlier attempts and how they ended (do not repeat their approach unchanged):" + cut(failures, 3000));
                 left++;
                 lead.res_.branches++;
@@ -686,8 +711,10 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
     }
     std::string out = "[Runtime: this step was attempted in " + std::to_string(n) + " independent branches, each in its own copy of the workspace.";
     if (best >= 0) {
-        // the adopted branch's files become the workspace
-        if (cfg_.remote_exec) {
+        // the adopted branch's files become the workspace (isolated: its whole environment becomes the environment)
+        if (iso) {
+            cfg_.remote_sandbox("adopt", br[best].sandbox, "", 900);
+        } else if (cfg_.remote_exec) {
             const std::string b = sh_quote(br[best].dir), w = sh_quote(ws);
             cfg_.remote_exec("cd " + w + " && find . -type f | while IFS= read -r f; do [ -e " + b + "/\"$f\" ] || rm -f -- \"$f\"; done; cp -a " + b + "/. " + w + "/", 600);
         } else {
@@ -743,7 +770,8 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         } else {
             drop_ctx(br[k]);
         }
-        if (cfg_.remote_exec) cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir), 120);
+        if (iso) cfg_.remote_sandbox("drop", br[k].sandbox, "", 180);
+        else if (cfg_.remote_exec) cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir), 120);
         else { std::error_code ec; fs::remove_all(br[k].dir, ec); }
     }
     lead.res_.branch_s += since(t0);
@@ -759,27 +787,110 @@ long Runtime::btf_cap(const AgentConfig & c) const {
     return base > 0 ? (long) (base * std::max(0.0, std::min(1.0, c.btf_share))) : 0;
 }
 
+// Can every branch of a fork get an environment of its own now? 0: yes; > 0: no, that many processes are running
+// in the environment and a branch could not have a copy of them; < 0: no sandboxes (not asked for, or not available).
+int Runtime::fork_isolation(const AgentConfig & c) {
+    if (!c.branch_isolate || !cfg_.remote_sandbox) return -1;
+    const auto r = cfg_.remote_sandbox("probe", 0, "", 60);
+    return r.first;
+}
+
+std::pair<int, std::string> Runtime::rexec(const std::string & command, int timeout_s) {
+    if (tl_sandbox > 0 && cfg_.remote_sandbox) return cfg_.remote_sandbox("exec", tl_sandbox, command, timeout_s);
+    return cfg_.remote_exec(command, timeout_s);
+}
+
+void Runtime::add_knowledge(const Knowledge & k) {
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        for (const Knowledge & o : knowledge_) if (o.kind == k.kind && o.text == k.text) return;
+        knowledge_.push_back(k);
+    }
+    if (!cfg_.artifact_dir.empty()) {
+        std::error_code ec;
+        fs::create_directories(cfg_.artifact_dir, ec);
+        std::ofstream f(cfg_.artifact_dir + "/task_knowledge.jsonl", std::ios::app);
+        f << nlohmann::json({{"kind", k.kind}, {"text", k.text}, {"evidence", k.evidence}, {"evidence_checked", k.checked}, {"fork", k.fork}, {"branch", k.branch}}).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) << "\n";
+    }
+}
+
+std::string Runtime::knowledge_text(size_t max_chars) const {
+    std::string facts, refuted;
+    for (const Knowledge & k : knowledge_) {
+        std::string & dst = k.kind == "refuted" ? refuted : facts;
+        dst += "\n- " + k.text + (k.evidence.empty() ? "" : " [evidence: " + k.evidence + "]") + (k.kind == "fact" && !k.checked ? " (stated by an attempt, not checked by the runtime)" : "");
+    }
+    std::string out;
+    if (!facts.empty()) out += "\nEstablished earlier in this task by attempts:" + facts;
+    if (!refuted.empty()) out += "\nHypotheses already refuted in this task (do not propose or follow them again):" + refuted;
+    return out.size() > max_chars ? out.substr(0, max_chars) + " ..." : out;
+}
+
+namespace {
+// lines of one section of a branch's structured findings ("FACTS:" ... until the next heading)
+std::vector<std::string> section(const std::string & text, const std::string & head) {
+    static const char * heads[] = {"VERDICT:", "FACTS:", "REFUTED:", "FAILED:", "FILES:", "REPRODUCE:", "NEXT:"};
+    std::vector<std::string> out;
+    size_t at = text.find(head);
+    if (at == std::string::npos) return out;
+    at += head.size();
+    size_t end = text.size();
+    for (const char * h : heads) {
+        const size_t e = text.find(std::string("\n") + h, at);
+        if (e != std::string::npos) end = std::min(end, e);
+    }
+    std::istringstream in(text.substr(at, end - at));
+    std::string l;
+    while (std::getline(in, l)) {
+        size_t a = l.find_first_not_of(" \t-*");
+        if (a == std::string::npos) continue;
+        l = l.substr(a);
+        while (!l.empty() && (l.back() == ' ' || l.back() == '\r')) l.pop_back();
+        if (l.size() > 3 && l != "none" && l != "None" && l != "(none)") out.push_back(l.size() > 600 ? l.substr(0, 600) : l);
+    }
+    return out;
+}
+std::string lower(std::string s) { for (char & c : s) c = (char) tolower((unsigned char) c); return s; }
+// value of a "KEY: value ; comment" line of an evaluation
+std::string field(const std::string & text, const std::string & key) {
+    const size_t at = text.find(key + ":");
+    if (at == std::string::npos) return "";
+    size_t e = text.find('\n', at);
+    if (e == std::string::npos) e = text.size();
+    std::string v = text.substr(at + key.size() + 1, e - at - key.size() - 1);
+    const size_t a = v.find_first_not_of(" \t");
+    return a == std::string::npos ? "" : v.substr(a);
+}
+}  // namespace
+
 std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string & history_tail, int n, CtxId * adopted_ctx, std::string * adopted_sep) {
     const auto t0 = Clock::now();
     const AgentConfig & lc = lead.cfg_;
     const long cap = btf_cap(lc);
-    const long report_reserve = lc.btf_report_tokens + 16;
+    const long reserve = std::max(60, std::min(lc.btf_report_reserve, lc.btf_report_max));   // kept back per branch for its findings
     lead.res_.btf_cap = cap;
-    auto left = [&] { return cap - btf_used_.load(); };
     const std::string ws = cfg_.workspace;
     Engine & eng = sched_.engine();
     const int fork_no = lead.res_.btf_forks + 1;
+    const bool remote = (bool) cfg_.remote_exec;
+    const bool iso = remote && lc.branch_isolate && (bool) cfg_.remote_sandbox;
+    const bool semantic = lc.btf_eval == "semantic";
+    const long left0 = cap - btf_used_.load();                   // everything this fork may spend: plan, branches, evaluations, findings
+    long eval_spent = 0;                                         // evaluations: generated and prompt tokens, both charged
 
     // 1. hypotheses, each with a way to check it, named by the lead from its own state (a copy that shares the pages)
     struct Plan { std::string hyp, check; };
     std::vector<Plan> plans;
+    long plan_tokens = 0;
     {
         const CtxId tmp = sched_.create(from);
         if (lead.led_) sched_.set_account(tmp, lead.led_->fork_plan);
+        std::string known;
+        { std::lock_guard<std::recursive_mutex> lk(mu_); known = knowledge_text(3000); }
         const std::string ask = history_tail + "<|im_start|>user\n[Runtime: the work is not moving. Before acting, name " + std::to_string(n) +
                                 " materially different hypotheses about what is wrong or about how to carry out the next step, and for each one a concrete check "
                                 "(a command to run or an observation to make in this environment) whose outcome would confirm or refute it. Do not name a "
-                                "hypothesis that what you have already seen rules out. One line each, numbered 1 to " + std::to_string(n) +
+                                "hypothesis that what you have already seen rules out." + known + "\nOne line each, numbered 1 to " + std::to_string(n) +
                                 ", in the form: <hypothesis> || CHECK: <check>. At most 45 words per line. No tool call.]<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
         GenParams p;
         p.max_tokens = 90 * n;
@@ -810,37 +921,55 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             }
             i = j + 1;
         }
-        const long nt = (long) r.tokens.size();
-        btf_used_ += nt;
-        lead.res_.btf_generated += nt;
-        lead.res_.btf_plan_tokens += nt;
-        lead.res_.branch_generated += nt;
-        add_generated(nt, false);
+        plan_tokens = (long) r.tokens.size();
+        btf_used_ += plan_tokens;
+        lead.res_.btf_generated += plan_tokens;
+        lead.res_.btf_plan_tokens += plan_tokens;
+        lead.res_.branch_generated += plan_tokens;
+        add_generated(plan_tokens, false);
     }
     if ((int) plans.size() < 2) {
         lead.res_.btf_skipped_no_plan++;
         return "[Runtime: go on with the request.]";
     }
     n = std::min<int>(n, (int) plans.size());
-    lead.res_.btf_forks++;
-    lead.res_.btf_branches += n;
 
-    struct Branch { AgentId id = 0; std::string dir; AgentResult res; bool done = false, alive = true, final_rung = false; int rungs = 0; long limit = 0;
+    struct Branch { AgentId id = 0; int sandbox = 0; std::string dir; AgentResult res; bool done = false, alive = true, final_rung = false, hard_stop = false; int rungs = 0;
                     AgentResult::BtfEval last; std::shared_ptr<Account> acct; };
     std::vector<Branch> br(n);
+    // 2. an execution environment of its own for every branch
+    if (iso) {
+        for (int k = 0; k < n; ++k) {
+            const int id = next_sandbox_.fetch_add(1);
+            const auto r = cfg_.remote_sandbox("create", id, "", 120);
+            if (r.first != 0) {
+                for (int j = 0; j < k; ++j) cfg_.remote_sandbox("drop", br[j].sandbox, "", 120);
+                lead.res_.btf_skipped_no_isolation++;
+                return "[Runtime: go on with the request.]";
+            }
+            br[k].sandbox = id;
+        }
+        lead.res_.btf_isolated_branches += n;
+    }
+    lead.res_.btf_forks++;
+    lead.res_.btf_branches += n;
     const int inherited = sched_.length(from);
+    const long share0 = std::max(0L, (left0 - plan_tokens - (reserve + (semantic ? std::max(60, lc.btf_eval_tokens) + 330 : 0)) * n) / n);      // a branch's share of the fork's budget: it cannot pass it
+    const long rung0 = std::max(500L, lc.btf_rung_tokens);                          // the first checkpoint, not a bound on a turn
     for (int k = 0; k < n; ++k) {
-        br[k].dir = branch_dir(k);
-        if (cfg_.remote_exec) {
-            cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir) + " && mkdir -p " + sh_quote(br[k].dir) + " && cp -a " + sh_quote(ws) + "/. " + sh_quote(br[k].dir) + "/", 600);
-        } else {
-            std::error_code ec;
-            fs::remove_all(br[k].dir, ec);
-            fs::create_directories(br[k].dir, ec);
-            for (const auto & e : fs::directory_iterator(ws, ec)) {
-                const std::string name = e.path().filename().string();
-                if (name == ".housho-branches" || name == ".housho-memory") continue;
-                fs::copy(e.path(), fs::path(br[k].dir) / name, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+        if (!iso) {
+            br[k].dir = branch_dir(k);
+            if (remote) {
+                cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir) + " && mkdir -p " + sh_quote(br[k].dir) + " && cp -a " + sh_quote(ws) + "/. " + sh_quote(br[k].dir) + "/", 600);
+            } else {
+                std::error_code ec;
+                fs::remove_all(br[k].dir, ec);
+                fs::create_directories(br[k].dir, ec);
+                for (const auto & e : fs::directory_iterator(ws, ec)) {
+                    const std::string name = e.path().filename().string();
+                    if (name == ".housho-branches" || name == ".housho-memory") continue;
+                    fs::copy(e.path(), fs::path(br[k].dir) / name, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+                }
             }
         }
         AgentConfig c = lc;
@@ -849,27 +978,35 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         c.thought_branches = 0;
         c.stall_turns = 0;
         c.adaptive_runtime = false;                              // a branch does not escalate; the runtime compares the branches from outside
-        c.think_dynamic = false;
-        c.think_adaptive = false;
-        c.think_budget = lc.btf_think_budget;                    // its own bound, not the lead's tier
+        if (lc.btf_think_budget > 0) {                           // otherwise it thinks as the lead does (dynamic tiers, probe)
+            c.think_dynamic = false;
+            c.think_adaptive = false;
+            c.think_budget = lc.btf_think_budget;
+        }
         c.keep_ctx = true;
-        c.root = br[k].dir;
+        c.root = iso ? std::string() : br[k].dir;
+        c.sandbox = br[k].sandbox;
         c.branch_of = lead.id_;
         c.priority = lc.priority;
         c.start_ctx = sched_.create(from);
         c.fork_sep = history_tail;
-        const std::string where = cfg_.remote_exec ? " Your copy is " + br[k].dir + " (commands start there; use relative paths, and do not change anything under " + ws +
-                                                     ": that is the main agent's and the other attempts read it)." : "";
-        const std::string note = "[Runtime: the current request is split into " + std::to_string(n) + " attempts. Each tests one hypothesis in its own copy of the workspace." + where +
-                                 "\nYour hypothesis: " + plans[k].hyp + "\nCheck it first, this way: " + plans[k].check +
+        const std::string where = iso ? " You work in a private copy of the whole environment: the same paths as before (the workspace is still " + ws +
+                                        "), your own processes, your own /tmp. Nothing you do there reaches the main agent or the other attempts, and nothing they do reaches "
+                                        "you. Processes that were running before are not running in your copy, and there is no outside network in it."
+                                      : " Your copy is " + br[k].dir + " (commands start there; use relative paths).";
+        std::string known;
+        { std::lock_guard<std::recursive_mutex> lk(mu_); known = knowledge_text(2000); }
+        const std::string note = "[Runtime: the current request is split into " + std::to_string(n) + " attempts. Each tests one hypothesis." + where +
+                                 "\nYour hypothesis: " + plans[k].hyp + "\nCheck it first, this way: " + plans[k].check + known +
                                  "\nWork in small steps: run the check; change files only as far as the hypothesis needs; run your own test after each change. Your allotment is "
-                                 "limited. The runtime compares the attempts by what their checks and tests showed, not by how much they wrote. If the facts refute the "
+                                 "limited. The runtime compares the attempts by what they established, not by how much they wrote. If the facts refute the "
                                  "hypothesis, say so and stop: that is a useful result. When the request is complete and your own test passes, give your final report.]";
+        c.btf_hard0 = std::max(1L, share0);
+        c.btf_rung0 = std::min(rung0, std::max(1L, share0));
         br[k].id = spawn(lead.id_, note, c);
-        br[k].limit = std::max(500L, lc.btf_rung_tokens);
         std::lock_guard<std::recursive_mutex> lk(mu_);
-        agents_[br[k].id]->rung_limit_ = br[k].limit;
-        br[k].acct = agents_[br[k].id]->led_ ? agents_[br[k].id]->led_->main : nullptr;
+        Agent & a = *agents_[br[k].id];
+        br[k].acct = a.led_ ? a.led_->main : nullptr;
     }
     {
         std::lock_guard<std::recursive_mutex> lk(mu_);
@@ -882,12 +1019,17 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
 
     auto live_gen = [&](const Branch & b) -> long { return b.done ? b.res.generated_tokens : (b.acct ? (long) b.acct->decode_tokens.load() : 0); };
     auto all_gen = [&] { long s = 0; for (const Branch & b : br) s += live_gen(b); return s; };
-    const long left0 = left();                                   // what this fork may spend, reports included
+    // one semantic evaluation: its generated tokens and (an upper estimate of) its prompt; kept back per branch like the findings
+    const long eval_cost = semantic ? std::max(60, lc.btf_eval_tokens) + 330 : 0;
+    int evals_pending = 0, n_alive_eval = n;                                       // evaluations still to be paid at this checkpoint
     auto own_check_passed = [](const AgentResult & r) { return r.last_test.rfind("exit status 0", 0) == 0; };
     auto evaluate = [&](int k, int rung) {
         Branch & b = br[k];
         AgentResult::BtfEval e;
         e.fork = fork_no; e.rung = rung; e.branch = k; e.generated = live_gen(b);
+        CtxId ctx = -1;
+        std::string tail;
+        std::shared_ptr<Account> probe_acct;
         {
             std::lock_guard<std::recursive_mutex> lk(mu_);
             const Agent & a = *agents_[b.id];
@@ -897,20 +1039,81 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             e.changes = (int) a.changes_.size();
             e.files_seen = (int) a.views_.size();
             e.same_error = a.live_same_error_.load();
+            ctx = a.ctx_; tail = a.gate_tail_;
+            probe_acct = a.led_ ? a.led_->probe : nullptr;
         }
-        // evidence only: what its checks showed, whether it changed anything, what it looked at; never the amount of text
-        e.score = (e.checks > 0 && e.last_check_exit == 0 ? 4.0 : 0.0) + (e.changes > 0 ? 2.0 : 0.0) + std::min(e.checks, 2) * 1.0 + std::min(e.files_seen, 4) * 0.25 - std::min(e.same_error, 3) * 1.0;
+        // the fixed rule: what its checks showed, whether it changed anything, what it looked at; never the amount of text
+        e.rule_score = (e.checks > 0 && e.last_check_exit == 0 ? 4.0 : 0.0) + (e.changes > 0 ? 2.0 : 0.0) + std::min(e.checks, 2) * 1.0 + std::min(e.files_seen, 4) * 0.25 - std::min(e.same_error, 3) * 1.0;
+        e.score = e.rule_score;
+        if (semantic && ctx >= 0) {
+            // An evaluation generated from the branch's own state (a copy that shares its pages and recurrent state, as
+            // the thinking probe does; the branch's context is not touched). Its tokens, prompt included, are the fork's.
+            const std::string ask = tail + "<|im_start|>user\n[Runtime evaluation of this attempt; this is not part of your work and nothing here is executed. Answer from what "
+                                    "has actually been observed so far, not from what you expect. Exactly these six lines, no tool call:\n"
+                                    "STATUS: confirmed | refuted | partly | untested   (your hypothesis: " + cut(plans[k].hyp, 200) + ")\n"
+                                    "FACTS: <number of new facts established in this attempt> ; <the most important one>\n"
+                                    "REFUTED: <number of explanations ruled out in this attempt> ; <which>\n"
+                                    "EVIDENCE: reproducible | weak | none ; <the command or observation that shows it>\n"
+                                    "REMAINING: small | medium | large ; <what is left until the request is solved>\n"
+                                    "MORE: <0 to 3: is more budget for this attempt worth it? 0 = no, stop it; 3 = close to a verified solution>]<|im_end|>\n"
+                                    "<|im_start|>assistant\n<think>\n\n</think>\n\n";
+            const std::vector<Token> q = eng.tokenize(ask);
+            // only if the fork can pay for it (and for the ones still due, and for everyone's findings); else the rule decides
+            const long can = left0 - plan_tokens - all_gen() - eval_spent - reserve * (long) n_alive_eval - eval_cost * (long) std::max(0, evals_pending - 1);
+            if ((long) q.size() + std::max(60, lc.btf_eval_tokens) > can) {
+                e.method = "rule (no budget left for an evaluation)";
+                b.last = e;
+                return e;
+            }
+            const CtxId tmp = sched_.create(ctx);
+            if (probe_acct) sched_.set_account(tmp, probe_acct);
+            GenParams p;
+            p.max_tokens = std::max(60, lc.btf_eval_tokens);
+            p.temperature = 0;
+            p.priority = lc.priority;
+            const GenResult r = sched_.generate(tmp, q, p).get();
+            sched_.release(tmp);
+            std::vector<Token> toks = r.tokens;
+            if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
+            e.text = trim(eng.detokenize(toks));
+            e.eval_generated = (long) r.tokens.size();
+            e.eval_prefill = (long) q.size();
+            eval_spent += e.eval_generated + e.eval_prefill;
+            lead.res_.btf_eval_generated += e.eval_generated;
+            lead.res_.btf_eval_prefill += e.eval_prefill;
+            add_generated(e.eval_generated, false);
+            const std::string st = lower(field(e.text, "STATUS")), ev = lower(field(e.text, "EVIDENCE")), rem = lower(field(e.text, "REMAINING"));
+            const std::string fa = field(e.text, "FACTS"), rf = field(e.text, "REFUTED"), mo = field(e.text, "MORE");
+            e.status = st.rfind("confirmed", 0) == 0 ? "confirmed" : st.rfind("refuted", 0) == 0 ? "refuted" : st.rfind("partly", 0) == 0 ? "partly" : st.rfind("untested", 0) == 0 ? "untested" : "";
+            e.evidence = ev.rfind("reproducible", 0) == 0 ? "reproducible" : ev.rfind("weak", 0) == 0 ? "weak" : ev.rfind("none", 0) == 0 ? "none" : "";
+            e.remaining = rem.rfind("small", 0) == 0 ? "small" : rem.rfind("medium", 0) == 0 ? "medium" : rem.rfind("large", 0) == 0 ? "large" : "";
+            e.facts = !fa.empty() && isdigit((unsigned char) fa[0]) ? atoi(fa.c_str()) : -1;
+            e.refuted = !rf.empty() && isdigit((unsigned char) rf[0]) ? atoi(rf.c_str()) : -1;
+            e.more = !mo.empty() && isdigit((unsigned char) mo[0]) ? std::min(3, atoi(mo.c_str())) : -1;
+            if (!e.status.empty() && e.more >= 0) {
+                e.method = "semantic";
+                // what was established and what it is worth; counts of files and commands only break near-ties
+                e.score = 2.0 * e.more + (e.status == "confirmed" ? 2.0 : e.status == "partly" ? 1.0 : e.status == "refuted" ? 0.5 : 0.0) +
+                          0.5 * std::min(std::max(e.facts, 0), 4) + 0.5 * std::min(std::max(e.refuted, 0), 2) +
+                          (e.evidence == "reproducible" ? 1.5 : e.evidence == "weak" ? 0.5 : 0.0) + (e.remaining == "small" ? 1.5 : e.remaining == "medium" ? 0.5 : 0.0) +
+                          (e.checks > 0 && e.last_check_exit == 0 ? 0.25 : 0.0) + 0.1 * std::min(e.changes, 2);
+            } else {
+                e.method = "rule (the evaluation could not be read)";
+            }
+        }
         b.last = e;
         return e;
     };
-    auto stop_branch = [&](Branch & b) {                         // it states its findings in its own context and ends
+    auto stop_branch = [&](Branch & b, long report_tokens) {     // it states its findings in its own context and ends
         std::lock_guard<std::recursive_mutex> lk(mu_);
-        agents_[b.id]->wrap_up_ = true;
+        Agent & a = *agents_[b.id];
+        a.report_limit_ = std::max(60L, std::min<long>(lc.btf_report_max, report_tokens));
+        a.wrap_up_ = true;
     };
     int winner = -1, rung = 0;
     bool aborted = false;
     for (;;) {
-        // wait until every live branch has ended or waits at its allotment
+        // wait until every live branch has ended or waits at a checkpoint (or at its share)
         for (;;) {
             bool waiting = false;
             for (Branch & b : br) {
@@ -919,76 +1122,86 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
                 if (f.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) { b.res = f.get(); b.done = true; continue; }
                 bool paused;
                 { std::lock_guard<std::recursive_mutex> lk(mu_); paused = agents_[b.id]->paused_.load(); }
-                if (b.alive && !paused) waiting = true;
-                if (!b.alive) waiting = true;                    // told to wrap up: wait for its report
+                if (!b.alive || !paused) waiting = true;         // running, or told to wrap up: wait for it
             }
             if (lead.cancel_ || over_budget()) { aborted = true; break; }
-            if (all_gen() >= left0 - report_reserve * n) {       // the fork's bound: every branch stops at its next turn boundary
-                std::lock_guard<std::recursive_mutex> lk(mu_);
-                for (Branch & b : br) if (!b.done) agents_[b.id]->rung_limit_ = 1;
-            }
             if (!waiting) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
         if (aborted) break;
-        rung++;
-        lead.res_.btf_rungs++;
         std::vector<int> alive;
         for (int k = 0; k < n; ++k) {
             Branch & b = br[k];
             if (!b.alive) continue;
             if (b.done) {
                 AgentResult::BtfEval e;
-                e.fork = fork_no; e.rung = rung; e.branch = k; e.generated = b.res.generated_tokens;
+                e.fork = fork_no; e.rung = rung + 1; e.branch = k; e.generated = b.res.generated_tokens;
                 e.last_check_exit = own_check_passed(b.res) ? 0 : (b.res.last_test.empty() ? -1 : 1);
                 e.changes = (int) b.res.files_changed.size();
                 e.decision = "ended: " + b.res.status;
                 if (b.res.status.rfind("done", 0) == 0 && own_check_passed(b.res) && winner < 0) { winner = k; e.decision = "ended done with its own test passing"; }
-                b.last = e; b.rungs = rung; b.alive = false;
+                b.last = e; b.rungs = rung + 1; b.alive = false;
                 lead.res_.btf_evals.push_back(e);
                 continue;
             }
-            evaluate(k, rung);
-            b.rungs = rung;
             alive.push_back(k);
         }
-        const long remaining = left0 - all_gen() - report_reserve * (long) alive.size();
+        if (alive.empty()) break;
+        rung++;
+        lead.res_.btf_rungs++;
         auto decide = [&](int k, const std::string & d) { br[k].last.decision = d; lead.res_.btf_evals.push_back(br[k].last); };
-        if (winner >= 0 || alive.empty()) {
-            for (int k : alive) { decide(k, winner >= 0 ? "stopped: another attempt finished with its test passing" : "stopped"); br[k].alive = false; stop_branch(br[k]); }
-            if (alive.empty()) break;
-            continue;                                            // collect the reports, then leave by alive.empty()
-        }
-        if (alive.size() == 1) {
-            Branch & b = br[alive[0]];
-            if (b.final_rung || remaining < 500) { decide(alive[0], "stopped: allotment spent"); b.alive = false; stop_branch(b); continue; }
-            b.final_rung = true;
-            b.limit = live_gen(b) + remaining;
-            decide(alive[0], "last attempt: gets what is left (" + std::to_string(remaining) + ")");
-            std::lock_guard<std::recursive_mutex> lk(mu_);
-            agents_[b.id]->rung_limit_ = b.limit;
+        if (winner >= 0) {
+            const long rem = left0 - plan_tokens - all_gen() - eval_spent;
+            for (int k : alive) {
+                br[k].last = AgentResult::BtfEval(); br[k].last.fork = fork_no; br[k].last.rung = rung; br[k].last.branch = k; br[k].last.generated = live_gen(br[k]);
+                decide(k, "stopped: another attempt finished with its test passing");
+                br[k].alive = false; br[k].rungs = rung;
+                stop_branch(br[k], std::max(60L, rem / (long) alive.size()));
+            }
             continue;
         }
-        // successive halving: the better half goes on with twice the allotment
+        evals_pending = (int) alive.size(); n_alive_eval = (int) alive.size();
+        for (int k : alive) { evaluate(k, rung); evals_pending--; br[k].rungs = rung; }
+        // what is left of the fork's budget for further work, after a findings report for everyone still alive
+        const int keep_next = alive.size() == 1 ? 1 : (int) (alive.size() + 1) / 2;
+        const long remaining = left0 - plan_tokens - all_gen() - eval_spent - reserve * (long) alive.size() - eval_cost * keep_next;   // the kept ones are evaluated again
+        std::vector<int> keep, stop;
+        std::map<int, std::string> why;
         std::sort(alive.begin(), alive.end(), [&](int a, int b) {
             if (br[a].last.score != br[b].last.score) return br[a].last.score > br[b].last.score;
             return br[a].last.generated < br[b].last.generated;
         });
-        const int keep = (int) (alive.size() + 1) / 2;
-        const long next = std::min<long>(std::max(500L, lc.btf_rung_tokens) << std::min(rung, 6), keep > 0 ? remaining / keep : 0);
-        for (int i = 0; i < (int) alive.size(); ++i) {
-            Branch & b = br[alive[i]];
-            if (i < keep && next >= 500) {
-                b.limit = live_gen(b) + next;
-                decide(alive[i], "kept: " + std::to_string(next) + " more");
-                std::lock_guard<std::recursive_mutex> lk(mu_);
-                agents_[b.id]->rung_limit_ = b.limit;
-            } else {
-                decide(alive[i], i < keep ? "stopped: allotment spent" : "eliminated at rung " + std::to_string(rung));
-                if (i >= keep) lead.res_.btf_eliminated++;
-                b.alive = false;
-                stop_branch(b);
-            }
+        const int want = alive.size() == 1 ? 1 : (int) (alive.size() + 1) / 2;     // successive halving
+        for (int k : alive) {
+            const AgentResult::BtfEval & e = br[k].last;
+            if (e.method == "semantic" && e.status == "refuted" && e.more <= 1) { stop.push_back(k); why[k] = "stopped: hypothesis refuted (kept as a finding)"; }      // a result: it needs no more budget
+            else if (e.method == "semantic" && e.more == 0) { stop.push_back(k); why[k] = "stopped: the evaluation sees no value in more budget"; }
+            else if (alive.size() == 1 && br[k].final_rung) { stop.push_back(k); why[k] = "stopped: allotment spent"; }
+            else if ((int) keep.size() < want) keep.push_back(k);
+            else { stop.push_back(k); why[k] = "eliminated at checkpoint " + std::to_string(rung); lead.res_.btf_eliminated++; }
+        }
+        const long per = keep.empty() ? 0 : remaining / (long) keep.size();
+        if (per < 300) {
+            for (int k : keep) { stop.push_back(k); why[k] = "stopped: the fork's budget is spent"; lead.res_.btf_hard_stops++; }
+            keep.clear();
+        }
+        for (int k : keep) {
+            Branch & b = br[k];
+            const long now = live_gen(b);
+            const long next = keep.size() == 1 ? per : std::min(per, rung0 << std::min(rung, 6));      // the last one gets what is left
+            if (keep.size() == 1) b.final_rung = true;
+            decide(k, (keep.size() == 1 ? "last attempt: next checkpoint after " : "kept: next checkpoint after ") + std::to_string(next) + " more (its bound: " + std::to_string(per) + " more)");
+            std::lock_guard<std::recursive_mutex> lk(mu_);
+            Agent & a = *agents_[b.id];
+            a.hard_limit_ = now + per;
+            a.rung_limit_ = now + next;
+        }
+        // findings: what was kept back for each, plus what nobody will use any more when no branch goes on
+        const long rep = stop.empty() ? 0 : std::max<long>(reserve, keep.empty() ? (remaining + reserve * (long) alive.size()) / (long) stop.size() : reserve);
+        for (int k : stop) {
+            decide(k, why[k]);
+            br[k].alive = false;
+            stop_branch(br[k], rep);
         }
     }
     if (aborted) {
@@ -996,21 +1209,60 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
     }
     for (Branch & b : br) if (!b.done) { b.res = future(b.id).get(); b.done = true; }
 
-    // 2. what is adopted: the state and workspace of a branch that finished with its own test passing; of the best
+    // 3. what is adopted: the state and environment of a branch that finished with its own test passing; of the best
     // remaining branch only if its last own check passed after it changed something; otherwise findings only.
     int best = winner;
-    std::string mode = winner >= 0 ? "state and workspace (finished, own test passed)" : "";
     if (best < 0 && !aborted) {
         for (int k = 0; k < n; ++k) {
             const AgentResult::BtfEval & e = br[k].last;
             if (e.last_check_exit != 0 || e.changes == 0) continue;
             if (best < 0 || e.score > br[best].last.score || (e.score == br[best].last.score && e.generated < br[best].last.generated)) best = k;
         }
-        if (best >= 0) mode = "state and workspace (not finished; its last own check passed after its changes)";
     }
-    std::string out = "[Runtime: the request was attempted in " + std::to_string(n) + " branches, one hypothesis each, within a bounded budget.";
+    // structured findings of every branch, adopted or not: read before anything is dropped
+    struct Found { std::string changes = "[]", patch, checks = "[]"; std::vector<std::string> files; };
+    std::vector<Found> found(n);
+    for (int k = 0; k < n; ++k) {
+        if (iso) {
+            const auto r = cfg_.remote_sandbox("diff", br[k].sandbox, "", 180);
+            if (r.first == 0) {
+                const nlohmann::json j = nlohmann::json::parse(r.second, nullptr, false);
+                if (!j.is_discarded()) {
+                    if (j.contains("changes")) {
+                        nlohmann::json keep = nlohmann::json::array();
+                        for (const auto & c : j["changes"]) {
+                            const std::string p = c.value("path", std::string());
+                            if (p.rfind("/tmp/", 0) == 0 || p.rfind("/root/.", 0) == 0 || p.rfind("/var/", 0) == 0 || p.rfind("/proc", 0) == 0) continue;     // scratch, caches
+                            keep.push_back(c);
+                            found[k].files.push_back(c.value("change", std::string()) + " " + p);
+                        }
+                        found[k].changes = keep.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+                    }
+                    found[k].patch = j.value("patch", std::string());
+                }
+            }
+        } else {
+            for (const auto & f : br[k].res.files_changed) found[k].files.push_back("changed " + f);
+        }
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        const Agent & a = *agents_[br[k].id];
+        nlohmann::json cj = nlohmann::json::array();
+        for (const auto & t : a.tests_) cj.push_back({{"command", cut(t.command, 600)}, {"exit", t.exit}, {"summary", cut(t.summary, 400)}});
+        found[k].checks = cj.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
+    std::string out = "[Runtime: the request was attempted in " + std::to_string(n) + " branches, one hypothesis each, within a bounded budget" +
+                      (iso ? ", each in an isolated copy of the environment." : ".");
+    std::string adopt_note;
     if (best >= 0) {
-        if (cfg_.remote_exec) {
+        if (iso) {
+            const auto r = cfg_.remote_sandbox("adopt", br[best].sandbox, "", 900);
+            if (r.first != 0) best = -1;
+            else {
+                const nlohmann::json j = nlohmann::json::parse(r.second, nullptr, false);
+                if (!j.is_discarded() && j.contains("processes_ended") && !j["processes_ended"].empty())
+                    adopt_note = " Processes that attempt had started are not running any more (" + std::to_string(j["processes_ended"].size()) + "): start again what you need.";
+            }
+        } else if (remote) {
             const std::string b = sh_quote(br[best].dir), w = sh_quote(ws);
             cfg_.remote_exec("cd " + w + " && find . -type f | while IFS= read -r f; do [ -e " + b + "/\"$f\" ] || rm -f -- \"$f\"; done; cp -a " + b + "/. " + w + "/", 600);
         } else {
@@ -1024,6 +1276,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             for (const auto & g : gone) fs::remove(g, ec);
             fs::copy(br[best].dir, ws, fs::copy_options::recursive | fs::copy_options::overwrite_existing | fs::copy_options::copy_symlinks, ec);
         }
+    }
+    if (best >= 0) {
         {
             std::lock_guard<std::recursive_mutex> lk(mu_);
             Agent & w = *agents_[br[best].id];
@@ -1034,11 +1288,11 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             for (const auto & f : w.files_) lead.files_[f.first] = f.second;
         }
         for (const auto & f : br[best].res.files_changed) note_write(f, lead.id_);
-        (winner >= 0 ? lead.res_.btf_adopt_solved : lead.res_.btf_adopt_partial)++;
-        out += " Attempt " + std::to_string(best + 1) + " was adopted: its files are now the workspace and you continue in its state.";
+        (winner >= 0 && best == winner ? lead.res_.btf_adopt_solved : lead.res_.btf_adopt_partial)++;
+        out += " Attempt " + std::to_string(best + 1) + " was adopted: its environment is now the environment and you continue in its state." + adopt_note;
     } else {
         lead.res_.btf_findings_only++;
-        out += " No attempt was adopted: the workspace is as you left it. Use what the attempts found.";
+        out += " No attempt was adopted: the environment is as you left it. Use what the attempts found; their changes are kept as patches you can read.";
     }
     long spent = 0;
     for (int k = 0; k < n; ++k) {
@@ -1054,22 +1308,70 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         lead.res_.branch_prompt += b.prompt_tokens - b.cached_tokens;
         lead.res_.btf_prompt_evaluated += b.prompt_tokens - b.cached_tokens;
         AgentResult::BtfBranch L;
-        L.fork = fork_no; L.branch = k; L.hypothesis = plans[k].hyp; L.check = plans[k].check; L.status = b.status; L.generated = b.generated_tokens;
+        L.fork = fork_no; L.branch = k; L.sandbox = br[k].sandbox; L.hypothesis = plans[k].hyp; L.check = plans[k].check; L.status = b.status; L.generated = b.generated_tokens;
         L.prompt_evaluated = b.prompt_tokens - b.cached_tokens; L.inherited = inherited; L.rungs = br[k].rungs;
-        L.report = b.status.rfind("done", 0) == 0 ? cut(b.text, 1200) : b.btf_report;
-        const size_t v = L.report.find("VERDICT:");
-        if (v != std::string::npos) { std::string w = trim(L.report.substr(v + 8, 24)); L.verdict = w.rfind("confirmed", 0) == 0 ? "confirmed" : w.rfind("refuted", 0) == 0 ? "refuted" : w.rfind("open", 0) == 0 ? "open" : ""; }
-        L.outcome = k == best ? (winner >= 0 ? "adopted: state and workspace (finished, own test passed)" : "adopted: state and workspace (last own check passed)") :
-                    (!L.report.empty() ? "findings returned" : "nothing returned");
+        L.report = b.status.rfind("done", 0) == 0 ? b.text : b.btf_report;
+        const std::string v = lower(field(L.report, "VERDICT"));
+        L.verdict = v.rfind("confirmed", 0) == 0 ? "confirmed" : v.rfind("refuted", 0) == 0 ? "refuted" : v.rfind("open", 0) == 0 ? "open" : (br[k].last.status == "refuted" ? "refuted" : br[k].last.status == "confirmed" ? "confirmed" : "");
+        L.facts = section(L.report, "FACTS:"); L.refuted = section(L.report, "REFUTED:"); L.failed = section(L.report, "FAILED:");
+        L.reproduce = section(L.report, "REPRODUCE:"); L.next = section(L.report, "NEXT:");
+        L.changes_json = found[k].changes; L.checks_json = found[k].checks; L.patch_bytes = (long) found[k].patch.size();
+        L.outcome = k == best ? (winner >= 0 && best == winner ? "adopted: state and environment (finished, own test passed)" : "adopted: state and environment (last own check passed after its changes)") :
+                    (!L.report.empty() || !found[k].patch.empty() ? "findings returned" : "nothing returned");
+        // kept separately: on disk for the record, in the session's memory for the lead (mem_read)
+        const std::string head = "Attempt " + std::to_string(k + 1) + " of fork " + std::to_string(fork_no) + " (" + L.outcome + ")\nHypothesis: " + L.hypothesis + "\nCheck: " + L.check + "\n";
+        L.report_addr = (long) mem_.write(Kind::Note, lead.id_, lc.task, 0, head + "\nFindings as the attempt stated them:\n" + (L.report.empty() ? "(none)" : L.report));
+        if (!found[k].patch.empty()) L.diff_addr = (long) mem_.write(Kind::Note, lead.id_, lc.task, 0, head + "\nIts changes as a unified diff (apply with patch -p1 from / if wanted):\n" + cut(found[k].patch, 60000));
+        if (found[k].checks != "[]") L.checks_addr = (long) mem_.write(Kind::Note, lead.id_, lc.task, 0, head + "\nThe checks it ran (command, exit status, summary):\n" + found[k].checks);
+        if (!cfg_.artifact_dir.empty()) {
+            std::error_code ec;
+            L.artifact_dir = cfg_.artifact_dir + "/fork" + std::to_string(fork_no) + "_branch" + std::to_string(k + 1);
+            fs::create_directories(L.artifact_dir, ec);
+            std::ofstream(L.artifact_dir + "/report.md") << head << "\n" << L.report << "\n";
+            std::ofstream(L.artifact_dir + "/changes.json") << found[k].changes << "\n";
+            std::ofstream(L.artifact_dir + "/diff.patch") << found[k].patch;
+            std::ofstream(L.artifact_dir + "/checks.json") << found[k].checks << "\n";
+            std::ofstream(L.artifact_dir + "/findings.json") << nlohmann::json({{"fork", fork_no}, {"branch", k + 1}, {"hypothesis", L.hypothesis}, {"check", L.check}, {"verdict", L.verdict},
+                {"outcome", L.outcome}, {"facts", L.facts}, {"refuted", L.refuted}, {"failed", L.failed}, {"reproduce", L.reproduce}, {"next", L.next}, {"status", L.status},
+                {"generated", L.generated}}).dump(1, ' ', false, nlohmann::json::error_handler_t::replace) << "\n";
+        }
+        // knowledge of this task: facts with their evidence, and refuted hypotheses. Not the experience store.
+        std::string ran;
+        {
+            std::lock_guard<std::recursive_mutex> lk(mu_);
+            for (const auto & t : agents_[br[k].id]->tests_) if (t.exit == 0) ran += t.command + "\n";
+        }
+        for (const std::string & f : L.facts) {
+            Knowledge kn; kn.kind = "fact"; kn.fork = fork_no; kn.branch = k + 1;
+            const size_t e = f.find("[evidence:");
+            kn.text = trim(e == std::string::npos ? f : f.substr(0, e));
+            if (e != std::string::npos) { kn.evidence = trim(f.substr(e + 10)); while (!kn.evidence.empty() && kn.evidence.back() == ']') kn.evidence.pop_back(); }
+            // checked: the evidence names a command this branch ran with exit status 0
+            kn.checked = kn.evidence.size() >= 6 && ran.find(kn.evidence.substr(0, std::min<size_t>(40, kn.evidence.size()))) != std::string::npos;
+            if (kn.text.size() > 8) { add_knowledge(kn); lead.res_.btf_knowledge_facts++; }
+        }
+        if (L.verdict == "refuted") {
+            Knowledge kn; kn.kind = "refuted"; kn.fork = fork_no; kn.branch = k + 1; kn.text = L.hypothesis;
+            kn.evidence = L.refuted.empty() ? (L.facts.empty() ? std::string() : cut(L.facts[0], 200)) : cut(L.refuted[0], 200);
+            add_knowledge(kn); lead.res_.btf_knowledge_refuted++;
+        }
+        for (const std::string & r : L.refuted) {
+            Knowledge kn; kn.kind = "refuted"; kn.fork = fork_no; kn.branch = k + 1; kn.text = cut(r, 300);
+            if (kn.text.size() > 8) { add_knowledge(kn); lead.res_.btf_knowledge_refuted++; }
+        }
+        // to the lead: a short summary and where the details are
+        out += "\nAttempt " + std::to_string(k + 1) + (k == best ? " (adopted)" : "") + ": " + cut(L.hypothesis, 200) + "\n  verdict: " + (L.verdict.empty() ? std::string("not stated") : L.verdict) +
+               "; own checks: " + std::to_string(br[k].last.checks) + ", last exit " + (br[k].last.last_check_exit < 0 ? std::string("none") : std::to_string(br[k].last.last_check_exit)) +
+               "; changed: " + (found[k].files.empty() ? std::string("nothing") : cut(join_str(found[k].files, ", "), 240));
+        if (!L.facts.empty()) out += "\n  established: " + cut(L.facts[0], 260) + (L.facts.size() > 1 ? " (+" + std::to_string(L.facts.size() - 1) + " more)" : "");
+        if (!L.failed.empty()) out += "\n  failed: " + cut(L.failed[0], 200);
+        out += "\n  details: findings #" + std::to_string(L.report_addr) + (L.diff_addr ? ", diff #" + std::to_string(L.diff_addr) : "") + (L.checks_addr ? ", checks #" + std::to_string(L.checks_addr) : "") + " (mem_read)";
         lead.res_.btf_branch_log.push_back(L);
-        out += "\nAttempt " + std::to_string(k + 1) + (k == best ? " (adopted)" : "") + " - hypothesis: " + plans[k].hyp + "\n  its checks: " + std::to_string(br[k].last.checks) + " run, last exit " +
-               (br[k].last.last_check_exit < 0 ? std::string("none") : std::to_string(br[k].last.last_check_exit)) + "; files changed in its copy: " +
-               (b.files_changed.empty() ? std::string("none") : cut(join_str(b.files_changed, ", "), 300)) + "\n  its findings: " + (L.report.empty() ? std::string("(none stated)") : cut(L.report, 900));
     }
     out += best >= 0 ? "\nCheck the result yourself (run the tests) and go on from there; do not redo what is done.]"
-                     : "\nDo not repeat a refuted hypothesis. Go on with the request yourself; no further split is made unless the budget allows it.]";
-    btf_used_ += spent;
-    lead.res_.btf_generated += spent;
+                     : "\nDo not repeat a refuted hypothesis. Go on with the request yourself.]";
+    btf_used_ += spent + eval_spent;
+    lead.res_.btf_generated += spent + eval_spent;               // evaluations: generated and prompt tokens, both charged to the fork
     for (int k = 0; k < n; ++k) {
         std::lock_guard<std::recursive_mutex> lk(mu_);
         Agent & w = *agents_[br[k].id];
@@ -1084,7 +1386,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         }
     }
     for (int k = 0; k < n; ++k) {
-        if (cfg_.remote_exec) cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir), 120);
+        if (iso) cfg_.remote_sandbox("drop", br[k].sandbox, "", 180);
+        else if (remote) cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir), 120);
         else { std::error_code ec; fs::remove_all(br[k].dir, ec); }
     }
     lead.res_.branch_adopted = best;
@@ -2459,6 +2762,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     Engine & eng = rt_.sched().engine();
     Scheduler & sch = rt_.sched();
     MemoryStore & mem = rt_.mem();
+    Runtime::tl_sandbox = cfg_.sandbox;                          // ... or in a sandbox of its own, with the same paths as the environment
+    if (cfg_.btf && cfg_.branch_of != 0) { hard_limit_ = cfg_.btf_hard0; rung_limit_ = cfg_.btf_rung0; report_limit_ = std::max(60, std::min(cfg_.btf_report_reserve, cfg_.btf_report_max)); }
     Runtime::tl_root = cfg_.root;                                // a branch works in its own copy of the workspace
 
     std::string pending;
@@ -2521,24 +2826,34 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     for (;;) {
         if (cancel_) { res_.status = "cancelled"; break; }
         if (cfg_.btf && cfg_.branch_of != 0) {
-            // budgeted fork: once the rung's allotment is spent the branch waits here, at a turn boundary, with its
-            // context and recurrent state untouched, until the runtime gives it more or tells it to end
+            // Budgeted fork. A checkpoint (rung_limit_) is where the runtime looks at the branch: the branch waits here,
+            // at a turn boundary, with its context and recurrent state untouched; no turn is cut for it. The share
+            // (hard_limit_) is what it may reach at all: a turn's tokens are bounded by it (below), and here it waits
+            // like at a checkpoint. The runtime gives it more, or tells it to state its findings and end.
             bool first = true;
-            while (!cancel_ && !wrap_up_ && rung_limit_.load() > 0 && res_.generated_tokens >= rung_limit_.load()) {
-                if (first) { ledger_publish(); first = false; }
+            while (!cancel_ && !wrap_up_ && ((rung_limit_.load() > 0 && res_.generated_tokens >= rung_limit_.load()) ||
+                                             (hard_limit_.load() > 0 && res_.generated_tokens + 16 >= hard_limit_.load()))) {
+                if (first) { gate_tail_ = sep_ + pending; ledger_publish(); first = false; }
                 paused_ = true;
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }
             paused_ = false;
             if (cancel_) { res_.status = "cancelled"; break; }
             if (wrap_up_) {
-                // its findings, from its own state: what it established is returned even though it is not adopted
+                // its findings, from its own state: what it established is returned whether or not it is adopted
                 const std::string ask = sep_ + pending + "<|im_start|>user\n[Runtime: this attempt is stopped here by the runtime's budget; that says nothing about your work. "
-                                        "State your findings for the main agent in at most 90 words, facts only, no tool call. First line, exactly one of: "
-                                        "VERDICT: confirmed / VERDICT: refuted / VERDICT: open (about your hypothesis). Then: what you established and the evidence; "
-                                        "what failed and why; which files in your copy hold a change worth keeping.]<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+                                        "State your findings for the main agent, facts only, no tool call, under exactly these headings (write `none` where there is nothing):\n"
+                                        "VERDICT: confirmed | refuted | open   (about your hypothesis)\n"
+                                        "FACTS:\n- <a fact you established> [evidence: <the command you ran, or file:line, that shows it>]\n"
+                                        "REFUTED:\n- <an explanation you ruled out, and by what>\n"
+                                        "FAILED:\n- <what you tried that did not work, and why>\n"
+                                        "FILES:\n- <path you changed and what the change does>\n"
+                                        "REPRODUCE:\n- <a command that shows the problem or the result again>\n"
+                                        "NEXT:\n- <what should be done next>\n"
+                                        "Be as long as the content needs and no longer; your changes are saved as a diff by the runtime, do not paste code.]<|im_end|>\n"
+                                        "<|im_start|>assistant\n<think>\n\n</think>\n\n";
                 GenParams p;
-                p.max_tokens = std::max(40, cfg_.btf_report_tokens);
+                p.max_tokens = (int) std::max(60L, report_limit_.load());
                 p.temperature = 0;
                 p.priority = cfg_.priority;
                 const GenResult r = sch.generate(ctx_, eng.tokenize(ask), p).get();
@@ -2642,6 +2957,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         GenParams p;
         long room = rt_.budget_tokens_left();
         if (cfg_.token_budget > 0) room = std::min(room, cfg_.token_budget - res_.generated_tokens);
+        if (cfg_.btf && cfg_.branch_of != 0 && hard_limit_.load() > 0) room = std::min(room, hard_limit_.load() - res_.generated_tokens);   // its share of the fork's budget
         p.max_tokens = (int) std::min<long>(cfg_.max_tokens, std::max(16L, room));
         p.temperature = cfg_.temperature;
         p.seed = (uint64_t) id_ * 7919 + res_.turns;
@@ -2945,14 +3261,29 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             int n_branch = may_branch && (writes || air_fork_due) && (pre_ctx >= 0 || !cfg_.branch_share_state) ? rt_.branch_count(*this, pre_ctx) : 0;
             if (cfg_.btf) {
                 // budgeted fork: only when the agent has tried something (a change or a check of its own) and is stuck,
-                // and only while the session's fork budget has room for a first rung and a report per branch
+                // only while the session's fork budget has room for a first checkpoint and a report per branch, and,
+                // in a remote environment, only if every branch can have an environment of its own
                 n_branch = 0;
                 if (may_branch && air_fork_due && pre_ctx >= 0 && (!tests_.empty() || !changes_.empty())) {
                     const long room = rt_.btf_cap(cfg_) - rt_.btf_used_.load();
-                    const long per = std::max(500L, cfg_.btf_rung_tokens) + cfg_.btf_report_tokens + 16 + 90;
+                    const long per = std::max(500L, cfg_.btf_rung_tokens) + std::max(60, std::min(cfg_.btf_report_reserve, cfg_.btf_report_max)) + 90;
                     n_branch = (int) std::min<long>(std::max(2, std::min(4, cfg_.btf_branches)), room / per);
                     if (n_branch < 2) { n_branch = 0; res_.btf_skipped_no_budget++; }
+                    else {
+                        // one context per branch and one for the plan or an evaluation, out of what the server has free now
+                        n_branch = std::min(n_branch, rt_.free_contexts(cfg_) - 1);
+                        if (n_branch < 2) { n_branch = 0; res_.btf_skipped_no_room++; }
+                    }
+                    if (n_branch >= 2 && rt_.remote()) {
+                        const int live = rt_.fork_isolation(cfg_);
+                        if (live < 0) { n_branch = 0; res_.btf_skipped_no_isolation++; }
+                        else if (live > 0) { n_branch = 0; res_.btf_skipped_live_state++; }   // running state cannot be given to each branch: no parallel fork
+                    }
                 }
+            } else if (n_branch >= 2 && cfg_.branch_isolate && rt_.remote()) {
+                const int live = rt_.fork_isolation(cfg_);
+                if (live < 0) { n_branch = 0; res_.fork_skipped_no_isolation++; }
+                else if (live > 0) { n_branch = 0; res_.fork_skipped_live_state++; }
             }
             if (air_fork_due && may_branch) (n_branch >= 2 ? res_.air_forks : res_.air_fork_no_room)++;
             if (n_branch >= 2) {
