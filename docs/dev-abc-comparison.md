@@ -35,8 +35,9 @@ these tasks is 8 hours, and these 8 tasks are development tasks).
 ## What the run supports
 
 * **Keeping context reduces recomputation**: prompt tokens evaluated again fell from 378,914 to 114,621 (-70 %)
-  and the share from 67 % to 40 %. The provisional goal of 10 % was not reached: the eight compactions left in C
-  come from the stall rule (a context is rebuilt after 12 turns without progress), not from a full context.
+  and the share from 67 % to 40 %. The provisional goal of 10 % was not reached: six of the eight compactions left in C
+  come from the stall rule (a context is rebuilt after 12 turns without progress) and two from a full context
+  ([log analysis](dev-abc-log-analysis.md)).
 * **Generation speed moved little**: +13 % generated tok/s from A to C, and effective tok/s is the same in B and
   C (90.4, 90.5) because C discarded more tokens (32,027 against 20,361). The GPU clock was the same in all three
   (within 0.5 %), so the differences are not thermal.

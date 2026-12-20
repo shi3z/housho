@@ -1,0 +1,323 @@
+[
+ {
+  "session": "s1",
+  "task": "`/app/data/layout.png` is the target poster. `/app/data/comp",
+  "generated_tokens": 30765,
+  "turns": 60,
+  "discarded_tokens_exact": 44,
+  "cutoff_turns_exact": 0,
+  "cutoff_events": [],
+  "discarded_in_cutoff_turns_est": 0,
+  "discarded_in_last_turn_at_budget_est": 44,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 0,
+  "compactions_exact": 12,
+  "stall_rebuilds_exact": 3,
+  "full_context_compactions": 9,
+  "stall_points_replayed": [
+   {
+    "turn": 12,
+    "at_s": 132,
+    "chars_since_last_rebuild": 26021
+   },
+   {
+    "turn": 30,
+    "at_s": 1048,
+    "chars_since_last_rebuild": 69914
+   },
+   {
+    "turn": 45,
+    "at_s": 1814,
+    "chars_since_last_rebuild": 40551
+   }
+  ],
+  "compact_evaluated_exact": 127317,
+  "compact_reused_exact": 25824,
+  "rebuild_s_exact": 200.3,
+  "context_budget_at_end": 24000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 232675,
+  "rereads_after_paging_out_exact": 0,
+  "reread_chars": 0,
+  "memory_calls": 16,
+  "model_s": 2437,
+  "tool_s": 61,
+  "wall_s": 2700
+ },
+ {
+  "session": "s2",
+  "task": "Prove the theorem `takens_embedding_existential` in the Lean",
+  "generated_tokens": 31859,
+  "turns": 24,
+  "discarded_tokens_exact": 739,
+  "cutoff_turns_exact": 0,
+  "cutoff_events": [],
+  "discarded_in_cutoff_turns_est": 0,
+  "discarded_in_last_turn_at_budget_est": 739,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 9,
+  "compactions_exact": 8,
+  "stall_rebuilds_exact": 1,
+  "full_context_compactions": 7,
+  "stall_points_replayed": [
+   {
+    "turn": 20,
+    "at_s": 2257,
+    "chars_since_last_rebuild": 43572
+   }
+  ],
+  "compact_evaluated_exact": 51861,
+  "compact_reused_exact": 17216,
+  "rebuild_s_exact": 83.9,
+  "context_budget_at_end": 18000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 85079,
+  "rereads_after_paging_out_exact": 4,
+  "reread_chars": 11528,
+  "memory_calls": 2,
+  "model_s": 2603,
+  "tool_s": 11,
+  "wall_s": 2700
+ },
+ {
+  "session": "s3",
+  "task": "Fix the Bun/TypeScript app's production release pipeline, wh",
+  "generated_tokens": 32023,
+  "turns": 17,
+  "discarded_tokens_exact": 6757,
+  "cutoff_turns_exact": 1,
+  "cutoff_events": [
+   {
+    "at_s": 1118,
+    "turn_seconds": 348,
+    "estimated_tokens": 4199,
+    "kind": "tool call cut by the output limit"
+   }
+  ],
+  "discarded_in_cutoff_turns_est": 4199,
+  "discarded_in_last_turn_at_budget_est": 2558,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 7,
+  "compactions_exact": 6,
+  "stall_rebuilds_exact": 0,
+  "full_context_compactions": 6,
+  "stall_points_replayed": [],
+  "compact_evaluated_exact": 29223,
+  "compact_reused_exact": 12912,
+  "rebuild_s_exact": 45.2,
+  "context_budget_at_end": 12000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 55915,
+  "rereads_after_paging_out_exact": 0,
+  "reread_chars": 0,
+  "memory_calls": 3,
+  "model_s": 2651,
+  "tool_s": 3,
+  "wall_s": 2700
+ },
+ {
+  "session": "s4",
+  "task": "Solve the Kuramoto-Sivashinsky equation  $$ u_t + u u_x + \\D",
+  "generated_tokens": 32015,
+  "turns": 19,
+  "discarded_tokens_exact": 9786,
+  "cutoff_turns_exact": 1,
+  "cutoff_events": [
+   {
+    "at_s": 2236,
+    "turn_seconds": 579,
+    "estimated_tokens": 7005,
+    "kind": "tool call cut by the output limit"
+   }
+  ],
+  "discarded_in_cutoff_turns_est": 7005,
+  "discarded_in_last_turn_at_budget_est": 2781,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 6,
+  "compactions_exact": 5,
+  "stall_rebuilds_exact": 1,
+  "full_context_compactions": 4,
+  "stall_points_replayed": [
+   {
+    "turn": 15,
+    "at_s": 2236,
+    "chars_since_last_rebuild": 60731
+   }
+  ],
+  "compact_evaluated_exact": 28686,
+  "compact_reused_exact": 10760,
+  "rebuild_s_exact": 47.9,
+  "context_budget_at_end": 18000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 53802,
+  "rereads_after_paging_out_exact": 3,
+  "reread_chars": 24645,
+  "memory_calls": 15,
+  "model_s": 2648,
+  "tool_s": 3,
+  "wall_s": 2700
+ },
+ {
+  "session": "s5",
+  "task": "Design a 2D silicon-photonics device that demultiplexes the ",
+  "generated_tokens": 31835,
+  "turns": 25,
+  "discarded_tokens_exact": 1905,
+  "cutoff_turns_exact": 0,
+  "cutoff_events": [],
+  "discarded_in_cutoff_turns_est": 0,
+  "discarded_in_last_turn_at_budget_est": 1905,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 7,
+  "compactions_exact": 5,
+  "stall_rebuilds_exact": 1,
+  "full_context_compactions": 4,
+  "stall_points_replayed": [
+   {
+    "turn": 12,
+    "at_s": 1424,
+    "chars_since_last_rebuild": 17011
+   }
+  ],
+  "compact_evaluated_exact": 25691,
+  "compact_reused_exact": 10760,
+  "rebuild_s_exact": 42.7,
+  "context_budget_at_end": 18000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 48053,
+  "rereads_after_paging_out_exact": 0,
+  "reread_chars": 0,
+  "memory_calls": 7,
+  "model_s": 2642,
+  "tool_s": 14,
+  "wall_s": 2700
+ },
+ {
+  "session": "s6",
+  "task": "In `/app`, training completes successfully, but the validati",
+  "generated_tokens": 31907,
+  "turns": 26,
+  "discarded_tokens_exact": 363,
+  "cutoff_turns_exact": 0,
+  "cutoff_events": [],
+  "discarded_in_cutoff_turns_est": 0,
+  "discarded_in_last_turn_at_budget_est": 363,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 3,
+  "compactions_exact": 8,
+  "stall_rebuilds_exact": 2,
+  "full_context_compactions": 6,
+  "stall_points_replayed": [
+   {
+    "turn": 12,
+    "at_s": 975,
+    "chars_since_last_rebuild": 47160
+   },
+   {
+    "turn": 26,
+    "at_s": 2700,
+    "chars_since_last_rebuild": 30276
+   }
+  ],
+  "compact_evaluated_exact": 71335,
+  "compact_reused_exact": 17216,
+  "rebuild_s_exact": 113.0,
+  "context_budget_at_end": 24000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 108017,
+  "rereads_after_paging_out_exact": 0,
+  "reread_chars": 0,
+  "memory_calls": 2,
+  "model_s": 2575,
+  "tool_s": 12,
+  "wall_s": 2700
+ },
+ {
+  "session": "s7",
+  "task": "Quantitative proteomics expression data is located at `/app/",
+  "generated_tokens": 31366,
+  "turns": 54,
+  "discarded_tokens_exact": 163,
+  "cutoff_turns_exact": 0,
+  "cutoff_events": [],
+  "discarded_in_cutoff_turns_est": 0,
+  "discarded_in_last_turn_at_budget_est": 163,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 1,
+  "compactions_exact": 5,
+  "stall_rebuilds_exact": 2,
+  "full_context_compactions": 3,
+  "stall_points_replayed": [
+   {
+    "turn": 14,
+    "at_s": 644,
+    "chars_since_last_rebuild": 25664
+   },
+   {
+    "turn": 46,
+    "at_s": 2375,
+    "chars_since_last_rebuild": 47059
+   }
+  ],
+  "compact_evaluated_exact": 25470,
+  "compact_reused_exact": 10760,
+  "rebuild_s_exact": 38.6,
+  "context_budget_at_end": 24000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 62436,
+  "rereads_after_paging_out_exact": 0,
+  "reread_chars": 0,
+  "memory_calls": 8,
+  "model_s": 2615,
+  "tool_s": 45,
+  "wall_s": 2700
+ },
+ {
+  "session": "s8",
+  "task": "Build `fast_networkx`, a faster drop-in subset of NetworkX f",
+  "generated_tokens": 31968,
+  "turns": 33,
+  "discarded_tokens_exact": 83,
+  "cutoff_turns_exact": 0,
+  "cutoff_events": [],
+  "discarded_in_cutoff_turns_est": 0,
+  "discarded_in_last_turn_at_budget_est": 83,
+  "repeated_calls_exact": 0,
+  "malformed_tool_calls": 0,
+  "think_closed_by_runtime_exact": 5,
+  "compactions_exact": 6,
+  "stall_rebuilds_exact": 2,
+  "full_context_compactions": 4,
+  "stall_points_replayed": [
+   {
+    "turn": 12,
+    "at_s": 683,
+    "chars_since_last_rebuild": 84327
+   },
+   {
+    "turn": 24,
+    "at_s": 1482,
+    "chars_since_last_rebuild": 46649
+   }
+  ],
+  "compact_evaluated_exact": 19331,
+  "compact_reused_exact": 12912,
+  "rebuild_s_exact": 29.5,
+  "context_budget_at_end": 24000,
+  "context_budget_option": 12000,
+  "prompt_tokens_lead_exact": 55508,
+  "rereads_after_paging_out_exact": 0,
+  "reread_chars": 0,
+  "memory_calls": 6,
+  "model_s": 2605,
+  "tool_s": 62,
+  "wall_s": 2700
+ }
+]
