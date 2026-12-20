@@ -31,7 +31,8 @@ T3000 is the baseline (what every earlier run used).
 ## Stage 1: pilot
 
 Every condition runs all 8 pilot tasks, 8 at a time, each task with its own official time limit, no token
-budget, same engine configuration (`scripts/think_sweep.sh`). Order: T3000, AG512, T512, T1024, T256, T8192, RA.
+budget, same engine configuration (`scripts/think_sweep.sh`). Order: T3000, AG512, T512, AIR, T1024, T256, T8192, RA, AIRI (AIR and AIRI run here as functional checks
+without an experience store; they do not enter the stopping rules).
 
 Stopping rules:
 
