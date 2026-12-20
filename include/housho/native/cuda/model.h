@@ -51,6 +51,12 @@ struct StateStats {
     size_t host_pinned_bytes = 0; // pinned host memory allocated for evicted states
 };
 
+// What moved between the tiers for one sequence slot, cumulative (see KvSlotStats). Measurement only.
+struct SlotTierStats {
+    long kv_evictions = 0, kv_restores = 0, kv_pages_to_host = 0, kv_pages_to_gpu = 0;
+    long state_evictions = 0, state_reloads = 0;    // the recurrent state of the sequence (state_bytes each)
+};
+
 class QwenGpu {
   public:
     // n_layers < 0: all layers. kv_pages: physical pages of 64 positions in the pool.
@@ -93,6 +99,7 @@ class QwenGpu {
     size_t state_bytes() const { return state_bytes_; }
     bool state_is_f16() const { return state_f16_; }
     const StateStats & state_stats() const { return sstats_; }
+    SlotTierStats slot_tier(int slot) const;
     void set_state_sim(const std::vector<int> & mode_of_slot); // state_sim only
     size_t h2d_input_bytes = 0; // embedding rows (and their indexes) uploaded by step() so far
     double host_prep_seconds = 0; // host time of step() spent preparing those uploads
@@ -146,6 +153,7 @@ class QwenGpu {
     int *d_run_start_ = nullptr, *d_run_len_ = nullptr, *d_run_buf_ = nullptr, *d_want_ = nullptr;
     float * d_res_out_ = nullptr;
     StateStats sstats_;
+    std::vector<long> slot_state_evictions_, slot_state_reloads_;
     int emb_mode_ = 1, ple_heads_ = 0;
     size_t embd_row_ = 0, ple_row_ = 0, cache_rows_ = 0;
     uint8_t *h_embd_ = nullptr, *h_rows_ = nullptr, *d_embd_raw_ = nullptr, *d_rows_ = nullptr, *d_cache_ = nullptr;

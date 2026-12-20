@@ -198,6 +198,8 @@ struct AgentResult {
     std::vector<long> exp_reads;                                 // experience records this agent opened, in order
     int think_checkpoints = 0, think_extends = 0, think_loops = 0, answer_extends = 0;
     long think_tokens = 0;
+    long think_discarded = 0;                                    // of think_tokens: in turns that were then discarded whole (also in tok_discard)
+    double tok_answer = 0;                                       // of tok_plan: prose outside the thinking block, in turns that were kept
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
     int air_hints = 0, air_long = 0, air_forks = 0, air_fork_no_room = 0;   // escalation steps taken
     int think_tier_turns[5] = {0, 0, 0, 0, 0};                   // dynamic: turns by tier (simple, normal, plan, design, hard)
@@ -217,6 +219,8 @@ struct AgentResult {
     // dropped), fork (branch notes, fork outcomes, and everything a branch without inherited state evaluates again).
     long branch_prompt = 0;                                      // prompt tokens evaluated by branches
     long pf_initial = 0, pf_tool = 0, pf_mem = 0, pf_strip = 0, pf_fork = 0, pf_other = 0;
+    // of the above and of compact_*: taken over from finished branches (the ledger counts those under the branch)
+    long fold_pf_tool = 0, fold_pf_mem = 0, fold_pf_strip = 0, fold_pf_fork = 0, fold_pf_other = 0, fold_compact_evaluated = 0, fold_compact_reused = 0;
     int branch_plans = 0;                                        // forks whose branches got distinct lines of attack
     int branch_state_adopted = 0;                                // forks after which the agent continued in a branch's context
     long compact_reused = 0, compact_evaluated = 0;              // prompt tokens served from a snapshot / evaluated at compactions
@@ -245,6 +249,22 @@ struct AgentResult {
     double state_s[8] = {};              // seconds spent in each AgentState
 };
 
+// One agent of a runtime in the ledger: what the scheduler measured for its contexts, and its own counters as of
+// its last finished turn. Entries are kept after the agent has ended. Measurement only.
+struct LedgerEntry {
+    AgentId id = 0, parent = 0, branch_of = 0;
+    int task = -1;
+    std::string role;                                // "lead", "branch", "worker", "subagent"
+    std::shared_ptr<Account> main = std::make_shared<Account>();        // its conversation
+    std::shared_ptr<Account> probe = std::make_shared<Account>();       // forks that answered a thinking-productivity probe
+    std::shared_ptr<Account> fork_plan = std::make_shared<Account>();   // forks that named the lines of attack of a thought fork
+    double t_start = 0, t_end = -1;                  // seconds on the runtime's clock; t_end < 0 while it runs
+    std::mutex mu;                                   // guards the rest
+    bool has_counters = false;                       // false until the agent has published once: its counters are unknown, not zero
+    bool ended = false;
+    AgentResult counters;
+};
+
 enum class Policy { CriticalPath, Fifo };
 
 struct RuntimeConfig {
@@ -267,6 +287,10 @@ struct RuntimeConfig {
     std::string experience_exclude;      // records of this source are never shown (a task does not see its own record)
     Policy policy = Policy::CriticalPath;
     int project = 0;                     // label only: which project this runtime belongs to (benchmarks)
+    // Measurement only: called on the agent's thread when a turn's generation has ended and been counted, before
+    // its tool calls run. (agent, its turn number, tokens generated in the turn, of which thinking, prompt tokens
+    // of the turn, of which served by a snapshot, why the generation stopped)
+    std::function<void(AgentId, int, long, long, long, long, const char *)> on_turn;
 };
 
 // ---- agent control block ----------------------------------------------------------------------------------------
@@ -412,6 +436,8 @@ private:
     std::map<std::string, Addr> files_;  // files it changed -> address of the last change
     std::map<std::string, Addr> recent_calls_;   // tool calls made since the last change of anything
     AgentResult res_;
+    std::shared_ptr<LedgerEntry> led_;       // set by the runtime at spawn
+    void ledger_publish(bool ended = false); // own thread: copy the counters to the ledger entry
     std::atomic<bool> cancel_{false};
     std::thread th_;
     std::string inbox_;
@@ -533,6 +559,8 @@ public:
     long tool_calls_used() const { return tools_used_.load(); }
 
     RuntimeMetrics metrics();
+    std::vector<std::shared_ptr<LedgerEntry>> ledger();                // every agent this runtime has started, in order
+    std::shared_ptr<Account> session_account() { return session_acct_; }   // GPU passes any of its agents took part in, each once
     void reset_metrics();
 
     void add_tool(Tool t);
@@ -589,6 +617,8 @@ private:
     Clock::time_point t0_ = Clock::now();
     double est_ratio_ = 1.0;                                           // actual / predicted generation of finished tasks
     RuntimeMetrics met_;
+    std::vector<std::shared_ptr<LedgerEntry>> ledger_;                 // guarded by mu_
+    std::shared_ptr<Account> session_acct_ = std::make_shared<Account>();
     int workers_running_ = 0;
     std::atomic<AgentId> next_id_{1};
     std::atomic<long> gen_used_{0};

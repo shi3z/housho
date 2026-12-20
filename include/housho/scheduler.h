@@ -160,6 +160,31 @@ struct Stats {
     int64_t  cells_logical = 0;      // sum of context lengths (what independent caches would hold)
 };
 
+// Measured cost of the contexts of one owner (an agent, a branch, a probe). The scheduler is the only writer; any
+// thread may read. Counters only: nothing is scheduled by them. Every token of the process passes through the
+// scheduler, so these do not depend on the owner ending in an orderly way.
+struct Account {
+    std::atomic<uint64_t> decode_tokens{0};          // tokens generated
+    std::atomic<uint64_t> prefill_tokens{0};         // prompt tokens evaluated
+    std::atomic<uint64_t> cached_tokens{0};          // prompt tokens served by a parked prefix snapshot
+    std::atomic<uint64_t> forks{0};                  // contexts received by fork
+    std::atomic<uint64_t> fork_inherited_tokens{0};  // their history at the fork (no prefill)
+    std::atomic<uint64_t> steps{0};                  // forward passes the owner had rows in
+    std::atomic<uint64_t> rows{0};                   // its rows in them (prompt rows and one per generated token)
+    // GPU time. gpu_step_ns: duration of the forward passes the owner took part in, each counted once and in full.
+    // That is measured, and owners that share a pass each count all of it (the sum over owners exceeds the busy
+    // time). gpu_row_share_ns divides each pass among its owners by rows: an attribution rule, not a measurement.
+    std::atomic<uint64_t> gpu_step_ns{0}, gpu_row_share_ns{0};
+    std::atomic<uint64_t> mem_waits{0}, mem_defers{0};
+    std::atomic<uint64_t> kv_evictions{0}, kv_restores{0}, kv_pages_to_host{0}, kv_pages_to_gpu{0};   // host tier, positional pages
+    std::atomic<uint64_t> state_evictions{0}, state_reloads{0};                                       // host tier, recurrent state
+    std::atomic<int64_t>  first_step_unix_ms{0}, last_step_unix_ms{0};
+    // Set before the account is used and not changed afterwards: an account for the whole of something (a session)
+    // that this one is a part of. Only its steps and gpu_step_ns are written through here, each pass counted once
+    // however many of its parts were in it; everything else of the whole is the sum of its parts.
+    std::shared_ptr<Account> group;
+};
+
 class Scheduler {
 public:
     Scheduler(Engine & engine, const SchedConfig & cfg = {});
@@ -171,6 +196,9 @@ public:
     // Callbacks run on the scheduler thread and may call these, but not the waiting calls (pause, length, history,
     // stats).
     CtxId create(CtxId parent = -1);
+    // Whose account the context's cost is counted in from now on. A fork starts in its parent's account; what the
+    // fork itself was counted for (forks, fork_inherited_tokens) moves with the context.
+    void  set_account(CtxId id, std::shared_ptr<Account> acct);
     void  release(CtxId id);
 
     // Append `prompt` to the context and generate. One job per context at a time.
@@ -206,6 +234,7 @@ private:
     bool evict_snapshot();
     void park_snapshot(Ctx & c);
     bool try_reuse(Ctx & c, const std::vector<Token> & prompt);
+    void tier_flush(Ctx & c);                // add what the host tier did to the context's sequence since the last call to its account
     std::vector<Token> collect(const Ctx & c) const;
     Ctx & at(CtxId id);
 

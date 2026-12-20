@@ -112,6 +112,8 @@ Token Engine::argmax(int) const { return -1; }
 int64_t Engine::kv_free_positions() const { return (int64_t) 1 << 40; }
 void Engine::prefetch(int) {}
 bool Engine::kv_tiered() const { return false; }
+Engine::SeqTier Engine::seq_tier(int) const { return {}; }
+void Engine::tier_unit_bytes(size_t * a, size_t * b) const { *a = 0; *b = 0; }
 bool Engine::kv_fits(const std::vector<int> &, const std::vector<int> &) const { return true; }
 std::string Engine::memory_report() const { return "{}"; }
 bool Engine::candidates(int, int, std::vector<Token> *, std::vector<float> *) const { return false; }

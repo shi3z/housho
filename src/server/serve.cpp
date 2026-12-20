@@ -10,12 +10,22 @@
 //   GET    /v1/sessions/<id>            status, accounting and the execution trace
 //   DELETE /v1/sessions/<id>            cancel and forget
 //   GET    /v1/stats                    scheduler, GPU and energy counters
+//   GET    /v1/ledger[?task_id=..]      the ledger records of all sessions since the server started (also forgotten ones)
+//   GET    /v1/ledger/<id>              one session's record
 //   POST   /v1/chat/completions         OpenAI-compatible text completion for third-party harnesses (baseline)
 //
 // Every session has its own Runtime, its own persistent memory directory and its own contexts; all of them decode
 // through the one Scheduler, so their tokens share batches. Nothing of a session runs on this host: file tools and
 // commands are executed by the harness in the task's environment. Sessions beyond the sequence capacity wait in
 // a queue (admission control) instead of failing.
+//
+// Ledger. What every session cost is counted here, not by the harness: per session (with the task_id, trial_id and
+// condition the harness gave when it opened the session), per agent of the session (lead, branch, worker) and per
+// kind of context (conversation, probe, fork plan). The record is written to <data>/ledger/<session>.json every
+// --ledger-period seconds (default 2) by replacing the file, once more when the session ends, and for every
+// unfinished session when the server receives SIGTERM or SIGINT. A harness that times out, is killed, or never
+// asks for the result therefore loses nothing; if the server itself is killed (SIGKILL, crash), the last periodic
+// record is what remains, at most one period old. A value that is not known is null in the record, never 0.
 #include "housho/agent.h"
 #include "housho/engine.h"
 #include "housho/telemetry.h"
@@ -25,6 +35,10 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cmath>
+#include <csignal>
+#include <fcntl.h>
+#include <unistd.h>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -72,7 +86,15 @@ struct Session {
     Clock::time_point t_created = Clock::now(), t_start = Clock::now(), t_end = Clock::now();
     double energy_j0 = 0, energy_j1 = 0;
     Stats st0, st1;
+    int64_t created_ms = 0, started_ms = 0, ended_ms = 0;        // wall clock (unix, ms); 0: has not happened
+    std::atomic<int64_t> last_poll_ms{0};                        // the harness last asked for work then
+    long ledger_seq = 0;
 };
+
+std::atomic<int> g_signal{0};
+void on_signal(int sig) { g_signal.store(sig); }
+
+int64_t unix_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 struct Server {
     Engine * eng = nullptr;
@@ -91,6 +113,9 @@ struct Server {
     int64_t kv_total = 0;                // positions of the KV pool when empty
     long admission_waits = 0;
     Clock::time_point t0 = Clock::now();
+    std::mutex ledger_mu;
+    std::map<std::string, json> ledgers;    // last record of every session, kept after the session is forgotten
+    std::vector<std::string> ledger_order;
 };
 
 std::string cut_utf8(const std::string & s, size_t n) {
@@ -134,6 +159,169 @@ json result_json(Server & S, Session & s) {
     return j;
 }
 
+// ---- ledger -----------------------------------------------------------------------------------------------------
+
+json account_json(const Account & a, size_t page_bytes, size_t state_bytes) {
+    auto t = [](int64_t v) { return v ? json(v) : json(nullptr); };
+    return {{"generated_tokens", a.decode_tokens.load()}, {"prefill_tokens", a.prefill_tokens.load()}, {"snapshot_cached_tokens", a.cached_tokens.load()},
+            {"forks", a.forks.load()}, {"fork_inherited_tokens", a.fork_inherited_tokens.load()}, {"steps", a.steps.load()}, {"rows", a.rows.load()},
+            {"gpu_step_s", a.gpu_step_ns.load() / 1e9}, {"gpu_row_share_s", a.gpu_row_share_ns.load() / 1e9},
+            {"mem_waits", a.mem_waits.load()}, {"mem_defers", a.mem_defers.load()},
+            {"kv_evictions", a.kv_evictions.load()}, {"kv_restores", a.kv_restores.load()},
+            {"kv_pages_to_host", a.kv_pages_to_host.load()}, {"kv_pages_to_gpu", a.kv_pages_to_gpu.load()},
+            {"kv_bytes_to_host", a.kv_pages_to_host.load() * page_bytes}, {"kv_bytes_to_gpu", a.kv_pages_to_gpu.load() * page_bytes},
+            {"state_evictions", a.state_evictions.load()}, {"state_reloads", a.state_reloads.load()},
+            {"state_bytes_to_host", a.state_evictions.load() * state_bytes}, {"state_bytes_to_gpu", a.state_reloads.load() * state_bytes},
+            {"first_step_unix_ms", t(a.first_step_unix_ms.load())}, {"last_step_unix_ms", t(a.last_step_unix_ms.load())}};
+}
+
+struct AcctSum {
+    uint64_t gen = 0, pre = 0, cached = 0, forks = 0, inherited = 0, steps = 0, rows = 0, waits = 0, defers = 0;
+    uint64_t kv_ev = 0, kv_re = 0, kv_out = 0, kv_in = 0, st_ev = 0, st_re = 0;
+    double row_share_s = 0;
+    void add(const Account & a) {
+        gen += a.decode_tokens.load(); pre += a.prefill_tokens.load(); cached += a.cached_tokens.load(); forks += a.forks.load();
+        inherited += a.fork_inherited_tokens.load(); steps += a.steps.load(); rows += a.rows.load(); waits += a.mem_waits.load(); defers += a.mem_defers.load();
+        kv_ev += a.kv_evictions.load(); kv_re += a.kv_restores.load(); kv_out += a.kv_pages_to_host.load(); kv_in += a.kv_pages_to_gpu.load();
+        st_ev += a.state_evictions.load(); st_re += a.state_reloads.load(); row_share_s += a.gpu_row_share_ns.load() / 1e9;
+    }
+};
+
+double r1(double v) { return std::round(v * 10) / 10; }
+
+// The session's record. s.mu is held by the caller. `end`: why the server is writing it for the last time without
+// the session having ended ("" otherwise).
+json build_ledger(Server & S, Session & s, const std::string & end) {
+    size_t page_bytes = 0, state_bytes = 0;
+    S.eng->tier_unit_bytes(&page_bytes, &state_bytes);
+    auto opt = [&](const char * k) { return s.options.contains(k) && s.options[k].is_string() ? json(s.options[k]) : json(nullptr); };
+    auto tm = [](int64_t v) { return v ? json(v) : json(nullptr); };
+    const bool done = s.state == "done";
+    const int64_t now = unix_ms();
+    json j = {{"schema", "housho-ledger-1"}, {"session_id", s.id}, {"task_id", opt("task_id")}, {"trial_id", opt("trial_id")}, {"condition", opt("condition")},
+              {"state", s.state}, {"status", done ? json(s.result.status) : json(nullptr)}, {"final", done},
+              {"server_end", end.empty() ? json(nullptr) : json(end)}, {"seq", ++s.ledger_seq}, {"written_unix_ms", now},
+              {"created_unix_ms", tm(s.created_ms)}, {"started_unix_ms", tm(s.started_ms)}, {"ended_unix_ms", tm(s.ended_ms)},
+              {"queue_s", s.started_ms ? json((s.started_ms - s.created_ms) / 1e3) : json(nullptr)},
+              {"wall_s", s.started_ms ? json(((done && s.ended_ms ? s.ended_ms : now) - s.started_ms) / 1e3) : json(nullptr)},
+              {"exec_s", s.exec_s}, {"exec_calls", s.exec_calls}, {"harness_last_poll_unix_ms", tm(s.last_poll_ms.load())}};
+    if (!s.rt) {                                                 // never started: nothing was counted, and nothing is claimed
+        for (const char * k : {"generated", "prefill", "thought_fork", "probe", "kv", "gpu", "counters_through", "branches"}) j[k] = nullptr;
+        return j;
+    }
+    AcctSum all, probe, plan, branch;
+    double think = 0, think_disc = 0, answer = 0, toolcall = 0, discard = 0, lesson = 0;
+    double pf_init = 0, pf_tool = 0, pf_mem = 0, pf_strip = 0, pf_fork = 0, pf_other = 0, compact = 0, compact_reused = 0;
+    long probes = 0, turns = 0, tool_calls = 0, n_branches = 0, unknown = 0, compactions = 0;
+    json branches = json::array();
+    const auto entries = s.rt->ledger();
+    for (const auto & e : entries) {
+        AgentResult c;
+        bool has, ended;
+        double t_end;
+        {
+            std::lock_guard<std::mutex> lk(e->mu);
+            c = e->counters;
+            has = e->has_counters;
+            ended = e->ended;
+            t_end = e->t_end;
+        }
+        const bool is_branch = e->role == "branch";
+        all.add(*e->main); all.add(*e->probe); all.add(*e->fork_plan);
+        probe.add(*e->probe);
+        plan.add(*e->fork_plan);
+        if (is_branch) { branch.add(*e->main); branch.add(*e->probe); n_branches++; }
+        json b = {{"branch_id", "a" + std::to_string(e->id)}, {"parent", e->parent ? json("a" + std::to_string(e->parent)) : json(nullptr)}, {"role", e->role},
+                  {"task", e->task >= 0 ? json(e->task) : json(nullptr)}, {"ended", ended}, {"t_start_s", e->t_start}, {"t_end_s", t_end >= 0 ? json(t_end) : json(nullptr)},
+                  {"scheduler", {{"conversation", account_json(*e->main, page_bytes, state_bytes)}, {"probe", account_json(*e->probe, page_bytes, state_bytes)},
+                                 {"fork_plan", account_json(*e->fork_plan, page_bytes, state_bytes)}}}};
+        if (!has) {
+            unknown++;
+            b["counters"] = nullptr;                             // the agent has not finished a turn: its own counters are not known yet
+        } else {
+            const double tc = c.tok_code + c.tok_tool + c.tok_coord + c.tok_mem;
+            think += c.think_tokens; think_disc += c.think_discarded; answer += c.tok_answer; toolcall += tc; discard += c.tok_discard; lesson += c.lesson_tokens;
+            const double own_fork = c.pf_fork - c.fold_pf_fork;
+            if (is_branch) pf_fork += own_fork + c.pf_initial; else { pf_init += c.pf_initial; pf_fork += own_fork; }
+            pf_tool += c.pf_tool - c.fold_pf_tool; pf_mem += c.pf_mem - c.fold_pf_mem; pf_strip += c.pf_strip - c.fold_pf_strip; pf_other += c.pf_other - c.fold_pf_other;
+            compact += c.compact_evaluated - c.fold_compact_evaluated; compact_reused += c.compact_reused - c.fold_compact_reused;
+            probes += c.probes; turns += c.turns; tool_calls += c.tool_calls; compactions += c.compactions;
+            b["counters"] = {{"status", ended ? json(c.status) : json(nullptr)}, {"turns", c.turns}, {"tool_calls", c.tool_calls}, {"generated_tokens", c.generated_tokens},
+                             {"thinking_tokens", c.think_tokens}, {"thinking_tokens_discarded", c.think_discarded}, {"answer_tokens", r1(c.tok_answer)},
+                             {"tool_call_tokens", r1(tc)}, {"tool_call_code_tokens", r1(c.tok_code)}, {"discarded_tokens", r1(c.tok_discard)},
+                             {"prompt_tokens", c.prompt_tokens}, {"prompt_cached_tokens", c.cached_tokens},
+                             {"pf_initial", c.pf_initial}, {"pf_tool", c.pf_tool - c.fold_pf_tool}, {"pf_mem", c.pf_mem - c.fold_pf_mem}, {"pf_strip", c.pf_strip - c.fold_pf_strip},
+                             {"pf_fork", own_fork}, {"pf_other", c.pf_other - c.fold_pf_other}, {"compact_evaluated", c.compact_evaluated - c.fold_compact_evaluated},
+                             {"compact_reused", c.compact_reused - c.fold_compact_reused}, {"compactions", c.compactions}, {"think_strips", c.think_strips},
+                             {"probes", c.probes}, {"probe_tokens", c.probe_tokens}, {"probe_prompt_tokens", c.probe_prompt_tokens}, {"probe_fork_s", c.probe_fork_s},
+                             {"probe_gen_s", c.probe_gen_s}, {"thought_forks", c.thought_forks}, {"branches", c.branches}, {"cutoffs", c.cutoffs},
+                             {"lesson_tokens", c.lesson_tokens}, {"llm_s", c.llm_s}, {"think_closes", c.think_closes}};
+        }
+        branches.push_back(b);
+    }
+    // Generated tokens. `total` is what the scheduler counted, token by token. The classes are the agents' own
+    // counts as of their last finished turn (thinking: exact; answer and tool call: a turn's remaining tokens
+    // divided by characters); `unclassified` is the rest: turns in progress, and rounding.
+    const double classified = (think - think_disc) + answer + toolcall + discard + (double) probe.gen + (double) plan.gen + lesson;
+    j["generated"] = {{"total", all.gen}, {"thinking", think}, {"thinking_in_discarded_turns", think_disc}, {"answer", r1(answer)}, {"tool_call", r1(toolcall)},
+                      {"discarded", r1(discard)}, {"probe", probe.gen}, {"fork_plan", plan.gen}, {"lesson", lesson}, {"unclassified", r1((double) all.gen - classified)}};
+    // Prompt tokens evaluated. New: initial (system prompt and task) and new_information (tool output, memory
+    // lookups). Recomputed: what the model had seen before and evaluated again after a change of the context.
+    const double pclass = pf_init + pf_tool + pf_mem + compact + pf_strip + pf_fork + pf_other + (double) probe.pre + (double) plan.pre;
+    j["prefill"] = {{"total", all.pre}, {"initial", pf_init}, {"new_information", {{"tool_output", pf_tool}, {"memory_lookup", pf_mem}}},
+                    {"recomputed", {{"compaction_rebuild", compact}, {"thinking_strip", pf_strip}, {"fork", pf_fork}}}, {"other", pf_other},
+                    {"probe", probe.pre}, {"fork_plan", plan.pre}, {"unclassified", (double) all.pre - pclass},
+                    {"not_evaluated", {{"snapshot_cached", all.cached}, {"compaction_reused", compact_reused}, {"fork_inherited", all.inherited}}}};
+    j["thought_fork"] = {{"branches", n_branches}, {"generated_tokens", branch.gen + plan.gen}, {"prefill_tokens", branch.pre + plan.pre},
+                         {"plan_generated_tokens", plan.gen}, {"fork_inherited_tokens", branch.inherited + plan.inherited},
+                         {"gpu_row_share_s", branch.row_share_s + plan.row_share_s}};
+    j["probe"] = {{"contexts", probe.forks}, {"generated_tokens", probe.gen}, {"prefill_tokens", probe.pre}, {"fork_inherited_tokens", probe.inherited},
+                  {"gpu_row_share_s", probe.row_share_s}, {"probes_counted_by_agents", probes}};
+    j["kv"] = {{"evictions", all.kv_ev}, {"restores", all.kv_re}, {"pages_to_host", all.kv_out}, {"pages_to_gpu", all.kv_in},
+               {"bytes_to_host", all.kv_out * page_bytes}, {"bytes_to_gpu", all.kv_in * page_bytes}, {"state_evictions", all.st_ev}, {"state_reloads", all.st_re},
+               {"state_bytes_to_host", all.st_ev * state_bytes}, {"state_bytes_to_gpu", all.st_re * state_bytes}, {"mem_waits", all.waits}, {"mem_defers", all.defers},
+               {"tiered", S.eng->kv_tiered()}};
+    const Account & sa = *s.rt->session_account();
+    // gpu_step_s: time of the forward passes in which the session had at least one row, each pass once (measured;
+    // sessions that share a pass each count it). gpu_row_share_s: passes divided among their owners by rows (an
+    // attribution; over all sessions it adds up to the busy time).
+    j["gpu"] = {{"gpu_step_s", sa.gpu_step_ns.load() / 1e9}, {"steps", sa.steps.load()}, {"gpu_row_share_s", all.row_share_s}, {"rows", all.rows},
+                {"first_step_unix_ms", tm(sa.first_step_unix_ms.load())}, {"last_step_unix_ms", tm(sa.last_step_unix_ms.load())}};
+    j["counters_through"] = {{"agents", entries.size()}, {"agents_without_counters", unknown}, {"turns", turns}, {"tool_calls", tool_calls}, {"compactions", compactions}};
+    j["branches"] = branches;
+    return j;
+}
+
+void write_file_atomic(const std::string & path, const std::string & text, bool sync) {
+    const std::string tmp = path + ".tmp";
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    size_t off = 0;
+    while (off < text.size()) {
+        const ssize_t n = ::write(fd, text.data() + off, text.size() - off);
+        if (n <= 0) break;
+        off += (size_t) n;
+    }
+    if (sync) ::fsync(fd);
+    ::close(fd);
+    if (off == text.size()) ::rename(tmp.c_str(), path.c_str());
+}
+
+// s.mu is held by the caller.
+void persist_ledger(Server & S, Session & s, const std::string & end, bool sync) {
+    json j;
+    try {
+        j = build_ledger(S, s, end);
+    } catch (const std::exception & e) {
+        std::fprintf(stderr, "housho-serve: ledger of %s: %s\n", s.id.c_str(), e.what());
+        return;
+    }
+    write_file_atomic(S.data_dir + "/ledger/" + s.id + ".json", j.dump(1), sync);
+    std::lock_guard<std::mutex> lk(S.ledger_mu);
+    if (!S.ledgers.count(s.id)) S.ledger_order.push_back(s.id);
+    S.ledgers[s.id] = std::move(j);
+}
+
 void run_session(Server & S, std::shared_ptr<Session> sp) {
     Session & s = *sp;
     {   // admission: wait for room
@@ -157,6 +345,8 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
             s.state = "done";
             s.result.status = "cancelled";
             s.t_start = s.t_end = Clock::now();
+            s.ended_ms = unix_ms();
+            persist_ledger(S, s, "", true);
             s.cv.notify_all();
             return;
         }
@@ -187,6 +377,20 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         s.trace.push_back({{"t", std::chrono::duration<double>(t0 - s.t_start).count()}, {"dur_s", dt}, {"command", json::parse(clean(cut_utf8(command, 4000)))},
                            {"exit_code", r.first}, {"output_bytes", r.second.size()}, {"output_head", json::parse(clean(cut_utf8(r.second, 2000)))}});
         return r;
+    };
+    // One line per finished turn, appended at once: <data>/ledger/<session>.turns.jsonl (what was generated when,
+    // whatever happens to the session afterwards).
+    const std::string turns_path = S.data_dir + "/ledger/" + s.id + ".turns.jsonl";
+    auto turns_mu = std::make_shared<std::mutex>();
+    rc.on_turn = [&s, turns_path, turns_mu](AgentId agent, int turn, long gen, long think, long prompt, long cached, const char * stop) {
+        char line[320];
+        const int n = snprintf(line, sizeof line, "{\"unix_ms\":%lld,\"t_s\":%.3f,\"branch_id\":\"a%d\",\"turn\":%d,\"generated\":%ld,\"thinking\":%ld,\"prompt\":%ld,\"prompt_cached\":%ld,\"stop\":\"%s\"}\n",
+                               (long long) unix_ms(), std::chrono::duration<double>(Clock::now() - s.t_start).count(), (int) agent, turn, gen, think, prompt, cached, stop);
+        std::lock_guard<std::mutex> lk(*turns_mu);
+        const int fd = ::open(turns_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (fd < 0) return;
+        if (::write(fd, line, (size_t) std::min<int>(n, (int) sizeof line - 1)) < 0) {}
+        ::close(fd);
     };
     AgentConfig ac;
     const int agents = o.value("agents", 1);             // 1: single agent; N > 1: up to N-1 workers; 0: the runtime decides
@@ -261,6 +465,7 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
             std::lock_guard<std::mutex> lk(s.mu);
             s.state = "running";
             s.t_start = Clock::now();
+            s.started_ms = unix_ms();
             s.energy_j0 = S.energy_j.load();
             s.st0 = S.sched->stats();
         }
@@ -306,6 +511,8 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         s.energy_j1 = S.energy_j.load();
         s.st1 = S.sched->stats();
         s.state = "done";
+        s.ended_ms = unix_ms();
+        persist_ledger(S, s, "", true);                           // while the runtime still exists
         s.cv.notify_all();
         json rec = {{"id", s.id}, {"options", s.options}, {"result", result_json(S, s)}, {"trace", s.trace}};
         rec["options"].erase("instruction");
@@ -431,6 +638,7 @@ int main(int argc, char ** argv) {
     ec.quiet = true;
     int seqs = 16, ctx_per_seq = 32768, port = 8088, snapshots = 4;
     std::string host = "127.0.0.1", data_dir = "serve-data";
+    double ledger_period = 2.0;
     SchedConfig sc;
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char * n) { return !strcmp(argv[i], n) && i + 1 < argc; };
@@ -444,6 +652,7 @@ int main(int argc, char ** argv) {
         else if (is("--target-step-ms")) sc.target_step_ms = (float) atof(argv[++i]);   // decode first: bound on a step while contexts generate
         else if (is("--prefill-policy")) sc.prefill_policy = atoi(argv[++i]);     // 0 equal shares, 1 shortest remaining first
         else if (is("--snapshots")) snapshots = atoi(argv[++i]);
+        else if (is("--ledger-period")) ledger_period = atof(argv[++i]);     // seconds between ledger records of running sessions
         else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
@@ -455,6 +664,7 @@ int main(int argc, char ** argv) {
     ec.n_ctx = seqs * ctx_per_seq;
     sc.max_snapshots = snapshots;
     std::filesystem::create_directories(data_dir);
+    std::filesystem::create_directories(data_dir + "/ledger");
     Engine eng(ec);
     Scheduler sched(eng, sc);
     GpuMonitor gpu;
@@ -483,6 +693,37 @@ int main(int argc, char ** argv) {
         }
     });
 
+    // Ledger: records of sessions that have not ended, every period; all of them once more on SIGTERM or SIGINT,
+    // after which the signal takes its default course.
+    std::signal(SIGTERM, on_signal);
+    std::signal(SIGINT, on_signal);
+    std::thread ledger([&] {
+        auto last = Clock::now();
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            const int sig = g_signal.load();
+            const bool stop = S.stop.load();
+            if (!sig && !stop && std::chrono::duration<double>(Clock::now() - last).count() < ledger_period) continue;
+            last = Clock::now();
+            std::vector<std::shared_ptr<Session>> ss;
+            {
+                std::lock_guard<std::mutex> lk(S.mu);
+                for (auto & kv : S.sessions) ss.push_back(kv.second);
+            }
+            for (auto & s : ss) {
+                std::lock_guard<std::mutex> lk(s->mu);
+                if (s->state == "done") continue;                // its last record was written when it ended
+                persist_ledger(S, *s, sig ? "server received signal " + std::to_string(sig) : stop ? "server stopped" : "", sig || stop);
+            }
+            if (sig) {
+                std::fprintf(stderr, "housho-serve: signal %d, ledger written for %zu session(s)\n", sig, ss.size());
+                std::signal(sig, SIG_DFL);
+                std::raise(sig);
+            }
+            if (stop) break;
+        }
+    });
+
     httplib::Server http;
     http.new_task_queue = [] { return new httplib::ThreadPool(96); };
     auto find = [&](const std::string & id) -> std::shared_ptr<Session> {
@@ -501,6 +742,7 @@ int main(int argc, char ** argv) {
         auto s = std::make_shared<Session>();
         s->id = "s" + std::to_string(S.seq.fetch_add(1));
         s->options = o;
+        s->created_ms = unix_ms();
         const int agents = o.value("agents", 1);
         // a thought fork needs a place per branch and one for the kept state
         s->places = std::min(S.capacity, (agents == 1 ? 1 : agents > 1 ? agents : 5) + (o.value("thought_branches", 0) > 1 ? o.value("thought_branches", 0) * (o.value("verifier_search", false) ? 2 : 1) + 1 : 0));
@@ -516,6 +758,7 @@ int main(int argc, char ** argv) {
         auto s = find(req.matches[1]);
         if (!s) return bad(res, 404, "no such session");
         const int wait = req.has_param("wait") ? atoi(req.get_param_value("wait").c_str()) : 30;
+        s->last_poll_ms = unix_ms();
         std::unique_lock<std::mutex> lk(s->mu);
         s->cv.wait_for(lk, std::chrono::seconds(std::max(0, std::min(wait, 120))), [&] { return !s->out.empty() || s->state == "done"; });
         if (!s->out.empty()) {
@@ -675,6 +918,22 @@ int main(int argc, char ** argv) {
         const bool ok = S.experience->set_outcome(o.value("source", std::string()), o.value("id", 0L), o.value("outcome", std::string("unverified")));
         res.set_content(json({{"updated", ok}, {"records", S.experience->size()}}).dump(), "application/json");
     });
+    http.Get("/v1/ledger", [&](const httplib::Request & req, httplib::Response & res) {
+        const std::string task = req.has_param("task_id") ? req.get_param_value("task_id") : std::string();
+        json a = json::array();
+        std::lock_guard<std::mutex> lk(S.ledger_mu);
+        for (const std::string & id : S.ledger_order) {
+            const json & l = S.ledgers[id];
+            if (task.empty() || (l["task_id"].is_string() && l["task_id"].get<std::string>() == task)) a.push_back(l);
+        }
+        res.set_content(json({{"sessions", a}}).dump(), "application/json");
+    });
+    http.Get(R"(/v1/ledger/([a-z0-9]+))", [&](const httplib::Request & req, httplib::Response & res) {
+        std::lock_guard<std::mutex> lk(S.ledger_mu);
+        auto it = S.ledgers.find(req.matches[1]);
+        if (it == S.ledgers.end()) return bad(res, 404, "no ledger record for that session");
+        res.set_content(it->second.dump(), "application/json");
+    });
     http.Get("/v1/stats", [&](const httplib::Request &, httplib::Response & res) {
         const Stats st = sched.stats();
         const GpuMemory g = gpu.read();
@@ -760,5 +1019,6 @@ int main(int argc, char ** argv) {
     S.stop = true;
     S.cv.notify_all();
     energy.join();
+    ledger.join();
     return 0;
 }

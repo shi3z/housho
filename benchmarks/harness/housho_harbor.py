@@ -134,6 +134,10 @@ class HoushoAgent(BaseAgent):
             context.metadata = {"housho": {k: v for k, v in res.items() if k != "final_text"}, "housho_mode": self.mode}
 
         opts = dict(self.session_options)
+        # Labels for the server's ledger (scripts/summarize_harbor_job.py joins on them). They are not part of the
+        # prompt and no option of the agent reads them.
+        trial = Path(self.logs_dir).parent.name
+        opts.update(task_id=trial.split("__")[0], trial_id=trial, condition=self.mode)
         if opts.get("experience", "off") != "off":
             opts["experience_source"] = Path(self.logs_dir).parent.name.split("__")[0]    # the task's name: it never sees its own record
         result, trace = await run_session_async(self.server, instruction, execute, progress=account, workspace=workdir, **opts)

@@ -80,6 +80,13 @@ public:
     bool kv_fits(const std::vector<int> & seqs, const std::vector<int> & new_positions) const;
     bool kv_tiered() const;                  // positional pages can go to host memory and come back
     void prefetch(int seq);                  // native engine with a host tier: bring a sequence's state back ahead of its step
+    // What moved between the GPU and the host tier for one sequence slot, cumulative since the engine started
+    // (never reset: take differences). Zeros when the backend has no host tier. Measurement only.
+    struct SeqTier {
+        long kv_evictions = 0, kv_restores = 0, kv_pages_to_host = 0, kv_pages_to_gpu = 0, state_evictions = 0, state_reloads = 0;
+    };
+    SeqTier seq_tier(int seq) const;
+    void tier_unit_bytes(size_t * kv_page, size_t * state) const;   // bytes of one positional page and of one recurrent state
     std::string memory_report() const;       // JSON: host tier counters (native engine)       // serialized size of one sequence's state
 
     std::map<std::string, size_t> memory_breakdown() const;   // backend buffers by device, bytes

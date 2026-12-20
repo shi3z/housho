@@ -59,6 +59,10 @@ struct Scheduler::Ctx {
     bool mem_wait = false;                  // set aside: the KV pool had no room for its tokens
     int64_t mem_wait_free = 0;              // free positions when it was set aside
     bool mem_deferred = false;              // its prompt is held back: the pool cannot hold all of it beside the running ones
+    std::shared_ptr<Account> acct;          // who is charged for it (may be null)
+    uint64_t inherited = 0;                 // tokens it had when it was forked
+    bool forked = false;
+    Engine::SeqTier tier0;                  // host tier counters of its sequence at the last tier_flush
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
     int logits_item = -1;                   // index in the current batch
     uint64_t last_served = 0;
@@ -217,9 +221,14 @@ CtxId Scheduler::create(CtxId parent) {
                 c->pending.assign(p.pending.begin() + p.pend_i, p.pending.end());
                 st_.forks++;
                 st_.cached_tokens += p.len;
+                c->acct = p.acct;
+                c->forked = true;
+                c->inherited = (uint64_t) p.len;
+                if (c->acct) { c->acct->forks++; c->acct->fork_inherited_tokens += c->inherited; }
             } else {
                 c->seq = alloc_seq();
             }
+            c->tier0 = eng_.seq_tier(c->seq);
         } catch (const std::exception & e) {
             fprintf(stderr, "housho: create failed: %s\n", e.what());
             return;
@@ -229,12 +238,42 @@ CtxId Scheduler::create(CtxId parent) {
     return id;
 }
 
+void Scheduler::set_account(CtxId id, std::shared_ptr<Account> acct) {
+    post([this, id, acct] {
+        auto it = ctxs_.find(id);
+        if (it == ctxs_.end()) return;
+        Ctx & c = *it->second;
+        if (c.acct == acct) return;
+        tier_flush(c);
+        if (c.forked) {
+            if (c.acct) { c.acct->forks--; c.acct->fork_inherited_tokens -= c.inherited; }
+            if (acct) { acct->forks++; acct->fork_inherited_tokens += c.inherited; }
+        }
+        c.acct = acct;
+    });
+}
+
+void Scheduler::tier_flush(Ctx & c) {
+    const Engine::SeqTier t = eng_.seq_tier(c.seq);
+    if (c.acct) {
+        Account & a = *c.acct;
+        a.kv_evictions += (uint64_t) (t.kv_evictions - c.tier0.kv_evictions);
+        a.kv_restores += (uint64_t) (t.kv_restores - c.tier0.kv_restores);
+        a.kv_pages_to_host += (uint64_t) (t.kv_pages_to_host - c.tier0.kv_pages_to_host);
+        a.kv_pages_to_gpu += (uint64_t) (t.kv_pages_to_gpu - c.tier0.kv_pages_to_gpu);
+        a.state_evictions += (uint64_t) (t.state_evictions - c.tier0.state_evictions);
+        a.state_reloads += (uint64_t) (t.state_reloads - c.tier0.state_reloads);
+    }
+    c.tier0 = t;
+}
+
 void Scheduler::release(CtxId id) {
     post([this, id] {
         auto it = ctxs_.find(id);
         if (it == ctxs_.end()) return;
         Ctx & c = *it->second;
         if (c.job) finish(c, StopReason::Cancelled);
+        tier_flush(c);
         drop_seq(c.seq);
         ctxs_.erase(it);
     });
@@ -310,6 +349,7 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
                 job->r.n_prompt_cached = c.len;
                 st_.snapshot_hits++;
                 st_.cached_tokens += c.len;
+                if (c.acct) c.acct->cached_tokens += (uint64_t) c.len;
                 prompt.erase(prompt.begin(), prompt.begin() + c.len);
             } else {
                 st_.snapshot_misses++;
@@ -519,6 +559,7 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     j.t_last = now;
     j.r.tokens.push_back(t);
     st_.decode_tokens++;
+    if (c.acct) c.acct->decode_tokens++;
     generated_.fetch_add(1, std::memory_order_relaxed);
 
     // the emitted token is part of the logical history whether or not the job continues
@@ -581,7 +622,13 @@ void Scheduler::defragment() {
         free_seqs_.erase(far);
         bool moved = false;
         for (auto & kv : ctxs_) {
-            if (kv.second->seq == hole) { move(kv.second->seq, kv.second->len, far); moved = true; break; }
+            if (kv.second->seq == hole) {
+                tier_flush(*kv.second);
+                move(kv.second->seq, kv.second->len, far);
+                kv.second->tier0 = eng_.seq_tier(kv.second->seq);
+                moved = true;
+                break;
+            }
         }
         for (auto & sn : snaps_) {
             if (!moved && sn->seq == hole) { move(sn->seq, sn->len, far); moved = true; break; }
@@ -592,7 +639,9 @@ void Scheduler::defragment() {
     Ctx * top = act.back();
     if (top->seq > hole && free_seqs_.count(hole)) {
         free_seqs_.erase(hole);
+        tier_flush(*top);
         move(top->seq, top->len, hole);
+        top->tier0 = eng_.seq_tier(top->seq);
         st_.relocations++;
     }
     st_.relocation_s += seconds_since(t);
@@ -745,7 +794,7 @@ bool Scheduler::step() {
                 const bool ok = eng_.kv_fits(seqs, need);
                 if (!ok) {
                     seqs.pop_back(), need.pop_back();
-                    if (!c->mem_deferred) st_.mem_defers++;
+                    if (!c->mem_deferred) { st_.mem_defers++; if (c->acct) c->acct->mem_defers++; }
                     held++;
                 }
                 c->mem_deferred = !ok;
@@ -838,6 +887,37 @@ bool Scheduler::step() {
     st_.batch_time_s += dur * n_decode;
     st_.prefill_rows += n_prefill;
     if (n_decode > 0) { st_.decode_steps++; st_.decode_step_s += dur; }
+    {   // accounts: the time of this pass for every owner that had rows in it (also when the pass was refused)
+        const uint64_t ns = (uint64_t) (dur * 1e9);
+        const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        std::vector<std::pair<Account *, int>> owners;
+        for (const Part & p : parts) {
+            Account * a = p.c->acct.get();
+            if (!a) continue;
+            auto it = std::find_if(owners.begin(), owners.end(), [a](const std::pair<Account *, int> & o) { return o.first == a; });
+            if (it == owners.end()) owners.push_back({a, p.n}); else it->second += p.n;
+        }
+        for (const auto & o : owners) {
+            o.first->steps++;
+            o.first->rows += (uint64_t) o.second;
+            o.first->gpu_step_ns += ns;
+            o.first->gpu_row_share_ns += (uint64_t) ((double) ns * o.second / (double) items.size());
+            if (o.first->first_step_unix_ms.load() == 0) o.first->first_step_unix_ms = now_ms;
+            o.first->last_step_unix_ms = now_ms;
+        }
+        std::vector<Account *> groups;
+        for (const auto & o : owners) {
+            Account * g = o.first->group.get();
+            if (g && std::find(groups.begin(), groups.end(), g) == groups.end()) groups.push_back(g);
+        }
+        for (Account * g : groups) {
+            g->steps++;
+            g->gpu_step_ns += ns;
+            if (g->first_step_unix_ms.load() == 0) g->first_step_unix_ms = now_ms;
+            g->last_step_unix_ms = now_ms;
+        }
+        if (eng_.kv_tiered()) for (auto & kv : ctxs_) tier_flush(*kv.second);
+    }
     if (!items.empty() && rc == 0) {                             // cost of a row, smoothed: what the next step's size is planned with
         const double per = dur * 1e3 / (double) items.size();
         row_ms_ = row_ms_ <= 0 ? per : 0.9 * row_ms_ + 0.1 * per;
@@ -859,6 +939,7 @@ bool Scheduler::step() {
             // step(); a value that let it back at once made a context that failed alone retry for ever)
             big->c->mem_wait_free = eng_.kv_free_positions();
             st_.mem_waits++;
+            if (big->c->acct) big->c->acct->mem_waits++;
             if (!alone) return true;
             // alone: wait only if some other context exists that may still release memory
             for (auto & kv : ctxs_) if (kv.second.get() != big->c && kv.second->len > 0) return true;
@@ -886,6 +967,7 @@ bool Scheduler::step() {
         }
     }
     st_.prefill_tokens += n_prefill;
+    for (size_t i = (size_t) n_decode; i < parts.size(); ++i) if (parts[i].c->acct) parts[i].c->acct->prefill_tokens += (uint64_t) parts[i].n;
     // contexts may be finished inside on_logits, so walk a copy of the pointers
     std::vector<Ctx *> with_logits;
     for (const Part & p : parts) {

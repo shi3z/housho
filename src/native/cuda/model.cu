@@ -227,6 +227,8 @@ void QwenGpu::init(const EngineOptions & o) {
     sbuf_.assign(n_slots, -1);
     host_.assign(n_slots, nullptr);
     last_used_.assign(n_slots, 0);
+    slot_state_evictions_.assign((size_t) n_slots, 0);
+    slot_state_reloads_.assign((size_t) n_slots, 0);
     sim_mode_.assign(n_slots, 0);
     ref_.assign(n_bufs_, 0);
     buf_wait_.assign(n_bufs_, 0);
@@ -351,6 +353,7 @@ void QwenGpu::evict(int slot) {
     sbuf_[slot] = -1;
     unref_buf(b);
     ++sstats_.evictions;
+    ++slot_state_evictions_[(size_t) slot];
     sstats_.bytes_d2h += state_bytes_;
 }
 
@@ -398,6 +401,7 @@ void QwenGpu::make_resident(int slot, const std::vector<int> * keep) {
         free_host_.push_back(host_[slot]); // a later eviction into it is behind this copy on the same stream
         host_[slot] = nullptr;
         ++sstats_.reloads;
+        ++slot_state_reloads_[(size_t) slot];
         sstats_.bytes_h2d += state_bytes_;
     } else {
         sync0(b);
@@ -696,6 +700,13 @@ bool QwenGpu::kv_step_fits(const std::vector<int> & slots, const std::vector<int
 int QwenGpu::kv_room_for(const std::vector<int> & slots) const { return kv_->tiered() ? kv_->room_for(slots) : kv_pages_free(); }
 bool QwenGpu::kv_tiered() const { return kv_->tiered(); }
 const KvTierStats & QwenGpu::kv_tier() const { return kv_->tier_stats(); }
+SlotTierStats QwenGpu::slot_tier(int slot) const {
+    SlotTierStats t;
+    const KvSlotStats & k = kv_->slot_stats(slot);
+    t.kv_evictions = k.evictions; t.kv_restores = k.restores; t.kv_pages_to_host = k.pages_to_host; t.kv_pages_to_gpu = k.pages_to_gpu;
+    t.state_evictions = slot_state_evictions_[(size_t) slot]; t.state_reloads = slot_state_reloads_[(size_t) slot];
+    return t;
+}
 size_t QwenGpu::kv_host_bytes() const { return kv_->host_bytes(); }
 size_t QwenGpu::kv_page_bytes() const { return kv_->page_bytes(); }
 

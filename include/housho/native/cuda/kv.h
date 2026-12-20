@@ -39,6 +39,13 @@ struct KvPoolDev {
 //     kernel of a step can read the page.
 // A full page is immutable, so its host copy stays valid after a restore and a second eviction costs no transfer.
 // When the GPU pool is empty, append() evicts the least recently used sequence that is not in the current step.
+// Per sequence slot, cumulative since the manager was made (never reset: a caller that follows one sequence takes
+// differences). Counters only; nothing reads them to decide anything.
+struct KvSlotStats {
+    long evictions = 0, restores = 0;           // times this sequence left the GPU / came back
+    long pages_to_host = 0, pages_to_gpu = 0;   // pages copied for it
+};
+
 struct KvTierStats {
     long evictions = 0, restores = 0;           // sequences
     long pages_to_host = 0, pages_to_gpu = 0;   // pages copied
@@ -98,6 +105,7 @@ class KvManager {
     bool restore(int slot, bool may_evict = false);
     bool resident(int slot) const { return resident_[slot]; }
     const KvTierStats & tier_stats() const { return ts_; }
+    const KvSlotStats & slot_stats(int slot) const { return slot_stats_[(size_t) slot]; }
     int pages_reclaimable(const std::vector<int> * keep = nullptr) const;   // GPU pages that eviction of other sequences could free
     int room_for(const std::vector<int> & slots) const;   // pages a step with these sequences can allocate
 
@@ -146,6 +154,7 @@ class KvManager {
     long step_ = 0, clock_ = 0, seq_ = 0, awaited_ = 0;
     int protect_ = -1;                        // the sequence being restored: never a victim of its own allocations
     KvTierStats ts_;
+    std::vector<KvSlotStats> slot_stats_;
     long cow_ = 0;
     size_t bytes_ = 0, page_bytes_ = 0;
 };

@@ -182,6 +182,14 @@ std::string Engine::memory_report() const {
     return b;
 }
 bool Engine::kv_tiered() const { return native_->gpu->kv_tiered(); }
+Engine::SeqTier Engine::seq_tier(int seq) const {
+    const native::cuda::SlotTierStats t = native_->gpu->slot_tier(seq);
+    SeqTier r;
+    r.kv_evictions = t.kv_evictions; r.kv_restores = t.kv_restores; r.kv_pages_to_host = t.kv_pages_to_host; r.kv_pages_to_gpu = t.kv_pages_to_gpu;
+    r.state_evictions = t.state_evictions; r.state_reloads = t.state_reloads;
+    return r;
+}
+void Engine::tier_unit_bytes(size_t * kv_page, size_t * state) const { *kv_page = native_->gpu->kv_page_bytes(); *state = native_->gpu->state_bytes(); }
 bool Engine::kv_fits(const std::vector<int> & seqs, const std::vector<int> & new_positions) const { return native_->gpu->kv_step_fits(seqs, new_positions); }
 int64_t Engine::kv_free_positions() const { return (int64_t) native_->gpu->kv_pages_free() * native_->page_len; }
 

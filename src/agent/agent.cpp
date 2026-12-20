@@ -485,6 +485,7 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
     if (lead.cfg_.branch_diversify && share && from >= 0 && n > 1) {
         Engine & eng = sched_.engine();
         const CtxId tmp = sched_.create(from);
+        if (lead.led_) sched_.set_account(tmp, lead.led_->fork_plan);
         const std::string ask = history_tail + "<|im_start|>user\n[Runtime: before acting, name " + std::to_string(n) +
                                 " materially different ways to carry out the next step: a different hypothesis about the cause, a different "
                                 "implementation approach or a different debugging strategy each. One line each, numbered 1 to " + std::to_string(n) +
@@ -722,6 +723,8 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
             lead.res_.pf_tool += b.pf_tool; lead.res_.pf_mem += b.pf_mem; lead.res_.pf_fork += b.pf_fork + b.pf_initial; lead.res_.pf_strip += b.pf_strip;
             lead.res_.pf_other += b.pf_other;
             lead.res_.compact_evaluated += b.compact_evaluated; lead.res_.compact_reused += b.compact_reused;
+            lead.res_.fold_pf_tool += b.pf_tool; lead.res_.fold_pf_mem += b.pf_mem; lead.res_.fold_pf_fork += b.pf_fork + b.pf_initial; lead.res_.fold_pf_strip += b.pf_strip;
+            lead.res_.fold_pf_other += b.pf_other; lead.res_.fold_compact_evaluated += b.compact_evaluated; lead.res_.fold_compact_reused += b.compact_reused;
             lead.res_.branch_prompt += b.prompt_tokens - b.cached_tokens;
         }
         if (k == best) continue;
@@ -751,6 +754,14 @@ AgentId Runtime::spawn(AgentId parent, const std::string & task, const AgentConf
     const AgentId id = next_id_.fetch_add(1);
     Agent * a = new Agent(*this, id, parent, cfg);
     a->fut_ = a->done_.get_future().share();
+    a->led_ = std::make_shared<LedgerEntry>();
+    a->led_->id = id;
+    a->led_->parent = parent;
+    a->led_->branch_of = cfg.branch_of;
+    a->led_->task = cfg.task;
+    a->led_->role = cfg.branch_of ? "branch" : cfg.task >= 0 ? "worker" : parent == 0 ? "lead" : "subagent";
+    a->led_->t_start = now();
+    a->led_->main->group = a->led_->probe->group = a->led_->fork_plan->group = session_acct_;
     CtxId fork_from = -1;
     {
         std::lock_guard<std::recursive_mutex> lk(mu_);
@@ -771,6 +782,7 @@ AgentId Runtime::spawn(AgentId parent, const std::string & task, const AgentConf
             it->second->res_.subagents++;
         }
         agents_[id].reset(a);
+        ledger_.push_back(a->led_);
     }
     a->th_ = std::thread([a, task, fork_from] { a->run(task, fork_from); });
     return id;
@@ -878,6 +890,19 @@ void Runtime::add_generated(long n, bool is_worker) {
     gen_used_ += n;
     std::lock_guard<std::recursive_mutex> lk(mu_);
     (is_worker ? met_.worker_generated : met_.lead_generated) += n;
+}
+
+std::vector<std::shared_ptr<LedgerEntry>> Runtime::ledger() {
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    return ledger_;
+}
+
+void Agent::ledger_publish(bool ended) {
+    if (!led_) return;
+    std::lock_guard<std::mutex> lk(led_->mu);
+    led_->counters = res_;
+    led_->has_counters = true;
+    if (ended) { led_->ended = true; led_->t_end = rt_.now(); }
 }
 
 RuntimeMetrics Runtime::metrics() {
@@ -1545,6 +1570,7 @@ void Agent::account_states() {
 
 // The agent's own thread writes what it knows into the control block; other threads only ever read the copy.
 void Agent::publish(int ctx_tokens) {
+    ledger_publish();
     AgentControlBlock b;
     b.id = id_;
     b.parent = parent_;
@@ -2000,6 +2026,7 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     body += "\n\nContinue the current request from here. Do not redo what the activity above shows as done.";
     rt_.sched().release(ctx_);                                   // first: the new context can then take the same place
     ctx_ = rt_.sched().create();
+    if (led_) rt_.sched().set_account(ctx_, led_->main);
     const std::string sys = rt_.system_prompt(cfg_);
     std::vector<Token> prompt = eng.tokenize(sys);
     const int n_sys = (int) prompt.size();
@@ -2113,6 +2140,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
         pages_.push_back({"prefix", n_sys, 0, 0, true});
     }
+    if (led_) sch.set_account(ctx_, led_->main);                 // also a context received by fork: this agent pays from here on
     Addr last = mem.write(Kind::User, id_, cfg_.task, parent_ > 0 ? mem.last_of(parent_) : 0, task);
     turns_.push_back(last);
     requests_.push_back(last);
@@ -2359,6 +2387,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                             int new_idea = -1, open_q = -1, ready = -1, regress = -1;
                             const auto tf = Clock::now();
                             const CtxId f = sch.create(ctx_);
+                            if (led_) sch.set_account(f, led_->probe);
                             res_.probe_fork_s += since(tf);
                             if (f >= 0) {
                                 static const char * kProbe = "\n\n(Checkpoint. Where does this reasoning stand? Four lines, nothing else.)\n"
@@ -2489,9 +2518,12 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             res_.pf_other += std::max<long>(0, body - a - b - c - d - e);
         }
         rt_.add_generated((long) n_gen, is_worker);
+        ledger_publish();
+        if (rt_.config().on_turn) rt_.config().on_turn(id_, res_.turns, (long) n_gen, (long) think_n, (long) r.n_prompt, (long) r.n_prompt_cached, to_string(r.reason));
         if (r.reason == StopReason::Error) { res_.status = "error: " + r.error; break; }
         if (r.reason == StopReason::Cancelled) {
             add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+            res_.think_discarded += think_n;
             res_.status = "cancelled";
             break;
         }
@@ -2518,6 +2550,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         }
         if (r.reason == StopReason::Callback) {                  // the budget ran out inside this turn: nothing of it is executed
             add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+            res_.think_discarded += think_n;
             pending.clear();
             if (!stopped("budget")) break;
             continue;
@@ -2535,6 +2568,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 // This turn is not executed: the request is attempted in branches that start from the state before
                 // it (branch 0 samples as this agent does, so it repeats the turn).
                 add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+            res_.think_discarded += think_n;
                 branched_ = true;
                 set_state(AgentState::WaitChild);
                 CtxId won = -1;
@@ -2547,6 +2581,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     if (pre_ctx >= 0) sch.release(pre_ctx);
                     pre_ctx = -1;
                     ctx_ = won;
+                    if (led_) sch.set_account(ctx_, led_->main);     // the adopted branch's context is this agent's from here on
                     sep_ = won_sep;
                     res_.branch_state_adopted++;
                     pending = "<|im_start|>user\n[Runtime: your attempt was the one kept; its files are now the workspace at " + rt_.config().workspace +
@@ -2591,6 +2626,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         if (calls.empty() && inbox.empty() && !closed && !cancel_) {
             // The turn ran into the token limit without a complete tool call. That is not an answer: say so and go on.
             add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
+            res_.think_discarded += think_n;
             pending = std::string("<|im_start|>user\n") +
                       (cut_call ? "[Your tool call was cut off by the output limit and was NOT executed. Repeat it in a smaller form: "
                                   "write long files in several steps (a first part with write_file, then additions with edit_file), or split them into modules.]"
@@ -2608,6 +2644,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             // three in a row: give up on this request rather than loop
         } else {
             add(&RuntimeMetrics::tok_plan, &AgentResult::tok_plan, std::max(0.0, plan_tokens));
+            res_.tok_answer += std::max(0.0, plan_tokens - (double) think_n);
         }
         res_.cutoffs_in_a_row = 0;
         if (calls.empty() && inbox.empty() && cfg_.can_spawn && rt_.has_active_tasks(id_)) {
@@ -2884,6 +2921,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     res_.wall_s = since(t0);
     set_state(res_.status.rfind("done", 0) == 0 ? AgentState::Completed : AgentState::Failed);
     publish(0);
+    ledger_publish(true);
     mem.write(Kind::Note, id_, cfg_.task, last, "agent " + std::to_string(id_) + " finished: " + res_.status + "\n" + res_.text);
     {
         std::lock_guard<std::recursive_mutex> lk(rt_.mu_);

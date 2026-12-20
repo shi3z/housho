@@ -45,6 +45,7 @@ KvManager::KvManager(int n_attn, int kv_width, int idx_width, int n_pages, int n
     len_.assign(n_slots, 0);
     pages_.resize(n_slots);
     resident_.assign(n_slots, 1);
+    slot_stats_.assign((size_t) n_slots, KvSlotStats());
     used_step_.assign(n_slots, -1), last_use_.assign(n_slots, 0);
 }
 
@@ -397,6 +398,7 @@ void KvManager::evict(int slot) {
     if (host_pages_ == 0 || !resident_[slot]) return;
     resident_[slot] = 0;
     ++ts_.evictions;
+    const long copied0 = ts_.pages_to_host;
     Out o;
     for (int h : pages_[slot]) {
         if (--users_[h] > 0) {
@@ -406,6 +408,8 @@ void KvManager::evict(int slot) {
         if (gpu_[h] >= 0) page_out(h, o);
     }
     finish_out(o);
+    ++slot_stats_[(size_t) slot].evictions;
+    slot_stats_[(size_t) slot].pages_to_host += ts_.pages_to_host - copied0;
 }
 
 bool KvManager::restore(int slot, bool may_evict) {
@@ -461,6 +465,8 @@ bool KvManager::restore(int slot, bool may_evict) {
         throw;       // the count above makes this unreachable short of a CUDA error; state is then not recoverable
     }
     protect_ = protect0;
+    ++slot_stats_[(size_t) slot].restores;
+    slot_stats_[(size_t) slot].pages_to_gpu += n;
     if (n > 0) {
         Ev * ev = new Ev;
         ck(cudaEventCreateWithFlags(&ev->e, cudaEventDisableTiming), "event");
