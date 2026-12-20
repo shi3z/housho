@@ -8,6 +8,7 @@
 // the slot's page table (shared after a fork, copied on write).
 #pragma once
 
+#include "housho/native/cuda/kv.h"
 #include "housho/native/cuda/layer.h"
 
 #include <map>
@@ -28,6 +29,7 @@ struct EngineOptions {
     int n_state_bufs = 0;   // recurrent states that can be on the GPU at once; 0: n_slots
     int max_positions = 256;
     int kv_pages = 16;      // physical pages of 64 positions
+    int kv_host_pages = 0;  // pages of pinned host memory that positional pages can be evicted to (0: no host tier)
     int n_layers = -1;      // < 0: all
     int max_outputs = 0;    // tokens per step whose logits are computed; 0: max_tokens
     int state_f16 = -1;     // delta-net matrices stored as float16; < 0: HOUSHO_GDN_STATE (f16 | f32), default f16
@@ -106,6 +108,9 @@ class QwenGpu {
     static constexpr int kCandK = 128, kCandCap = 512;
     const int32_t * candidates(int row, int k);
     int kv_pages_free() const;
+    const KvTierStats & kv_tier() const;
+    size_t kv_host_bytes() const;
+    size_t kv_page_bytes() const;
     VramReport vram() const;
     const KvManager & kv() const { return *kv_; }
     double load_seconds = 0;

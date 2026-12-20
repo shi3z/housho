@@ -63,6 +63,8 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     const char * gib = getenv("HOUSHO_NATIVE_KV_GIB");
     const long budget_pages = (long) ((gib ? atof(gib) : 8.0) * 1024.0 / page_mib);
     o.kv_pages = (int) std::min<long>(((long) cfg.n_ctx + n.page_len - 1) / n.page_len + cfg.n_seq_max, budget_pages);
+    // host tier for positional pages: HOUSHO_KV_HOST_GIB of pinned host memory (0: off, the default)
+    o.kv_host_pages = (int) ((double) env_int("HOUSHO_KV_HOST_GIB", 0) * 1073741824.0 / ((double) n.page_len * 12 * 2304));
     n.gpu.reset(new QwenGpu(n.gguf, o));
     cfg_.n_batch = n.max_tokens;
     n_vocab_ = n.gpu->config().n_vocab;

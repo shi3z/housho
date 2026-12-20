@@ -28,37 +28,88 @@ struct KvPoolDev {
     int * table = nullptr; // [slot][max_pages_per_seq] physical page of each logical page
 };
 
+// Host tier (off unless host_pages > 0). A page is then a handle that lives on the GPU, in pinned host memory, or
+// both. evict(slot) marks a sequence as not resident; a page no resident sequence refers to is copied to the host
+// (once, however many sequences share it) and its GPU page is given back when the copy has completed.
+// restore(slot) brings the pages back; the copies run on a transfer stream beside the compute stream:
+//   * a copy to the host starts only after everything enqueued on the compute stream so far (the kernels that
+//     wrote the page), and the GPU page is not reused before the copy has completed;
+//   * a copy to the GPU starts only after everything enqueued on the compute stream so far (kernels that may still
+//     read the GPU page's previous content), and use(slot) makes the compute stream wait for the copy before any
+//     kernel of a step can read the page.
+// A full page is immutable, so its host copy stays valid after a restore and a second eviction costs no transfer.
+// When the GPU pool is empty, append() evicts the least recently used sequence that is not in the current step.
+struct KvTierStats {
+    long evictions = 0, restores = 0;           // sequences
+    long pages_to_host = 0, pages_to_gpu = 0;   // pages copied
+    long pages_dropped = 0;                     // evicted without a copy (valid host copy existed)
+    long pages_kept = 0;                        // not evicted because a resident sequence shares them
+    long pages_hit = 0;                         // needed at a restore and still on the GPU
+    long auto_evictions = 0;                    // sequences evicted by allocation pressure
+    size_t bytes_to_host = 0, bytes_to_gpu = 0;
+    int host_pages_in_use = 0;
+};
+
 class KvManager {
   public:
-    KvManager(int n_attn, int kv_width, int idx_width, int n_pages, int n_slots, int max_positions, int page_len = 64);
+    // xfer_stream: a cudaStream_t for transfers (may be null when host_pages == 0)
+    KvManager(int n_attn, int kv_width, int idx_width, int n_pages, int n_slots, int max_positions, int page_len = 64, int host_pages = 0, void * xfer_stream = nullptr);
     ~KvManager();
     KvManager(const KvManager &) = delete;
     KvManager & operator=(const KvManager &) = delete;
 
     const KvPoolDev & dev() const { return dev_; }
     int length(int slot) const { return len_[slot]; }
-    // Makes position length(slot) writable for the slot and advances the length.
+    // Makes position length(slot) writable for the slot and advances the length. The slot must have been use()d in
+    // this step when the host tier is on.
     void append(int slot);
     // dst must be empty. The two slots then share every page of src.
     void fork(int src, int dst);
     void release(int slot);
 
-    int pages_in_use() const { return n_pages_ - (int) free_.size(); }
+    // Host tier
+    bool tiered() const { return host_pages_ > 0; }
+    void begin_step() { ++step_; }
+    void use(int slot);       // the slot takes part in the current step: resident, transfers awaited by the compute stream
+    void evict(int slot);     // asynchronous; a no-op without the host tier
+    void restore(int slot);   // asynchronous (prefetch)
+    bool resident(int slot) const { return resident_[slot]; }
+    const KvTierStats & tier_stats() const { return ts_; }
+    int pages_reclaimable() const;   // GPU pages that eviction of sequences outside the current step could free
+
+    int pages_in_use() const { return n_pages_ - (int) free_.size() - (int) pending_.size(); }
     int pages_total() const { return n_pages_; }
     int pages_shared(int slot) const;
     long copies_on_write() const { return cow_; }
     size_t bytes() const { return bytes_; }
     size_t page_bytes() const { return page_bytes_; }
+    size_t host_bytes() const { return (size_t) host_alloc_ * page_bytes_; }
 
   private:
-    int alloc();
-    void unref(int page);
+    struct Ev;
+    int alloc();              // a handle with a GPU page
+    int alloc_gpu();
+    void unref(int h);
     void set_table(int slot, int logical, int page);
+    void reap(bool wait);
+    void * host_ptr(int hp) const;
 
     KvPoolDev dev_;
-    int n_pages_, n_slots_;
-    std::vector<int> ref_, free_, len_;
-    std::vector<std::vector<int>> pages_;
+    int n_pages_, n_slots_, host_pages_ = 0;
+    std::vector<int> ref_, free_, len_;       // ref_: per handle; free_: free GPU pages
+    std::vector<std::vector<int>> pages_;     // per slot: handles
+    // handles (without the host tier a handle is its GPU page)
+    std::vector<int> gpu_, host_, users_, free_handles_, free_host_;
+    std::vector<long> restore_seq_;           // per handle: transfer that brings it to the GPU (0: none pending)
+    std::vector<char> resident_;
+    std::vector<long> used_step_, last_use_;
+    std::vector<std::pair<int, Ev *>> pending_;   // GPU pages that become free when the event has completed
+    std::vector<std::pair<long, Ev *>> restores_; // transfers to the GPU not yet awaited by the compute stream
+    std::vector<void *> host_chunks_;
+    int host_alloc_ = 0;                      // host pages backed by pinned memory so far
+    void * xfer_ = nullptr;
+    long step_ = 0, clock_ = 0, seq_ = 0, awaited_ = 0;
+    KvTierStats ts_;
     long cow_ = 0;
     size_t bytes_ = 0, page_bytes_ = 0;
 };

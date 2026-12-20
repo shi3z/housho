@@ -1,0 +1,6 @@
+RESULT length 16384 cycle first evict_ms 116.9 (call 101.1) restore_ms 28.1 (call 1.1) kv_pages 256 to_host_mib 432.0 to_gpu_mib 432.0 pages_dropped 0 state_mib 58.6 state_evictions 1 state_reloads 1 reprefill_s 21.11 reprefill_over_restore 752
+RESULT length 16384 check after_evict_restore steps 16 logit_max_diff 0 identical decode_ms_per_step 42.0
+RESULT length 16384 cycle second evict_ms 84.4 (call 81.0) restore_ms 28.3 (call 1.1) kv_pages 256 to_host_mib 1.7 to_gpu_mib 433.7 pages_dropped 256 state_mib 58.6 state_evictions 1 state_reloads 1 reprefill_s 21.11 reprefill_over_restore 746
+RESULT length 16384 check after_pressure_eviction steps 8 logit_max_diff 0 identical decode_ms_per_step 54.7
+RESULT length 16384 prefill_s 21.11 tok_s 776 pool_mib 567 host_pinned_mib 1296 auto_evictions 2 restores 3 pages_to_host 513 pages_to_gpu 770 pages_hit 0
+ALL IDENTICAL

@@ -11,13 +11,14 @@
 #   OPT-L28 / OPT-L32 / OPT-L64   OPT-A + a context budget of 28,000 / 32,000 / 60,000 tokens (compaction rare or absent)
 #   OPT-S    OPT-A + scheduler settings given in SCHED_ARGS
 #   OPT-G    OPT-A + chunked delta rule in prompt evaluation (HOUSHO_GDN_CHUNK=16)
+#   V2-CUR / V2-LONG28 / V2-LONG60 / V2-LEAN / V2-LEAN-NOSTRIP   second round on one engine configuration (see below)
 #   OPT-ALL  OPT-M + the mode in ALL_MODE (default DP) + SCHED_ARGS
 set -u
 MODEL=$1; CONDS=$2
 export OUT=results/official_benchmarks/dev_opt
 for C in $CONDS; do
     while [ "$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader)" -gt "${COOL:-62}" ]; do sleep 10; done
-    unset HOUSHO_GDN_CHUNK HOUSHO_ATTN_KERNEL HOUSHO_MOE_GROUP; SERVE_ARGS=""; MODE=D; OPTIONS=""; CTXS=32768
+    unset HOUSHO_GDN_CHUNK HOUSHO_ATTN_KERNEL HOUSHO_MOE_GROUP HOUSHO_NATIVE_BATCH HOUSHO_NATIVE_KV_GIB; SERVE_ARGS=""; MODE=D; OPTIONS=""; CTXS=32768
     case $C in
         OPT-0) export HOUSHO_ATTN_KERNEL=v1 ;;
         OPT-A) ;;
@@ -32,6 +33,16 @@ for C in $CONDS; do
         OPT-G) export HOUSHO_GDN_CHUNK=16 ;;
         OPT-S) SERVE_ARGS="${SCHED_ARGS:-}" ;;
         OPT-ALL) export HOUSHO_MOE_GROUP=16; MODE=${ALL_MODE:-DP}; SERVE_ARGS="${SCHED_ARGS:-}"; OPTIONS="${ALL_OPTIONS:-}" ;;
+        # Second round, one engine configuration for all (tiled attention, expert groups of 16, 1,024 tokens per step,
+        # 12 GiB of positional pages); the conditions differ in how the context is kept.
+        V2-CUR|V2-LONG28|V2-LONG60|V2-LEAN|V2-LEAN-NOSTRIP)
+            export HOUSHO_MOE_GROUP=16 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=12; SERVE_ARGS="--prefill-chunk 1024"
+            case $C in
+                V2-LONG28) OPTIONS='{"context_budget":28000,"context_budget_max":28000}' ;;
+                V2-LONG60) OPTIONS='{"context_budget":60000,"context_budget_max":60000}'; CTXS=65536; export HOUSHO_NATIVE_KV_GIB=14 ;;
+                V2-LEAN) MODE=DP ;;
+                V2-LEAN-NOSTRIP) OPTIONS='{"compact_target":0.5,"stable_prefix":true}' ;;
+            esac ;;
         *) echo "unknown condition $C"; continue ;;
     esac
     JOB=${C}_dev8_$(date +%Y%m%d_%H%M) SERVE_ARGS="$SERVE_ARGS" OPTIONS="$OPTIONS" SEQS=${SEQS:-24} CTX=$CTXS scripts/run_terminal_bench.sh "$MODEL" dev $MODE 8 1

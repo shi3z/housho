@@ -254,7 +254,7 @@ void QwenGpu::init(const EngineOptions & o) {
             aws_ = attn_workspace(L.aw, max_tokens, max_positions);
             break;
         }
-    kv_ = new KvManager(n_attn, c_.head_dim * c_.n_head_kv, c_.idx_dim, o.kv_pages, n_slots, max_positions);
+    kv_ = new KvManager(n_attn, c_.head_dim * c_.n_head_kv, c_.idx_dim, o.kv_pages, n_slots, max_positions, 64, o.kv_host_pages, xfer_);
     pos_.assign(n_slots, 0);
     window_.resize(n_slots);
     const size_t T = max_tokens;
@@ -329,6 +329,7 @@ void QwenGpu::unref_buf(int b) {
 }
 
 void QwenGpu::evict(int slot) {
+    kv_->evict(slot);                                            // positional pages (a no-op without the host tier)
     const int b = sbuf_[slot];
     if (b < 0) return;
     void * h = nullptr;
@@ -407,6 +408,7 @@ void QwenGpu::make_resident(int slot, const std::vector<int> * keep) {
 }
 
 void QwenGpu::prefetch(int slot) {
+    kv_->restore(slot);
     std::vector<int> keep = {slot};
     make_resident(slot, &keep);
     last_used_[slot] = ++clock_;
@@ -570,6 +572,8 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         for (int i = 0; i < R; ++i) sim[sb[i]] = sim_mode_[run_slot[i]];
         ck(cudaMemcpy(d_sim_, sim.data(), (size_t) n_bufs_ * 4, cudaMemcpyHostToDevice), "upload");
     }
+    kv_->begin_step();
+    for (int i = 0; i < R; ++i) kv_->use(run_slot[i]);          // positional pages of the step's sequences: on the GPU, transfers awaited
     for (int i = 0; i < T; ++i) {
         max_pos = std::max(max_pos, pos[i]);
         kv_->append(slots[i]);
@@ -683,7 +687,10 @@ void QwenGpu::read_logits(int row, float * dst) {
     ck(cudaMemcpy(dst, d_logits_ + (size_t) row * c_.n_vocab, (size_t) c_.n_vocab * 4, cudaMemcpyDeviceToHost), "logits");
 }
 
-int QwenGpu::kv_pages_free() const { return kv_->pages_total() - kv_->pages_in_use(); }
+int QwenGpu::kv_pages_free() const { return kv_->pages_total() - kv_->pages_in_use() + kv_->pages_reclaimable(); }
+const KvTierStats & QwenGpu::kv_tier() const { return kv_->tier_stats(); }
+size_t QwenGpu::kv_host_bytes() const { return kv_->host_bytes(); }
+size_t QwenGpu::kv_page_bytes() const { return kv_->page_bytes(); }
 
 VramReport QwenGpu::vram() const {
     VramReport r;
