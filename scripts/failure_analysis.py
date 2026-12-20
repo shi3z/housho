@@ -41,10 +41,14 @@ def analyse(path):
     last_w = max((e["t"] for e in writes), default=None); first_w = min((e["t"] for e in writes), default=None)
     t_end = max((e["t"] for e in tr), default=0.0); t0 = t_end - wall if t_end > wall else 0.0
     rel = lambda t: None if t is None else round(max(0.0, min(1.0, (t - t0) / wall)), 2)
+    sec = lambda t: None if t is None else round(max(0.0, t - t0))
+    first_c = min((e["t"] for e in tests), default=None)
     gaps = sorted((b["t"] - a["t"] for a, b in zip(tr, tr[1:])), reverse=True)
     gen = float(r.get("generated_tokens") or 0) or 1.0
     row = {"status": r.get("status"), "turns": r.get("turns"), "generated_tokens": int(gen), "tok_s_this_agent": round(gen / wall, 1),
            "commands": len(own), "wrote_code": int(bool(writes)), "write_commands": len(writes), "first_write_at": rel(first_w), "last_write_at": rel(last_w),
+           "first_write_s": sec(first_w), "first_check_s": sec(first_c), "commands_per_1000_generated": round(1000.0 * len(own) / gen, 2), "think_tokens": r.get("think_tokens"),
+           "think_long_turns": r.get("think_long_turns"), "gpu_share_s": round(float(r.get("llm_s") or 0)),
            "ran_own_checks": int(bool(tests)), "check_commands": len(tests), "check_nonzero_exit": sum(e.get("exit_code", 0) != 0 for e in tests),
            "pytest_series": " ".join(f"{p}/{p+f}@{t}s" for t, p, f in series[-6:]),
            # fetches include the runtime re-reading files to rebuild its file pages after a compaction: not the agent's decisions

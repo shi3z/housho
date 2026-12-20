@@ -291,6 +291,13 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
     } else {
         s += "\nYour active context is limited and is compacted from time to time. Keep what you must not lose in your notes (set_notes).";
     }
+    if (cfg.think_action) {
+        s += "\nWork in small, checkable steps. Do not reason at length about what a command, a test or a look at a file would tell you: "
+             "form a hypothesis, write the code or the command, run it and read the result. When you need information, get it with a tool. "
+             "When you have enough information, implement. Take a longer look only for a real design decision, or when two attempts "
+             "have failed the same way; then change the approach instead of repeating it.";
+        if (cfg.experience_tools && cfg_.experience) s += " When stuck, search the experience archive for a strategy that fits the kind of problem.";
+    }
     if (cfg.experience_tools && cfg_.experience) {
         s += "\nThere is an experience archive from earlier, different tasks: strategies (what transfers to a kind of problem: principles, "
              "procedure, pitfalls, verification) and the records behind them (what was tried, what failed and why, how results were checked). When the task or an error resembles something that may have been met before, look there (exp_search, then exp_read). "
@@ -2214,6 +2221,20 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         const bool adaptive = think_limit && cfg_.think_adaptive && think_end_ >= 0;
         int think_n = 0, answer_n = 0;
         int think_stop_at = cfg_.think_budget, answer_stop_at = cfg_.max_tokens;
+        const char * close_text = "\n\nI have deliberated long enough. I will write down the decision in my notes if it matters and act now.\n</think>\n\n";
+        if (cfg_.think_action && think_limit) {
+            const size_t nt = tests_.size();
+            const bool failing = nt >= 2 && tests_[nt - 1].exit != 0 && tests_[nt - 2].exit != 0;
+            const bool stuck = turns_since_progress_ >= 3 || failing;
+            if (res_.turns == 0 || stuck) {
+                think_stop_at = std::max(cfg_.think_budget, cfg_.think_action_long);
+                res_.think_long_turns++;
+                close_text = "\n\nThat is enough analysis. I will pick the most promising idea, try it concretely and check the result.\n</think>\n\n";
+            } else {
+                close_text = "\n\nEnough reasoning for this step. I will take one small, checkable action now (run a command, read what I need, or "
+                             "write the code and run it) and look at the result before thinking further.\n</think>\n\n";
+            }
+        }
         bool think_open = think_limit && think_end_ >= 0, think_over = false, answer_over = false;
         p.on_token = [&, this](Token t) {                        // a budget ends a turn in the middle too
             if (think_open) {
@@ -2229,7 +2250,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         n_sys = 0;
         const auto tl = Clock::now();
         set_state(AgentState::Ready);                            // wants the GPU; RUNNING once the scheduler takes it
-        static const char * kClose = "\n\nI have deliberated long enough. I will write down the decision in my notes if it matters and act now.\n</think>\n\n";
+        const char * kClose = close_text;
         think_forced_ = 0;
         // the context's own room bounds a turn whatever the budgets say
         const long ctx_room = (long) eng.n_ctx_seq() - sch.length(ctx_) - (long) prompt.size() - 64;

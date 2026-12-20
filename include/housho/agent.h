@@ -104,6 +104,12 @@ struct AgentConfig {
                                          // next compaction evaluates only what follows it
     bool  strip_thinking = false;        // a turn's deliberation does not stay in the context (checkpoint before the
                                          // turn, answer re-evaluated from it)
+    // Action-guided reasoning: deliberation is kept short on ordinary turns (think_budget) so that the agent tests
+    // an idea with a small action instead of reasoning about it; the first turn (planning) and turns where the work
+    // is stuck (no file change or new test outcome for three turns, or two failed test runs in a row) get
+    // think_action_long. Closing is the same in-context closing as with a fixed budget: nothing is discarded.
+    bool  think_action = false;
+    int   think_action_long = 4096;
     bool  think_adaptive = false;        // pause at think_budget, then extend or close by what the thinking added
     int   think_budget_max = 16000;      // adaptive: most thinking tokens of one turn (half of it unless the work is stuck)
     float think_novelty_min = 0.35f;     // adaptive: a stretch of thinking with a smaller share of new 8-token sequences
@@ -163,6 +169,7 @@ struct AgentResult {
     int think_checkpoints = 0, think_extends = 0, think_loops = 0, answer_extends = 0;
     long think_tokens = 0;
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
+    int think_long_turns = 0;                                    // action-guided: turns that were given the long budget
     int think_closes = 0;                                        // turns whose thinking the runtime ended
     std::vector<std::string> errors;                             // first lines of the errors met (at most the last 40)
     long think_stripped = 0;                                     // context positions freed by going back to the turn's checkpoint (estimate)
