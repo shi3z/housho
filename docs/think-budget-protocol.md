@@ -9,17 +9,25 @@ In the first development run 56 to 90 % of the generated tokens were deliberatio
 an agent away from its tools for 3 to 13 minutes ([failure-analysis.md](failure-analysis.md)). The question is
 whether short deliberation with frequent small actions solves more than long deliberation, for the same model.
 
-## Conditions
+## Conditions (plan 2)
+
+Plan 1 of this document (commit b25cf1a) made 512 tokens the ordinary budget of the adaptive runtime. No run of
+it had started when it was replaced: 512 is probably too short for a coding agent, and the aim is not fewer
+thinking tokens but the most problem solving per unit of compute. 512 stays as a comparison condition.
 
 | Id | Deliberation per turn |
 |---|---|
-| T256, T512, T1024, T3000, T8192 | fixed budget. At the budget the runtime appends a closing sentence inside the deliberation and the turn continues in the same context: no output is cut and no state is discarded |
-| RA | adaptive: paused at 2,000, extended while it still adds new content, at most 16,000 |
-| AG512 | action-guided: 512 on ordinary turns, 4,096 on the first turn and when stuck (three turns without a file change or new test outcome, or two failing test runs in a row); system prompt asks for small checkable steps |
-| AIR | adaptive intelligence runtime: AG512, and when the work stops moving the runtime escalates one step per turn: pointer to the experience archive (if one is attached), long thinking budget, thought fork into 2 to 16 distinct branches (as batch slots and attention memory allow, pruned and restarted by the branches' own checks), then continues in the adopted branch's state and returns to short turns |
-| AIRI | control for AIR: the same, but branches start from scratch and nothing is inherited |
+| T512, T3000, T8192, T16384 | fixed budget. At the budget the runtime appends a closing sentence inside the deliberation and the turn continues in the same context: no output is cut and no state is discarded |
+| DYN | dynamic. The runtime chooses an upper bound per turn from what it observed: 1,024 after a routine success (a file written, a memory call, a command that succeeded with little output); 4,096 normally; 8,192 on the first turn and after a failed command or test (planning, cause analysis); 16,384 when the work is stuck (design decision); 32,768 when it is still stuck after escalation. The bound is not an amount to spend. Thinking is checked every 1,024 tokens without stopping the context: while it brings new content it continues, and if it is still productive at the bound the bound is raised to the next tier (up to 32,768). It is closed when two checks in a row find that it repeats earlier thinking, or one check finds almost nothing new; a single repetitive stretch (restating a constraint, quoting code) does not close it |
+| AIR | adaptive intelligence runtime: DYN, and when the work stops moving the runtime escalates one step per turn: pointer to the experience archive (if attached), design tier, thought fork into 2 to 16 distinct branches (as batch slots and attention memory allow, pruned and restarted by the branches' own checks), hard-problem tier; it continues in the adopted branch's state and returns to ordinary turns on any progress |
+| AIRI | control for AIR: branches start from scratch and nothing is inherited |
 
-T3000 is the baseline (what every earlier run used).
+"New content" is measured as the share of 8-token sequences in the last stretch that did not occur in any earlier
+thinking of the agent (below 0.35: repetitive; below 0.10: almost nothing new; 0.6 or more at the bound: raise).
+It is a proxy for new hypotheses, not a measurement of them; its effect is what the comparison tests.
+
+T3000 is the baseline (what every earlier run used). Other conditions that exist in the code (T256, T1024, RA,
+AG512, AIR512) are not part of this plan.
 
 ## Task sets (benchmarks/experience/training_set.json, split fixed on 2026-12-20)
 
@@ -31,22 +39,20 @@ T3000 is the baseline (what every earlier run used).
 ## Stage 1: pilot
 
 Every condition runs all 8 pilot tasks, 8 at a time, each task with its own official time limit, no token
-budget, same engine configuration (`scripts/think_sweep.sh`). Order: T3000, AG512, T512, AIR, T1024, T256, T8192, RA, AIRI (AIR and AIRI run here as functional checks
-without an experience store; they do not enter the stopping rules).
+budget, same engine configuration, 65,536 positions per context (`scripts/think_sweep.sh`).
+Order: T3000, DYN, T512, AIR, T8192, T16384, AIRI.
 
 Stopping rules:
 
 1. A run in progress is never cut; a condition is judged only on a finished run of all 8 tasks.
-2. T256 is not run if T512 solved fewer tasks than both T1024 and T3000.
-3. T8192 is not run if T3000 solved fewer tasks than both T1024 and T512.
-4. RA and AG512 always run.
-5. Skips are decided by `scripts/think_sweep_gate.py` and logged in `sweep_decisions_pilot.txt`.
+2. T16384 is not run if T8192 solved fewer tasks than both T3000 and T512.
+3. Everything else always runs. AIR and AIRI run here as functional checks without an experience store.
+4. Skips are decided by `scripts/think_sweep_gate.py` and logged in `sweep_decisions_pilot.txt`.
 
 ## Stage 2: development evaluation (32 tasks)
 
 Promoted from the pilot: T3000 always; the two other conditions with the most pilot tasks solved (ties: fewer
-generated tokens per solved task, then shorter mean time). AIR and AIRI are added to stage 2 after a functional
-check on pilot tasks. Each promoted condition runs twice, independently:
+generated tokens per solved task, then shorter mean time). AIR and AIRI are added to stage 2 if their pilot runs complete without runtime errors. Each promoted condition runs twice, independently:
 
 * **equal time**: one wall-time budget per task for all conditions;
 * **equal tokens**: one generated-token budget per task for all conditions (branches' tokens count).

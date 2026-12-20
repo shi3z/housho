@@ -2252,8 +2252,22 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         const bool adaptive = think_limit && cfg_.think_adaptive && think_end_ >= 0;
         int think_n = 0, answer_n = 0;
         int think_stop_at = cfg_.think_budget, answer_stop_at = cfg_.max_tokens;
+        int dyn_tier = -1, dyn_cap = 0;
+        if (cfg_.think_dynamic && adaptive) {
+            const int tiers[5] = {cfg_.think_tier_simple, cfg_.think_tier_normal, cfg_.think_tier_plan, cfg_.think_tier_design, cfg_.think_tier_hard};
+            const size_t nt = tests_.size();
+            const bool failing = nt >= 2 && tests_[nt - 1].exit != 0 && tests_[nt - 2].exit != 0;
+            const bool stuck = cfg_.adaptive_runtime ? air_long : (turns_since_progress_ >= 4 || failing);
+            const bool very_stuck = cfg_.adaptive_runtime ? air_stage_ >= 3 : turns_since_progress_ >= 8;
+            dyn_tier = very_stuck ? 4 : stuck ? 3 : (res_.turns == 0 || last_fail_) ? 2 : last_simple_ ? 0 : 1;
+            dyn_cap = tiers[dyn_tier];
+            res_.think_tier_turns[dyn_tier]++;
+            think_stop_at = std::min(cfg_.think_budget, dyn_cap);
+        }
         const char * close_text = "\n\nI have deliberated long enough. I will write down the decision in my notes if it matters and act now.\n</think>\n\n";
-        if (cfg_.think_action && think_limit) {
+        if (dyn_tier >= 0)
+            close_text = "\n\nI am going over the same ground. I will stop here and settle it with a concrete step: run the check, read the code or make the change, and look at the result.\n</think>\n\n";
+        if (cfg_.think_action && think_limit && dyn_tier < 0) {
             const size_t nt = tests_.size();
             const bool failing = nt >= 2 && tests_[nt - 1].exit != 0 && tests_[nt - 2].exit != 0;
             const bool stuck = cfg_.adaptive_runtime ? air_long : (turns_since_progress_ >= 3 || failing);
@@ -2292,7 +2306,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             // How far thinking may go in this turn: further when the work is stuck (no file change or new test
             // outcome for some turns, or the last test failed), because that is when a new idea is needed.
             const bool stuck = turns_since_progress_ >= 3 || (!tests_.empty() && tests_.back().exit != 0);
-            const int think_cap = stuck ? cfg_.think_budget_max : std::max(cfg_.think_budget, cfg_.think_budget_max / 2);
+            int think_cap = dyn_tier >= 0 ? dyn_cap : stuck ? cfg_.think_budget_max : std::max(cfg_.think_budget, cfg_.think_budget_max / 2);
+            int low_streak = 0;
             size_t seg_begin = 0;                                // first token of the stretch since the last checkpoint
             std::unordered_set<uint64_t> & seen = think_seen_;
             auto grams = [&](size_t from, size_t to, bool insert) {      // share of 8-token sequences not seen before
@@ -2318,9 +2333,21 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     const double novelty = grams(seg_begin, r.tokens.size(), true);
                     seg_begin = r.tokens.size();
                     res_.think_checkpoints++;
-                    const bool looping = novelty < cfg_.think_novelty_min;
+                    bool looping = novelty < cfg_.think_novelty_min;
+                    if (dyn_tier >= 0) {
+                        // One stretch that repeats earlier text is not a loop: restating a constraint or quoting code
+                        // before a new step looks the same. Two such stretches in a row are, or one with almost nothing new.
+                        low_streak = looping ? low_streak + 1 : 0;
+                        looping = low_streak >= 2 || novelty < 0.10;
+                        if (!looping && think_n >= think_cap && low_streak == 0 && novelty >= 0.6) {
+                            // still producing new content at the bound: raise it to the next tier
+                            const int tiers[5] = {cfg_.think_tier_simple, cfg_.think_tier_normal, cfg_.think_tier_plan, cfg_.think_tier_design, cfg_.think_tier_hard};
+                            for (int k = 0; k < 5; ++k) if (tiers[k] > think_cap) { think_cap = std::min(tiers[k], cfg_.think_budget_max); res_.think_raises++; break; }
+                        }
+                    }
                     if (!looping && think_n < think_cap) {
-                        think_stop_at = std::min(think_cap, think_n + std::max(cfg_.think_budget, think_n / 2));     // 1x, 1.5x, 2.25x ...
+                        think_stop_at = dyn_tier >= 0 ? std::min(think_cap, think_n + cfg_.think_budget)                 // a check every think_budget tokens
+                                                      : std::min(think_cap, think_n + std::max(cfg_.think_budget, think_n / 2));     // 1x, 1.5x, 2.25x ...
                         res_.think_extends++;
                     } else {
                         if (looping) res_.think_loops++;
@@ -2525,6 +2552,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
 
         std::string responses;
         pending_tools_ = (int) calls.size();
+        last_fail_ = false;
+        last_simple_ = !calls.empty();
         for (size_t ci = 0; ci < calls.size(); ++ci) {
             const Call & c = calls[ci];
             std::string shown;
@@ -2570,6 +2599,11 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             const double dt = since(tt);
             if (is_mem) { res_.mem_s += dt; res_.mem_calls++; } else if (!blocks) { res_.tool_s += dt; }
             const bool failed = out.rfind("error:", 0) == 0;
+            {   // for the next turn's thinking tier: a failure asks for cause analysis; a routine success for little
+                const bool bad_exit = c.name == "run" && out.rfind("exit status ", 0) == 0 && out.rfind("exit status 0", 0) != 0;
+                last_fail_ |= failed || bad_exit;
+                last_simple_ &= !failed && !bad_exit && (is_write || is_mem || out.size() < 600);
+            }
             {
                 std::lock_guard<std::recursive_mutex> lk(rt_.mu_);
                 if (is_mem) rt_.met_.mem_s += dt; else if (!blocks) rt_.met_.tool_s += dt;

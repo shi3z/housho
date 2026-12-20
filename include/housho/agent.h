@@ -114,6 +114,14 @@ struct AgentConfig {
     // budget, (3) forks the thought into as many branches as batch slots and attention memory allow, each with
     // its own line of attack and copy of the workspace, and continues in the adopted branch's state. Any progress
     // returns it to ordinary turns.
+    // Dynamic thinking budget (needs think_adaptive): the budget of a turn is an upper bound chosen from what the
+    // runtime observed, not an amount to spend. Tiers: simple (the last step was a routine success) 1,024; normal
+    // 4,096; planning and cause analysis (first turn, or the last command or test failed) 8,192; design decision
+    // (the work is stuck) 16,384; hard problem (still stuck after escalation) 32,768. Thinking is checked every
+    // think_budget tokens: while it brings new content it goes on, and at the bound it is raised to the next tier;
+    // it is closed when two checks in a row find it repeating itself (or one finds almost nothing new).
+    bool  think_dynamic = false;
+    int   think_tier_simple = 1024, think_tier_normal = 4096, think_tier_plan = 8192, think_tier_design = 16384, think_tier_hard = 32768;
     bool  adaptive_runtime = false;
     int   air_stall = 3;                 // turns without progress at which escalation starts
     bool  think_action = false;
@@ -178,6 +186,8 @@ struct AgentResult {
     long think_tokens = 0;
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
     int air_hints = 0, air_long = 0, air_forks = 0, air_fork_no_room = 0;   // escalation steps taken
+    int think_tier_turns[5] = {0, 0, 0, 0, 0};                   // dynamic: turns by tier (simple, normal, plan, design, hard)
+    int think_raises = 0;                                        // dynamic: bound raised to the next tier because thinking was still productive
     int think_long_turns = 0;                                    // action-guided: turns that were given the long budget
     int think_closes = 0;                                        // turns whose thinking the runtime ended
     std::vector<std::string> errors;                             // first lines of the errors met (at most the last 40)
@@ -425,6 +435,7 @@ private:
     int access_seq_ = 0, turns_since_progress_ = 0;
     bool branched_ = false;
     int air_stage_ = 0;
+    bool last_fail_ = false, last_simple_ = false;               // what the previous turn's tool calls were like
     Token think_end_ = -1;
     long pc_tool_ = 0, pc_mem_ = 0, pc_fork_ = 0, pc_init_ = 0;   // characters of the pending prompt by kind
     CtxId kept_ctx_ = -1;                    // keep_ctx: the context at the end of the run

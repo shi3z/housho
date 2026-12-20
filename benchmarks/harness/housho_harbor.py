@@ -55,15 +55,23 @@ for _n in (2, 4, 8, 16, 32):
 MODES["TFA"] = dict(FORK, thought_branches=-1, thought_branches_max=8)
 MODES["VA"] = dict(MODES["TFA"], verifier_search=True)
 MODES["GA"] = dict(MODES["VA"], experience="read", think_budget=2000, think_adaptive=True, think_budget_max=16000, answer_budget_max=12000, **LEAN)
-# Adaptive intelligence runtime: short action-guided turns; when the work stops moving the runtime escalates
-# (experience archive, long thinking, thought fork into as many distinct branches as there is room for, 2 to 16,
-# pruned and restarted by what the branches' own checks show) and returns to short turns in the adopted state.
-AIR = dict(agents=1, memory_tools=True, think_budget=512, think_action=True, think_action_long=4096, adaptive_runtime=True,
-           thought_branches=-1, thought_branches_max=16, branch_diversify=True, branch_adopt_state=True, verifier_search=True, **VIRTUAL)
+# Dynamic thinking budget: a bound per turn chosen by the runtime (1,024 routine / 4,096 normal / 8,192 planning and
+# cause analysis / 16,384 design decision when stuck / 32,768 hard problem), checked every 1,024 tokens: extended
+# while the thinking brings new content, closed when it repeats itself on two checks in a row.
+DYN = dict(think_budget=1024, think_adaptive=True, think_dynamic=True, think_budget_max=32768, answer_budget_max=12000)
+MODES["DYN"] = dict(MODES["D"], **DYN)
+# Adaptive intelligence runtime: the dynamic budget, and when the work stops moving the runtime escalates one step
+# per turn (experience archive, design-tier thinking, thought fork into as many distinct branches as there is room
+# for, 2 to 16, pruned and restarted by what the branches' own checks show, hard-problem tier) and returns to
+# ordinary turns in the adopted branch's state.
+AIR = dict(agents=1, memory_tools=True, adaptive_runtime=True, thought_branches=-1, thought_branches_max=16, branch_diversify=True,
+           branch_adopt_state=True, verifier_search=True, **VIRTUAL, **DYN)
 MODES["AIR"] = dict(AIR)                                  # without experience memory
 MODES["AIRX"] = dict(AIR, experience="read")              # with the frozen experience store
 MODES["AIRI"] = dict(AIR, branch_share_state=False, branch_adopt_state=False)   # control: branches start from scratch, nothing inherited
+# comparison condition only: 512 on ordinary turns, 4,096 on the first turn and when stuck
 MODES["AG"] = dict(MODES["D"], think_budget=512, think_action=True, think_action_long=4096)
+MODES["AIR512"] = dict(AIR, think_budget=512, think_adaptive=False, think_dynamic=False, think_action=True, think_action_long=4096)
 MODES["EW"] = dict(MODES["D"], experience="write")    # training tasks only: a record of the attempt is added to the experience store
 MODES["E"] = dict(MODES["D"], experience="read")      # D + experience memory (records of other tasks, searched by the agent)
 for _n in (2, 4, 8, 16):
