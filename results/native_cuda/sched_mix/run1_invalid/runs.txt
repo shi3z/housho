@@ -1,0 +1,2 @@
+base: RESULT agents 17 target_step_ms 0 prefill_policy 0 prefill_chunk 256 rebuild 8000 seconds 120 generated_tok_s 18.1 prefill_tok_s 489.2 rows_s 507.3 prefill_per_generated 27.04 steps 265 decoders_per_decode_step 8.1 decode_step_ms mean 454.6 p50 482.1 p95 594.4 max 645.5 prefill_only_steps_ms_per_row 0.00 runs_per_step 1.0 busy_share 1.000 turns_done_per_agent 1.2 generated_check 5784
+base: gpu 83, 1410 MHz, 122.43 W, 0x0000000000000000

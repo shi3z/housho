@@ -111,6 +111,9 @@ struct AttnWs {
     int max_tokens = 0, max_vis = 0, nb_max = 0;
     float *iqraw = nullptr, *iq = nullptr; // indexer query heads [T][idx_heads][idx_dim]
     float * score = nullptr;              // [T][nb_max] indexer score of each complete block
+    float * pooled = nullptr;             // [max_runs][nb_max][idx_dim] pooled indexer keys of the runs of a step
+    int * run_of = nullptr;               // [T] run of each token
+    int max_runs = 0;
     float *qfull = nullptr, *kcur = nullptr, *vcur = nullptr, *ik = nullptr, *q = nullptr, *qgate = nullptr;
     float * sc = nullptr;  // [T][n_head][max_vis] scores, then attention weights
     int * vis = nullptr;   // [T][max_vis] attended positions, ascending
@@ -124,7 +127,9 @@ AttnWs attn_workspace(const AttnLayerW & w, int max_tokens, int max_positions);
 // d_pos: device int [T], the position of each token in its sequence. The caller has
 // appended that position to the slot (KvManager::append) before the call. max_pos: the
 // largest of the positions (block selection runs only when some token needs it).
-void attn_forward(const AttnLayerW & w, LayerWs & ws, AttnWs & aw, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos);
+// runs: the step's runs when known (the indexer then pools keys once per run); null is always valid.
+void attn_forward(const AttnLayerW & w, LayerWs & ws, AttnWs & aw, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos,
+                  const Runs * runs = nullptr);
 // Workspace shared by both layer types, sized from the model.
 LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_tokens);
 
@@ -163,6 +168,8 @@ RecState rec_state(const RecLayerW & w, int n_slots); // zeroed
 // slot of each token; slots of one call must be distinct. Launches only.
 // Tokens per chunk of the chunked delta rule for runs (2..32); 0 = token by token (the default).
 void set_gdn_chunk(int c);
+// Attention score / weighted-sum kernels: 0 = first version, 4 or 8 = register-tiled (same results), default 4.
+void set_attn_kernel(int tile);
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const int * d_slots, float * d_res, int T);
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const Runs & runs, float * d_res, int T);
 

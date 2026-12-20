@@ -1,0 +1,23 @@
+# v1 kernels (reference saved)
+RESULT length 700 sequential 0.81 s 861 tok/s
+RESULT length 2048 sequential 2.74 s 748 tok/s
+RESULT length 3000 sequential 4.43 s 678 tok/s
+RESULT length 8192 sequential 14.37 s 570 tok/s
+# tiled4 against v1 (the 'reference' is the v1 run; float16 state in both)
+RESULT length 700 sequential 0.76 s 925 tok/s
+RESULT length 700 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+RESULT length 2048 sequential 2.24 s 913 tok/s
+RESULT length 2048 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+RESULT length 3000 sequential 3.46 s 867 tok/s
+RESULT length 3000 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+RESULT length 8192 sequential 10.82 s 757 tok/s
+RESULT length 8192 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+# tiled8 against v1 (the 'reference' is the v1 run; float16 state in both)
+RESULT length 700 sequential 0.76 s 923 tok/s
+RESULT length 700 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+RESULT length 2048 sequential 2.26 s 908 tok/s
+RESULT length 2048 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+RESULT length 3000 sequential 3.48 s 862 tok/s
+RESULT length 3000 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+RESULT length 8192 sequential 10.85 s 755 tok/s
+RESULT length 8192 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1

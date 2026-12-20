@@ -602,7 +602,7 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     for (auto & L : layers_) {
         if (L.ple) ple_forward(L.pw, c_, ws_, L.pst, runs, d_ple_, d_res_, T);
         if (L.rec) rec_forward(L.rw, ws_, L.st, runs, d_res_, T);
-        else attn_forward(L.aw, ws_, aws_, kv_->dev(), d_slots_, d_pos_, d_res_, T, max_pos);
+        else attn_forward(L.aw, ws_, aws_, kv_->dev(), d_slots_, d_pos_, d_res_, T, max_pos, &runs);
     }
     if (n_out > 0) {
         const float * res = d_res_;

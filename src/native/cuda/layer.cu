@@ -859,6 +859,12 @@ AttnWs attn_workspace(const AttnLayerW & w, int max_tokens, int max_positions) {
     a.iqraw = dalloc<float>((size_t) max_tokens * w.idx_heads * w.idx_dim, a.bytes);
     a.iq = dalloc<float>((size_t) max_tokens * w.idx_heads * w.idx_dim, a.bytes);
     a.score = dalloc<float>((size_t) max_tokens * a.nb_max, a.bytes);
+    // pooled indexer keys of the runs of a step: as many runs as fit in 256 MiB (steps with more use k_idx_score)
+    a.max_runs = (int) std::min<size_t>((size_t) max_tokens, ((size_t) 256 << 20) / ((size_t) a.nb_max * w.idx_dim * sizeof(float)));
+    if (a.max_runs > 0) {
+        a.pooled = dalloc<float>((size_t) a.max_runs * a.nb_max * w.idx_dim, a.bytes);
+        a.run_of = dalloc<int>((size_t) max_tokens, a.bytes);
+    }
     a.max_vis = w.max_visible();
     const size_t T = max_tokens, hd = w.head_dim;
     a.qfull = dalloc<float>(T * w.n_head * 2 * hd, a.bytes);
@@ -919,6 +925,157 @@ __global__ void k_attn_out_part(const float * wgt, KvPoolDev kv, int attn_index,
     for (int h = 0; h < per_kv; ++h) part[(((size_t) t * n_chunk + c) * n_head + kvh * per_kv + h) * hd + i] = acc[h];
 }
 
+// Register-tiled forms of k_attn_scores and k_attn_out_part for 12 query heads per key head. Every dot product and
+// every weighted sum is the same chain of float32 operations in the same order as in the first kernels, so the
+// results are bitwise the same; what changes is how many chains a thread carries. A thread of the first kernels
+// loads 13 operands for 12 multiply-adds; here it loads PT + 12 for 12 * PT.
+//   HOUSHO_ATTN_KERNEL=v1 selects the first kernels.
+template <int PT>
+__global__ void k_attn_scores_rt(const float * q, KvPoolDev kv, int attn_index, const int * slots, const int * vis, const int * nvis, int max_vis, int hd, int n_head,
+                                 float kq_scale, float * sc) {
+    constexpr int PK = 12;
+    extern __shared__ float qs[]; // [PK][hd]
+    const int kvh = blockIdx.y, t = blockIdx.z, n = nvis[t];
+    if ((int) (blockIdx.x * blockDim.x) * PT >= n) return;
+    const float * qt = q + ((size_t) t * n_head + (size_t) kvh * PK) * hd;
+    for (int i = threadIdx.x; i < PK * hd; i += blockDim.x) qs[i] = qt[i];
+    __syncthreads();
+    const int j0 = (blockIdx.x * blockDim.x + threadIdx.x) * PT;
+    if (j0 >= n) return;
+    const __half * kp[PT];
+    const int slot = slots[t];
+    for (int m = 0; m < PT; ++m) {
+        const int p = vis[(size_t) t * max_vis + min(j0 + m, n - 1)];   // positions past the end repeat the last one and are not stored
+        const int page = kv.table[(size_t) slot * kv.max_pages_per_seq + p / kv.page_len];
+        kp[m] = (const __half *) kv.k + (((size_t) page * kv.n_attn + attn_index) * kv.page_len + p % kv.page_len) * kv.kv_width + (size_t) kvh * hd;
+    }
+    float dot[PT][PK];
+    for (int m = 0; m < PT; ++m)
+        for (int h = 0; h < PK; ++h) dot[m][h] = 0.0f;
+    for (int i = 0; i < hd; ++i) {
+        float kval[PT];
+        for (int m = 0; m < PT; ++m) kval[m] = __half2float(kp[m][i]);
+        for (int h = 0; h < PK; ++h) {
+            const float qv = qs[h * hd + i];
+            for (int m = 0; m < PT; ++m) dot[m][h] += qv * kval[m];
+        }
+    }
+    for (int m = 0; m < PT; ++m) {
+        if (j0 + m >= n) break;
+        for (int h = 0; h < PK; ++h) sc[((size_t) t * n_head + kvh * PK + h) * max_vis + j0 + m] = dot[m][h] * kq_scale;
+    }
+}
+
+template <int NI>
+__global__ void k_attn_out_part_rt(const float * wgt, KvPoolDev kv, int attn_index, const int * slots, const int * vis, const int * nvis, int max_vis, int hd, int n_head,
+                                   int n_chunk, float * part) {
+    constexpr int CH = 128, PK = 12;
+    __shared__ float ws[PK * CH];
+    __shared__ unsigned int rows[CH];
+    const int kvh = blockIdx.x, c = blockIdx.y, t = blockIdx.z, i0 = threadIdx.x * NI, n = nvis[t];
+    const int jb = c * kAttnChunk, je = min(n, jb + kAttnChunk);
+    float acc[NI][PK];
+    for (int m = 0; m < NI; ++m)
+        for (int h = 0; h < PK; ++h) acc[m][h] = 0.0f;
+    if (jb < je) {
+        const float * wt = wgt + ((size_t) t * n_head + (size_t) kvh * PK) * max_vis;
+        const int slot = slots[t];
+        const __half * vbase = (const __half *) kv.v + (size_t) kvh * hd + i0;
+        for (int j0 = jb; j0 < je; j0 += CH) {
+            const int m_ = min(CH, je - j0);
+            __syncthreads();
+            for (int u = threadIdx.x; u < PK * CH; u += blockDim.x) {
+                const int h = u / CH, j = u % CH;
+                ws[u] = j < m_ ? wt[(size_t) h * max_vis + j0 + j] : 0.0f;
+            }
+            for (int j = threadIdx.x; j < m_; j += blockDim.x) {
+                const int p = vis[(size_t) t * max_vis + j0 + j];
+                const int page = kv.table[(size_t) slot * kv.max_pages_per_seq + p / kv.page_len];
+                rows[j] = (unsigned int) (((size_t) page * kv.n_attn + attn_index) * kv.page_len + p % kv.page_len);
+            }
+            __syncthreads();
+            for (int j = 0; j < m_; ++j) {
+                const __half * vp = vbase + (size_t) rows[j] * kv.kv_width;
+                float v[NI];
+                for (int m = 0; m < NI; ++m) v[m] = __half2float(vp[m]);
+                for (int h = 0; h < PK; ++h) {
+                    const float w = ws[h * CH + j];
+                    for (int m = 0; m < NI; ++m) acc[m][h] += w * v[m];
+                }
+            }
+        }
+    }
+    for (int m = 0; m < NI; ++m)
+        for (int h = 0; h < PK; ++h) part[(((size_t) t * n_chunk + c) * n_head + kvh * PK + h) * hd + i0 + m] = acc[m][h];
+}
+
+// The indexer in two stages, for steps given as runs. The pooled, normalized and rotated key of a position block
+// depends on the sequence and the block only, so it is formed once per run (k_idx_pool, the arithmetic of
+// k_idx_score) and not once per token; k_idx_score_run then forms each token's score from it with the same
+// chain of operations as k_idx_score, one thread per (token, block). Results are bitwise those of k_idx_score.
+__global__ void k_run_of(const int * start, const int * len, int * run_of) {
+    const int r = blockIdx.x;
+    for (int j = threadIdx.x; j < len[r]; j += blockDim.x) run_of[start[r] + j] = r;
+}
+
+__global__ void k_idx_pool(KvPoolDev kv, int attn_index, const int * slots, const int * pos, const int * start, const int * len, int r, int budget, const float * knorm,
+                           int n_rot, float theta_scale, float eps, int nb_max, float * pooled) {
+    __shared__ double sh[256];
+    __shared__ float xs[256];
+    const int b = blockIdx.x, run = blockIdx.y, i = threadIdx.x, dim = blockDim.x;
+    const int last = start[run] + len[run] - 1;
+    const int n = pos[last] + 1;                                 // positions ascend within a run
+    if (n <= budget || b >= n / r) return;
+    const int slot = slots[last];
+    float v = 0.0f;
+    for (int m = 0; m < r; ++m) {
+        const int p = b * r + m;
+        const int page = kv.table[(size_t) slot * kv.max_pages_per_seq + p / kv.page_len];
+        v = __fadd_rn(v, __half2float(((const __half *) kv.idx)[(((size_t) page * kv.n_attn + attn_index) * kv.page_len + p % kv.page_len) * kv.idx_width + i]));
+    }
+    v = __fmul_rn(v, 1.0f / (float) r);
+    const double sum = block_sum((double) v * v, sh);
+    const float scale = 1.0f / sqrtf((float) (sum / dim) + eps);
+    xs[i] = __fmul_rn(__fmul_rn(v, scale), knorm[i]);
+    __syncthreads();
+    float out = xs[i];
+    const int half = n_rot / 2;
+    if (i < n_rot) {
+        const int lo = i < half ? i : i - half;
+        float x0 = xs[lo], x1 = xs[lo + half];
+        rope_pair(x0, x1, lo, theta_scale, b * r);
+        out = i < half ? x0 : x1;
+    }
+    pooled[((size_t) run * nb_max + b) * dim + i] = out;
+}
+
+__global__ void k_idx_score_run(const float * iq, const float * pooled, const int * run_of, const int * pos, int r, int budget, int idx_heads, int dim, int nb_max,
+                                float * score) {
+    const int b = blockIdx.x * blockDim.x + threadIdx.x, t = blockIdx.y;
+    const int n = pos[t] + 1;
+    if (n <= budget || b >= n / r) return;
+    const float * q = iq + (size_t) t * idx_heads * dim;
+    const float * ps = pooled + ((size_t) run_of[t] * nb_max + b) * dim;
+    float sc = 0.0f;
+    for (int h = 0; h < idx_heads; ++h) {
+        float dot = 0.0f;
+        for (int j = 0; j < dim; ++j) dot = __fadd_rn(dot, __fmul_rn(q[h * dim + j], ps[j]));
+        sc = __fadd_rn(sc, fmaxf(dot, 0.0f));
+    }
+    score[(size_t) t * nb_max + b] = sc;
+}
+
+// 0: first kernels; otherwise positions per thread of the tiled score kernel (4 or 8)
+static int g_attn_tile = -1;
+static int attn_tile() {
+    if (g_attn_tile < 0) {
+        const char * e = getenv("HOUSHO_ATTN_KERNEL");
+        g_attn_tile = !e ? 4 : !strcmp(e, "v1") ? 0 : !strcmp(e, "tiled8") ? 8 : 4;
+    }
+    return g_attn_tile;
+}
+void set_attn_kernel(int tile) { g_attn_tile = tile == 8 ? 8 : tile == 4 ? 4 : 0; }
+
 __global__ void k_attn_out_sum(const float * part, int n_chunk, int n_head, int hd, const float * gate, __half * atth) {
     const int head = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
     float acc = 0.0f;
@@ -927,7 +1084,8 @@ __global__ void k_attn_out_sum(const float * part, int n_chunk, int n_head, int 
     atth[at] = __float2half(acc * sigmoidf(gate[at]));
 }
 
-void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos) {
+void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos,
+                  const Runs * runs) {
     if (T > s.max_tokens || T > a.max_tokens) throw std::runtime_error("attn_forward: more tokens than the workspace holds");
     const int d = w.d, hd = w.head_dim, per_kv = w.n_head / w.n_head_kv;
     const float theta_scale = powf(w.freq_base, -2.0f / (float) w.n_rot);
@@ -947,16 +1105,35 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
         k_dot<<<dim3(w.idx_heads * w.idx_dim, T), 256>>>(w.idx_q, s.cur, d, a.iqraw);
         k_attn_prep<<<dim3(w.idx_heads, T), w.idx_dim>>>(2, a.iqraw, w.idx_q_norm, d_pos, d_slots, kv, w.attn_index, w.idx_dim, w.n_rot, theta_scale, w.eps, a.iq, nullptr,
                                                          nullptr, nullptr);
+        const int nb_now = (max_pos + 1) / w.ratio;
+        if (runs && a.pooled && runs->n <= a.max_runs && w.idx_dim <= 256 && attn_tile()) {
+            k_run_of<<<runs->n, 256>>>(runs->start, runs->len, a.run_of);
+            k_idx_pool<<<dim3(nb_now, runs->n), w.idx_dim>>>(kv, w.attn_index, d_slots, d_pos, runs->start, runs->len, w.ratio, budget, w.idx_k_norm, w.n_rot, theta_scale,
+                                                           w.eps, a.nb_max, a.pooled);
+            k_idx_score_run<<<dim3((nb_now + 127) / 128, T), 128>>>(a.iq, a.pooled, a.run_of, d_pos, w.ratio, budget, w.idx_heads, w.idx_dim, a.nb_max, a.score);
+        } else
         k_idx_score<<<dim3((max_pos + 1) / w.ratio, T), w.idx_dim>>>(a.iq, kv, w.attn_index, d_slots, d_pos, w.ratio, budget, w.idx_heads, w.idx_k_norm, w.n_rot, theta_scale,
                                                                     w.eps, a.nb_max, a.score);
         k_idx_select<<<T, 1024>>>(a.score, d_pos, w.ratio, budget, w.top_k / w.ratio, a.nb_max, a.max_vis, a.vis, a.nvis);
     }
+    const int tile = per_kv == 12 && hd % 4 == 0 && a.part ? attn_tile() : 0;
+    // blocks only as far as the longest context of this step reaches
+    const int vis_now = std::min(max_pos + 1, a.max_vis);
+    if (tile == 8)
+        k_attn_scores_rt<8><<<dim3((vis_now + 128 * 8 - 1) / (128 * 8), w.n_head_kv, T), 128, (size_t) per_kv * hd * sizeof(float)>>>(
+            a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
+    else if (tile == 4)
+        k_attn_scores_rt<4><<<dim3((vis_now + 128 * 4 - 1) / (128 * 4), w.n_head_kv, T), 128, (size_t) per_kv * hd * sizeof(float)>>>(
+            a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
+    else
     k_attn_scores<<<dim3((a.max_vis + 255) / 256, w.n_head_kv, T), 256, (size_t) per_kv * hd * sizeof(float)>>>(
         a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
     k_attn_softmax<<<dim3(w.n_head, T), 256>>>(a.sc, a.nvis, a.max_vis);
     if (a.part) {
         // only as many chunks as the longest context of this step needs
         const int n_chunk = std::min(a.n_chunk, (std::min(max_pos + 1, a.max_vis) + kAttnChunk - 1) / kAttnChunk);
+        if (tile) k_attn_out_part_rt<4><<<dim3(w.n_head_kv, n_chunk, T), hd / 4>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, n_chunk, a.part);
+        else
         k_attn_out_part<<<dim3(w.n_head_kv, n_chunk, T), hd>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, n_chunk, a.part);
         k_attn_out_sum<<<dim3(w.n_head, T), hd>>>(a.part, n_chunk, w.n_head, hd, a.qgate, (__half *) a.atth);
     } else {
