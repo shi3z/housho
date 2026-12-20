@@ -30,6 +30,7 @@ static void check(bool ok, const std::string & what) {
 
 int main(int argc, char ** argv) {
     if (argc < 3) return 2;
+    setvbuf(stdout, nullptr, _IOLBF, 0);    // a crash or a hang must not take the lines printed so far with it
     std::vector<Token> toks;
     {
         std::ifstream f(argv[2]);
@@ -103,6 +104,7 @@ int main(int argc, char ** argv) {
     const Stats st = sch.stats();
     std::printf("mem_waits %lu\n", (unsigned long) st.mem_waits);
     std::printf(failed ? "FAILED (%d)\n" : "ALL PASSED (0 failed)\n", failed);
+    std::fflush(stdout);
     if (failed) _Exit(1);    // a hung job would block the scheduler's destructor
     return 0;
 }

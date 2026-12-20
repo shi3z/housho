@@ -1,0 +1,10 @@
+1. file tools
+  agent: done, 3 turns, 2 tool calls (0 memory), 0 compactions, 484 generated, 2825 prompt (0 cached), 23.4s
+  [PASS] agent finished
+  [PASS] file written through the tool
+  [PASS] final report quotes the file
+  [PASS] paths outside the workspace are refused
+2. memory written by one agent is found by another
+  agent: done, 3 turns, 2 tool calls (2 memory), 0 compactions, 218 generated, 3203 prompt (2736 cached), 9.6s
+  [PASS] agent used the memory tools
+  [PASS] answer has the stored value (54817)
