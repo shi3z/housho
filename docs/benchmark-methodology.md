@@ -88,6 +88,27 @@ The letter is the adapter's `mode` (`benchmarks/harness/housho_harbor.py`).
 | F2 … F16 | V + experience memory: everything together | implemented, not run |
 | EW | D on *training* tasks, writing experience records; never used on evaluation tasks | implemented, not run |
 
+| R8, R16, RA | D with thinking budget 8,000 / 16,000 fixed, or adaptive (pause, inspect, resume or close; separate answer budget) | implemented, not run |
+| DP, DP1, DP2, DP3 | D with lean compaction: all of low-water mark, append-only prefix, deliberation not kept in context; or one of them | implemented, not run |
+| TF2 … TF32, TFA | thought fork with lines of attack named by the model at the fork point and continuation in the adopted branch's state; fixed number of branches, or as many as the scheduler has room for | implemented, not run |
+| VA, GA | TFA + verifier-guided search; GA adds adaptive reasoning, experience memory and lean compaction | implemented, not run |
+
+Intelligence-scaling conditions are named IS-A … IS-G and map to modes in `benchmarks/conditions.json`; the
+prefix keeps them apart from mode letters and from the in-house benchmark's conditions.
+
+### Development tasks and held-out tasks
+
+Features are compared and tuned on eight fixed tasks (`dev` in `benchmarks/terminal_bench/subsets.json`: the five
+smoke tasks and three more chosen by hash). A final configuration is run on all tasks and reported with the
+eight development tasks and the 55 other CPU tasks separately. Numbers from development runs are never
+reported as benchmark scores.
+
+### GPU time
+
+Jobs that share one server get no GPU time of their own from the server's counters. Apportioning by tokens is an
+estimate and is labelled as one; measured GPU time per condition comes only from jobs that have the server to
+themselves.
+
 Every mode runs with a thinking budget of 3,000 tokens per turn (the runtime closes the think block and the
 turn goes on); without it a long deliberation is lost at the output limit (smoke run 1).
 

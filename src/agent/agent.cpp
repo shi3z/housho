@@ -2145,10 +2145,31 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         const std::string pre_tail = sep_ + pending;
         const bool may_branch = (cfg_.thought_branches > 1 || cfg_.thought_branches < 0) && !branched_ && cfg_.branch_of == 0 && !is_worker && rt_.workers_running() == 0;
         if (may_branch && cfg_.branch_share_state && head.empty()) pre_ctx = sch.create(ctx_);
+        // strip_thinking: the turn's input is evaluated first and the state after it is kept as a checkpoint (a fork:
+        // shared attention pages, a copy of the recurrent state). The turn is generated on top. Afterwards the agent
+        // goes back to the checkpoint and only the turn's answer is evaluated again, so the deliberation does not
+        // occupy the context. The state is then exactly the state of the history without the deliberation: it is
+        // computed from the checkpoint over the new tokens, not patched.
+        struct CtxGuard {
+            Scheduler & s; CtxId id = -1;
+            ~CtxGuard() { if (id >= 0) s.release(id); }
+        } ckpt{sch};
+        const bool strip = cfg_.strip_thinking && cfg_.reasoning != "off" && head.empty() && !may_branch;
         std::vector<Token> prompt = head;
         head.clear();
-        const std::vector<Token> more = eng.tokenize(sep_ + pending + gen_prompt(cfg_));
-        prompt.insert(prompt.end(), more.begin(), more.end());
+        if (strip) {
+            GenParams p0;
+            p0.max_tokens = 0;
+            p0.priority = cfg_.priority;
+            const GenResult r0 = sch.generate(ctx_, eng.tokenize(sep_ + pending), p0).get();
+            if (r0.reason == StopReason::Error) { res_.status = "error: " + r0.error; break; }
+            res_.prompt_tokens += r0.n_prompt;
+            ckpt.id = sch.create(ctx_);
+            prompt = eng.tokenize(gen_prompt(cfg_));
+        } else {
+            const std::vector<Token> more = eng.tokenize(sep_ + pending + gen_prompt(cfg_));
+            prompt.insert(prompt.end(), more.begin(), more.end());
+        }
         GenParams p;
         long room = rt_.budget_tokens_left();
         if (cfg_.token_budget > 0) room = std::min(room, cfg_.token_budget - res_.generated_tokens);
@@ -2294,6 +2315,17 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         const std::string content = trim(th == std::string::npos ? full : full.substr(th + 8));
         last = mem.write(Kind::Assistant, id_, cfg_.task, last, content.empty() ? full : content);
         turns_.push_back(last);
+        if (ckpt.id >= 0 && th != std::string::npos && th > 600 && !content.empty()) {
+            // back to the checkpoint; the answer is evaluated again with the next input (a few hundred tokens instead
+            // of keeping thousands of deliberation tokens in the context until the next compaction)
+            const int before = sch.length(ctx_);
+            sch.release(ctx_);
+            ctx_ = ckpt.id;
+            ckpt.id = -1;
+            sep_ = "<|im_start|>assistant\n" + content + "<|im_end|>\n";
+            res_.think_stripped += before - sch.length(ctx_) - (long) content.size() / 3;
+            res_.think_strips++;
+        }
         if (r.reason == StopReason::Callback) {                  // the budget ran out inside this turn: nothing of it is executed
             add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
             pending.clear();

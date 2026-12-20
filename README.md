@@ -28,6 +28,8 @@ numerical reference in tests. The earlier llama.cpp-based backend is [history](d
 | Verifier-guided search (prune stalled or error-repeating branches, restart with what failed) | implemented; never run on the model |
 | Experience memory (episodes and strategies distilled from them, searched by the agent, no embeddings; store frozen before evaluation) | implemented; never run on the model |
 | Chunk-wise delta rule for prefill | formulas agree with the sequential rule on the CPU (error about 2e-7); CUDA kernel written behind a flag, not run |
+| Adaptive thought fork (branch count from free capacity, distinct lines of attack, continue in the winner's state) | implemented; never run on the model |
+| Lean compaction (deliberation not kept in context, low-water mark, append-only prefix) | implemented; never run on the model ([analysis](docs/prefill-amplification.md)) |
 | Useful throughput | measured for smoke run 1: mean batch 2.43, half of the tokens discarded ([analysis](docs/useful-throughput.md)) |
 | SWE-bench Verified, SWE-Atlas-QnA, Terminal-Bench-Science | not run |
 | FrontierCode-AA, Vals Code Migration | not evaluated: tasks or tests are not public |

@@ -102,6 +102,8 @@ struct AgentConfig {
     bool  stable_prefix = false;         // the rebuilt context starts with a part that only ever grows at its end
                                          // (request, activity log); the scheduler keeps a snapshot at its end and the
                                          // next compaction evaluates only what follows it
+    bool  strip_thinking = false;        // a turn's deliberation does not stay in the context (checkpoint before the
+                                         // turn, answer re-evaluated from it)
     bool  think_adaptive = false;        // pause at think_budget, then extend or close by what the thinking added
     int   think_budget_max = 16000;      // adaptive: most thinking tokens of one turn (half of it unless the work is stuck)
     float think_novelty_min = 0.35f;     // adaptive: a stretch of thinking with a smaller share of new 8-token sequences
@@ -163,6 +165,8 @@ struct AgentResult {
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
     int think_closes = 0;                                        // turns whose thinking the runtime ended
     std::vector<std::string> errors;                             // first lines of the errors met (at most the last 40)
+    long think_stripped = 0;                                     // context positions freed by going back to the turn's checkpoint (estimate)
+    int think_strips = 0;
     int branch_plans = 0;                                        // forks whose branches got distinct lines of attack
     int branch_state_adopted = 0;                                // forks after which the agent continued in a branch's context
     long compact_reused = 0, compact_evaluated = 0;              // prompt tokens served from a snapshot / evaluated at compactions

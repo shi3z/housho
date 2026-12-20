@@ -42,8 +42,11 @@ MODES["R8"] = dict(MODES["D"], think_budget=8000, max_tokens=12000)       # max_
 MODES["R16"] = dict(MODES["D"], think_budget=16000, max_tokens=20000)
 MODES["RA"] = dict(MODES["D"], think_budget=2000, think_adaptive=True, think_budget_max=16000, answer_budget_max=12000)
 # Prefill: rebuild to half the budget and keep an append-only prefix whose state is reused at the next compaction.
-LEAN = dict(compact_target=0.5, stable_prefix=True)
+LEAN = dict(compact_target=0.5, stable_prefix=True, strip_thinking=True)
 MODES["DP"] = dict(MODES["D"], **LEAN)
+MODES["DP1"] = dict(MODES["D"], compact_target=0.5)                 # each part alone, to see what it is worth
+MODES["DP2"] = dict(MODES["D"], stable_prefix=True)
+MODES["DP3"] = dict(MODES["D"], strip_thinking=True)
 # Thought fork with distinct lines of attack named by the model at the fork point; the agent continues in the adopted
 # branch's state. TF<n>: fixed number of branches. TFA: as many as the scheduler has room for (at most 8).
 FORK = dict(agents=1, memory_tools=True, branch_diversify=True, branch_adopt_state=True, **VIRTUAL)
