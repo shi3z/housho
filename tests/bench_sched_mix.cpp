@@ -10,6 +10,8 @@
 #include "housho/engine.h"
 #include "housho/scheduler.h"
 
+#include <cuda_profiler_api.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -29,6 +31,7 @@ int main(int argc, char ** argv) {
     int agents = 17, budget = 12000, rebuild = 8000, tool = 400, gen = 300;
     double seconds = 300;
     std::string csv;
+    bool profile = false;   // capture range for Nsight Systems (--capture-range=cudaProfilerApi): the measured window
     SchedConfig sc;
     sc.trace = true;
     sc.max_snapshots = 0;
@@ -46,6 +49,8 @@ int main(int argc, char ** argv) {
         else if (a == "--prefill-chunk") sc.prefill_chunk = atoi(v);
         else if (a == "--prefill-min") sc.prefill_min = atoi(v);
         else if (a == "--csv") csv = v;
+        else if (a == "--profile") profile = atoi(v) != 0;
+        else if (a == "--snapshots") sc.max_snapshots = atoi(v);
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
     std::vector<Token> toks;
@@ -120,6 +125,7 @@ int main(int argc, char ** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     }
     sch.drain_trace();
+    if (profile) cudaProfilerStart();
     const Stats s0 = sch.stats();
     const long g0 = generated.load(), e0 = evaluated.load(), r0 = rebuilt.load(), t0n = turns.load();
     std::vector<long> pa0;
@@ -139,6 +145,7 @@ int main(int argc, char ** argv) {
             pclose(f);
         }
     }
+    if (profile) cudaProfilerStop();
     const Stats s1 = sch.stats();
     const double dt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::vector<StepRecord> tr = sch.drain_trace();

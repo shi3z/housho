@@ -3,27 +3,38 @@
 # One condition after the other, each with its own server, eight tasks at once, one attempt.
 #   scripts/dev_opt_chain.sh <model.gguf> "<conditions>"        e.g. "OPT-0 OPT-P OPT-S OPT-ALL"
 # These are development runs on tasks used for tuning: never reported as official results.
-#   OPT-0    as the interrupted baseline (mode D)
-#   OPT-P    fewer prompt tokens: deliberation dropped from the history, low-water compaction, stable prefix (mode DP)
-#   OPT-G    chunked delta rule in prompt evaluation (HOUSHO_GDN_CHUNK=16), otherwise OPT-0
-#   OPT-S    decode-first scheduling (--target-step-ms, shortest prompt first), otherwise OPT-0
-#   OPT-ALL  OPT-P + OPT-S (+ OPT-G only if ALL_GDN=1)
+#   OPT-0    as the interrupted baseline: mode D, first attention kernels (HOUSHO_ATTN_KERNEL=v1), expert groups of 8
+#   OPT-A    tiled attention kernels and indexer pooling (results bitwise as OPT-0's kernels), otherwise OPT-0
+#   OPT-M    OPT-A + expert groups of 16 (bitwise the same results)
+#   OPT-P    OPT-A + fewer prompt tokens: deliberation dropped from the history, low-water compaction, stable prefix (mode DP)
+#   OPT-P1/P2/P3  OPT-A + one of the three parts of OPT-P alone (modes DP1, DP2, DP3)
+#   OPT-L28 / OPT-L32 / OPT-L64   OPT-A + a context budget of 28,000 / 32,000 / 60,000 tokens (compaction rare or absent)
+#   OPT-S    OPT-A + scheduler settings given in SCHED_ARGS
+#   OPT-G    OPT-A + chunked delta rule in prompt evaluation (HOUSHO_GDN_CHUNK=16)
+#   OPT-ALL  OPT-M + the mode in ALL_MODE (default DP) + SCHED_ARGS
 set -u
 MODEL=$1; CONDS=$2
-STEP_MS=${STEP_MS:-150}
 export OUT=results/official_benchmarks/dev_opt
 for C in $CONDS; do
     while [ "$(nvidia-smi --query-gpu=temperature.gpu --format=csv,noheader)" -gt "${COOL:-62}" ]; do sleep 10; done
-    unset HOUSHO_GDN_CHUNK; SERVE_ARGS=""; MODE=D
+    unset HOUSHO_GDN_CHUNK HOUSHO_ATTN_KERNEL HOUSHO_MOE_GROUP; SERVE_ARGS=""; MODE=D; OPTIONS=""; CTXS=32768
     case $C in
-        OPT-0) ;;
+        OPT-0) export HOUSHO_ATTN_KERNEL=v1 ;;
+        OPT-A) ;;
+        OPT-M) export HOUSHO_MOE_GROUP=16 ;;
         OPT-P) MODE=DP ;;
+        OPT-P1) MODE=DP1 ;;
+        OPT-P2) MODE=DP2 ;;
+        OPT-P3) MODE=DP3 ;;
+        OPT-L|OPT-L28) OPTIONS='{"context_budget":28000,"context_budget_max":28000}' ;;
+        OPT-L32) OPTIONS='{"context_budget":32000,"context_budget_max":32000}'; CTXS=40960 ;;
+        OPT-L64) OPTIONS='{"context_budget":60000,"context_budget_max":60000}'; CTXS=65536 ;;
         OPT-G) export HOUSHO_GDN_CHUNK=16 ;;
-        OPT-S) SERVE_ARGS="--target-step-ms $STEP_MS --prefill-policy 1" ;;
-        OPT-ALL) MODE=DP; SERVE_ARGS="--target-step-ms $STEP_MS --prefill-policy 1"; [ "${ALL_GDN:-0}" = 1 ] && export HOUSHO_GDN_CHUNK=16 ;;
+        OPT-S) SERVE_ARGS="${SCHED_ARGS:-}" ;;
+        OPT-ALL) export HOUSHO_MOE_GROUP=16; MODE=${ALL_MODE:-DP}; SERVE_ARGS="${SCHED_ARGS:-}"; OPTIONS="${ALL_OPTIONS:-}" ;;
         *) echo "unknown condition $C"; continue ;;
     esac
-    JOB=${C}_dev8_$(date +%Y%m%d_%H%M) SERVE_ARGS="$SERVE_ARGS" SEQS=${SEQS:-24} scripts/run_terminal_bench.sh "$MODEL" dev $MODE 8 1
+    JOB=${C}_dev8_$(date +%Y%m%d_%H%M) SERVE_ARGS="$SERVE_ARGS" OPTIONS="$OPTIONS" SEQS=${SEQS:-24} CTX=$CTXS scripts/run_terminal_bench.sh "$MODEL" dev $MODE 8 1
     D=$(ls -d $OUT/${C}_dev8_* | tail -1)
     python3 scripts/summarize_harbor_job.py "$D" > "$D/summary.txt" 2>&1
     echo "$C done: $D ($(date -Is))"

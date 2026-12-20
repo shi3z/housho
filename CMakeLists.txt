@@ -193,6 +193,7 @@ if(CMAKE_CUDA_COMPILER)
   # Session server for evaluation harnesses. cpp-httplib (MIT, third_party) is the only addition; no inference code.
   add_executable(bench_sched_mix tests/bench_sched_mix.cpp)
   target_link_libraries(bench_sched_mix housho_rt_native)
+  target_include_directories(bench_sched_mix PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
   add_executable(housho-serve src/server/serve.cpp third_party/cpp-httplib/httplib.cpp)
   target_include_directories(housho-serve PRIVATE third_party third_party/cpp-httplib)
   target_link_libraries(housho-serve housho_rt_native)
