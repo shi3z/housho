@@ -131,6 +131,22 @@ void KvManager::enable_disk(const char * path, int disk_pages) {
 // are passed over. Returns whether a host page is free now.
 bool KvManager::make_host_room() {
     if (!free_host_.empty()) return true;
+    // first: pages that came from the file and are on the GPU again (GPU, host and file hold them); without this,
+    // every page restored from the file would push another page to the file
+    for (size_t k = 0, n = from_disk_.size(); k < n; ++k) {
+        const std::pair<int, long> e = from_disk_.back();
+        from_disk_.pop_back();
+        const size_t h = (size_t) e.first;
+        if (ref_[h] == 0 || host_[h] < 0 || host_stamp_[h] != e.second || disk_[h] < 0) continue;   // stale entry
+        if (gpu_[h] < 0 || evict_seq_[h] > 0 || restore_seq_[h] > awaited_) {
+            from_disk_.insert(from_disk_.begin(), e);            // its copy to the GPU has not been awaited yet
+            continue;
+        }
+        free_host_.push_back(host_[h]);
+        host_[h] = -1;
+        --ts_.host_pages_in_use, ++ts_.host_copies_dropped;
+        return true;
+    }
     for (int attempt = 0; attempt < 2; ++attempt) {
         const size_t n = host_fifo_.size() - fifo_head_;
         for (size_t k = 0; k < n; ++k) {
@@ -221,6 +237,7 @@ void KvManager::load_from_disk(int h) {
     ++ts_.host_pages_in_use, ++ts_.pages_from_disk;
     ts_.bytes_from_disk += page_bytes_;
     note_host(h);
+    from_disk_.push_back({h, host_stamp_[(size_t) h]});
 }
 
 void KvManager::pend(int gpu, Ev * ev, int handle, long seq) {

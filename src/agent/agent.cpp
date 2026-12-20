@@ -750,6 +750,7 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
             lead.res_.pf_tool += b.pf_tool; lead.res_.pf_mem += b.pf_mem; lead.res_.pf_fork += b.pf_fork + b.pf_initial; lead.res_.pf_strip += b.pf_strip;
             lead.res_.pf_other += b.pf_other;
             lead.res_.compact_evaluated += b.compact_evaluated; lead.res_.compact_reused += b.compact_reused;
+            lead.res_.compact_evaluated_stall += b.compact_evaluated_stall; lead.res_.compactions_stall += b.compactions_stall;
             lead.res_.fold_pf_tool += b.pf_tool; lead.res_.fold_pf_mem += b.pf_mem; lead.res_.fold_pf_fork += b.pf_fork + b.pf_initial; lead.res_.fold_pf_strip += b.pf_strip;
             lead.res_.fold_pf_other += b.pf_other; lead.res_.fold_compact_evaluated += b.compact_evaluated; lead.res_.fold_compact_reused += b.compact_reused;
             lead.res_.branch_prompt += b.prompt_tokens - b.cached_tokens;
@@ -1305,6 +1306,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         lead.res_.pf_tool += b.pf_tool; lead.res_.pf_mem += b.pf_mem; lead.res_.pf_fork += b.pf_fork + b.pf_initial; lead.res_.pf_strip += b.pf_strip;
         lead.res_.pf_other += b.pf_other;
         lead.res_.compact_evaluated += b.compact_evaluated; lead.res_.compact_reused += b.compact_reused;
+            lead.res_.compact_evaluated_stall += b.compact_evaluated_stall; lead.res_.compactions_stall += b.compactions_stall;
         lead.res_.fold_pf_tool += b.pf_tool; lead.res_.fold_pf_mem += b.pf_mem; lead.res_.fold_pf_fork += b.pf_fork + b.pf_initial; lead.res_.fold_pf_strip += b.pf_strip;
         lead.res_.fold_pf_other += b.pf_other; lead.res_.fold_compact_evaluated += b.compact_evaluated; lead.res_.fold_compact_reused += b.compact_reused;
         lead.res_.branch_prompt += b.prompt_tokens - b.cached_tokens;
@@ -2701,6 +2703,7 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     res_.cached_tokens += r.n_prompt_cached;
     res_.compact_reused += r.n_prompt_cached;
     res_.compact_evaluated += r.n_prompt - r.n_prompt_cached;
+    if (!notice.empty()) res_.compact_evaluated_stall += r.n_prompt - r.n_prompt_cached, res_.compactions_stall++;
     res_.compactions++;
     pc_tool_ = pc_mem_ = pc_fork_ = pc_init_ = 0;                // what was pending is part of the rebuilt context now
     recent_calls_.clear();                                       // what those calls returned is no longer in view

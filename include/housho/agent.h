@@ -246,6 +246,8 @@ struct AgentResult {
     long fold_pf_tool = 0, fold_pf_mem = 0, fold_pf_strip = 0, fold_pf_fork = 0, fold_pf_other = 0, fold_compact_evaluated = 0, fold_compact_reused = 0;
     int branch_plans = 0;                                        // forks whose branches got distinct lines of attack
     int branch_state_adopted = 0;                                // forks after which the agent continued in a branch's context
+    // of compact_evaluated and compactions: those triggered by the stall verdict (the rest: by the context budget)
+    long compact_evaluated_stall = 0, compactions_stall = 0;
     long compact_reused = 0, compact_evaluated = 0;              // prompt tokens served from a snapshot / evaluated at compactions
     int branches_pruned = 0, branches_restarted = 0;             // verifier search: ended for lack of progress, started in their place
     // budgeted thought fork

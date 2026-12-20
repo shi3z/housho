@@ -191,6 +191,9 @@ class KvManager {
     std::vector<long> host_stamp_;            // per handle: when it got its host page (order of host_fifo_)
     std::vector<std::pair<int, long>> host_fifo_;   // handles in the order they got a host page (stale entries are skipped)
     size_t fifo_head_ = 0;
+    // handles read back from the file on their way to the GPU: once there, their host page is a third copy and is
+    // given up before any page is written to the file
+    std::vector<std::pair<int, long>> from_disk_;
     long stamp_ = 0;
     struct Timed { void * a; void * b; int kind; };   // kind 0: a transfer batch, 1: a stall of the compute stream
     std::vector<Timed> timers_;
