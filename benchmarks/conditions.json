@@ -1,0 +1,57 @@
+{
+ "note": "Intelligence-scaling conditions. IDs carry the prefix IS- so that they cannot be confused with adapter modes (B, C, D, ...) or with the conditions of the in-house benchmark (A-I, E4, E8).",
+ "budgets": {
+  "equal_tokens": "token_budget per task, generated tokens summed over the agent and all its branches",
+  "equal_time": "time_budget_s per task",
+  "equal_gpu": "one task at a time per condition on a server of its own, so that GPU-seconds are measured and not apportioned"
+ },
+ "conditions": {
+  "IS-A": {
+   "what": "standard agent: mini-swe-agent (Harbor) on the compatible API",
+   "mode": "A",
+   "status": "not run"
+  },
+  "IS-B": {
+   "what": "HOUSHO single agent with virtual context (the frozen baseline)",
+   "mode": "D",
+   "status": "attempt 1 running"
+  },
+  "IS-B0": {
+   "what": "HOUSHO single agent, plain compaction",
+   "mode": "B",
+   "status": "attempt 1 running"
+  },
+  "IS-C": {
+   "what": "IS-B + adaptive reasoning",
+   "mode": "RA",
+   "status": "implemented, not run"
+  },
+  "IS-D": {
+   "what": "IS-B + adaptive thought fork",
+   "mode": "TFA",
+   "fixed_branch_variants": [
+    "TF2",
+    "TF4",
+    "TF8",
+    "TF16",
+    "TF32"
+   ],
+   "status": "implemented, not run"
+  },
+  "IS-E": {
+   "what": "IS-D + verifier-guided search",
+   "mode": "VA",
+   "status": "implemented, not run"
+  },
+  "IS-F": {
+   "what": "IS-B + experience memory (frozen store)",
+   "mode": "E",
+   "status": "implemented, not run"
+  },
+  "IS-G": {
+   "what": "everything: fork, verifier search, adaptive reasoning, experience, lean compaction",
+   "mode": "GA",
+   "status": "implemented, not run"
+  }
+ }
+}

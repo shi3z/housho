@@ -29,10 +29,11 @@ fi
 curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_before.json"
 INCLUDE=()
 case $SUBSET in
-    smoke|preliminary)
+    smoke|preliminary|dev)
         for t in $(python3 -c "import json,sys; print(' '.join(json.load(open('benchmarks/terminal_bench/subsets.json'))['$SUBSET']))"); do INCLUDE+=(-i "$t"); done ;;
     cpu) for t in $(python3 -c "import json; d=json.load(open('benchmarks/terminal_bench/subsets.json')); print(' '.join(r['task'] for r in d['tasks'] if not r['gpus']))"); do INCLUDE+=(-i "$t"); done ;;
-    train:*) for t in $(python3 -c "import json; print(' '.join(json.load(open('benchmarks/experience/training_set.json'))['tasks'][:int('${SUBSET#train:}')]))"); do INCLUDE+=(-i "$t"); done ;;
+    train:*)                                    # train:N = the first N tasks of the list, train:A-B = tasks A+1 .. B
+        for t in $(python3 -c "import json; r='${SUBSET#train:}'; a,b=(r.split('-')+[None])[:2] if '-' in r else ('0',r); print(' '.join(json.load(open('benchmarks/experience/training_set.json'))['tasks'][int(a):int(b)]))"); do INCLUDE+=(-i "$t"); done ;;
     all) ;;
     *) INCLUDE+=(-i "$SUBSET") ;;                # a single task name
 esac

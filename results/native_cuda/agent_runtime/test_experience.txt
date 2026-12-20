@@ -1,0 +1,13 @@
+  [PASS] ids are assigned in order
+  [PASS] at equal word overlap a strategy ranks above an episode
+  [PASS] more matching words outrank the strategy bonus
+  [PASS] a task's own record is not shown to it
+  [PASS] no shared words, no hit
+  [PASS] outcome set from outside
+  [PASS] outcome stored
+  [PASS] episodes and strategies render in their own form
+  [PASS] a frozen store refuses writes
+  [PASS] digest unchanged after refused writes
+  [PASS] reopened: same records, still frozen, same digest
+  [PASS] strategy fields survive the round trip
+ALL PASSED

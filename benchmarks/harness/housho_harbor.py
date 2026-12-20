@@ -41,6 +41,17 @@ MODES = {
 MODES["R8"] = dict(MODES["D"], think_budget=8000, max_tokens=12000)       # max_tokens bounds the whole turn in fixed mode
 MODES["R16"] = dict(MODES["D"], think_budget=16000, max_tokens=20000)
 MODES["RA"] = dict(MODES["D"], think_budget=2000, think_adaptive=True, think_budget_max=16000, answer_budget_max=12000)
+# Prefill: rebuild to half the budget and keep an append-only prefix whose state is reused at the next compaction.
+LEAN = dict(compact_target=0.5, stable_prefix=True)
+MODES["DP"] = dict(MODES["D"], **LEAN)
+# Thought fork with distinct lines of attack named by the model at the fork point; the agent continues in the adopted
+# branch's state. TF<n>: fixed number of branches. TFA: as many as the scheduler has room for (at most 8).
+FORK = dict(agents=1, memory_tools=True, branch_diversify=True, branch_adopt_state=True, **VIRTUAL)
+for _n in (2, 4, 8, 16, 32):
+    MODES[f"TF{_n}"] = dict(FORK, thought_branches=_n)
+MODES["TFA"] = dict(FORK, thought_branches=-1, thought_branches_max=8)
+MODES["VA"] = dict(MODES["TFA"], verifier_search=True)
+MODES["GA"] = dict(MODES["VA"], experience="read", think_budget=2000, think_adaptive=True, think_budget_max=16000, answer_budget_max=12000, **LEAN)
 MODES["EW"] = dict(MODES["D"], experience="write")    # training tasks only: a record of the attempt is added to the experience store
 MODES["E"] = dict(MODES["D"], experience="read")      # D + experience memory (records of other tasks, searched by the agent)
 for _n in (2, 4, 8, 16):

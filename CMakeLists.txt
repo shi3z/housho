@@ -50,6 +50,8 @@ target_link_libraries(bench_scaling housho)
 add_executable(probe_noise tests/probe_noise.cpp)
 target_link_libraries(probe_noise housho)
 
+add_executable(test_experience tests/test_experience.cpp src/memory/experience.cpp)
+target_include_directories(test_experience PRIVATE include third_party)
 add_executable(test_memory tests/test_memory.cpp)
 target_link_libraries(test_memory housho)
 

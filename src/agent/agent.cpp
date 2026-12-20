@@ -459,8 +459,55 @@ std::string Runtime::fs_list(const std::string & abs) {
     return out.empty() ? "(no files)" : out;
 }
 
-std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & history_tail, const std::string & request, int n, bool share) {
+int Runtime::branch_count(const Agent & lead, CtxId from) {
+    const AgentConfig & c = lead.cfg_;
+    if (c.thought_branches > 0) return c.thought_branches;
+    const Stats st = sched_.stats();
+    const int by_batch = c.branch_target_batch - st.live_contexts + 1;           // the agent's own context waits meanwhile
+    const long per_branch = 6000 + (c.branch_share_state ? 0 : (from >= 0 ? sched_.length(from) : 8000));    // shared pages cost nothing
+    const long by_memory = st.kv_free > 0 ? (long) (st.kv_free / 2 / per_branch) : c.thought_branches_max;   // half of what is free
+    return (int) std::max<long>(0, std::min<long>(std::min<long>(by_batch, by_memory), c.thought_branches_max));
+}
+
+std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & history_tail, const std::string & request, int n, bool share,
+                                  CtxId * adopted_ctx, std::string * adopted_sep) {
     const auto t0 = Clock::now();
+    // Different lines of attack, named by the model itself from the state at the fork point (a copy of it; the
+    // copy shares the attention pages and is released at once).
+    std::vector<std::string> plans;
+    if (lead.cfg_.branch_diversify && share && from >= 0 && n > 1) {
+        Engine & eng = sched_.engine();
+        const CtxId tmp = sched_.create(from);
+        const std::string ask = history_tail + "<|im_start|>user\n[Runtime: before acting, name " + std::to_string(n) +
+                                " materially different ways to carry out the next step: a different hypothesis about the cause, a different "
+                                "implementation approach or a different debugging strategy each. One line each, numbered 1 to " + std::to_string(n) +
+                                ", at most 30 words per line. No tool call.]<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+        GenParams p;
+        p.max_tokens = 60 * n;
+        p.temperature = 0;
+        p.priority = lead.cfg_.priority;
+        const GenResult r = sched_.generate(tmp, eng.tokenize(ask), p).get();
+        sched_.release(tmp);
+        std::vector<Token> toks = r.tokens;
+        if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
+        const std::string text = eng.detokenize(toks);
+        size_t i = 0;
+        while (i < text.size()) {
+            size_t j = text.find('\n', i);
+            if (j == std::string::npos) j = text.size();
+            std::string l = trim(text.substr(i, j - i));
+            size_t d = 0;
+            while (d < l.size() && isdigit((unsigned char) l[d])) d++;
+            if (d > 0 && d < l.size() && (l[d] == '.' || l[d] == ')' || l[d] == ':')) {
+                l = trim(l.substr(d + 1));
+                if (l.size() > 8) plans.push_back(cut(l, 300));
+            }
+            i = j + 1;
+        }
+        lead.res_.branch_generated += (long) r.tokens.size();
+        add_generated((long) r.tokens.size(), false);
+        if ((int) plans.size() >= 2) lead.res_.branch_plans++; else plans.clear();
+    }
     const std::string ws = cfg_.workspace;
     struct Branch { AgentId id = 0; std::string dir; AgentResult res; bool done = false, stopped = false, pruned = false; int verify = -1; std::string verdict; long fails = 0; };
     std::vector<Branch> br(n);
@@ -488,6 +535,7 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         c.persistent = false;
         c.thought_branches = 0;
         c.stall_turns = 0;                                       // the runtime watches a branch's progress from outside
+        c.keep_ctx = adopted_ctx != nullptr;
         c.root = br[k].dir;
         c.branch_of = lead.id_;
         c.priority = lead.cfg_.priority;
@@ -506,7 +554,17 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         }
         br[k].id = spawn(lead.id_, task, c);
     };
-    for (int k = 0; k < n; ++k) { prepare_dir(br[k].dir); start(k, ""); }
+    for (int k = 0; k < n; ++k) {
+        prepare_dir(br[k].dir);
+        start(k, plans.empty() ? std::string() : " Your line of attack: " + plans[k % plans.size()] + " Follow it unless the facts rule it out; the other attempts follow other lines.");
+    }
+    // a branch that has ended gives its memory back at once, unless it is the one that may be adopted
+    auto drop_ctx = [&](Branch & b) {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        Agent & a = *agents_[b.id];
+        if (a.kept_ctx_ >= 0) sched_.release(a.kept_ctx_);
+        a.kept_ctx_ = -1;
+    };
     {
         std::lock_guard<std::recursive_mutex> lk(mu_);
         met_.forks += share ? n : 0;
@@ -567,6 +625,7 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
             br[k].res = f.get();
             br[k].done = true;
             left--;
+            if (br[k].stopped) drop_ctx(br[k]);
             if (br[k].stopped && !br[k].pruned) continue;
             if (!br[k].pruned) verify(br[k]);
             if (!br[k].pruned && br[k].verify == 0 && br[k].res.status.rfind("done", 0) == 0 && !have_winner) {
@@ -657,6 +716,16 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
     out += "\nCheck the result yourself (run the tests) and go on from there; do not redo what is done.]";
     lead.res_.branch_adopted = best;
     for (int k = 0; k < n; ++k) {
+        if (k == best && adopted_ctx) {
+            std::lock_guard<std::recursive_mutex> lk(mu_);
+            Agent & w = *agents_[br[k].id];
+            *adopted_ctx = w.kept_ctx_;
+            if (adopted_sep) *adopted_sep = w.kept_sep_;
+            w.kept_ctx_ = -1;
+            for (Addr a : w.turns_) lead.turns_.push_back(a);    // its turns are this agent's history now
+        } else {
+            drop_ctx(br[k]);
+        }
         if (cfg_.remote_exec) cfg_.remote_exec("rm -rf " + sh_quote(br[k].dir), 120);
         else { std::error_code ec; fs::remove_all(br[k].dir, ec); }
     }
@@ -1830,6 +1899,22 @@ void Agent::compact(const std::string & task, const std::string & notice) {
         if (rt_.mem().read(parent_request_, &s)) body += "\n\n# The job your lead is working on (you do one part of it)\n" + cut(s.text, 6000);
     }
     body += "\n\n# Current request\n" + task;
+    // Stable part: header, request and an activity log that only grows at its end. Its tokens are the same at every
+    // compaction, so the scheduler's snapshot at its end (the exact state after exactly these tokens) is reused
+    // and only what follows is evaluated. A log that has grown past a fifth of the budget starts again from its
+    // newer half: one full evaluation, then append-only again.
+    std::string stable;
+    if (cfg_.stable_prefix) {
+        log_ += log_new_;
+        log_new_.clear();
+        if ((long) log_.size() > (long) cfg_.context_budget * 3 / 5) {
+            size_t h = log_.find('\n', log_.size() / 2);
+            log_ = "- (older steps are in memory)\n" + (h == std::string::npos ? std::string() : log_.substr(h + 1));
+        }
+        body += "\n\n# Activity log (every step so far, oldest first)\n" + log_;
+        stable = body;
+        body.clear();
+    }
     if (cfg_.memory_tools && requests_.size() > 1) {
         body += "\n\n# Earlier requests (still binding; mem_read them when you need the exact wording)";
         for (size_t i = 0; i + 1 < requests_.size(); ++i) {
@@ -1870,7 +1955,9 @@ void Agent::compact(const std::string & task, const std::string & notice) {
             res_.budget_grows++;
         }
         const long sys_chars = (long) rt_.system_prompt(cfg_).size();
-        const long room = (long) cfg_.context_budget * 3 - sys_chars - (long) cfg_.keep_recent * 3 - (long) body.size()
+        // compact_target < 1: rebuild to a low-water mark, so that the context has room to grow before the next rebuild
+        const long fill = (long) ((double) cfg_.context_budget * std::min(1.0f, std::max(0.25f, cfg_.compact_target)));
+        const long room = fill * 3 - sys_chars - (long) cfg_.keep_recent * 3 - (long) body.size() - (long) stable.size()
                           - 3L * std::max(1500, cfg_.context_budget / 5);
         std::string pages;
         body += working_memory(&pages, cfg_.file_pages ? room : 0);
@@ -1902,17 +1989,29 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     const std::string sys = rt_.system_prompt(cfg_);
     std::vector<Token> prompt = eng.tokenize(sys);
     const int n_sys = (int) prompt.size();
-    const std::vector<Token> rest = eng.tokenize("<|im_start|>user\n" + body + "<|im_end|>\n");
+    std::vector<Token> rest;
+    int n_stable = 0;
+    if (cfg_.stable_prefix) {
+        // tokenized apart, so that the stable part's tokens do not depend on what follows it
+        rest = eng.tokenize("<|im_start|>user\n" + stable);
+        n_stable = (int) rest.size();
+        const std::vector<Token> vol = eng.tokenize(body + "<|im_end|>\n");
+        rest.insert(rest.end(), vol.begin(), vol.end());
+    } else {
+        rest = eng.tokenize("<|im_start|>user\n" + body + "<|im_end|>\n");
+    }
     prompt.insert(prompt.end(), rest.begin(), rest.end());
     GenParams p;
     p.max_tokens = 0;
-    p.cache_prefix = n_sys;
+    p.cache_prefix = n_sys + n_stable;
     p.priority = cfg_.priority;
     p.on_scheduled = [this] { set_state(AgentState::Running); };
     set_state(AgentState::Ready);
     const GenResult r = rt_.sched().generate(ctx_, prompt, p).get();
     res_.prompt_tokens += r.n_prompt;
     res_.cached_tokens += r.n_prompt_cached;
+    res_.compact_reused += r.n_prompt_cached;
+    res_.compact_evaluated += r.n_prompt - r.n_prompt_cached;
     res_.compactions++;
     recent_calls_.clear();                                       // what those calls returned is no longer in view
     for (const auto & kv : views_) {                             // except the files that are still in view
@@ -2044,7 +2143,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         // thought fork: keep the state from before this turn until it is known whether the turn starts changing files
         CtxId pre_ctx = -1;
         const std::string pre_tail = sep_ + pending;
-        const bool may_branch = cfg_.thought_branches > 1 && !branched_ && cfg_.branch_of == 0 && !is_worker && rt_.workers_running() == 0;
+        const bool may_branch = (cfg_.thought_branches > 1 || cfg_.thought_branches < 0) && !branched_ && cfg_.branch_of == 0 && !is_worker && rt_.workers_running() == 0;
         if (may_branch && cfg_.branch_share_state && head.empty()) pre_ctx = sch.create(ctx_);
         std::vector<Token> prompt = head;
         head.clear();
@@ -2207,16 +2306,28 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         {
             bool writes = false;
             for (const Call & c : calls) writes |= c.name == "write_file" || c.name == "edit_file";
-            const bool can = may_branch && writes && (pre_ctx >= 0 || !cfg_.branch_share_state);
-            if (can) {
+            const int n_branch = may_branch && writes && (pre_ctx >= 0 || !cfg_.branch_share_state) ? rt_.branch_count(*this, pre_ctx) : 0;
+            if (n_branch >= 2) {
                 // This turn is not executed: the request is attempted in branches that start from the state before
                 // it (branch 0 samples as this agent does, so it repeats the turn).
                 add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
                 branched_ = true;
                 set_state(AgentState::WaitChild);
-                const std::string outcome = rt_.thought_fork(*this, pre_ctx, pre_tail, task, cfg_.thought_branches, cfg_.branch_share_state);
+                CtxId won = -1;
+                std::string won_sep;
+                const bool adopt = cfg_.branch_adopt_state && cfg_.branch_share_state;
+                const std::string outcome = rt_.thought_fork(*this, pre_ctx, pre_tail, task, n_branch, cfg_.branch_share_state, adopt ? &won : nullptr, adopt ? &won_sep : nullptr);
                 set_state(AgentState::WaitIo);
-                if (pre_ctx >= 0) {                              // go on from the state before the dropped turn
+                if (won >= 0) {                                  // go on in the adopted branch's own state: nothing is evaluated again
+                    sch.release(ctx_);
+                    if (pre_ctx >= 0) sch.release(pre_ctx);
+                    pre_ctx = -1;
+                    ctx_ = won;
+                    sep_ = won_sep;
+                    res_.branch_state_adopted++;
+                    pending = "<|im_start|>user\n[Runtime: your attempt was the one kept; its files are now the workspace at " + rt_.config().workspace +
+                              " (your copy is gone: use the workspace from now on). You are the only agent again. Go on from here.]<|im_end|>\n";
+                } else if (pre_ctx >= 0) {                       // go on from the state before the dropped turn
                     sch.release(ctx_);
                     ctx_ = pre_ctx;
                     pre_ctx = -1;
@@ -2418,6 +2529,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     for (const char * k : {"path", "command"}) if (c.args.count(k)) what += " " + cut(arg(c.args, k), 80);
                     failed_.push_back({what, cut(out.substr(0, out.find('\n')), 160), a_res});
                 }
+                if (cfg_.stable_prefix && !is_mem) {             // one line of the activity log; written once, never changed
+                    std::string what = c.name;
+                    for (const char * k : {"path", "command", "task", "key"}) if (c.args.count(k)) { what += " " + cut(arg(c.args, k), 70); break; }
+                    for (char & ch : what) if (ch == '\n') ch = ' ';
+                    std::string how = failed ? cut(out.substr(0, out.find('\n')), 90) : "ok";
+                    log_new_ += "- " + what + " -> " + how + (cfg_.memory_tools ? " (#" + std::to_string(a_res) + ")" : "") + "\n";
+                }
                 if (is_test) {
                     const size_t n = out.size();
                     std::string tail = trim(n > 400 ? out.substr(n - 400) : out);
@@ -2521,7 +2639,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             res_.lesson_tokens = (long) r.tokens.size();
         }
     }
-    if (ctx_ >= 0) sch.release(ctx_);
+    for (size_t i = failed_.size() > 40 ? failed_.size() - 40 : 0; i < failed_.size(); ++i) res_.errors.push_back(failed_[i].error);
+    if (cfg_.keep_ctx && ctx_ >= 0) {
+        kept_ctx_ = ctx_;                                        // the runtime takes it or releases it
+        kept_sep_ = sep_;
+    } else if (ctx_ >= 0) {
+        sch.release(ctx_);
+    }
     ctx_ = -1;
     res_.wall_s = since(t0);
     set_state(res_.status.rfind("done", 0) == 0 ? AgentState::Completed : AgentState::Failed);

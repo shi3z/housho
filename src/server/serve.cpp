@@ -119,7 +119,8 @@ json result_json(Server & S, Session & s) {
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
         {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
         {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
-        {"answer_extends", r.answer_extends}, {"reread_chars", r.reread_chars}, {"think_tokens", r.think_tokens}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
+        {"answer_extends", r.answer_extends}, {"errors", [&] { json a = json::array(); for (const auto & e : r.errors) a.push_back(json::parse(clean(e))); return a; }()}, {"branch_plans", r.branch_plans}, {"branch_state_adopted", r.branch_state_adopted},
+        {"compact_reused", r.compact_reused}, {"compact_evaluated", r.compact_evaluated}, {"reread_chars", r.reread_chars}, {"think_tokens", r.think_tokens}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
         {"branch_inherited", r.branch_inherited}, {"branch_s", r.branch_s}, {"branch_adopted", r.branch_adopted}, {"context_budget", r.context_budget}, {"mem_calls", r.mem_calls}, {"cutoffs", r.cutoffs},
         {"repeat_calls", m.repeat_calls}, {"llm_s", r.llm_s}, {"exec_s", s.exec_s}, {"exec_calls", s.exec_calls}, {"lead_wait_s", m.lead_wait_s},
         {"tok_code", m.tok_code}, {"tok_plan", m.tok_plan}, {"tok_tool", m.tok_tool}, {"tok_coord", m.tok_coord}, {"tok_mem", m.tok_mem},
@@ -217,6 +218,12 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.max_tokens = o.value("max_tokens", 4000);
     ac.think_budget = o.value("think_budget", 0);
     ac.think_adaptive = o.value("think_adaptive", false);
+    ac.thought_branches_max = o.value("thought_branches_max", 8);
+    ac.branch_target_batch = o.value("branch_target_batch", std::max(2, S.capacity - 6));    // never more contexts than sequences
+    ac.branch_diversify = o.value("branch_diversify", false);
+    ac.branch_adopt_state = o.value("branch_adopt_state", false);
+    ac.compact_target = o.value("compact_target", 1.0f);
+    ac.stable_prefix = o.value("stable_prefix", false);
     ac.think_budget_max = o.value("think_budget_max", 16000);
     ac.answer_budget_max = o.value("answer_budget_max", 12000);
     ac.temperature = o.value("temperature", 0.0f);

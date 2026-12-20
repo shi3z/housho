@@ -764,5 +764,16 @@
    "internet": true,
    "compose": false
   }
- ]
+ ],
+ "dev": [
+  "bun-sourcemap-leak",
+  "ks-solver-cpp",
+  "layout-config-recreation",
+  "takens-embedding-lean",
+  "wdm-design",
+  "pretrain-shard-corruption",
+  "vf2-speedup-networkx",
+  "gsea-proteomics"
+ ],
+ "dev_note": "Development tasks, fixed 2026-12-20 before any result on them was seen beyond the smoke runs: the five smoke tasks plus the first three CPU tasks by sha256('housho-tb41-dev-v1:'+task). Runtime features are compared and tuned on these only. A final configuration is reported on all tasks with the 8 development tasks and the 55 held-out CPU tasks shown separately."
 }
