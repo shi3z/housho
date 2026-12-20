@@ -710,6 +710,13 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
     }
     for (int k = 0; k < n; ++k) {
         lead.res_.branch_generated += br[k].res.generated_tokens;
+        {   // the branches' prompt tokens are this agent's cost
+            const AgentResult & b = br[k].res;
+            lead.res_.pf_tool += b.pf_tool; lead.res_.pf_mem += b.pf_mem; lead.res_.pf_fork += b.pf_fork + b.pf_initial; lead.res_.pf_strip += b.pf_strip;
+            lead.res_.pf_other += b.pf_other;
+            lead.res_.compact_evaluated += b.compact_evaluated; lead.res_.compact_reused += b.compact_reused;
+            lead.res_.branch_prompt += b.prompt_tokens - b.cached_tokens;
+        }
         if (k == best) continue;
         out += "\nBranch " + std::to_string(k) + ": " + (br[k].pruned ? "ended early (no progress)" : br[k].stopped ? "stopped early (another branch was verified first)" : br[k].res.status + ", " + br[k].verdict);
     }
@@ -2083,6 +2090,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         // fork: the context is a copy of the parent's, taken when the task was posted
         ctx_ = cfg_.start_ctx;
         pending = cfg_.fork_sep + "<|im_start|>user\n" + task + "<|im_end|>\n";
+        pc_fork_ = (long) pending.size();
         pages_.push_back({"inherited", sch.length(ctx_), 0, 0, true});
     } else if (fork_from >= 0) {
         ctx_ = sch.create(fork_from);
@@ -2093,6 +2101,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
         pending = "<|im_start|>user\n" + task + "<|im_end|>\n";
+        pc_init_ = (long) pending.size();
+        if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
         pages_.push_back({"prefix", n_sys, 0, 0, true});
     }
     Addr last = mem.write(Kind::User, id_, cfg_.task, parent_ > 0 ? mem.last_of(parent_) : 0, task);
@@ -2155,6 +2165,14 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             ~CtxGuard() { if (id >= 0) s.release(id); }
         } ckpt{sch};
         const bool strip = cfg_.strip_thinking && cfg_.reasoning != "off" && head.empty() && !may_branch;
+        // what the prompt of this turn consists of (characters, turned into shares of the evaluated tokens below)
+        const long mix_head = (long) head.size();
+        const bool head_fork = cfg_.branch_of != 0;
+        const long mix_strip = sep_.rfind("<|im_start|>assistant", 0) == 0 ? (long) sep_.size() : 0;
+        const long mix_all = std::max<long>(1, (long) (sep_.size() + pending.size()));
+        const long mix_tool = pc_tool_, mix_mem = pc_mem_, mix_fork = pc_fork_, mix_init = pc_init_;
+        pc_tool_ = pc_mem_ = pc_fork_ = pc_init_ = 0;
+        long strip_prompt = 0;
         std::vector<Token> prompt = head;
         head.clear();
         if (strip) {
@@ -2164,6 +2182,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             const GenResult r0 = sch.generate(ctx_, eng.tokenize(sep_ + pending), p0).get();
             if (r0.reason == StopReason::Error) { res_.status = "error: " + r0.error; break; }
             res_.prompt_tokens += r0.n_prompt;
+            strip_prompt = r0.n_prompt;
             ckpt.id = sch.create(ctx_);
             prompt = eng.tokenize(gen_prompt(cfg_));
         } else {
@@ -2298,6 +2317,15 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         res_.generated_tokens += (long) n_gen;
         res_.prompt_tokens += r.n_prompt;
         res_.cached_tokens += r.n_prompt_cached;
+        {   // evaluated prompt tokens of this turn by what they were
+            const long head_eval = std::max<long>(0, mix_head - r.n_prompt_cached);
+            const long body = std::max<long>(0, (long) r.n_prompt - think_forced_ - mix_head) + strip_prompt;
+            (head_fork ? res_.pf_fork : res_.pf_initial) += head_eval;
+            auto part = [&](long chars) { return (long) ((double) body * (double) chars / (double) mix_all); };
+            const long a = part(mix_tool), b = part(mix_mem), c = part(mix_fork), d = part(mix_init), e = part(mix_strip);
+            res_.pf_tool += a; res_.pf_mem += b; res_.pf_fork += c; res_.pf_initial += d; res_.pf_strip += e;
+            res_.pf_other += std::max<long>(0, body - a - b - c - d - e);
+        }
         rt_.add_generated((long) n_gen, is_worker);
         if (r.reason == StopReason::Error) { res_.status = "error: " + r.error; break; }
         if (r.reason == StopReason::Cancelled) {
@@ -2365,8 +2393,10 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     pre_ctx = -1;
                     sep_.clear();
                     pending = pre_tail + "<|im_start|>user\n" + outcome + "<|im_end|>\n";
+                    pc_fork_ = (long) outcome.size();
                 } else {
                     pending = "<|im_start|>user\n" + outcome + "<|im_end|>\n";
+                    pc_fork_ = (long) outcome.size();
                 }
                 const Addr a_o = mem.write(Kind::AgentMessage, id_, cfg_.task, last, outcome);
                 turns_.push_back(a_o);
@@ -2597,6 +2627,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 if (cfg_.memory_tools) out += "\n[full output archived at #" + std::to_string(a_res) + "]";
             }
             responses += "\n<tool_response>\n" + out + "\n</tool_response>";
+            ((is_mem || c.name.rfind("exp_", 0) == 0) ? pc_mem_ : pc_tool_) += (long) out.size() + 34;
         }
         pending_tools_ = 0;
         if (staged_ > 0) {

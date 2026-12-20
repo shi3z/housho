@@ -120,6 +120,7 @@ json result_json(Server & S, Session & s) {
         {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
         {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
         {"answer_extends", r.answer_extends}, {"errors", [&] { json a = json::array(); for (const auto & e : r.errors) a.push_back(json::parse(clean(e))); return a; }()}, {"branch_plans", r.branch_plans}, {"branch_state_adopted", r.branch_state_adopted},
+        {"branch_prompt", r.branch_prompt}, {"pf_initial", r.pf_initial}, {"pf_tool", r.pf_tool}, {"pf_mem", r.pf_mem}, {"pf_strip", r.pf_strip}, {"pf_fork", r.pf_fork}, {"pf_other", r.pf_other},
         {"compact_reused", r.compact_reused}, {"think_stripped", r.think_stripped}, {"think_strips", r.think_strips}, {"compact_evaluated", r.compact_evaluated}, {"reread_chars", r.reread_chars}, {"think_tokens", r.think_tokens}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
         {"branch_inherited", r.branch_inherited}, {"branch_s", r.branch_s}, {"branch_adopted", r.branch_adopted}, {"context_budget", r.context_budget}, {"mem_calls", r.mem_calls}, {"cutoffs", r.cutoffs},
         {"repeat_calls", m.repeat_calls}, {"llm_s", r.llm_s}, {"exec_s", s.exec_s}, {"exec_calls", s.exec_calls}, {"lead_wait_s", m.lead_wait_s},
@@ -412,6 +413,7 @@ int main(int argc, char ** argv) {
         else if (is("--host")) host = argv[++i];
         else if (is("--data")) data_dir = argv[++i];
         else if (is("--prefill-chunk")) sc.prefill_chunk = atoi(argv[++i]);
+        else if (is("--target-step-ms")) sc.target_step_ms = (float) atof(argv[++i]);   // decode first: bound on a step while contexts generate
         else if (is("--prefill-policy")) sc.prefill_policy = atoi(argv[++i]);     // 0 equal shares, 1 shortest remaining first
         else if (is("--snapshots")) snapshots = atoi(argv[++i]);
         else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
@@ -658,7 +660,7 @@ int main(int argc, char ** argv) {
         }
         res.set_content(json({{"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
                               {"places", S.capacity}, {"decode_tokens", st.decode_tokens}, {"prefill_tokens", st.prefill_tokens},
-                              {"cached_tokens", st.cached_tokens}, {"forks", st.forks}, {"busy_s", st.busy_s}, {"steps", st.steps},
+                              {"cached_tokens", st.cached_tokens}, {"forks", st.forks}, {"busy_s", st.busy_s}, {"steps", st.steps}, {"decode_steps", st.decode_steps}, {"decode_step_s", st.decode_step_s},
                               {"cells_unique", st.cells_unique}, {"kv_free_positions", st.kv_free}, {"kv_total_positions", S.kv_total}, {"mem_waits", st.mem_waits},
                               {"mem_waiting", st.mem_waiting}, {"batch_time_s", st.batch_time_s}, {"snapshot_hits", st.snapshot_hits}, {"live_contexts", st.live_contexts}, {"cells_logical", st.cells_logical}, {"energy_j", S.energy_j.load()},
                               {"gpu_temp_c", g.temperature_c}, {"gpu_power_w", g.power_mw / 1000.0}, {"gpu_util", g.util_percent},

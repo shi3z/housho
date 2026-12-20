@@ -1,0 +1,10 @@
+state stored as float32; run length 1024
+RESULT length 512 sequential 0.56 s 916 tok/s
+RESULT length 512 chunk 16 0.56 s 907 tok/s speedup 0.99 logit_max_diff 1.605 kl 1.63e-05 top1_equal 1 greedy_equal 23/48 ok
+RESULT length 512 chunk 32 0.59 s 875 tok/s speedup 0.95 logit_max_diff 1.722 kl 7.77e-06 top1_equal 1 greedy_equal 23/48 ok
+RESULT length 2048 sequential 2.64 s 776 tok/s
+RESULT length 2048 chunk 16 2.66 s 770 tok/s speedup 0.99 logit_max_diff 0.744 kl 0.0191 top1_equal 1 greedy_equal 37/48 DIFFERENT
+RESULT length 2048 chunk 32 2.74 s 748 tok/s speedup 0.96 logit_max_diff 0.7463 kl 0.0192 top1_equal 1 greedy_equal 8/48 DIFFERENT
+RESULT length 8192 sequential 13.62 s 601 tok/s
+RESULT length 8192 chunk 16 13.84 s 592 tok/s speedup 0.98 logit_max_diff 2.433 kl 9.18e-06 top1_equal 1 greedy_equal 48/48 ok
+RESULT length 8192 chunk 32 14.22 s 576 tok/s speedup 0.96 logit_max_diff 2.631 kl 4.93e-05 top1_equal 1 greedy_equal 48/48 ok

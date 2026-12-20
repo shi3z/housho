@@ -79,6 +79,8 @@ struct SchedConfig {
     int sample_threads = 8;          // threads that scan logits after a step
     int defrag_after = 6;            // move a sequence to close an id gap once it has lasted this many steps (0: never)
     int  prefill_chunk    = 256;     // prefill tokens admitted per step while any context is decoding
+    float target_step_ms  = 0;       // > 0: with contexts decoding, admit only as many prompt rows as keep a step near this
+    int  prefill_min      = 32;      // ... but at least this many per step
     int  prefill_max      = 0;       // cap on prefill tokens per step even when nothing decodes (0: n_batch)
     int  max_snapshots    = 16;      // parked prefix snapshots kept before LRU eviction
     int  kv_reserve       = 64;      // cells kept free in the unified buffer
@@ -138,6 +140,9 @@ struct Stats {
     uint64_t relocations = 0;        // sequences moved to another id to close a gap
     double   relocation_s = 0;
     double   busy_s = 0;             // time inside decode calls
+    uint64_t prefill_rows = 0;       // prompt rows evaluated in steps
+    uint64_t decode_steps = 0;       // steps that carried at least one decoding context
+    double   decode_step_s = 0;      // their time: mean inter-token latency under load = decode_step_s / decode_steps
     double   batch_time_s = 0;       // sum over steps of decoding agents x step time (average batch = this / busy_s)
     int64_t  kv_free = 0;            // positions the backend's KV pool can still take (after the last step)
     uint64_t mem_waits = 0;          // times a context was set aside because the KV pool was full (it resumes later)
@@ -222,6 +227,7 @@ private:
     int frag_steps_ = 0;             // consecutive steps whose active sequences were not one run of ids
     void defragment();
     std::atomic<CtxId> next_id_{1};
+    double row_ms_ = 0;                     // smoothed time per row of a step
     uint64_t tick_ = 0;
     std::shared_ptr<std::atomic<int64_t>> cells_;
     Clock::time_point t0_;

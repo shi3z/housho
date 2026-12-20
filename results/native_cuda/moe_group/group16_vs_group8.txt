@@ -1,0 +1,5 @@
+# sequential path with groups of 16 against the same path with groups of 8 (the "reference" below is the group-8 run, float16 state in both)
+RESULT length 700 sequential 0.81 s 864 tok/s
+RESULT length 700 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1
+RESULT length 2048 sequential 2.79 s 735 tok/s
+RESULT length 2048 sequential vs float32-state reference: logit_max_diff 0 kl 0 top1_equal 1

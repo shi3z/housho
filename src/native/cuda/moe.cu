@@ -111,7 +111,7 @@ __global__ void moe_topk(const float * logits, int ne, int k, int * sel_e, float
 
 // Groups the T*k (token, expert) pairs by expert. One block, one thread per expert. Pairs
 // of an expert keep token order, so the layout is a pure function of the selections.
-__global__ void moe_group(const int * sel_e, int T, int k, int ne, int * pair_token, int * pair_of, ExpertGroup * groups, int * n_groups) {
+__global__ void moe_group(const int * sel_e, int T, int k, int ne, int * pair_token, int * pair_of, ExpertGroup * groups, int * n_groups, int gmax) {
     __shared__ int cnt[1024];
     __shared__ int off[1024];
     __shared__ int goff[1024];
@@ -126,7 +126,7 @@ __global__ void moe_group(const int * sel_e, int T, int k, int ne, int * pair_to
             off[j] = o;
             goff[j] = g;
             o += cnt[j];
-            g += (cnt[j] + kGroupMax - 1) / kGroupMax;
+            g += (cnt[j] + gmax - 1) / gmax;
         }
         *n_groups = g;
     }
@@ -139,10 +139,28 @@ __global__ void moe_group(const int * sel_e, int T, int k, int ne, int * pair_to
             pair_of[q] = off[e] + j;
             ++j;
         }
-    for (int gi = 0; gi * kGroupMax < c; ++gi) groups[goff[e] + gi] = ExpertGroup{e, off[e] + gi * kGroupMax, min(kGroupMax, c - gi * kGroupMax)};
+    for (int gi = 0; gi * gmax < c; ++gi) groups[goff[e] + gi] = ExpertGroup{e, off[e] + gi * gmax, min(gmax, c - gi * gmax)};
 }
 
 constexpr int kTileA = 288, kTileB = 272, kSuperB = 8 * kTileB + 32;
+
+__device__ __forceinline__ void mmaf(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t b0, uint32_t b1, float & c0, float & c1, float & c2, float & c3) {
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                 : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                 : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+}
+
+// As mma2 for up to 16 tokens of one expert: the decoded weight operands are used for the tokens 0..7 (xw, c) and,
+// when wide, for the tokens 8..15 (xv, e). Each token's column goes through the same operations as in mma2.
+__device__ __forceinline__ void mma2w(const uint32_t * lut, uint32_t wa, uint32_t wb, const uint32_t * xw, const uint32_t * xv, bool wide, float & c0, float & c1,
+                                      float & c2, float & c3, float & e0, float & e1, float & e2, float & e3) {
+    uint32_t a0 = lut[wa & 255], a1 = lut[wb & 255], a2 = lut[(wa >> 8) & 255], a3 = lut[(wb >> 8) & 255];
+    mmaf(a0, a1, a2, a3, xw[0], xw[1], c0, c1, c2, c3);
+    if (wide) mmaf(a0, a1, a2, a3, xv[0], xv[1], e0, e1, e2, e3);
+    a0 = lut[(wa >> 16) & 255], a1 = lut[(wb >> 16) & 255], a2 = lut[wa >> 24], a3 = lut[wb >> 24];
+    mmaf(a0, a1, a2, a3, xw[2], xw[3], c0, c1, c2, c3);
+    if (wide) mmaf(a0, a1, a2, a3, xv[2], xv[3], e0, e1, e2, e3);
+}
 
 __device__ __forceinline__ void mma2(const uint32_t * lut, uint32_t wa, uint32_t wb, const uint32_t * xw, float & c0, float & c1, float & c2, float & c3) {
     uint32_t a0 = lut[wa & 255], a1 = lut[wb & 255], a2 = lut[(wa >> 8) & 255], a3 = lut[(wb >> 8) & 255];
@@ -177,21 +195,29 @@ __global__ void moe_expert(const uint8_t * tiles, const uint32_t * lut_g, const 
     const int tile_end = min((int) (blockIdx.y + 1) * tpb, ntile);
     // token slots beyond g.count repeat slot 0; their output columns are not stored
     const uint32_t * xb = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid < g.count ? gid : 0)] * cols) + 4 * tid;
+    const uint32_t * xv = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid + 8 < g.count ? gid + 8 : 0)] * cols) + 4 * tid;
+    const bool wide = g.count > 8;
     const int n0 = 2 * tid, n1 = 2 * tid + 1;
     for (int tile = blockIdx.y * tpb + warp; tile < tile_end; tile += blockDim.x / 32) {
         const uint8_t * tp = tiles + ((size_t) g.expert * ntile + tile) * row_bytes;
-        float t0 = 0, t1 = 0, t2 = 0, t3 = 0;
+        float t0 = 0, t1 = 0, t2 = 0, t3 = 0, u0 = 0, u1 = 0, u2 = 0, u3 = 0;
         if (KIND == 0) {
             for (int grp = 0; grp < ngrp; ++grp, tp += kTileA) {
                 const uint32_t wa = ((const uint32_t *) tp)[lane], wb = ((const uint32_t *) tp)[32 + lane];
                 const __half * sc = (const __half *) (tp + 256);
                 const float s0 = __half2float(sc[gid]), s1 = __half2float(sc[8 + gid]);
-                float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
-                mma2(lut, wa, wb, xb + grp * 16, c0, c1, c2, c3);
+                float c0 = 0, c1 = 0, c2 = 0, c3 = 0, e0 = 0, e1 = 0, e2 = 0, e3 = 0;
+                mma2w(lut, wa, wb, xb + grp * 16, xv + grp * 16, wide, c0, c1, c2, c3, e0, e1, e2, e3);
                 t0 += s0 * c0;
                 t1 += s0 * c1;
                 t2 += s1 * c2;
                 t3 += s1 * c3;
+                if (wide) {
+                    u0 += s0 * e0;
+                    u1 += s0 * e1;
+                    u2 += s1 * e2;
+                    u3 += s1 * e3;
+                }
             }
         } else {
             for (int sg = 0; sg < ngrp / 8; ++sg, tp += kSuperB) {
@@ -202,12 +228,18 @@ __global__ void moe_expert(const uint8_t * tiles, const uint32_t * lut_g, const 
                     const uint32_t wa = ((const uint32_t *) cb)[lane], wb = ((const uint32_t *) cb)[32 + lane];
                     const int8_t * mu = (const int8_t *) (cb + 256);
                     const float s0 = d0 * (float) mu[gid], s1 = d1 * (float) mu[8 + gid];
-                    float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
-                    mma2(lut, wa, wb, xb + (sg * 8 + g8) * 16, c0, c1, c2, c3);
+                    float c0 = 0, c1 = 0, c2 = 0, c3 = 0, e0 = 0, e1 = 0, e2 = 0, e3 = 0;
+                    mma2w(lut, wa, wb, xb + (sg * 8 + g8) * 16, xv + (sg * 8 + g8) * 16, wide, c0, c1, c2, c3, e0, e1, e2, e3);
                     t0 += s0 * c0;
                     t1 += s0 * c1;
                     t2 += s1 * c2;
                     t3 += s1 * c3;
+                    if (wide) {
+                        u0 += s0 * e0;
+                        u1 += s0 * e1;
+                        u2 += s1 * e2;
+                        u3 += s1 * e3;
+                    }
                 }
             }
         }
@@ -219,6 +251,14 @@ __global__ void moe_expert(const uint8_t * tiles, const uint32_t * lut_g, const 
         if (n1 < g.count) {
             y[(size_t) (g.first_pair + n1) * rows + ra] = t1;
             y[(size_t) (g.first_pair + n1) * rows + rb] = t3;
+        }
+        if (n0 + 8 < g.count) {
+            y[(size_t) (g.first_pair + n0 + 8) * rows + ra] = u0;
+            y[(size_t) (g.first_pair + n0 + 8) * rows + rb] = u2;
+        }
+        if (n1 + 8 < g.count) {
+            y[(size_t) (g.first_pair + n1 + 8) * rows + ra] = u1;
+            y[(size_t) (g.first_pair + n1 + 8) * rows + rb] = u3;
         }
     }
 }
@@ -252,10 +292,12 @@ __global__ void moe_expert_iq3(const uint8_t * tiles, const uint64_t * grid_g, c
     const size_t row_bytes = (size_t) nsup * kSuperC;
     const int tile_end = min((int) (blockIdx.y + 1) * tpb, ntile);
     const uint32_t * xb = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid < g.count ? gid : 0)] * cols) + 4 * tid;
+    const uint32_t * xv = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid + 8 < g.count ? gid + 8 : 0)] * cols) + 4 * tid;
+    const bool wide = g.count > 8;
     const int n0 = 2 * tid, n1 = 2 * tid + 1;
     for (int tile = blockIdx.y * tpb + warp; tile < tile_end; tile += blockDim.x / 32) {
         const uint8_t * tp = tiles + ((size_t) g.expert * ntile + tile) * row_bytes;
-        float t0 = 0, t1 = 0, t2 = 0, t3 = 0;
+        float t0 = 0, t1 = 0, t2 = 0, t3 = 0, u0 = 0, u1 = 0, u2 = 0, u3 = 0;
         for (int sg = 0; sg < nsup; ++sg, tp += kSuperC) {
             const __half * dp = (const __half *) (tp + 8 * kTileC);
             const float d0 = __half2float(dp[gid]), d1 = __half2float(dp[8 + gid]);
@@ -268,16 +310,24 @@ __global__ void moe_expert_iq3(const uint8_t * tiles, const uint64_t * grid_g, c
                 const uint64_t ga1 = grid[(q & 255) | ((h & 1) << 8)], ga2 = grid[((q >> 8) & 255) | ((h & 2) << 7)];
                 const uint64_t gb1 = grid[((q >> 16) & 255) | ((h >> 8 & 1) << 8)], gb2 = grid[(q >> 24) | ((h >> 9 & 1) << 8)];
                 const float s0 = d0 * (float) (int) (1 + 2 * (m & 15)), s1 = d1 * (float) (int) (1 + 2 * (m >> 4));
-                const uint32_t * xw = xb + (sg * 8 + g8) * 16;
-                float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
-                mma1((uint32_t) ga1 ^ sign2(sb), (uint32_t) gb1 ^ sign2(sb >> 8), (uint32_t) (ga1 >> 32) ^ sign2(sb >> 2), (uint32_t) (gb1 >> 32) ^ sign2(sb >> 10), xw[0],
-                     xw[1], c0, c1, c2, c3);
-                mma1((uint32_t) ga2 ^ sign2(sb >> 4), (uint32_t) gb2 ^ sign2(sb >> 12), (uint32_t) (ga2 >> 32) ^ sign2(sb >> 6), (uint32_t) (gb2 >> 32) ^ sign2(sb >> 14), xw[2],
-                     xw[3], c0, c1, c2, c3);
+                const uint32_t * xw = xb + (sg * 8 + g8) * 16, * xu = xv + (sg * 8 + g8) * 16;
+                float c0 = 0, c1 = 0, c2 = 0, c3 = 0, e0 = 0, e1 = 0, e2 = 0, e3 = 0;
+                uint32_t a0 = (uint32_t) ga1 ^ sign2(sb), a1 = (uint32_t) gb1 ^ sign2(sb >> 8), a2 = (uint32_t) (ga1 >> 32) ^ sign2(sb >> 2), a3 = (uint32_t) (gb1 >> 32) ^ sign2(sb >> 10);
+                mma1(a0, a1, a2, a3, xw[0], xw[1], c0, c1, c2, c3);
+                if (wide) mma1(a0, a1, a2, a3, xu[0], xu[1], e0, e1, e2, e3);
+                a0 = (uint32_t) ga2 ^ sign2(sb >> 4), a1 = (uint32_t) gb2 ^ sign2(sb >> 12), a2 = (uint32_t) (ga2 >> 32) ^ sign2(sb >> 6), a3 = (uint32_t) (gb2 >> 32) ^ sign2(sb >> 14);
+                mma1(a0, a1, a2, a3, xw[2], xw[3], c0, c1, c2, c3);
+                if (wide) mma1(a0, a1, a2, a3, xu[2], xu[3], e0, e1, e2, e3);
                 t0 += s0 * c0;
                 t1 += s0 * c1;
                 t2 += s1 * c2;
                 t3 += s1 * c3;
+                if (wide) {
+                    u0 += s0 * e0;
+                    u1 += s0 * e1;
+                    u2 += s1 * e2;
+                    u3 += s1 * e3;
+                }
             }
         }
         const int ra = tile * 16 + gid, rb = ra + 8;
@@ -288,6 +338,14 @@ __global__ void moe_expert_iq3(const uint8_t * tiles, const uint64_t * grid_g, c
         if (n1 < g.count) {
             y[(size_t) (g.first_pair + n1) * rows + ra] = t1;
             y[(size_t) (g.first_pair + n1) * rows + rb] = t3;
+        }
+        if (n0 + 8 < g.count) {
+            y[(size_t) (g.first_pair + n0 + 8) * rows + ra] = u0;
+            y[(size_t) (g.first_pair + n0 + 8) * rows + rb] = u2;
+        }
+        if (n1 + 8 < g.count) {
+            y[(size_t) (g.first_pair + n1 + 8) * rows + ra] = u1;
+            y[(size_t) (g.first_pair + n1 + 8) * rows + rb] = u3;
         }
     }
 }
@@ -308,34 +366,38 @@ __global__ void moe_expert_q8(const uint8_t * tiles, const __half * xh, const in
     const int ngrp = cols / 32, ntile = rows / 16;
     const int tile_end = min((int) (blockIdx.y + 1) * tpb, ntile);
     const uint32_t * xb = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid < g.count ? gid : 0)] * cols) + 2 * tid;
+    const uint32_t * xv = (const uint32_t *) (xh + (size_t) x_index[g.first_pair + (gid + 8 < g.count ? gid + 8 : 0)] * cols) + 2 * tid;
+    const bool wide = g.count > 8;
     const int n0 = 2 * tid, n1 = 2 * tid + 1;
     for (int tile = blockIdx.y * tpb + warp; tile < tile_end; tile += blockDim.x / 32) {
         const uint8_t * tp = tiles + ((size_t) g.expert * ntile + tile) * ngrp * kTileQ8;
-        float t0 = 0, t1 = 0, t2 = 0, t3 = 0;
+        float t0 = 0, t1 = 0, t2 = 0, t3 = 0, u0 = 0, u1 = 0, u2 = 0, u3 = 0;
         for (int grp = 0; grp < ngrp; ++grp, tp += kTileQ8) {
             const uint32_t * wp = (const uint32_t *) tp;
             const uint32_t wa0 = wp[gid * 8 + tid], wa1 = wp[gid * 8 + 4 + tid];
             const uint32_t wb0 = wp[(gid + 8) * 8 + tid], wb1 = wp[(gid + 8) * 8 + 4 + tid];
             const __half * sc = (const __half *) (tp + 512);
             const float s0 = __half2float(sc[gid]), s1 = __half2float(sc[gid + 8]);
-            const uint32_t * xw = xb + grp * 16;
-            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            const uint32_t * xw = xb + grp * 16, * xu = xv + grp * 16;
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0, e0 = 0, e1 = 0, e2 = 0, e3 = 0;
             uint32_t a0 = (uint32_t) lut[wa0 & 255] | ((uint32_t) lut[(wa0 >> 8) & 255] << 16), a1 = (uint32_t) lut[wb0 & 255] | ((uint32_t) lut[(wb0 >> 8) & 255] << 16);
             uint32_t a2 = (uint32_t) lut[(wa0 >> 16) & 255] | ((uint32_t) lut[wa0 >> 24] << 16), a3 = (uint32_t) lut[(wb0 >> 16) & 255] | ((uint32_t) lut[wb0 >> 24] << 16);
-            uint32_t b0 = xw[0], b1 = xw[1];
-            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
-                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            mmaf(a0, a1, a2, a3, xw[0], xw[1], c0, c1, c2, c3);
+            if (wide) mmaf(a0, a1, a2, a3, xu[0], xu[1], e0, e1, e2, e3);
             a0 = (uint32_t) lut[wa1 & 255] | ((uint32_t) lut[(wa1 >> 8) & 255] << 16), a1 = (uint32_t) lut[wb1 & 255] | ((uint32_t) lut[(wb1 >> 8) & 255] << 16);
             a2 = (uint32_t) lut[(wa1 >> 16) & 255] | ((uint32_t) lut[wa1 >> 24] << 16), a3 = (uint32_t) lut[(wb1 >> 16) & 255] | ((uint32_t) lut[wb1 >> 24] << 16);
-            b0 = xw[8], b1 = xw[9];
-            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
-                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
-                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            mmaf(a0, a1, a2, a3, xw[8], xw[9], c0, c1, c2, c3);
+            if (wide) mmaf(a0, a1, a2, a3, xu[8], xu[9], e0, e1, e2, e3);
             t0 += s0 * c0;
             t1 += s0 * c1;
             t2 += s1 * c2;
             t3 += s1 * c3;
+            if (wide) {
+                u0 += s0 * e0;
+                u1 += s0 * e1;
+                u2 += s1 * e2;
+                u3 += s1 * e3;
+            }
         }
         const int ra = tile * 16 + gid, rb = ra + 8;
         if (n0 < g.count) {
@@ -345,6 +407,14 @@ __global__ void moe_expert_q8(const uint8_t * tiles, const __half * xh, const in
         if (n1 < g.count) {
             y[(size_t) (g.first_pair + n1) * rows + ra] = t1;
             y[(size_t) (g.first_pair + n1) * rows + rb] = t3;
+        }
+        if (n0 + 8 < g.count) {
+            y[(size_t) (g.first_pair + n0 + 8) * rows + ra] = u0;
+            y[(size_t) (g.first_pair + n0 + 8) * rows + rb] = u2;
+        }
+        if (n1 + 8 < g.count) {
+            y[(size_t) (g.first_pair + n1 + 8) * rows + ra] = u1;
+            y[(size_t) (g.first_pair + n1 + 8) * rows + rb] = u3;
         }
     }
 }
@@ -557,6 +627,23 @@ struct Tick {
 };
 } // namespace
 
+// Tokens of one expert per block: 8 (default, one mma column set) or 16 (HOUSHO_MOE_GROUP=16 or set_moe_group):
+// the decoded weights of a block then serve two column sets, so an expert's weights are read half as often.
+static int g_moe_group = 0;
+static int moe_group_max() {
+    if (!g_moe_group) {
+        const char * e = getenv("HOUSHO_MOE_GROUP");
+        g_moe_group = e && atoi(e) == 16 ? 16 : 8;
+    }
+    return g_moe_group;
+}
+void set_moe_group(int n) { g_moe_group = n == 16 ? 16 : 8; }
+
+static bool g_moe_stats_on = false;
+static MoeStats g_moe_stats;
+void moe_stats_enable(bool on) { g_moe_stats_on = on; }
+MoeStats moe_stats_take() { MoeStats r = g_moe_stats; g_moe_stats = MoeStats(); return r; }
+
 void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int T, float * d_y) {
     if (T > s.max_tokens) throw std::runtime_error("moe_forward: more tokens than the workspace holds");
     const int P = T * w.k;
@@ -577,7 +664,29 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     {
         Tick t(3);
-        moe_group<<<1, w.ne>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups);
+        moe_group<<<1, w.ne>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
+    }
+    if (g_moe_stats_on) {                                        // measurement only: one readback per layer and step
+        cudaDeviceSynchronize();
+        std::vector<int> sel((size_t) P);
+        int ng = 0;
+        cudaMemcpy(sel.data(), s.sel_e, (size_t) P * sizeof(int), cudaMemcpyDeviceToHost);
+        cudaMemcpy(&ng, s.n_groups, sizeof(int), cudaMemcpyDeviceToHost);
+        std::vector<int> cnt((size_t) w.ne, 0);
+        for (int e : sel) cnt[(size_t) e]++;
+        int distinct = 0, mx = 0;
+        for (int c : cnt) distinct += c > 0, mx = std::max(mx, c);
+        MoeStats & st = g_moe_stats;
+        st.calls++;
+        st.tokens += T;
+        st.pairs += P;
+        st.groups += ng;
+        st.distinct += distinct;
+        st.max_share += (double) mx / P;
+        const double per_expert = (double) (w.up.bytes + w.gate.bytes + w.down.bytes) / w.ne;
+        st.bytes_grouped += ng * per_expert;
+        st.bytes_once += distinct * per_expert;
+        st.bytes_per_pair += P * per_expert;
     }
     auto expert = [&](const ExpertMat & m, const void * xh, const int * index, float * y) {
         const dim3 grid(groups, (m.rows / 16 + kExpertTiles - 1) / kExpertTiles);

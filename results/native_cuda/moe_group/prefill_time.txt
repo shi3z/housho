@@ -1,0 +1,2 @@
+timing, group 8: RESULT prefill context 8192 seconds 14.754 tok_s 555.2
+timing, group 16: RESULT prefill context 8192 seconds 14.183 tok_s 577.6

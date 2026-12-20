@@ -19,7 +19,7 @@ mkdir -p "$OUT/$JOB"
 STARTED=0
 if ! curl -s "http://127.0.0.1:$PORT/v1/stats" > /dev/null; then
     SEQS=${SEQS:-48}
-    "$BIN/housho-serve" --model "$MODEL" --seqs "$SEQS" --ctx-per-seq ${CTX:-32768} --port "$PORT" --data "$OUT/$JOB/serve" --experience "$EXPERIENCE" > "$OUT/$JOB/serve.log" 2>&1 &
+    "$BIN/housho-serve" --model "$MODEL" --seqs "$SEQS" --ctx-per-seq ${CTX:-32768} --port "$PORT" --data "$OUT/$JOB/serve" --experience "$EXPERIENCE" --snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-} > "$OUT/$JOB/serve.log" 2>&1 &
     STARTED=$!
     until curl -s "http://127.0.0.1:$PORT/v1/stats" > /dev/null; do
         kill -0 $STARTED 2>/dev/null || { echo "housho-serve did not start"; tail -5 "$OUT/$JOB/serve.log"; exit 1; }
@@ -39,9 +39,10 @@ case $SUBSET in
 esac
 echo "harbor run: $SUBSET, mode $MODE, $N concurrent tasks, $K attempts -> $OUT/$JOB (housho $(git rev-parse --short HEAD)$(git diff --quiet || echo +local), $(date -Is))" | tee "$OUT/$JOB/command.txt"
 PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m housho/qwen3.8-flash-next-ud-iq4_xs \
-    --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 -n "$N" -k "$K" -e docker -y -o "$OUT" --job-name "$JOB/harbor" \
+    --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} -n "$N" -k "$K" -e docker -y -o "$OUT" --job-name "$JOB/harbor" \
     > "$OUT/$JOB/harbor.log" 2>&1
 echo "harbor exit $?" | tee -a "$OUT/$JOB/command.txt"
+echo "server args: seqs ${SEQS:-48} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; env HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset}" >> "$OUT/$JOB/command.txt"
 curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_after.json"
 case $SUBSET in train:*) python3 scripts/experience_outcomes.py "$OUT/$JOB/harbor" "http://127.0.0.1:$PORT" > "$OUT/$JOB/experience_outcomes.txt" 2>&1 ;; esac
 [ "$STARTED" != 0 ] && kill $STARTED

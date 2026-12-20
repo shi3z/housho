@@ -167,6 +167,12 @@ struct AgentResult {
     std::vector<std::string> errors;                             // first lines of the errors met (at most the last 40)
     long think_stripped = 0;                                     // context positions freed by going back to the turn's checkpoint (estimate)
     int think_strips = 0;
+    // Prompt tokens evaluated, by what they were. New information: initial (system prompt and task), tool (output of
+    // tools), mem (results of memory and experience lookups). Recomputation of what the model had already seen:
+    // compact_evaluated (rebuild after compaction), strip (a turn's answer evaluated again after its deliberation was
+    // dropped), fork (branch notes, fork outcomes, and everything a branch without inherited state evaluates again).
+    long branch_prompt = 0;                                      // prompt tokens evaluated by branches
+    long pf_initial = 0, pf_tool = 0, pf_mem = 0, pf_strip = 0, pf_fork = 0, pf_other = 0;
     int branch_plans = 0;                                        // forks whose branches got distinct lines of attack
     int branch_state_adopted = 0;                                // forks after which the agent continued in a branch's context
     long compact_reused = 0, compact_evaluated = 0;              // prompt tokens served from a snapshot / evaluated at compactions
@@ -402,6 +408,7 @@ private:
     int access_seq_ = 0, turns_since_progress_ = 0;
     bool branched_ = false;
     Token think_end_ = -1;
+    long pc_tool_ = 0, pc_mem_ = 0, pc_fork_ = 0, pc_init_ = 0;   // characters of the pending prompt by kind
     CtxId kept_ctx_ = -1;                    // keep_ctx: the context at the end of the run
     std::string kept_sep_;
     std::string log_, log_new_;              // stable_prefix: activity log (append-only) and lines not yet in it

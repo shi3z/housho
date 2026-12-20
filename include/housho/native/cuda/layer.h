@@ -161,6 +161,8 @@ RecLayerW rec_upload(const Gguf & g, const QwenConfig & c, int layer);
 RecState rec_state(const RecLayerW & w, int n_slots); // zeroed
 // d_res: device float32 [T][hc*d], updated in place. d_slots: device int [T], the state
 // slot of each token; slots of one call must be distinct. Launches only.
+// Tokens per chunk of the chunked delta rule for runs (2..32); 0 = token by token (the default).
+void set_gdn_chunk(int c);
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const int * d_slots, float * d_res, int T);
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const Runs & runs, float * d_res, int T);
 

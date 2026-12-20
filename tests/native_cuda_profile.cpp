@@ -4,6 +4,7 @@
 // One sequence is prefilled to L positions and forked B-1 times (pages are shared, every sequence then appends
 // to pages of its own), so a long context costs one prefill and not B. Exit status 3: out of memory.
 #include "housho/native/cuda/model.h"
+#include "housho/native/cuda/moe.h"
 #include "housho/native/gguf.h"
 
 #include <cuda_profiler_api.h>
@@ -19,12 +20,22 @@ using namespace housho::native::cuda;
 
 int main(int argc, char ** argv) {
     if (argc < 3) return 2;
-    int B = 16, L = 512, S = 40;
+    auto moe_line = [](const char * what, int B, int L) {
+        const MoeStats m = moe_stats_take();
+        if (!m.calls) return;
+        std::printf("MOE %s batch %d context %d tokens_per_step %.1f pairs_per_step %.1f experts_used_per_step %.1f groups_per_step %.1f max_expert_share %.3f "
+                    "MiB_read_per_token grouped %.2f once %.2f ungrouped %.2f\n", what, B, L, (double) m.tokens / m.calls, (double) m.pairs / m.calls,
+                    (double) m.distinct / m.calls, (double) m.groups / m.calls, m.max_share / m.calls, m.bytes_grouped / m.tokens / 1048576.0,
+                    m.bytes_once / m.tokens / 1048576.0, m.bytes_per_pair / m.tokens / 1048576.0);
+    };
+    const bool moe = getenv("HOUSHO_MOE_STATS") != nullptr;
+    int B = 16, L = 512, S = 40, pre = 0;   // pre: profile the prompt evaluation instead of the decode steps
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--batch") B = atoi(argv[i + 1]);
         else if (a == "--context") L = atoi(argv[i + 1]);
         else if (a == "--steps") S = atoi(argv[i + 1]);
+        else if (a == "--prefill") pre = atoi(argv[i + 1]);
     }
     std::vector<int32_t> toks;
     {
@@ -46,6 +57,16 @@ int main(int argc, char ** argv) {
         QwenGpu gpu(g, eo);
         std::printf("batch %d, context %d, %d measured steps; %d KV pages\nVRAM allocated by the engine:\n%s", B, L, S, eo.kv_pages, gpu.vram().table().c_str());
         std::vector<int32_t> am;
+        if (pre) {                                               // warm-up outside the capture, on another slot
+            std::vector<int32_t> t(64, toks[0]);
+            std::vector<int> sl(64, B > 1 ? 1 : 0);
+            std::vector<char> w(64, 0);
+            w[63] = 1;
+            if (B > 1) { gpu.decode(t, sl, w, &am); gpu.release(1); }
+            gpu.synchronize();
+            cudaProfilerStart();
+        }
+        moe_stats_enable(moe);
         double t0 = now();
         for (int at = 0; at < L;) {
             const int n = std::min(chunk, L - at);
@@ -59,6 +80,12 @@ int main(int argc, char ** argv) {
         }
         gpu.synchronize();
         std::printf("prefill of %d tokens: %.1f s (%.0f tok/s)\n", L, now() - t0, L / (now() - t0));
+        moe_line("prefill", 1, L);
+        if (pre) {
+            cudaProfilerStop();
+            std::printf("RESULT prefill context %d seconds %.3f tok_s %.1f\n", L, now() - t0, L / (now() - t0));
+            return 0;
+        }
         for (int b = 1; b < B; ++b) gpu.fork(0, b);
         std::vector<int32_t> cur(B, am.empty() ? toks[0] : am[0]);
         std::vector<int> slots(B);
@@ -68,6 +95,7 @@ int main(int argc, char ** argv) {
             cur = am;
         }
         gpu.synchronize();
+        moe_stats_take();
         const size_t h2d0 = gpu.h2d_input_bytes;
         cudaProfilerStart();
         t0 = now();
@@ -78,6 +106,7 @@ int main(int argc, char ** argv) {
         gpu.synchronize();
         const double dt = now() - t0;
         cudaProfilerStop();
+        moe_line("decode", B, L);
         std::printf("RESULT batch %d context %d steps %d ms_per_step %.3f tok_s %.1f h2d_bytes_per_step %.0f kv_pages_free %d\n", B, L, S, dt / S * 1e3, B * S / dt,
                     (double) (gpu.h2d_input_bytes - h2d0) / S, gpu.kv_pages_free());
     } catch (const std::exception & e) {

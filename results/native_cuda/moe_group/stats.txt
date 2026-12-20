@@ -1,0 +1,16 @@
+group 8: prefill of 2048 tokens: 2.8 s (743 tok/s)
+group 8: MOE prefill batch 1 context 2048 tokens_per_step 1024.0 pairs_per_step 10240.0 experts_used_per_step 388.4 groups_per_step 1481.6 max_expert_share 0.047 MiB_read_per_token grouped 3.34 once 0.88 ungrouped 23.10
+group 8: MOE decode batch 16 context 2048 tokens_per_step 16.0 pairs_per_step 160.0 experts_used_per_step 73.2 groups_per_step 75.1 max_expert_share 0.066 MiB_read_per_token grouped 10.86 once 10.59 ungrouped 23.10
+group 8: RESULT batch 16 context 2048 steps 30 ms_per_step 69.730 tok_s 229.5 h2d_bytes_per_step 67584 kv_pages_free 48
+group 8: prefill of 8192 tokens: 14.8 s (553 tok/s)
+group 8: MOE prefill batch 1 context 8192 tokens_per_step 1024.0 pairs_per_step 10240.0 experts_used_per_step 424.6 groups_per_step 1492.7 max_expert_share 0.041 MiB_read_per_token grouped 3.37 once 0.96 ungrouped 23.10
+group 8: MOE decode batch 1 context 8192 tokens_per_step 1.0 pairs_per_step 10.0 experts_used_per_step 10.0 groups_per_step 10.0 max_expert_share 0.100 MiB_read_per_token grouped 23.10 once 23.10 ungrouped 23.10
+group 8: RESULT batch 1 context 8192 steps 30 ms_per_step 42.266 tok_s 23.7 h2d_bytes_per_step 4224 kv_pages_free 18
+group 16: prefill of 2048 tokens: 2.7 s (753 tok/s)
+group 16: MOE prefill batch 1 context 2048 tokens_per_step 1024.0 pairs_per_step 10240.0 experts_used_per_step 388.4 groups_per_step 874.4 max_expert_share 0.047 MiB_read_per_token grouped 1.97 once 0.88 ungrouped 23.10
+group 16: MOE decode batch 16 context 2048 tokens_per_step 16.0 pairs_per_step 160.0 experts_used_per_step 73.2 groups_per_step 73.2 max_expert_share 0.066 MiB_read_per_token grouped 10.59 once 10.59 ungrouped 23.10
+group 16: RESULT batch 16 context 2048 steps 30 ms_per_step 70.966 tok_s 225.5 h2d_bytes_per_step 67584 kv_pages_free 48
+group 16: prefill of 8192 tokens: 14.2 s (577 tok/s)
+group 16: MOE prefill batch 1 context 8192 tokens_per_step 1024.0 pairs_per_step 10240.0 experts_used_per_step 424.6 groups_per_step 886.1 max_expert_share 0.041 MiB_read_per_token grouped 2.00 once 0.96 ungrouped 23.10
+group 16: MOE decode batch 1 context 8192 tokens_per_step 1.0 pairs_per_step 10.0 experts_used_per_step 10.0 groups_per_step 10.0 max_expert_share 0.100 MiB_read_per_token grouped 23.10 once 23.10 ungrouped 23.10
+group 16: RESULT batch 1 context 8192 steps 30 ms_per_step 42.325 tok_s 23.6 h2d_bytes_per_step 4224 kv_pages_free 18

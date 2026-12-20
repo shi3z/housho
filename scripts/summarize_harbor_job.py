@@ -26,7 +26,8 @@ for d in sorted(glob.glob(os.path.join(job, "harbor", "*__*"))):
     for k in ("status", "turns", "tool_calls", "generated_tokens", "tok_discard", "tok_code", "lead_prompt_tokens", "compactions", "rereads", "budget_grows",
               "stalls", "cutoffs", "think_closes", "exec_calls", "thought_forks", "branches", "branches_stopped", "branches_pruned", "branches_restarted",
               "branch_generated", "exp_searches", "exp_reads", "exp_shown", "think_tokens", "think_checkpoints", "think_extends", "think_loops", "answer_extends",
-              "reread_chars", "llm_s", "exec_s", "wall_s", "device_energy_j"):
+              "reread_chars", "pf_initial", "pf_tool", "pf_mem", "pf_strip", "pf_fork", "pf_other", "compact_evaluated", "compact_reused",
+              "think_stripped", "think_strips", "branch_prompt", "branch_state_adopted", "branch_plans", "lead_cached_tokens", "llm_s", "exec_s", "wall_s", "device_energy_j"):
         v = res.get(k)
         row[k] = round(v, 1) if isinstance(v, float) else (json.dumps(v) if isinstance(v, list) else v)
     rows.append(row)
@@ -66,6 +67,12 @@ if a:
         "ms_per_step": round(1000 * busy / d("steps"), 1) if d("steps") else None,
         "tool_wait_s_sum": round(sum(float(r.get("exec_s") or 0) for r in rows), 1),
         "llm_s_sum": round(sum(float(r.get("llm_s") or 0) for r in rows), 1),
+        "prefill_by_kind": {"new: initial": sum(int(r.get("pf_initial") or 0) for r in rows), "new: tool output": sum(int(r.get("pf_tool") or 0) for r in rows),
+                            "new: memory and experience results": sum(int(r.get("pf_mem") or 0) for r in rows),
+                            "again: compaction rebuild": sum(int(r.get("compact_evaluated") or 0) for r in rows),
+                            "again: answer after dropping deliberation": sum(int(r.get("pf_strip") or 0) for r in rows),
+                            "again: thought fork": sum(int(r.get("pf_fork") or 0) for r in rows), "other (turn markers, notices)": sum(int(r.get("pf_other") or 0) for r in rows),
+                            "reused from snapshots (not evaluated)": sum(int(r.get("lead_cached_tokens") or 0) for r in rows)},
         "solved_per_gpu_busy_hour": round(solved / (busy / 3600), 3) if busy else None,
         "generated_tokens_per_solved": round(dec / solved) if solved else None}
 json.dump(out, open(os.path.join(job, "summary.json"), "w"), indent=1)

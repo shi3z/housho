@@ -36,7 +36,7 @@ namespace housho::native::cuda {
 // The float32 scale used by the kernel is float16 * multiplier, the same product the
 // decoder of the file format forms.
 struct ExpertGroup {
-    int expert, first_pair, count; // count <= 8 pairs of one expert
+    int expert, first_pair, count; // count <= 8 (or 16, see set_moe_group) pairs of one expert
 };
 
 struct ExpertMat {
@@ -53,6 +53,17 @@ struct MoeWeights {
     ExpertMat up, gate, down;
     size_t bytes = 0;
 };
+
+// Measurement of how the (token, expert) pairs of a step fall on experts (off by default; costs a readback).
+// bytes_*: expert weight bytes read by the products of a step: grouped (as executed: once per group of up to 8
+// tokens of an expert), once (each expert used read a single time: the floor), per_pair (no grouping at all).
+struct MoeStats {
+    long calls = 0, tokens = 0, pairs = 0, groups = 0, distinct = 0;
+    double max_share = 0, bytes_grouped = 0, bytes_once = 0, bytes_per_pair = 0;
+};
+void moe_stats_enable(bool on);
+void set_moe_group(int n);   // 8 (default) or 16 tokens of one expert per block
+MoeStats moe_stats_take();
 
 struct MoeWorkspace {
     int max_tokens = 0, max_groups = 0;

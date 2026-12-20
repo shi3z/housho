@@ -1,0 +1,19 @@
+state stored as float16; run length 1024
+RESULT length 512 sequential 0.57 s 891 tok/s
+RESULT length 512 sequential vs float32-state reference: logit_max_diff 1.462 kl 6.85e-06 top1_equal 1
+RESULT length 512 chunk 16 vs float32-state reference: logit_max_diff 1.516 kl 1.72e-05 top1_equal 1
+RESULT length 512 chunk 16 0.57 s 898 tok/s speedup 1.01 logit_max_diff 1.592 kl 1.09e-05 top1_equal 1 greedy_equal 5/48 ok
+RESULT length 512 chunk 32 vs float32-state reference: logit_max_diff 1.358 kl 1.17e-05 top1_equal 1
+RESULT length 512 chunk 32 0.59 s 865 tok/s speedup 0.97 logit_max_diff 0.8365 kl 3.25e-06 top1_equal 1 greedy_equal 5/48 ok
+RESULT length 2048 sequential 2.79 s 734 tok/s
+RESULT length 2048 sequential vs float32-state reference: logit_max_diff 0.7331 kl 0.0545 top1_equal 1
+RESULT length 2048 chunk 16 vs float32-state reference: logit_max_diff 0.5343 kl 0.00443 top1_equal 1
+RESULT length 2048 chunk 16 2.76 s 741 tok/s speedup 1.01 logit_max_diff 0.7873 kl 0.0436 top1_equal 1 greedy_equal 12/48 DIFFERENT
+RESULT length 2048 chunk 32 vs float32-state reference: logit_max_diff 0.6101 kl 0.00401 top1_equal 1
+RESULT length 2048 chunk 32 2.85 s 718 tok/s speedup 0.98 logit_max_diff 1.023 kl 0.0687 top1_equal 1 greedy_equal 45/48 DIFFERENT
+RESULT length 8192 sequential 14.59 s 561 tok/s
+RESULT length 8192 sequential vs float32-state reference: logit_max_diff 3.671 kl 3.11e-05 top1_equal 1
+RESULT length 8192 chunk 16 vs float32-state reference: logit_max_diff 2.192 kl 3.73e-05 top1_equal 1
+RESULT length 8192 chunk 16 14.68 s 558 tok/s speedup 0.99 logit_max_diff 3.935 kl 1.57e-05 top1_equal 1 greedy_equal 48/48 ok
+RESULT length 8192 chunk 32 vs float32-state reference: logit_max_diff 2.344 kl 1.67e-05 top1_equal 1
+RESULT length 8192 chunk 32 16.19 s 506 tok/s speedup 0.90 logit_max_diff 3.484 kl 3.95e-05 top1_equal 1 greedy_equal 48/48 ok

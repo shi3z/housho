@@ -1,0 +1,19 @@
+Capture range started in the application.
+Capture range ended in the application.
+Generating '/tmp/nsys-report-a5b1.qdstrm'
+[1/1] [0%                          ] profile.nsys-repProcessing events...
+[1/1] [0%                          ] profile.nsys-rep[1/1] [======35%                   ] profile.nsys-rep[1/1] [===============67%          ] profile.nsys-rep[1/1] [================71%         ] profile.nsys-rep[1/1] [========================100%] profile.nsys-rep[1/1] [========================100%] profile.nsys-rep
+batch 2, context 8192, 40 measured steps; 150 KV pages
+VRAM allocated by the engine:
+  compute workspace                               1.243 GiB
+  positional pages (K, V, indexer keys) + tables    0.247 GiB
+  recurrent state, GPU buffers (float16 matrices)    0.114 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  61.695 GiB
+prefill of 8192 tokens: 14.6 s (561 tok/s)
+RESULT prefill context 8192 seconds 15.673 tok_s 522.7
+Generated:
+	/home/shi3z/git/housho/results/native_cuda/nsight_prefill/c8192/profile.nsys-rep

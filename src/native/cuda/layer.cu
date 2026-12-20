@@ -1046,18 +1046,21 @@ LayerWs layer_workspace(const QwenConfig & c, const MoeWeights & moe, int max_to
     return s;
 }
 
-// HOUSHO_GDN_CHUNK=<2..32>: chunked delta rule for runs (off unless set; not validated on the GPU yet).
+// Chunked delta rule for runs: off unless HOUSHO_GDN_CHUNK=<2..32> is set or set_gdn_chunk() is called.
 static const int kChunkRuns = 16;
+static int g_gdn_chunk = -1;
 static int gdn_chunk() {
-    static const int c = [] {
+    if (g_gdn_chunk < 0) {
         const char * e = getenv("HOUSHO_GDN_CHUNK");
         const int v = e ? atoi(e) : 0;
-        return v < 2 ? 0 : std::min(v, 32);
-    }();
-    return c;
+        g_gdn_chunk = v < 2 ? 0 : std::min(v, 32);
+    }
+    return g_gdn_chunk;
 }
 
 static bool Sd_check(const RecLayerW & w) { return w.Sd > 128 || w.K > 9; }
+
+void set_gdn_chunk(int c) { g_gdn_chunk = c < 2 ? 0 : std::min(c, 32); }
 
 void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const int * d_slots, float * d_res, int T) {
     k_trivial_runs<<<(T + 255) / 256, 256>>>(s.run_start, s.run_len, T);

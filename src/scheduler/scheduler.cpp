@@ -720,6 +720,12 @@ bool Scheduler::step() {
         }
         int budget = std::min(n_batch - (int) items.size(), n_decode > 0 ? cfg_.prefill_chunk : n_batch);
         if (cfg_.prefill_max > 0) budget = std::min(budget, cfg_.prefill_max);
+        // Decode first: while contexts are generating, a step may take target_step_ms; the prompt rows that fit in
+        // that time are admitted, never fewer than prefill_min (so that prompts always advance).
+        if (cfg_.target_step_ms > 0 && n_decode > 0 && row_ms_ > 0) {
+            const int fit = (int) (cfg_.target_step_ms / row_ms_) - n_decode;
+            budget = std::min(budget, std::max(cfg_.prefill_min, fit));
+        }
         if (cfg_.deterministic) budget = std::min(budget, cfg_.prefill_chunk - pre.front()->len % cfg_.prefill_chunk);
         if (eng_.config().kv_unified) {
             int64_t room = (int64_t) eng_.config().n_ctx - cfg_.kv_reserve - cells_->load() - n_decode;
@@ -785,6 +791,12 @@ bool Scheduler::step() {
     st_.steps++;
     st_.busy_s += dur;
     st_.batch_time_s += dur * n_decode;
+    st_.prefill_rows += n_prefill;
+    if (n_decode > 0) { st_.decode_steps++; st_.decode_step_s += dur; }
+    if (!items.empty() && rc == 0) {                             // cost of a row, smoothed: what the next step's size is planned with
+        const double per = dur * 1e3 / (double) items.size();
+        row_ms_ = row_ms_ <= 0 ? per : 0.9 * row_ms_ + 0.1 * per;
+    }
     tick_++;
 
     if (rc == 1) {
