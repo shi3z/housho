@@ -1,0 +1,2 @@
+harbor run: cpu, mode D, 6 concurrent tasks, 1 attempts -> results/official_benchmarks/terminal_bench/tb41_cpu_D_n6_k1_a1 (housho e5f7710+local, 2026-12-20T10:26:01+09:00)
+2026-12-20T10:50:55+09:00 INTERRUPTED by the operator on request (not a failure, not a completion): the run was stopped to fix the prefill load found in docs/useful-throughput.md. Trials in progress were cancelled; their sessions as of the stop are in ../interrupted_20261220/.
