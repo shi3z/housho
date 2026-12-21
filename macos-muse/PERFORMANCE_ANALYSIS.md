@@ -52,14 +52,29 @@ muse-inference serve \
 | 64 sessions, 1000 tokens      | 277.6 | Slightly lower (longer ctx)  |
 | 64 sessions, 2000 tokens      | 261.9 | Lower due to attention cost  |
 
-## DFlash Analysis
+## DFlash Analysis (verified 2024-12-21)
 
-| Mode      | 1 session | 32 sessions | Notes                            |
-|-----------|-----------|-------------|----------------------------------|
-| DFlash ON | 58-71     | 133         | Good for single session          |
-| DFlash OFF| 27        | 215         | Better for batch throughput      |
+| Mode       | 1 session | 8 sessions | 32 sessions | Notes |
+|------------|-----------|------------|-------------|-------|
+| DFlash ON  | 63 tok/s  | 112 tok/s  | 123 tok/s   | 2x single-session speedup |
+| DFlash OFF | 31 tok/s  | 173 tok/s  | 249 tok/s   | Better for parallel |
 
-**Finding**: DFlash (speculative decoding) provides ~2x speedup for single sessions but adds overhead that prevents efficient batching. For aggregate throughput, disabling DFlash is optimal.
+**Finding**: DFlash (speculative decoding) provides **2x speedup for single sessions** but adds overhead that prevents efficient batching. The crossover point is between 1-8 sessions.
+
+- **Single agent**: Use DFlash ON (63 vs 31 tok/s)
+- **8+ parallel agents**: Use DFlash OFF (173 vs 112 tok/s)
+
+## Input Length Impact (verified 2024-12-21)
+
+| Prompt Tokens | TTFT   | Gen TPS (8 sess) | Notes |
+|---------------|--------|------------------|-------|
+| ~200          | 0.86s  | 166 tok/s        | Baseline |
+| ~400          | 1.76s  | 150 tok/s        | 2x TTFT |
+| ~600          | 2.20s  | 142 tok/s        | Slight drop |
+| ~1000         | 3.86s  | 118 tok/s        | 4.5x TTFT |
+| ~2000         | 9.16s  | 81 tok/s         | 10x TTFT |
+
+**Finding**: Longer prompts significantly increase TTFT (prefill time) while generation TPS drops gradually. For long-context tasks, expect reduced throughput.
 
 ## Why 400 tok/s is Difficult
 
