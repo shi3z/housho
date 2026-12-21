@@ -146,6 +146,20 @@ For coding agents that need responsive individual sessions (verified 2024-12-21)
 - 22 tok/s per session (responsive for interactive coding)
 - 0.57s average TTFT (acceptable latency)
 
+### Sustained Performance (verified 2024-12-21)
+
+60-second sustained test with 8 parallel sessions:
+
+| Metric | Value |
+|--------|-------|
+| Average TPS | 167.7 tok/s |
+| TPS Range | 149.8 - 171.3 tok/s |
+| Std Dev | 9.4 tok/s |
+| Errors | 0 |
+| Memory (RSS) | 658 MB |
+
+**Finding**: System maintains stable throughput under sustained load with no errors or memory growth.
+
 ## Conclusion
 
 The M3 Ultra 512GB achieves **276-287 tok/s** peak aggregate throughput with muse-inference, representing ~70% of the 400 tok/s target. The limiting factors are:
