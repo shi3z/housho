@@ -118,6 +118,77 @@ __global__ void q8_dense(const Q8Tile * tiles, const __half * xh, int T, float *
     }
 }
 
+// The same kernel with the number of token groups per block as a template parameter: a block of q8_dense computes
+// 4 groups of 8 tokens whatever T is, so a step with T <= 8 does four times the products it stores. Each token's
+// sums are formed in the same order as in q8_dense (the groups are independent), so stored results are bit-equal.
+// Used only with HOUSHO_Q8_NB=auto.
+template <int kNB> __global__ void q8_dense_nb(const Q8Tile * tiles, const __half * xh, int T, float * y, int rows, int cols) {
+    __shared__ uint16_t lut[256];
+    extern __shared__ float part[]; // [warp][lane][kNB*4]
+    for (int i = threadIdx.x; i < 256; i += blockDim.x) lut[i] = __half_as_ushort(__float2half((float) (int8_t) i));
+    __syncthreads();
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5, split = blockDim.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int ngrp = cols / 32;
+    const int tile = blockIdx.y;
+    const int tok0 = blockIdx.x * kNB * 8;
+    const uint32_t * xb[kNB];
+    for (int nb = 0; nb < kNB; ++nb) {
+        const int t = tok0 + nb * 8 + gid;
+        xb[nb] = (const uint32_t *) (xh + (size_t) (t < T ? t : tok0) * cols) + 2 * tid; // slots beyond T repeat a token; not stored
+    }
+    const Q8Tile * tp = tiles + (size_t) tile * ngrp;
+    float acc[kNB][4];
+    for (int nb = 0; nb < kNB; ++nb) acc[nb][0] = acc[nb][1] = acc[nb][2] = acc[nb][3] = 0.0f;
+    const int g_end = (int) ((long) (warp + 1) * ngrp / split);
+    for (int grp = (int) ((long) warp * ngrp / split); grp < g_end; ++grp) {
+        const uint32_t * wp = (const uint32_t *) tp[grp].w;
+        const uint32_t wa0 = wp[gid * 8 + tid], wa1 = wp[gid * 8 + 4 + tid];
+        const uint32_t wb0 = wp[(gid + 8) * 8 + tid], wb1 = wp[(gid + 8) * 8 + 4 + tid];
+        const float s0 = __half2float(__ushort_as_half(tp[grp].s[gid])), s1 = __half2float(__ushort_as_half(tp[grp].s[gid + 8]));
+        const uint32_t a0 = code_pair(wa0, 0, lut), a1 = code_pair(wb0, 0, lut), a2 = code_pair(wa0, 16, lut), a3 = code_pair(wb0, 16, lut);
+        const uint32_t e0 = code_pair(wa1, 0, lut), e1 = code_pair(wb1, 0, lut), e2 = code_pair(wa1, 16, lut), e3 = code_pair(wb1, 16, lut);
+        for (int nb = 0; nb < kNB; ++nb) {
+            const uint32_t * xw = xb[nb] + grp * 16;
+            float c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+            uint32_t b0 = xw[0], b1 = xw[1];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+            b0 = xw[8], b1 = xw[9];
+            asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                         : "+f"(c0), "+f"(c1), "+f"(c2), "+f"(c3)
+                         : "r"(e0), "r"(e1), "r"(e2), "r"(e3), "r"(b0), "r"(b1));
+            acc[nb][0] += s0 * c0;
+            acc[nb][1] += s0 * c1;
+            acc[nb][2] += s1 * c2;
+            acc[nb][3] += s1 * c3;
+        }
+    }
+    float * mine = part + ((size_t) warp * 32 + lane) * (kNB * 4);
+    for (int nb = 0; nb < kNB; ++nb)
+        for (int i = 0; i < 4; ++i) mine[nb * 4 + i] = acc[nb][i];
+    __syncthreads();
+    if (warp != 0) return;
+    for (int w2 = 1; w2 < split; ++w2) {
+        const float * other = part + ((size_t) w2 * 32 + lane) * (kNB * 4);
+        for (int nb = 0; nb < kNB; ++nb)
+            for (int i = 0; i < 4; ++i) acc[nb][i] += other[nb * 4 + i];
+    }
+    const int ra = tile * 16 + gid, rb = ra + 8;
+    for (int nb = 0; nb < kNB; ++nb) {
+        const int n0 = tok0 + nb * 8 + 2 * tid, n1 = n0 + 1;
+        if (n0 < T) {
+            y[(size_t) n0 * rows + ra] = acc[nb][0];
+            y[(size_t) n0 * rows + rb] = acc[nb][2];
+        }
+        if (n1 < T) {
+            y[(size_t) n1 * rows + ra] = acc[nb][1];
+            y[(size_t) n1 * rows + rb] = acc[nb][3];
+        }
+    }
+}
+
 // The Q6_K variant: scales per 16 columns, i.e. one per mma. One block per (token group
 // of 32, 4 row tiles); each warp runs the whole column loop of one tile (the output matrix
 // has 15,520 row tiles, so there is no shortage of warps).
@@ -265,6 +336,18 @@ void q8_forward(const Q8Mat & m, const void * d_xh, int T, float * d_y) {
     int split = env ? env : 8; // measured: 4-8 best on the A100 for 2560- and 6144-column matrices
     if (split > 16) split = 16;
     if (split > ngrp) split = ngrp;
+    // HOUSHO_Q8_NB=auto: no more token groups per block than T needs (1 for T <= 8, 2 for <= 16, 3 for <= 24).
+    // Default (unset): four, as before.
+    static const bool nb_auto = getenv("HOUSHO_Q8_NB") && !strcmp(getenv("HOUSHO_Q8_NB"), "auto");
+    if (nb_auto && T <= 24) {
+        const int nb = (T + 7) / 8;
+        const dim3 g1(1, m.rows / 16);
+        const size_t sh = (size_t) split * 32 * nb * 4 * sizeof(float);
+        if (nb == 1) q8_dense_nb<1><<<g1, split * 32, sh, hs()>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
+        else if (nb == 2) q8_dense_nb<2><<<g1, split * 32, sh, hs()>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
+        else q8_dense_nb<3><<<g1, split * 32, sh, hs()>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
+        return;
+    }
     const dim3 grid((T + kNB * 8 - 1) / (kNB * 8), m.rows / 16);
     q8_dense<<<grid, split * 32, (size_t) split * 32 * kNB * 4 * sizeof(float), hs()>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
 }

@@ -1278,4 +1278,17 @@ void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const Runs & r
     ck(cudaGetLastError(), "rec_forward");
 }
 
+// ---- micro-benchmark entry: see layer.h
+const char * gdn_update_bench_name(int variant) {
+    static const char * names[] = {"run (engine): column copied to thread-local memory", "direct: state read twice from global memory, no local copy"};
+    return variant >= 0 && variant < 2 ? names[variant] : nullptr;
+}
+void gdn_update_bench(int variant, const GdnBenchArgs & a) {
+    if (variant == 0)
+        k_gdn_update_run<<<dim3(a.Hv, a.n), a.Sd, 0, hs()>>>(a.co, a.alpha, a.beta, a.dt, a.a, a.state, a.stride, a.half, a.run_start, a.run_len, a.run_buf, a.Sd, a.Hk, a.Hv, a.o);
+    else if (variant == 1)
+        k_gdn_update<<<dim3(a.Hv, a.n), a.Sd, 0, hs()>>>(a.co, a.alpha, a.beta, a.dt, a.a, a.state, a.stride, a.half, nullptr, a.run_buf, a.Sd, a.Hk, a.Hv, a.o);
+    else throw std::runtime_error("gdn_update_bench: no such variant");
+}
+
 } // namespace housho::native::cuda

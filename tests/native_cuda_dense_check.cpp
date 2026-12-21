@@ -8,6 +8,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <vector>
@@ -91,8 +93,19 @@ int main(int argc, char ** argv) {
         }
         printf("  batch invariance: %ld token results in 20 random batches vs the token alone, bitwise: %ld differ\n", cmp, bad);
         fail += bad != 0;
+        {   // a hash of stored results for batches of 1 .. 40 tokens: compared between HOUSHO_Q8_NB settings (must be equal)
+            uint64_t h = 1469598103934665603ull;
+            for (int T : {1, 3, 4, 8, 9, 16, 17, 24, 25, 32, 40}) {
+                std::vector<int> idx(T);
+                for (int i = 0; i < T; ++i) idx[i] = (i * 7 + T) % Tmax;
+                const auto y = run(idx);
+                const unsigned char * b = (const unsigned char *) y.data();
+                for (size_t i = 0; i < y.size() * 4; ++i) h = (h ^ b[i]) * 1099511628211ull;
+            }
+            printf("  HASH %s q8_nb %s results_hash %016llx\n", argv[a], getenv("HOUSHO_Q8_NB") ? getenv("HOUSHO_Q8_NB") : "default", (unsigned long long) h);
+        }
         printf("  %7s %10s %12s %14s\n", "tokens", "ms/launch", "us/token", "GB/s weights");
-        for (int T : {1, 8, 16, 32, 64, 128}) {
+        for (int T : {1, 4, 8, 16, 24, 32, 64, 128}) {
             for (int i = 0; i < 10; ++i) q8_forward(m, d_xh, T, d_y);
             CK(cudaDeviceSynchronize());
             const int iters = 200;
@@ -100,7 +113,7 @@ int main(int argc, char ** argv) {
             for (int i = 0; i < iters; ++i) q8_forward(m, d_xh, T, d_y);
             CK(cudaDeviceSynchronize());
             const double ms = (now() - ts) / iters * 1e3;
-            printf("  %7d %10.4f %12.2f %14.1f\n", T, ms, ms * 1e3 / T, (double) m.bytes * ((T + 31) / 32) / (ms * 1e-3) / 1e9);
+            printf("  TIME %s q8_nb %s %7d %10.4f %12.2f %14.1f\n", argv[a], getenv("HOUSHO_Q8_NB") ? getenv("HOUSHO_Q8_NB") : "default", T, ms, ms * 1e3 / T, (double) m.bytes * ((T + 31) / 32) / (ms * 1e-3) / 1e9);
         }
         cudaFree(d_xh), cudaFree(d_y), cudaFree(m.tiles);
     }

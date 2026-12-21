@@ -168,6 +168,21 @@ RecState rec_state(const RecLayerW & w, int n_slots); // zeroed
 // slot of each token; slots of one call must be distinct. Launches only.
 // Tokens per chunk of the chunked delta rule for runs (2..32); 0 = token by token (the default).
 void set_gdn_chunk(int c);
+
+// Micro-benchmark entry (tests/native_cuda_kernel_bench.cu): the recurrent state update of one layer alone, for
+// n single-token runs. Variant 0 is the kernel the engine uses for decoding (k_gdn_update_run); the others are
+// candidates under measurement and are not called by the engine. All variants keep the stored precision.
+struct GdnBenchArgs {
+    const float * co, * alpha, * beta, * dt, * a;
+    void * state;            // n buffers of `stride` bytes
+    size_t stride;
+    int half;                // float16 storage
+    const int * run_start, * run_len, * run_buf;   // run_len must be 1 for every run
+    int n, Sd, Hk, Hv;
+    float * o;
+};
+const char * gdn_update_bench_name(int variant);   // null past the last variant
+void gdn_update_bench(int variant, const GdnBenchArgs & a);
 // Attention score / weighted-sum kernels: 0 = first version, 4 or 8 = register-tiled (same results), default 4.
 void set_attn_kernel(int tile);
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const int * d_slots, float * d_res, int T);
