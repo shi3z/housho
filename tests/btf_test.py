@@ -106,7 +106,7 @@ try:
             except Exception as e:
                 res[label] = {"status": f"client error: {e}"}
         t = threading.Thread(target=run, daemon=True); t.start(); return t
-    ts = [session("rule", **dict(BTF, btf_share=0.2, btf_eval="rule")), session("semantic", **dict(BTF, btf_share=0.2, btf_eval="semantic")),
+    ts = [session("rule", **dict(BTF, btf_share=0.2, btf_eval="rule")), session("semantic", **dict(BTF, btf_share=0.2, btf_eval="semantic", btf_rung_tokens=500))   # an early checkpoint, so that an evaluation is generated before a branch can finish,
           session("nobudget", **dict(BTF, btf_share=0.005)), session("live", live=True, **dict(BTF, btf_share=0.2)),
           session("noiso", sandboxes=False, **dict(BTF, btf_share=0.2)),
           session("plain", **dict(AIR, thought_branches=0, air_stall=1, token_budget=40000))]

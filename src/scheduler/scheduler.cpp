@@ -238,14 +238,14 @@ CtxId Scheduler::create(CtxId parent) {
     return id;
 }
 
-void Scheduler::set_account(CtxId id, std::shared_ptr<Account> acct) {
-    post([this, id, acct] {
+void Scheduler::set_account(CtxId id, std::shared_ptr<Account> acct, bool fork_moves) {
+    post([this, id, acct, fork_moves] {
         auto it = ctxs_.find(id);
         if (it == ctxs_.end()) return;
         Ctx & c = *it->second;
         if (c.acct == acct) return;
         tier_flush(c);
-        if (c.forked) {
+        if (c.forked && fork_moves) {
             if (c.acct) { c.acct->forks--; c.acct->fork_inherited_tokens -= c.inherited; }
             if (acct) { acct->forks++; acct->fork_inherited_tokens += c.inherited; }
         }

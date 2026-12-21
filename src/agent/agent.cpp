@@ -3306,7 +3306,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     if (pre_ctx >= 0) sch.release(pre_ctx);
                     pre_ctx = -1;
                     ctx_ = won;
-                    if (led_) sch.set_account(ctx_, led_->main);     // the adopted branch's context is this agent's from here on
+                    if (led_) sch.set_account(ctx_, led_->main, false); // the adopted branch's context is this agent's from here on; the fork stays counted for the branch
                     sep_ = won_sep;
                     res_.branch_state_adopted++;
                     pending = "<|im_start|>user\n[Runtime: your attempt was the one kept; its files are now the workspace at " + rt_.config().workspace +

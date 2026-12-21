@@ -198,7 +198,9 @@ public:
     CtxId create(CtxId parent = -1);
     // Whose account the context's cost is counted in from now on. A fork starts in its parent's account; what the
     // fork itself was counted for (forks, fork_inherited_tokens) moves with the context.
-    void  set_account(CtxId id, std::shared_ptr<Account> acct);
+    // fork_moves: the record of the fork that made the context goes to the new account (a context received by fork).
+    // False when a finished branch's context is taken over: the fork stays in the branch's account.
+    void  set_account(CtxId id, std::shared_ptr<Account> acct, bool fork_moves = true);
     void  release(CtxId id);
 
     // Append `prompt` to the context and generate. One job per context at a time.
