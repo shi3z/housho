@@ -1,0 +1,168 @@
+{
+  "target_tps": 400,
+  "best_tps": 213.48095059831667,
+  "best_sessions": 32,
+  "results": [
+    {
+      "num_sessions": 1,
+      "total_tokens": 100,
+      "total_time": 3.6592042446136475,
+      "aggregate_tok_per_sec": 27.328346087048875,
+      "successful": 1,
+      "errors": 0,
+      "ttft_min": 0.6153371334075928,
+      "ttft_max": 0.6153371334075928,
+      "ttft_avg": 0.6153371334075928,
+      "individual_tps_min": 27.33998014768516,
+      "individual_tps_max": 27.33998014768516,
+      "individual_tps_avg": 27.33998014768516,
+      "memory_before": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "memory_after": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "error_messages": []
+    },
+    {
+      "num_sessions": 2,
+      "total_tokens": 200,
+      "total_time": 3.542630910873413,
+      "aggregate_tok_per_sec": 56.45521789643372,
+      "successful": 2,
+      "errors": 0,
+      "ttft_min": 0.18457794189453125,
+      "ttft_max": 0.25257086753845215,
+      "ttft_avg": 0.2185744047164917,
+      "individual_tps_min": 28.239854116781444,
+      "individual_tps_max": 28.75239551654178,
+      "individual_tps_avg": 28.496124816661613,
+      "memory_before": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "memory_after": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "error_messages": []
+    },
+    {
+      "num_sessions": 4,
+      "total_tokens": 400,
+      "total_time": 4.098582983016968,
+      "aggregate_tok_per_sec": 97.59470569644535,
+      "successful": 4,
+      "errors": 0,
+      "ttft_min": 0.2133960723876953,
+      "ttft_max": 0.37508583068847656,
+      "ttft_avg": 0.3055337071418762,
+      "individual_tps_min": 24.407293166674368,
+      "individual_tps_max": 25.304450382709614,
+      "individual_tps_avg": 24.780876404073467,
+      "memory_before": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "memory_after": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "error_messages": []
+    },
+    {
+      "num_sessions": 8,
+      "total_tokens": 800,
+      "total_time": 4.929383277893066,
+      "aggregate_tok_per_sec": 162.29210732867554,
+      "successful": 8,
+      "errors": 0,
+      "ttft_min": 0.19769716262817383,
+      "ttft_max": 0.7197370529174805,
+      "ttft_avg": 0.5061738193035126,
+      "individual_tps_min": 20.2961493920597,
+      "individual_tps_max": 21.790536942465828,
+      "individual_tps_avg": 20.89351334555371,
+      "memory_before": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "memory_after": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "error_messages": []
+    },
+    {
+      "num_sessions": 16,
+      "total_tokens": 1600,
+      "total_time": 7.853786945343018,
+      "aggregate_tok_per_sec": 203.72337715994908,
+      "successful": 16,
+      "errors": 0,
+      "ttft_min": 0.14567303657531738,
+      "ttft_max": 1.5863351821899414,
+      "ttft_avg": 0.8412070572376251,
+      "individual_tps_min": 12.739729276986504,
+      "individual_tps_max": 14.430797231717241,
+      "individual_tps_avg": 13.377144771678445,
+      "memory_before": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "memory_after": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "error_messages": []
+    },
+    {
+      "num_sessions": 32,
+      "total_tokens": 3200,
+      "total_time": 14.989627838134766,
+      "aggregate_tok_per_sec": 213.48095059831667,
+      "successful": 32,
+      "errors": 0,
+      "ttft_min": 0.26195311546325684,
+      "ttft_max": 4.630311965942383,
+      "ttft_avg": 2.236812822520733,
+      "individual_tps_min": 6.673890090715524,
+      "individual_tps_max": 8.312503538850338,
+      "individual_tps_avg": 7.239705543618493,
+      "memory_before": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "memory_after": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "error_messages": []
+    },
+    {
+      "num_sessions": 50,
+      "total_tokens": 5000,
+      "total_time": 26.124694108963013,
+      "aggregate_tok_per_sec": 191.38980074352605,
+      "successful": 50,
+      "errors": 0,
+      "ttft_min": 0.2552058696746826,
+      "ttft_max": 9.128940105438232,
+      "ttft_avg": 4.01201214313507,
+      "individual_tps_min": 3.829052553187222,
+      "individual_tps_max": 5.178940477184895,
+      "individual_tps_avg": 4.252970604507988,
+      "memory_before": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "memory_after": {
+        "free_pct": 96,
+        "used_pct": 4
+      },
+      "error_messages": []
+    }
+  ]
+}
