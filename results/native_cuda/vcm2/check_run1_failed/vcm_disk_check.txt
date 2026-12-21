@@ -1,0 +1,16 @@
+[PASS] initial context evaluated
+[PASS] reference: two parts of 24 and 24 sampled tokens
+[PASS] first part on the second copy gives the same tokens (before any eviction)
+[PASS] filler context 1 evaluated
+[PASS] filler context 2 evaluated
+[PASS] filler context 3 evaluated
+[PASS] pages went to the file (303)
+[FAIL] recurrent state left the GPU (0 evictions)
+[PASS] second part after the round trip: 24 positions
+[PASS] its pages came back from the file (95)
+[FAIL] its recurrent state came back from host memory
+[PASS] no prompt token was evaluated for the round trip (1 in the second part, 1 in the reference)
+[PASS] sampler state: the second part gives the same 24 sampled tokens as the reference
+[PASS] KV and recurrent state: logits bit-identical to the reference, 5959680 values compared, 0 differ (largest difference 0.000000)
+transfer {"xfer_s":0.1013,"xfer_batches":401,"compute_stall_s":0.0000,"compute_stalls":1,"host_wait_s":0.2915,"host_waits":3,"bytes_to_host":1608450048,"bytes_to_gpu":168099840,"state_bytes_to_host":0,"state_bytes_to_gpu":0,"state_evictions":0,"state_reloads":0,"pages_to_disk":304,"pages_from_disk":95,"bytes_to_disk":537919488,"bytes_from_disk":168099840,"disk_write_s":0.0999,"disk_read_s":0.0436,"disk_pages_in_use":303,"host_copies_dropped":94,"host_pages_in_use":605}
+2 FAILED
