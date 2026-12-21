@@ -105,23 +105,30 @@ python3 analyze_timeouts.py full-medium          # 時間切れタスクの時�
 | デコード (DFlash あり、既定) | 約40〜60 tok/s (内容と同時数により変動) |
 | デコード (`--no-dflash`) | 約23 tok/s |
 
-## M3 Ultra 512GB での測定
+## M3 Ultra 512GB での測定 (2024-12-21 検証済)
 
-| | 値 |
+| 設定 | スループット |
 |---|---|
-| サーバー起動 | 約5秒 |
-| 単一エージェント (DFlash ON) | 58〜71 tok/s |
-| 単一エージェント (DFlash OFF) | 27 tok/s |
-| **64並列 (DFlash OFF, 500tok)** | **282 tok/s** |
-| ピークスループット | 282 tok/s (目標400の70.5%) |
+| 単一エージェント (DFlash ON) | **63 tok/s** |
+| 単一エージェント (DFlash OFF) | 31 tok/s |
+| **8並列 (推奨)** | **173 tok/s** (22 tok/s/セッション) |
+| 64並列 (ピーク) | 276-287 tok/s (4 tok/s/セッション) |
 
 ### 最適化設定
 ```sh
-# ピークスループット達成の設定
-muse-inference serve --context 32768 --concurrency 64 --no-dflash --helion-attention
+# コーディングエージェント向け (8並列、応答性重視)
+muse-inference serve --context 32768 --concurrency 64 --no-dflash --helion-attention --device-optimized-linears
+
+# 単一エージェント (DFlash ON で2x高速)
+muse-inference serve --context 32768 --helion-attention --device-optimized-linears
 ```
 
-**重要な発見**: DFlash (投機的デコーディング) は単一セッションで2x高速化するが、バッチ処理では効率が落ちる。合計スループットを最大化するには `--no-dflash` が必須。
+### DFlash の使い分け
+
+| 用途 | 設定 | 理由 |
+|---|---|---|
+| 単一エージェント | DFlash ON (既定) | 2x高速 (63 vs 31 tok/s) |
+| 2+並列エージェント | `--no-dflash` | バッチ効率が良い |
 
 詳細: `PERFORMANCE_ANALYSIS.md`
 
