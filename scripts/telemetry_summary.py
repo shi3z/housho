@@ -8,6 +8,10 @@ import csv, json, sys
 from collections import Counter
 
 rows = list(csv.DictReader(open(sys.argv[1])))
+# The server is stopped while it samples: a last line cut short (a missing field, or a time that does not continue the
+# series) is not a sample. Without this the run's duration was read from the cut number (pilot_D_2: "36" for 3619 s).
+if rows and (None in rows[-1].values() or (len(rows) > 1 and float(rows[-1]["t_s"] or 0) < float(rows[-2]["t_s"] or 0))):
+    rows.pop()
 f = lambda r, k: float(r[k] or 0)
 busy = [r for r in rows if f(r, "tok_s") > 0]
 def mean(rs, k): return round(sum(f(r, k) for r in rs) / len(rs), 2) if rs else None
