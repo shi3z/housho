@@ -6,7 +6,9 @@
 //
 // Phase A, initial prompts (reported by itself, never mixed into the steady numbers): ONE context of F tokens is
 // evaluated and timed; every agent then gets a fork of it whose positional pages are made private by a GPU copy
-// (Engine::privatize), so that N independent contexts of F tokens exist without N evaluations. The initial prompt
+// (Engine::privatize), so that N independent contexts of F tokens exist without N evaluations. The copies are only
+// enqueued when setup returns (copy_setup_s is not their duration); they and the evictions they cause run in the
+// 20 s of warm-up that precede the measured window. The initial prompt
 // cost of N agents is N times the measured one; that product is printed as derived, not as measured.
 // Phase B, steady state, S seconds: every agent loops "evaluate ~tool new tokens, generate ~gen tokens".
 //   steady:  nothing else. A context that reaches L stops (counted); F leaves room so that this is rare.
@@ -152,6 +154,7 @@ int main(int argc, char ** argv) {
             GenParams p;
             p.max_tokens = around(gen);
             p.ignore_eog = true;
+            p.on_token = [&per_agent, a](Token) { per_agent[(size_t) a]++; return true; };   // counted as generated, not at the end of the turn
             sch.set_account(ctx, rebuilding ? acct_rebuild : acct_tool);
             const int n_in = (int) in.size();
             const GenResult r = sch.generate(ctx, std::move(in), p).get();
@@ -161,7 +164,6 @@ int main(int argc, char ** argv) {
                 if (first_error.empty()) first_error = r.error;
                 break;
             }
-            per_agent[(size_t) a] += (long) r.tokens.size();
             turns++;
             {
                 std::lock_guard<std::mutex> lk(mu);
@@ -185,6 +187,7 @@ int main(int argc, char ** argv) {
         }
         sch.release(ctx);
     });
+    std::this_thread::sleep_for(std::chrono::seconds(20));       // warm-up: setup copies done, every agent in its first turn
     sch.drain_trace();
     const Stats s0 = sch.stats();
     const std::string m0 = eng.memory_report(), x0 = eng.transfer_report();

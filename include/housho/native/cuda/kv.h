@@ -153,8 +153,8 @@ class KvManager {
     void page_out(int h, Out & o);     // the page has no resident user left: copy to the host if needed, give the GPU page back later
     void finish_out(Out & o);
     void drop_user(int h, Out & o);    // a resident sequence stops using the page
-    bool make_host_room();    // host memory is full: drop a redundant host copy, or write the oldest host page to the file
-    void load_from_disk(int h);   // DISK_RESIDENT -> HOST_RESIDENT (synchronous read)
+    bool make_host_room(bool drained = false);   // drained: the transfer stream has just been synchronized    // host memory is full: drop a redundant host copy, or write the oldest host page to the file
+    bool load_from_disk(int h);   // false: no host page can be made free   // DISK_RESIDENT -> HOST_RESIDENT (synchronous read)
     void note_host(int h);
     void free_disk_of(int h);
     int alloc();              // a handle with a GPU page

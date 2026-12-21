@@ -203,8 +203,7 @@ void Engine::evict(int seq) {
 // Transfer timing and the disk tier, JSON (see KvTierStats). Call after the work to be measured: completed timings only.
 std::string Engine::transfer_report() const {
     const Native & n = *native_;
-    n.gpu->kv_poll();
-    const auto & t = n.gpu->kv_tier();
+    const auto & t = n.gpu->kv_tier();       // timings are collected by the engine at the start of each step
     const auto & s = n.gpu->state_stats();
     char b[1024];
     snprintf(b, sizeof b, "{\"xfer_s\":%.4f,\"xfer_batches\":%ld,\"compute_stall_s\":%.4f,\"compute_stalls\":%ld,\"host_wait_s\":%.4f,\"host_waits\":%ld,"

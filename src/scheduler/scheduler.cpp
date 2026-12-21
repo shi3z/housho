@@ -689,10 +689,12 @@ void Scheduler::rotate() {
     };
     std::vector<Ctx *> seated, queue, fresh;
     Ctx * incoming = nullptr;
+    int n_seated = 0;
+    for (auto & kv : ctxs_) n_seated += kv.second->job && !kv.second->paused && kv.second->seated;
     for (auto & kv : ctxs_) {
         Ctx & c = *kv.second;
         if (!c.job || c.paused || !c.job->admitted) continue;
-        if (c.seated && c.mem_wait) {
+        if (c.seated && c.mem_wait && n_seated > 1) {            // alone: the step's own handling applies (an error if it cannot fit at all)
             // the running set outgrew the GPU and the step set this one aside: it queues like the others instead of
             // waiting for somebody's turn to end, and its pages make room
             c.mem_wait = false;
@@ -730,7 +732,9 @@ void Scheduler::rotate() {
     // A context a place was made for: it joins when its pages have room without a wait (the copies of those that
     // left run beside the steps), one step after its own copies were started; after 2 s it joins regardless.
     if (incoming) {
-        if (incoming->incoming == 2) {
+        if (seated.empty()) {
+            seat(incoming);                                      // nobody is running: nothing to overlap with, the step brings it back
+        } else if (incoming->incoming == 2) {
             seat(incoming);
         } else if (incoming->len == 0 || eng_.prefetch_if_free(incoming->seq)) {
             incoming->incoming = 2;
@@ -772,8 +776,13 @@ void Scheduler::rotate() {
             seated = stay;
             st_.rotations++;
             st_.rotated_out += out.size();
-            park(head);
-            head->incoming = 1, head->incoming_since = now;
+            if (seated.empty()) {
+                seat(head);                                      // everybody left for it: it runs at once (a step with nobody in it would put the scheduler to sleep)
+                ++qi;
+            } else {
+                park(head);
+                head->incoming = 1, head->incoming_since = now;
+            }
         }
     }
     for (; qi < queue.size(); ++qi) park(queue[qi]);
@@ -847,7 +856,7 @@ bool Scheduler::step() {
     Ctx * only = nullptr;                                        // deterministic mode: the one context of this pass
     if (cfg_.deterministic) {
         for (Ctx * cp : order) {
-            if (!cp->job || cp->paused || !cp->job->admitted || (!cp->decoding && cp->n_pending() == 0)) continue;
+            if (!cp->job || cp->paused || !cp->job->admitted || cp->parked || cp->mem_wait || (!cp->decoding && cp->n_pending() == 0)) continue;
             if (!only || cp->last_served < only->last_served || (cp->last_served == only->last_served && cp->id < only->id)) only = cp;
         }
     }

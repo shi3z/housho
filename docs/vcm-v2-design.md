@@ -37,7 +37,9 @@ the code and is listed in section 7 (parked prefix snapshots).
 * The file is unlinked right after it is opened: it is scratch space of one process, not a persistent store.
 * Ownership during transfers is unchanged from the P0 work ([vcm-memory-pressure-p0.md](vcm-memory-pressure-p0.md)):
   a page in transfer is neither freed, reallocated nor read by a step before its event has completed.
-* File I/O is synchronous on the scheduler thread in this version. Its duration is measured (`disk_write_s`,
+* The file is reserved in full when it is opened, so a full disk is an error at start, not during an eviction.
+* File I/O is synchronous on the scheduler thread in this version, and a read from the file first waits for the
+  transfer stream; "without waiting" in section 4 holds for contexts whose pages are in host memory. Its duration is measured (`disk_write_s`,
   `disk_read_s`); moving it to a worker thread is justified only if that measurement says so.
 
 ## 3. What a waiting context consists of
@@ -126,7 +128,10 @@ cost of N agents is reported as N × the measured one and labelled derived.
 
 ## 7. Not done
 
-* Nothing here has run on the GPU. Compilation is the only check so far.
+* Nothing here has run on the GPU. Compilation and one independent read of the diff are the only checks so far.
+  That read found defects that would have lost page data (a page being copied out could lose its host page to the
+  next one when host memory was full) and stopped the scheduler (a rotation that emptied the running set); they
+  are fixed in the code, and the fixes are equally unexecuted.
 * Parked prefix snapshots: with a host tier their pages leave the GPU like those of any sequence that is not in
   the step, and they are dropped only when no tier has room left. Without a host tier (the configuration of the
   registered agent runs) they are dropped when the pool is short, and a later request evaluates that prefix again.

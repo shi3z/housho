@@ -118,6 +118,10 @@ void KvManager::enable_disk(const char * path, int disk_pages) {
     if (fd < 0) fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);       // a file system without direct I/O
     if (fd < 0) throw std::runtime_error(std::string("kv disk tier: cannot open ") + path + ": " + strerror(errno));
     unlink(path);                                                // the file lives as long as the descriptor
+    if (const int rc = posix_fallocate(fd, 0, (off_t) ((size_t) disk_pages * page_bytes_))) {   // no surprise in the middle of an eviction
+        close(fd);
+        throw std::runtime_error(std::string("kv disk tier: cannot reserve the file: ") + strerror(rc));
+    }
     fd_ = fd, disk_pages_ = disk_pages;
     const size_t nh0 = ref_.size(), nh = nh0 + (size_t) disk_pages;
     ref_.resize(nh, 0), gpu_.resize(nh, -1), host_.resize(nh, -1), users_.resize(nh, 0), restore_seq_.resize(nh, 0), evict_seq_.resize(nh, 0);
@@ -129,8 +133,12 @@ void KvManager::enable_disk(const char * path, int disk_pages) {
 // Pinned host memory is full. In the order in which pages got their host page: a page that is also on the GPU loses
 // its (redundant) host copy; a page that is only on the host is written to the file. Pages with a copy still running
 // are passed over. Returns whether a host page is free now.
-bool KvManager::make_host_room() {
+bool KvManager::make_host_room(bool drained) {
     if (!free_host_.empty()) return true;
+    if (fd_ < 0) return false;                                   // no file tier: as before, the page stays where it is
+    // A page whose copy out belongs to an eviction that is still being put together, or has not been reaped, keeps
+    // its host page. A page on its way back to the GPU keeps it until the transfer stream has run that copy.
+    auto in_flight = [&](size_t h) { return evict_seq_[h] > 0 || (!drained && restore_seq_[h] > awaited_); };
     // first: pages that came from the file and are on the GPU again (GPU, host and file hold them); without this,
     // every page restored from the file would push another page to the file
     for (size_t k = 0, n = from_disk_.size(); k < n; ++k) {
@@ -138,7 +146,7 @@ bool KvManager::make_host_room() {
         from_disk_.pop_back();
         const size_t h = (size_t) e.first;
         if (ref_[h] == 0 || host_[h] < 0 || host_stamp_[h] != e.second || disk_[h] < 0) continue;   // stale entry
-        if (gpu_[h] < 0 || evict_seq_[h] > 0 || restore_seq_[h] > awaited_) {
+        if (gpu_[h] < 0 || in_flight(h)) {
             from_disk_.insert(from_disk_.begin(), e);            // its copy to the GPU has not been awaited yet
             continue;
         }
@@ -154,7 +162,7 @@ bool KvManager::make_host_room() {
             const size_t h = (size_t) e.first;
             if (ref_[h] == 0 || host_[h] < 0 || host_stamp_[h] != e.second) continue;       // stale entry
             bool done = false;
-            if (evict_seq_[h] > 0 || restore_seq_[h] > awaited_) {
+            if (in_flight(h)) {
                 // a copy to or from this host page may still be running
             } else if (gpu_[h] >= 0) {
                 ++ts_.host_copies_dropped;
@@ -197,7 +205,19 @@ bool KvManager::make_host_room() {
             ck(cudaStreamSynchronize((cudaStream_t) xfer_), "transfer stream");
             ts_.host_wait_s += now_s() - t0, ++ts_.host_waits;
             reap(false);
+            drained = true;
             if (!free_host_.empty()) return true;
+            for (size_t k = 0, n = from_disk_.size(); k < n; ++k) {      // those that were on their way to the GPU have arrived
+                const std::pair<int, long> e = from_disk_.back();
+                from_disk_.pop_back();
+                const size_t h = (size_t) e.first;
+                if (ref_[h] == 0 || host_[h] < 0 || host_stamp_[h] != e.second || disk_[h] < 0) continue;
+                if (gpu_[h] < 0 || evict_seq_[h] > 0) { from_disk_.insert(from_disk_.begin(), e); continue; }
+                free_host_.push_back(host_[h]);
+                host_[h] = -1;
+                --ts_.host_pages_in_use, ++ts_.host_copies_dropped;
+                return true;
+            }
         }
     }
     return false;
@@ -205,9 +225,14 @@ bool KvManager::make_host_room() {
 
 // DISK_RESIDENT -> HOST_RESIDENT. The disk copy stays valid (a full page never changes), so the page can leave host
 // memory again without a write.
-void KvManager::load_from_disk(int h) {
+bool KvManager::load_from_disk(int h) {
     if (fd_ < 0 || disk_[(size_t) h] < 0 || host_[(size_t) h] >= 0) throw std::logic_error("kv load_from_disk: page " + std::to_string(h) + " is not on the disk tier only");
-    if (free_host_.empty() && !make_host_room()) throw std::runtime_error("kv pool: host memory is full and nothing in it can move to the disk tier");
+    // The host page may have been the source or the destination of a copy that is still on the transfer stream; a
+    // read into it from this thread is not ordered with that stream, so the stream is drained first.
+    double t0 = now_s();
+    ck(cudaStreamSynchronize((cudaStream_t) xfer_), "transfer stream");
+    ts_.host_wait_s += now_s() - t0;
+    if (free_host_.empty() && !make_host_room(true)) return false;
     const int hp = free_host_.back();
     free_host_.pop_back();
     while (hp >= host_alloc_) {
@@ -216,11 +241,6 @@ void KvManager::load_from_disk(int h) {
         host_chunks_.push_back(c);
         host_alloc_ += kHostChunk;
     }
-    // The host page may have been the source or the destination of a copy that is still on the transfer stream; a
-    // read into it from this thread is not ordered with that stream, so the stream is drained first.
-    double t0 = now_s();
-    ck(cudaStreamSynchronize((cudaStream_t) xfer_), "transfer stream");
-    ts_.host_wait_s += now_s() - t0;
     t0 = now_s();
     char * dst = (char *) host_ptr(hp);
     for (size_t off = 0; off < page_bytes_;) {
@@ -238,6 +258,7 @@ void KvManager::load_from_disk(int h) {
     ts_.bytes_from_disk += page_bytes_;
     note_host(h);
     from_disk_.push_back({h, host_stamp_[(size_t) h]});
+    return true;
 }
 
 void KvManager::pend(int gpu, Ev * ev, int handle, long seq) {
@@ -295,7 +316,11 @@ void KvManager::page_out(int h, Out & o) {
     };
     if (host_[h] < 0 && disk_[h] < 0) {
         // no room on the host and none can be made: the page stays on the GPU (GPU_RESIDENT without a user)
-        if (free_host_.empty() && !make_host_room()) return;
+        if (free_host_.empty()) {
+            // the time of the file write is not transfer time: the transfer timer ends here and a new one starts below
+            if (o.t0 && fd_ >= 0) timers_.push_back({o.t0, timed_event(xfer_), 0}), o.t0 = nullptr;
+            if (!make_host_room()) return;
+        }
         const int hp = free_host_.back();
         free_host_.pop_back();
         while (hp >= host_alloc_) {
@@ -317,6 +342,7 @@ void KvManager::page_out(int h, Out & o) {
         ++ts_.host_pages_in_use;
         ++ts_.pages_to_host;
         ts_.bytes_to_host += page_bytes_;
+        evict_seq_[h] = ++out_seq_;      // EVICTING from here on: its host page is not a spare copy (make_host_room)
         o.copied.push_back(h);
     } else if (restore_seq_[h] > awaited_) {
         // a valid copy exists (in host memory or in the file), but the copy that was bringing the page to the GPU may still be running: the GPU
@@ -339,8 +365,7 @@ void KvManager::finish_out(Out & o) {
         ck(cudaEventCreateWithFlags(&after_copy->e, cudaEventDisableTiming), "event");
         ck(cudaEventRecord(after_copy->e, (cudaStream_t) xfer_), "event");
         for (int h : o.copied) {
-            evict_seq_[h] = ++out_seq_;                          // EVICTING until this entry is reaped
-            pend(gpu_[h], after_copy, h, evict_seq_[h]);
+            pend(gpu_[h], after_copy, h, evict_seq_[h]);         // EVICTING (set in page_out) until this entry is reaped
             gpu_[h] = -1;
             restore_seq_[h] = 0;
         }
@@ -637,16 +662,27 @@ bool KvManager::restore(int slot, bool may_evict) {
     const size_t kvp = (size_t) dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ip = (size_t) dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
     const int protect0 = protect_;
     protect_ = slot; // not a victim of the allocations below
-    bool waited = false;
+    last_use_[slot] = ++clock_;      // just brought back: not the first victim of the next allocation
+    bool waited = false, failed = false;
     void * t_first = nullptr;
     int n = 0;
+    size_t done = 0;
     try {
         for (size_t i = 0; i < pages_[slot].size(); ++i) {
             const int h = pages_[slot][i];
             if (users_[h] == 0 && gpu_[h] < 0) {
                 if (host_[h] < 0 && disk_[h] < 0) throw std::logic_error("kv restore: page " + std::to_string(h) + " is on no tier");
                 const int g = alloc_gpu(may_evict);
-                if (host_[h] < 0) load_from_disk(h);             // after the allocation: nothing can take its host page before the copy below is enqueued
+                if (host_[h] < 0) {
+                    // after the allocation: nothing can take its host page before the copy below is enqueued. The
+                    // read is not transfer time: the transfer timer ends here and a new one starts below.
+                    if (t_first) timers_.push_back({t_first, timed_event(xfer_), 0}), t_first = nullptr;
+                    if (!load_from_disk(h)) {
+                        free_.push_back(g);
+                        failed = true;
+                        break;
+                    }
+                }
                 if (!waited) {
                     // the GPU pages may still be read by kernels enqueued so far
                     cudaEvent_t e;
@@ -655,8 +691,8 @@ bool KvManager::restore(int slot, bool may_evict) {
                     ck(cudaStreamWaitEvent((cudaStream_t) xfer_, e, 0), "wait event");
                     ck(cudaEventDestroy(e), "event"); // released by the runtime when it has completed
                     waited = true;
-                    t_first = timed_event(xfer_);
                 }
+                if (!t_first) t_first = timed_event(xfer_);
                 const char * src = (const char *) host_ptr(host_[h]);
                 ck(cudaMemcpyAsync((char *) dev_.k + (size_t) g * kvp, src, kvp, cudaMemcpyHostToDevice, (cudaStream_t) xfer_), "kv to gpu");
                 ck(cudaMemcpyAsync((char *) dev_.v + (size_t) g * kvp, src + kvp, kvp, cudaMemcpyHostToDevice, (cudaStream_t) xfer_), "kv to gpu");
@@ -671,13 +707,23 @@ bool KvManager::restore(int slot, bool may_evict) {
             }
             ++users_[h];
             set_table(slot, (int) i, gpu_[h]);
+            done = i + 1;
         }
     } catch (...) {
         protect_ = protect0;
         throw;       // the count above makes this unreachable short of a CUDA error; state is then not recoverable
     }
     protect_ = protect0;
-    ++slot_stats_[(size_t) slot].restores;
+    if (failed) {
+        // No host page could be made free for a page that is on the file (host memory full of pages that cannot
+        // move, file full). The sequence stays where it was: the pages brought back so far remain on the GPU without
+        // a user, with their copies on the lower tiers, like pages left behind by an eviction that found no room.
+        for (size_t i = 0; i < done; ++i) --users_[pages_[slot][i]];
+        resident_[slot] = 0;
+        --ts_.restores;
+    } else {
+        ++slot_stats_[(size_t) slot].restores;
+    }
     slot_stats_[(size_t) slot].pages_to_gpu += n;
     if (n > 0) {
         Ev * ev = new Ev;
@@ -687,7 +733,7 @@ bool KvManager::restore(int slot, bool may_evict) {
         restores_.push_back({++seq_, ev});
     }
     if (t_first) timers_.push_back({t_first, timed_event(xfer_), 0});
-    return true;
+    return !failed;
 }
 
 bool KvManager::restore_if_free(int slot) {
