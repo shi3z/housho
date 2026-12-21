@@ -96,7 +96,7 @@ python3 analyze_timeouts.py full-medium          # 時間切れタスクの時�
 - 会話は追記のみ。`session_id` でサーバー側の KV キャッシュを引き継ぎ、差分だけプリフィルする
 - コンテキストが75%を超えたら古い履歴を要約する (新しいセッションになり、一度だけ全再プリフィル)
 
-## 参考: M4 Max での測定 (M3 Ultra の値ではない)
+## 参考: M4 Max での測定
 
 | | 値 |
 |---|---|
@@ -105,4 +105,37 @@ python3 analyze_timeouts.py full-medium          # 時間切れタスクの時�
 | デコード (DFlash あり、既定) | 約40〜60 tok/s (内容と同時数により変動) |
 | デコード (`--no-dflash`) | 約23 tok/s |
 
-M3 Ultra では、この値を前提にせず、同じ手順で測り直すこと。
+## M3 Ultra 512GB での測定
+
+| | 値 |
+|---|---|
+| サーバー起動 | 約5秒 |
+| 単一エージェント | 58〜71 tok/s |
+| マルチエージェント (4並列) | 83〜90 tok/s (1.3x) |
+| 持続スループット (4セッション) | 90 tok/s |
+
+## M3 Ultra 512GB 向け最適化 (`m3ultra.py`)
+
+512GB Unified Memory を活かした拡張機能。`agent.py` との互換性を保ちつつ追加:
+
+```sh
+# 単一エージェント (agent.py 互換)
+./m3ultra.py -C ~/work/project -p "タスク"
+
+# マルチエージェント (4並列)
+./m3ultra.py --multi 4 -C ~/work/project
+
+# 思考フォーク (複雑なタスクで分岐探索)
+./m3ultra.py --fork -p "複雑なタスク" -C ~/work/project
+
+# セッションプール統計
+./m3ultra.py --stats
+```
+
+| 機能 | 説明 |
+|---|---|
+| `SessionPool` | 最大50セッションを管理。アイドル時間の長いものから解放 |
+| `AgentPool` | 複数エージェントを並列実行。タスクキューから取り出して処理 |
+| `ThoughtFork` | 推論の途中で分岐。複数の方針を並列探索し、最良を採用 |
+
+ベンチマーク: `./bench_m3ultra.py --sustained 4 --duration 30`
