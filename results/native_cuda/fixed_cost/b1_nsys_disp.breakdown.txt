@@ -1,0 +1,54 @@
+steps 60  window_ms_per_step 41.953
+kernels_per_step 1986  kernel_ms 39.771  memcpy_ops_per_step 9.0  memcpy_ms 0.015  memcpy_bytes_per_step 4248
+gpu_idle_ms 2.166  of which host_had_not_issued_ms 0.053  issued_but_not_started_ms 2.114  gaps_per_step 1995
+gap_us median 1.1  p90 1.2  max 65.5
+kernels shorter than 5 us: 714 per step, 1.959 ms
+kernels shorter than 10 us: 1053 per step, 4.688 ms
+kernels shorter than 20 us: 1337 per step, 8.980 ms
+kernels shorter than 50 us: 1685 per step, 18.857 ms
+API calls (host side, per step): name count ms
+  cudaMemcpy 1.0 22.241
+  cudaLaunchKernel 1986.0 19.403
+  cudaMemcpyAsync 8.0 0.015
+  cudaDeviceSynchronize 0.0 0.000
+  cuProfilerStart 0.0 0.000
+kernels (per step): name count ms mean_us
+  q8_dense 496.0 14.149 28.5
+  moe_expert_iq3 94.0 6.764 72.0
+  k_dot 240.0 3.079 12.8
+  moe_router 48.0 2.492 51.9
+  k_attn_out_part_rt 12.0 1.887 157.3
+  k_attn_scores_rt 12.0 1.722 143.5
+  moe_topk 48.0 1.312 27.3
+  moe_group 48.0 1.032 21.5
+  moe_expert 45.0 1.004 22.3
+  k_mix_norm 100.0 0.946 9.5
+  k_idx_select 12.0 0.878 73.2
+  k_idx_score_run 12.0 0.708 59.0
+  k_gdn_update_run 36.0 0.557 15.5
+  q6_dense 1.0 0.554 553.8
+  k_mix_out 97.0 0.328 3.4
+  k_combine 96.0 0.262 2.7
+  k_gdn_conv 36.0 0.194 5.4
+  k_mix_low 97.0 0.193 2.0
+  moe_reduce 48.0 0.178 3.7
+  k_idx_pool 12.0 0.151 12.6
+  moe_router_sum 48.0 0.150 3.1
+  k_attn_prep 36.0 0.149 4.1
+  moe_expert_q8 5.0 0.142 28.4
+  k_argmax 1.0 0.129 128.7
+  moe_act 48.0 0.114 2.4
+  k_gdn_gate 36.0 0.114 3.2
+  k_silu_mul 48.0 0.108 2.2
+  k_ffn_out 48.0 0.107 2.2
+  k_attn_softmax 12.0 0.099 8.2
+  k_l2 36.0 0.094 2.6
+  to_half 48.0 0.089 1.9
+  k_attn_out_sum 12.0 0.036 3.0
+  k_run_of 12.0 0.028 2.3
+  k_ple_gate 1.0 0.007 6.9
+  k_ple_conv 1.0 0.006 6.1
+  k_ple_rows 1.0 0.003 2.6
+  k_embd_q8 1.0 0.002 2.3
+  k_to_half 1.0 0.002 2.1
+  k_embed 1.0 0.002 2.0

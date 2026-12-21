@@ -185,3 +185,57 @@ changed (`scripts/fixed_cost_profile.sh`, analysis
 Status: compiled, not run. Thermal throttling is a separate matter from the
 software work: every run records temperature, clock, power and clock event
 reasons each second, and no limit is changed.
+
+## 10. Measured: what the fixed cost of a decode step is (2026-12-21)
+
+`results/native_cuda/fixed_cost/`, context 8,192, 60 steps per run, development
+build of branch `speed`, no kernel changed. Every run stayed at 1410 MHz with
+no clock event reason (47-70 C), so throttling is not in these figures.
+
+| sequences | dispatch ms/step | host enqueue ms | graph replay ms/step | graph vs dispatch | kernel time ms | GPU idle ms | idle, host had not issued ms |
+|---|---|---|---|---|---|---|---|
+| 1 | 41.20 | 19.34 | 38.92 | -5.5 % | 39.77 | 2.17 | 0.05 |
+| 4 | 45.47 | 21.51 | 42.38 | -6.8 % | 43.89 | 2.22 | 0.12 |
+| 8 | 51.72 | 24.55 | 47.53 | -8.1 % | 50.08 | 2.27 | 0.17 |
+| 16 | 65.08 | 31.13 | 59.23 | -9.0 % | 63.45 | 2.35 | 0.25 |
+| 32 | 94.90 | 45.17 | 85.19 | -10.2 % | 92.98 | 2.47 | 0.37 |
+
+Dispatch on a stream of its own gave the same times as the default stream
+(within 0.5 %). The logits after the first step have the same hash in dispatch
+and in the first graph launch. Kernel time and idle time are from the runs
+under Nsight Systems (1,986 kernels and 9 copies of 4-136 kB per step); the
+graph replay repeats one step and is a timing only.
+
+Findings:
+
+- The host is not the limit. The GPU is executing kernels for 95-98 % of a
+  step; it waits for a call the host has not issued yet for 0.05-0.37 ms per
+  step. The host finishes issuing about half way through the step and then
+  waits in the readback.
+- The fixed cost is kernel execution, not launches: at one sequence 39.8 ms of
+  kernel time against 2.2 ms of gaps (median gap 1.1 us). The 714 kernels
+  shorter than 5 us add up to 2.0 ms, the 1,053 shorter than 10 us to 4.7 ms.
+  Removing launches as such can therefore recover a few ms, not 26.
+- CUDA graph replay (execution control only) is worth 5.5 % at 1 sequence and
+  10.2 % at 32.
+- Where the 39.8 ms at one sequence are (ms; at 32 sequences in brackets):
+  q8 dense projections 14.1 (22.5), IQ3 expert products 6.8 (16.8), `k_dot`
+  3.1 (4.7), router chain `moe_router`+`moe_topk`+`moe_group`+`moe_router_sum`
+  5.0 (6.7), attention output and scores 3.6 (7.3), other expert products 1.1
+  (7.9), `k_mix_norm` 0.9 (0.9), indexer 1.7 (7.7), GDN update 0.6 (13.6).
+- Per added sequence (slope from 1 to 32): 1.71 ms, of which GDN update 0.42,
+  IQ3 expert products 0.32, q8 dense 0.27, other expert products 0.19,
+  indexer 0.19, attention scores 0.12.
+
+Consequences for the order of work (to be confirmed by end-to-end
+measurements, each behind its own switch):
+
+1. q8 dense at small batch (14 ms of the fixed cost, 28.5 us per launch at one
+   row): why a one-row product takes that long is the first question for
+   Nsight Compute (memory throughput against occupancy).
+2. Router chain: 5 ms that do not depend on the batch; a single kernel is the
+   candidate.
+3. GDN update: the largest per-sequence cost.
+4. CUDA graph: a measured 5-10 %, independent of the above; needs per-step
+   arguments (positions, page tables) to become a real decode path.
+5. Fusing the small elementwise kernels: bounded by about 2-5 ms per step.
