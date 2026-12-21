@@ -101,6 +101,8 @@ add_library(housho_native STATIC
   src/native/gguf.cpp
   src/native/context.cpp
   src/native/layout.cpp
+  src/native/safetensors.cpp
+  src/native/glimmer_ref.cpp
   src/native/qwen38_ref.cpp
   src/native/tokenizer.cpp
 )
@@ -116,6 +118,12 @@ target_include_directories(native_ref_check PRIVATE ${LLAMA_DIR}/include ${LLAMA
 target_link_directories(native_ref_check PRIVATE ${LLAMA_LIB_DIR})
 target_link_libraries(native_ref_check housho_native llama ggml ggml-base pthread)
 endif()
+
+add_executable(glimmer_inventory tests/glimmer_inventory.cpp)
+target_link_libraries(glimmer_inventory housho_native)
+add_executable(glimmer_ref_check tests/glimmer_ref_check.cpp)
+target_link_libraries(glimmer_ref_check housho_native)
+set_source_files_properties(src/native/glimmer_ref.cpp PROPERTIES COMPILE_OPTIONS "-O3;-march=native")
 
 add_executable(native_gguf_dump tests/native_gguf_dump.cpp)
 target_link_libraries(native_gguf_dump housho_native)
@@ -166,6 +174,12 @@ if(CMAKE_CUDA_COMPILER)
   set_target_properties(housho_native_cuda PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_compile_options(housho_native_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
   target_link_libraries(housho_native_cuda PUBLIC housho_native CUDA::cudart)
+  # Muse Glimmer 1.5 30B on one GPU (docs/glimmer-port.md)
+  add_library(housho_glimmer_cuda STATIC src/native/cuda/glimmer_gpu.cu)
+  set_target_properties(housho_glimmer_cuda PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_link_libraries(housho_glimmer_cuda PUBLIC housho_native CUDA::cudart CUDA::cublas)
+  add_executable(glimmer_gpu_check tests/glimmer_gpu_check.cpp)
+  target_link_libraries(glimmer_gpu_check housho_glimmer_cuda)
   add_executable(native_cuda_moe_check tests/native_cuda_moe_check.cpp)
   target_link_libraries(native_cuda_moe_check housho_native_cuda)
   add_executable(native_cuda_layer_check tests/native_cuda_layer_check.cpp)
