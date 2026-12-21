@@ -25,6 +25,9 @@ cool() {   # start every cell from a comparable temperature: wait (at most 3 min
 cell() {   # agents ctx mode rotate_tokens seconds [extra bench arguments]; returns 1 if the cell failed
     local A=$1 C=$2 MODE=$3 RT=$4 S=$5; shift 5
     local N=${MODE}_a${A}_ctx${C}_rt${RT}${SUFFIX:-}
+    # MAX_AGENTS: cells above it are not run (recorded in cells.log, no result file). 128 sequence slots do not fit beside a
+    # 12 GiB pool: every slot has its recurrent state on the GPU from the start (58.6 MiB each), see steady_a128_ctx8192_rt0.
+    if [ $A -gt ${MAX_AGENTS:-128} ]; then echo "$(date -Is) $N not run: more than MAX_AGENTS=${MAX_AGENTS} agents" >> $OUT/cells.log; echo "$N not run (MAX_AGENTS=${MAX_AGENTS})"; return 0; fi
     if [ ! -e $OUT/$N.exit ]; then
         local POOL=${KV_GIB:-12}
         local FILL=$(( C - (C / 2 < 8000 ? C / 2 : 8000) ))
