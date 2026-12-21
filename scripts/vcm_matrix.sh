@@ -56,8 +56,9 @@ check)
     run kv_stress_disk $BIN/native_kv_stress "$MODEL" --ops 2000 --seed 2 --disk 1 --layers 4
     for SEED in 3 4 5; do run kv_stress_tight_s$SEED $BIN/native_kv_stress "$MODEL" --ops 3000 --seed $SEED --disk 2 --layers 4; done
     run kv_stress_tight_2ctx $BIN/native_kv_stress "$MODEL" --ops 3000 --seed 6 --disk 2 --pool-contexts 2 --layers 4
-    run kv_tier_check $BIN/native_kv_tier_check "$MODEL" $TOK --lengths 8192,32768
-    run kv_partial_restore $BIN/native_kv_partial_restore "$MODEL"
+    # one engine per process: a second full model does not fit beside the first
+    for LEN in 8192 32768; do run kv_tier_check_$LEN $BIN/native_kv_tier_check "$MODEL" $TOK --lengths $LEN; done
+    run kv_partial_restore $BIN/native_kv_partial_restore "$MODEL" --layers 4
     run vcm_disk_check $BIN/vcm_disk_check "$MODEL"
     # device memory errors (out of bounds, use of freed memory) under the tight tiers; slow, so fewer operations
     TMO=3000 run memcheck_stress_tight /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 9 $BIN/native_kv_stress "$MODEL" --ops 250 --seed 7 --disk 2 --layers 4

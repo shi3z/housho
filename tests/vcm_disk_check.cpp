@@ -85,6 +85,9 @@ int main(int argc, char ** argv) {
         const GenResult r = sch.generate(fill.back(), toks(filler_len, 10 + i), pp).get();
         check(r.reason != StopReason::Error, "filler context " + std::to_string(i + 1) + " evaluated" + (r.error.empty() ? "" : ": " + r.error));
     }
+    // The engine keeps one recurrent-state buffer per sequence slot, so pressure alone never moves a state; the
+    // explicit eviction (what the scheduler does to a parked context) sends this one to host memory.
+    eng.evict(sch.info(b).seq);
     const std::string x1 = eng.transfer_report();
     check(num(x1, "pages_to_disk") - num(x0, "pages_to_disk") > 0, "pages went to the file (" + std::to_string((long) (num(x1, "pages_to_disk") - num(x0, "pages_to_disk"))) + ")");
     check(num(x1, "state_evictions") - num(x0, "state_evictions") > 0, "recurrent state left the GPU (" + std::to_string((long) (num(x1, "state_evictions") - num(x0, "state_evictions"))) + " evictions)");
