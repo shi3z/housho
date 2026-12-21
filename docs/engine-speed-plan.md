@@ -118,3 +118,20 @@ in `cudaLaunchKernel`, gaps between kernels on the GPU, run time of the kernels,
 (`cudaStreamSynchronize`, event waits, the blocking copy of the logits), memory transfers (embedding rows up,
 logits down). Temperature, clock and power are recorded per run; throttled and unthrottled samples are reported
 apart.
+
+## 7. Conditions added on 2026-12-21
+
+* The goal is 400 generated tok/s, effective, in the real agent load. 500 launches per step is a guide, not the goal.
+* Priority inside the layers: the 36 recurrent (GDN) layers. Input projections of one input in one launch;
+  convolution, L2 normalisation, gate and state update with as few intermediate tensors written to global memory
+  as possible.
+* MoE router chain (router, sum, top-k, grouping, reduce): examine one kernel.
+* RMS norm inside the dense kernel: every CTA of a product would recompute the norm of its rows, registers and
+  occupancy may suffer. Kept only if the fused kernel is faster in measurement than norm + product.
+* Three separate measurements: CUDA graph alone, fusion alone, both.
+* Nsight Compute on the main kernels (DRAM throughput, SM utilisation, occupancy, registers) beside Nsight Systems.
+* The present engine stays as the baseline: every optimisation has its own switch and is off unless switched on,
+  so the baseline is the same binary with all switches off and each one can be measured alone.
+* No GPU experiment for this before the VCM v2 and BTF verification have finished; the evaluation queue is not
+  changed.
+* Reports give measured improvement (ratio to the baseline, with temperature and clock), not counts of features.
