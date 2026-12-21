@@ -1051,13 +1051,13 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             // An evaluation generated from the branch's own state (a copy that shares its pages and recurrent state, as
             // the thinking probe does; the branch's context is not touched). Its tokens, prompt included, are the fork's.
             const std::string ask = tail + "<|im_start|>user\n[Runtime evaluation of this attempt; this is not part of your work and nothing here is executed. Answer from what "
-                                    "has actually been observed so far, not from what you expect. Exactly these six lines, no tool call:\n"
+                                    "has actually been observed so far, not from what you expect. Exactly these six lines in this order, each at most 25 words, no tool call:\n"
                                     "STATUS: confirmed | refuted | partly | untested   (your hypothesis: " + cut(plans[k].hyp, 200) + ")\n"
-                                    "FACTS: <number of new facts established in this attempt> ; <the most important one>\n"
-                                    "REFUTED: <number of explanations ruled out in this attempt> ; <which>\n"
+                                    "MORE: <0 to 3: is more budget for this attempt worth it? 0 = no, stop it; 3 = close to a verified solution>\n"
                                     "EVIDENCE: reproducible | weak | none ; <the command or observation that shows it>\n"
                                     "REMAINING: small | medium | large ; <what is left until the request is solved>\n"
-                                    "MORE: <0 to 3: is more budget for this attempt worth it? 0 = no, stop it; 3 = close to a verified solution>]<|im_end|>\n"
+                                    "FACTS: <number of new facts established in this attempt> ; <the most important one>\n"
+                                    "REFUTED: <number of explanations ruled out in this attempt> ; <which>]<|im_end|>\n"
                                     "<|im_start|>assistant\n<think>\n\n</think>\n\n";
             const std::vector<Token> q = eng.tokenize(ask);
             // only if the fork can pay for it (and for the ones still due, and for everyone's findings); else the rule decides
