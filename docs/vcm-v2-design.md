@@ -66,7 +66,8 @@ Before (and still the default, `rotate_quantum_s = 0`): every admitted context i
 all fit, the step sets the largest one aside until some other context ends its turn; who waits and for how long is
 not bounded, and the engine evicts by least recent use inside the step, where the copy stalls the step.
 
-With `rotate_quantum_s > 0` (server and bench option; off by default so that existing experiments are unchanged):
+With a quantum (`rotate_quantum_tokens`: generated tokens since the context got its place; or `rotate_quantum_s`:
+seconds; server and bench options, off by default so that existing experiments are unchanged):
 
 * **Seated** contexts take part in steps. A context arriving with a job is seated if it fits beside the seated ones
   (`Engine::kv_fits`, with the room its turn will need), otherwise it is **parked** at the tail of a queue.
@@ -102,16 +103,28 @@ part of transfer time during which the GPU went on computing; transfer wait shar
 
 ## 6. Tests and load matrix (`scripts/vcm_matrix.sh`)
 
-Short phase, queued after the verification of `build-btf`; the matrix runs only if every check passes.
+Short phase, queued after the verification of `build-btf`. Each stage runs only if the one before it passed, and
+inside a stage the number of contexts only goes up: the first cell that fails (exit status, error, timeout) ends the
+stage and is investigated before anything larger runs.
 
-1. `check`: randomized stress against an engine that never evicts, bitwise logits, with host tier and with the
-   file tier (`native_kv_stress --disk 1`); tier check at 8K and 32K; partial restore; `vcm_disk_check` (a context
-   whose pages went GPU → host → file → host → GPU continues with bit-identical logits and evaluates only its new
-   tokens).
-2. `steady`: 4, 8, 16, 32, 64, 128 contexts × 8K, 32K, 64K, 120 s each. No compaction: every prompt token is new
-   tool output, so the cost of eviction and restore is undiluted. Initial prompts are a separate, timed phase.
-3. `rotate`: the cells of `steady` that exceed the GPU pool, with a 20 s quantum. Same load, same seeds.
-4. `rebuild`: a subset with compaction at the context limit, to place the old 59:1 figure against the new classes.
+1. `check`. Randomized stress against an engine that never evicts, bitwise logits and bookkeeping invariants
+   after every operation: host tier; file tier; **host memory for one context and a file for half of the slots**
+   (both lower tiers run full; four seeds, one with a GPU pool for two contexts); the same tight configuration
+   under `compute-sanitizer --tool memcheck`. Tier check at 8K and 32K, partial restore. `vcm_disk_check`: a
+   context that went GPU → host → file → host → GPU (pages) and GPU → host → GPU (recurrent state) continues a
+   sampled generation with the same tokens (sampler state) and bit-identical logits (KV, recurrent state), and
+   evaluates no prompt token for it. A hang shows as a timeout.
+2. `tight`. Scheduler-level load, 12 contexts × 32K with a 3 GiB pool, 2 GiB of host memory and the rest on the
+   file, invariants checked after every operation: without rotation, with rotation, with compaction.
+3. `steady`. 4, 8, 16, 32, 64, 128 contexts × 8K, 32K, 64K, 120 s each, no rotation, no compaction: every prompt
+   token is new tool output, so the cost of eviction and restore is undiluted.
+4. `rotate`. The overflowing cells (16, 32, 64, 128 × 64K; 64 × 32K) with a quantum of 16, 64 and 256 generated
+   tokens, against their `steady` cells: total generation rate, bytes moved, longest wait, spread over agents.
+5. `rebuild`. Two cells with compaction at the context limit.
+
+Kept apart in every cell: initial prompt (its own timed phase), prompt tokens after compaction (own class), steady
+generation, PCIe transfer time (CUDA events on the transfer stream; file I/O is excluded from it), file write and
+read time (wall clock around the I/O), and the end-to-end wall time of the cell, which includes all of them.
 
 Each cell reports: generated tok/s in total and per agent (mean, min, max, agents without a token), prompt tokens
 by class (tool output, rebuild after compaction, rebuild after eviction, other), evictions and restores, PCIe

@@ -61,6 +61,7 @@ struct Scheduler::Ctx {
     bool mem_deferred = false;              // its prompt is held back: the pool cannot hold all of it beside the running ones
     // rotation: a context with a job is seated (takes part in steps), parked (waits for a place) or neither yet
     bool seated = false, parked = false;
+    int run_tokens = 0;                     // generated since it was seated
     int incoming = 0;                       // parked, a place has been made for it: 1 its pages are awaited, 2 they are coming back
     Clock::time_point run_since, park_since, incoming_since;
     std::shared_ptr<Account> acct;          // who is charged for it (may be null)
@@ -566,6 +567,7 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     }
     j.t_last = now;
     j.r.tokens.push_back(t);
+    c.run_tokens++;
     st_.decode_tokens++;
     if (c.acct) c.acct->decode_tokens++;
     generated_.fetch_add(1, std::memory_order_relaxed);
@@ -716,7 +718,7 @@ void Scheduler::rotate() {
             st_.park_wait_s += w;
             st_.park_wait_max_s = std::max(st_.park_wait_max_s, w);
         }
-        c->parked = false, c->incoming = 0, c->seated = true, c->run_since = now;
+        c->parked = false, c->incoming = 0, c->seated = true, c->run_since = now, c->run_tokens = 0;
         seated.push_back(c);
     };
     auto park = [&](Ctx * c) {
@@ -757,13 +759,17 @@ void Scheduler::rotate() {
     if (qi < queue.size() && seated.empty()) seat(queue[qi++]);  // alone and too large: the step reports it, waiting cannot help
     if (qi < queue.size()) {
         Ctx * head = queue[qi];
-        const double quantum = cfg_.rotate_quantum_s, max_wait = cfg_.rotate_max_wait_s > 0 ? cfg_.rotate_max_wait_s : 4 * quantum;
+        const double quantum = cfg_.rotate_quantum_s;
+        const int quantum_tok = cfg_.rotate_quantum_tokens;
+        // without a time quantum the bound on waiting is 60 s unless one is given (a context evaluating a long prompt generates nothing)
+        const double max_wait = cfg_.rotate_max_wait_s > 0 ? cfg_.rotate_max_wait_s : quantum > 0 ? 4 * quantum : 60.0;
         const double waited = head->parked ? secs(now - head->park_since) : 0;
         // those that have had their quantum leave, longest-running first, only as many as the head of the queue needs
         std::vector<Ctx *> stay = seated, out;
         bool ok = false;
         for (Ctx * v : seated) {
-            if (secs(now - v->run_since) < quantum && waited < max_wait) continue;
+            const bool had = (quantum > 0 && secs(now - v->run_since) >= quantum) || (quantum_tok > 0 && v->run_tokens >= quantum_tok);
+            if (!had && waited < max_wait) continue;
             out.push_back(v);
             stay.erase(std::find(stay.begin(), stay.end(), v));
             if (fits(stay, head)) { ok = true; break; }
@@ -840,7 +846,7 @@ bool Scheduler::step() {
             }
         }
     }
-    if (cfg_.rotate_quantum_s > 0 && eng_.kv_tiered()) rotate();
+    if ((cfg_.rotate_quantum_s > 0 || cfg_.rotate_quantum_tokens > 0) && eng_.kv_tiered()) rotate();
     defragment();
     std::vector<Engine::Item> items;
     struct Part { Ctx * c; int first; int n; };

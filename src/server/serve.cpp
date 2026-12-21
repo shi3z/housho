@@ -683,6 +683,7 @@ int main(int argc, char ** argv) {
         else if (is("--prefill-chunk")) sc.prefill_chunk = atoi(argv[++i]);
         else if (is("--target-step-ms")) sc.target_step_ms = (float) atof(argv[++i]);   // decode first: bound on a step while contexts generate
         else if (is("--rotate-quantum")) sc.rotate_quantum_s = (float) atof(argv[++i]);   // seconds; 0 (default): no rotation (see SchedConfig)
+        else if (is("--rotate-quantum-tokens")) sc.rotate_quantum_tokens = atoi(argv[++i]);
         else if (is("--rotate-max-wait")) sc.rotate_max_wait_s = (float) atof(argv[++i]);
         else if (is("--prefill-policy")) sc.prefill_policy = atoi(argv[++i]);     // 0 equal shares, 1 shortest remaining first
         else if (is("--snapshots")) snapshots = atoi(argv[++i]);

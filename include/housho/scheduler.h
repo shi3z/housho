@@ -118,6 +118,9 @@ struct SchedConfig {
     // context joins when its pages have room. Nothing is evaluated again: positions, recurrent state and the
     // sampler of a context that waits stay as they are.
     float rotate_quantum_s  = 0;
+    // The quantum as generated tokens: a running context has had its turn when it has generated this many tokens
+    // since it got its place (0: time only). Either one switches rotation on; with both, whichever comes first.
+    int   rotate_quantum_tokens = 0;
     // A waiting context that has waited this long gets a place even if no running context has had its quantum
     // (0: four quanta). With W contexts waiting ahead of it a context waits about W quanta at most.
     float rotate_max_wait_s = 0;

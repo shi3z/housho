@@ -63,8 +63,10 @@ int main(int argc, char ** argv) {
             to.kv_host_pages = S * per + 16;
         }
         if (host && disk) {                          // --disk 1: host memory for about two contexts only, the rest on a file
-            to.kv_host_pages = 2 * per + 4;
-            to.kv_disk_pages = S * per + 16;
+            // --disk 1: host memory for about two contexts, a file for all. --disk 2: host memory for one context and
+            // a file for only half of the slots, so that both lower tiers run full and evictions find no room.
+            to.kv_host_pages = disk >= 2 ? per + 2 : 2 * per + 4;
+            to.kv_disk_pages = disk >= 2 ? (S / 2) * per : S * per + 16;
             const char * dp = getenv("HOUSHO_KV_DISK_PATH");
             to.kv_disk_path = dp ? dp : "/var/tmp/housho-kv-stress.pages";
         }

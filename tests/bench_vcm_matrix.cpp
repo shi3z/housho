@@ -63,6 +63,7 @@ int main(int argc, char ** argv) {
         else if (a == "--chunk") sc.prefill_chunk = atoi(v);
         else if (a == "--policy") sc.prefill_policy = atoi(v);
         else if (a == "--rotate") sc.rotate_quantum_s = (float) atof(v);
+        else if (a == "--rotate-tokens") sc.rotate_quantum_tokens = atoi(v);
         else if (a == "--csv") csv = v;
         else if (a == "--label") label = v;
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
@@ -245,7 +246,7 @@ int main(int argc, char ** argv) {
     const double disk_w = d(x0, x1, "bytes_to_disk"), disk_r = d(x0, x1, "bytes_from_disk"), disk_ws = d(x0, x1, "disk_write_s"), disk_rs = d(x0, x1, "disk_read_s");
     const double steps = (double) (s1.steps - s0.steps);
     const double tool_rows = (double) (tool1 - tool0), reb_rows = (double) (reb1 - reb0);
-    std::printf("VCM {\"label\":\"%s\",\"agents\":%d,\"ctx\":%d,\"fill\":%d,\"mode\":\"%s\",\"policy\":%d,\"chunk\":%d,\"rotate_s\":%.1f,\"tool_wait_s\":%.1f,\"seconds\":%.1f,"
+    std::printf("VCM {\"label\":\"%s\",\"agents\":%d,\"ctx\":%d,\"fill\":%d,\"mode\":\"%s\",\"policy\":%d,\"chunk\":%d,\"rotate_s\":%.1f,\"rotate_tokens\":%d,\"tool_wait_s\":%.1f,\"seconds\":%.1f,"
                 "\"init_prompt_tokens\":%d,\"init_prompt_s\":%.2f,\"init_prompt_tok_s\":%.1f,\"init_temp_c\":%.0f,\"init_throttled\":%d,\"init_all_agents_s_derived\":%.0f,\"copy_setup_s\":%.2f,"
                 "\"generated\":%.0f,\"generated_tok_s\":%.2f,\"per_agent_tok_s_mean\":%.3f,\"per_agent_tok_s_min\":%.3f,\"per_agent_tok_s_max\":%.3f,\"agents_without_a_token\":%d,"
                 "\"prefill\":%.0f,\"prefill_tok_s\":%.1f,\"prefill_per_generated\":%.2f,\"prefill_tool_output\":%.0f,\"prefill_rebuild_compaction\":%.0f,\"prefill_rebuild_kv_eviction\":0,"
@@ -258,7 +259,7 @@ int main(int argc, char ** argv) {
                 "\"mem_waits\":%lu,\"mem_defers\":%lu,\"parks\":%lu,\"rotations\":%lu,\"rotated_out\":%lu,\"seats_blocking\":%lu,\"park_wait_max_s\":%.2f,\"park_wait_total_s\":%.1f,"
                 "\"vram_mib_max\":%.0f,\"host_avail_gib_min\":%.1f,\"temp_c_mean\":%.1f,\"temp_c_max\":%.0f,\"clock_mhz_mean\":%.0f,\"power_w_mean\":%.0f,\"throttled_samples\":%d,\"gpu_samples\":%d,"
                 "\"first_error\":\"%s\"}\n",
-                label.c_str(), agents, ctx_len, fill, mode.c_str(), sc.prefill_policy, sc.prefill_chunk, (double) sc.rotate_quantum_s, tool_wait, dt,
+                label.c_str(), agents, ctx_len, fill, mode.c_str(), sc.prefill_policy, sc.prefill_chunk, (double) sc.rotate_quantum_s, sc.rotate_quantum_tokens, tool_wait, dt,
                 fill, init_s, fill / std::max(1e-9, init_s), t_init, thr_init, init_s * agents, copy_s,
                 gen_n, gen_n / dt, gen_n / dt / agents, pa_min, pa_max, starved,
                 pre_n, pre_n / dt, pre_n / std::max(1.0, gen_n), tool_rows, reb_rows, pre_n - tool_rows - reb_rows, reb_rows / std::max(1.0, pre_n),
