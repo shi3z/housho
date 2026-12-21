@@ -135,3 +135,25 @@ apart.
 * No GPU experiment for this before the VCM v2 and BTF verification have finished; the evaluation queue is not
   changed.
 * Reports give measured improvement (ratio to the baseline, with temperature and clock), not counts of features.
+
+## 8. Staged targets and thermal observations (2026-12-21)
+
+Targets, all in the real agent load: effective generation 100, then 200, then
+400 tok/s; 32 or more agents running stably at once; re-prefill after
+compaction at most 10 % of prefill; exact eviction and restore of KV pages and
+GDN state; solved tasks per GPU-hour as the figure to maximise. First step:
+measure what the 36 ms fixed cost of a decode step consists of, and decide from
+that between kernel fusion and CUDA Graph. No new thinking-control algorithm
+is added.
+
+Thermal observations taken from the saved telemetry of 14 pilot runs (no new
+GPU run): the only clock event reason of any size is the driver's software
+thermal slowdown (`sw_thermal`); hardware slowdown counters are 0. It starts at
+83-84 C, below the 85 C maximum operating temperature (hardware slowdown 89 C,
+shutdown 92 C). 46-95 % of the samples of a run have the SM clock below
+1410 MHz; mean clock at 84 C is 1301 MHz, lowest seen 1020 MHz. Power under
+load is about 187 W against a 300 W limit, so the power cap is not the cause
+(`sw_power_cap` appears in under 0.3 % of samples). The card is passively
+cooled (no fan of its own) in a desktop board; chassis fan speed and inlet
+temperature are not exposed to the OS without loading a sensor driver, and
+were not read. No limit or safety setting was changed.
