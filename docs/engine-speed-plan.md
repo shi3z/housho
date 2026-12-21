@@ -88,3 +88,33 @@ cost per row down by about 30 %, and about 32 agents on the card. Thermal thrott
    (pilot tasks, same configuration as the baseline) as effective generated tok/s, not only in the bench.
 3. CUDA graph if step 1 shows a host share worth it.
 4. Per-row cost: dense projections first.
+
+## 6. Launch inventory from the code (static count, 2026-12-21; not a measurement)
+
+Approved targets: at most 500 launches per step, fixed cost at most 10 ms, 400 generated tok/s effective and
+sustained in real agent runs. The 464 tok/s of section 4 is arithmetic, not a measurement, and its assumption that
+32 agents keep 16 contexts generating is itself to be measured (the 8-agent runs had 3.6 to 4.1 of 8).
+
+Per layer, as the code launches them now (`src/native/cuda/layer.cu`, `moe.cu`):
+
+| stage | launches now | what they are | same-input or pure elementwise candidates |
+|---|---|---|---|
+| mixer (every layer) | 6–7 | RMS norm + cast (`k_mix_norm`), dense `down`, mean + cast (`k_mix_low`), dense `up`, gate + cast (`k_mix_out`), optional `k_dot` for the injection | norm and the casts are pure elementwise around two dense products |
+| recurrent block (36 layers) | 9 | dense `qkv` and `zgate` on the same input, `k_dot` alpha and beta on the same input, convolution, L2 norm, state update, gate + norm + cast, dense `out` | four products of one input (two dense, two `k_dot`) -> one launch; L2 into the convolution or the update |
+| attention block (12 layers) | about 16 | dense `wq`, `wk`, `wv` and `k_dot` indexer key on the same input, three `k_attn_prep`, indexer (4), scores, softmax, weighted sum (2), dense `wo` | four products of one input -> one launch; the three preps -> one |
+| feed-forward (every layer) | about 15 | dense `sh_up` and `sh_gate` and `k_dot` gate input on the same input, SiLU x gate + cast, cast, router, router sum, top-k, grouping, about 3 expert products, reduce, activation, dense `sh_down`, output mix, residual combine | three products of one input -> one launch; SiLU, casts, output mix and residual combine are elementwise; router to grouping is a chain of five small kernels |
+
+That is about 30 launches per recurrent layer and 37 per attention layer today (1,880 / 48 = 39 measured, with the
+embedding and head stages). Fusing only what shares an input or is purely elementwise gives roughly 17 to 19 per
+layer, about 850 to 900 per step. Reaching 500 (about 10 per layer) additionally needs the elementwise work moved
+into the dense kernels themselves (norm and cast before the product, activation and residual after it, so that the
+intermediate tensors are not written to global memory) and the router chain as one kernel. The first is where the
+bitwise check matters most: moving an operation into another kernel keeps the arithmetic if the operation order
+per element is kept, and that is the rule for these changes; where an order has to change, the error and its
+effect on generated text are measured before the change is kept.
+
+Fixed-cost breakdown to be taken with Nsight Systems on a decode-only run (1, 4, 8, 16, 32 sequences): host time
+in `cudaLaunchKernel`, gaps between kernels on the GPU, run time of the kernels, synchronisation
+(`cudaStreamSynchronize`, event waits, the blocking copy of the logits), memory transfers (embedding rows up,
+logits down). Temperature, clock and power are recorded per run; throttled and unthrottled samples are reported
+apart.
