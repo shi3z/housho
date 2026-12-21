@@ -1,8 +1,10 @@
 # M3 Ultra 512GB Performance Analysis
 
 Target: 400 tok/s
-Achieved: **282 tok/s** (70.5% of target)
-Gap: 118 tok/s (29.5%)
+Achieved: **276-287 tok/s** (69-72% of target)
+Gap: ~120 tok/s (~30%)
+
+**Verified**: 2024-12-21
 
 ## Configuration for Peak Throughput
 
@@ -110,25 +112,44 @@ Theoretical calculation: `batch_size × (memory_bandwidth / model_size)` = `64 �
 
 ## Optimal Configuration for Coding Agents
 
-For coding agents that need responsive individual sessions:
+For coding agents that need responsive individual sessions (verified 2024-12-21):
 
-| Parallelism | Aggregate TPS | Per-Session TPS | Recommendation |
-|-------------|---------------|-----------------|----------------|
-| 1-4         | 30-100        | 25-30           | Interactive use |
-| **8**       | **177**       | **22**          | **Best balance** |
-| 16          | 231           | 15              | Batch tasks |
-| 64          | 287           | 4.5             | Maximum throughput |
+| Sessions | Agg TPS | Per-Sess TPS | Avg TTFT | Use Case |
+|----------|---------|--------------|----------|----------|
+| 1        | 31      | 31           | 0.22s    | Single interactive |
+| 2        | 57      | 28           | 0.25s    | Light parallel |
+| 4        | 99      | 25           | 0.37s    | Good balance |
+| 6        | 120     | 20           | 0.48s    | Threshold |
+| **8**    | **173** | **22**       | **0.57s**| **Recommended** |
+| 10       | 134     | 13           | 0.73s    | ⚠️ Efficiency drop |
+| 12       | 157     | 13           | 0.82s    | Batch only |
+| 16       | 222     | 14           | 1.07s    | Batch only |
+| 64       | 276     | 4            | -        | Max throughput |
 
-**Recommendation**: 8 parallel sessions provides 177 tok/s aggregate while maintaining 22 tok/s per-session responsiveness.
+**Key Finding**: Beyond 8 sessions, per-session TPS drops below 20 tok/s threshold. The 8-session sweet spot provides:
+- 173 tok/s aggregate (43% of target)
+- 22 tok/s per session (responsive for interactive coding)
+- 0.57s average TTFT (acceptable latency)
 
 ## Conclusion
 
-The M3 Ultra 512GB achieves **287 tok/s** peak aggregate throughput with muse-inference, representing 72% of the 400 tok/s target. The limiting factors are:
+The M3 Ultra 512GB achieves **276-287 tok/s** peak aggregate throughput with muse-inference, representing ~70% of the 400 tok/s target. The limiting factors are:
 
-1. **ExecuTorch batching inefficiency**: 8.4% efficiency at batch 64 vs 56% at batch 1
+1. **ExecuTorch batching inefficiency**: 14% efficiency at batch 64 vs 100% at batch 1
 2. **Sequential forward passes**: Not true batched GEMM
 3. **DFlash doesn't scale**: Must be disabled for batch throughput
 
 **To reach 400 tok/s** requires modifying ExecuTorch/MLX internals to implement true batched GEMM, where model weights are read once per batch step instead of once per sequence. This is prohibited by the constraint "独自推論エンジンの全面再実装は禁止する".
+
+### Summary
+
+| Metric | Value |
+|--------|-------|
+| Peak throughput | 276-287 tok/s |
+| Target achievement | 69-72% |
+| Optimal for coding agents | 8 sessions at 173 tok/s |
+| Per-session at optimal | 22 tok/s |
+| Single session (DFlash OFF) | 31 tok/s |
+| Single session (DFlash ON) | 58-71 tok/s |
 
 The achieved 287 tok/s is **4.5x higher than single-session DFlash (64 tok/s)** and represents the practical limit of the current muse-inference implementation on M3 Ultra.
