@@ -260,3 +260,41 @@ Read from the code, to be checked against the profiler: `q8_dense` computes
 every block for 32 token slots whatever the number of tokens (slots beyond T
 repeat a token and are not stored), which fits its measured time growing only
 from 14.1 to 22.5 ms between 1 and 32 sequences.
+
+## 12. Nsight Compute: not measured yet (2026-12-21)
+
+All 24 runs of `scripts/ncu_kernels.sh` ended with `ERR_NVGPUCTRPERM`: the
+driver restricts GPU performance counters to administrators
+(`RmProfilingAdminOnly: 1`) and this account has no password-less sudo. Kept in
+`results/native_cuda/ncu_run1_no_permission/`. Memory throughput at the L2 and
+DRAM level, SM use, achieved occupancy, warp states and instruction mix are
+therefore not measured.
+
+What can be said without the counters:
+
+| kernel | registers per thread | spill | shared memory | threads per block |
+|---|---|---|---|---|
+| `q8_dense` | 66 | 0 | 512 B + 512 B per warp | 256 (8 warps) |
+| `moe_expert_iq3` | 56 | 0 | 4,096 B | |
+| `moe_expert` | 68 | 0 | 1,024 B | |
+| `k_gdn_update_run` | 34 | 0 (512 B stack) | 1,024 B | Sd |
+| `moe_router` | 48 | 0 | 0 | ne |
+| `moe_topk` / `moe_group` | 32 / 32 | 0 | 8,468 B / 12,288 B | ne |
+| `k_dot` | 27 | 0 | 2,048 B | |
+
+(`nvcc -Xptxas -v`, sm_80.) No kernel spills registers.
+
+Bytes against measured time (sizes from the engine's memory table, times from
+section 10; an upper bound of the rate, since a step may not read everything):
+
+- q8 dense and `k_dot` weights are inside "other layer weights", 3.67 GiB,
+  read in 17.2 ms of kernel time at one sequence: at most 213 GiB/s.
+- Router weights 0.234 GiB in 2.5 ms: 94 GiB/s.
+- GDN state 58.6 MiB per sequence, read and written: 3.66 GiB at 32
+  sequences in 13.6 ms, 269 GiB/s.
+
+These rates are several times below what the card's memory can deliver, so
+none of the three looks limited by device memory throughput; that is an
+inference from sizes and times, to be confirmed with the counters.
+`q8_dense` uses `mma.sync` (m16n8k16, float16 operands) and computes 32 token
+slots per block whatever the number of tokens.
