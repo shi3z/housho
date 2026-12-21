@@ -110,9 +110,20 @@ python3 analyze_timeouts.py full-medium          # 時間切れタスクの時�
 | | 値 |
 |---|---|
 | サーバー起動 | 約5秒 |
-| 単一エージェント | 58〜71 tok/s |
-| マルチエージェント (4並列) | 83〜90 tok/s (1.3x) |
-| 持続スループット (4セッション) | 90 tok/s |
+| 単一エージェント (DFlash ON) | 58〜71 tok/s |
+| 単一エージェント (DFlash OFF) | 27 tok/s |
+| **64並列 (DFlash OFF, 500tok)** | **282 tok/s** |
+| ピークスループット | 282 tok/s (目標400の70.5%) |
+
+### 最適化設定
+```sh
+# ピークスループット達成の設定
+muse-inference serve --context 32768 --concurrency 64 --no-dflash --helion-attention
+```
+
+**重要な発見**: DFlash (投機的デコーディング) は単一セッションで2x高速化するが、バッチ処理では効率が落ちる。合計スループットを最大化するには `--no-dflash` が必須。
+
+詳細: `PERFORMANCE_ANALYSIS.md`
 
 ## M3 Ultra 512GB 向け最適化 (`m3ultra.py`)
 
