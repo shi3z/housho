@@ -239,3 +239,24 @@ measurements, each behind its own switch):
 4. CUDA graph: a measured 5-10 %, independent of the above; needs per-step
    arguments (positions, page tables) to become a real decode path.
 5. Fusing the small elementwise kernels: bounded by about 2-5 ms per step.
+
+## 11. Strategy revised after the breakdown (2026-12-21)
+
+- The hypothesis that the host limits dispatch is rejected (section 10). The
+  guide of 500 kernel launches per step is withdrawn; the aim is less GPU
+  compute time per step.
+- Targets are kept apart. Decode alone, 32 sequences: 400, then 500, then
+  600 tok/s (measured now: 32 / 94.9 ms = 337 tok/s at context 8,192, not
+  throttled). Real agent load: 100, then 200, then 400 tok/s effective. Besides
+  the generation rate: effective rate, solved tasks per GPU-hour, re-prefill.
+- Order of investigation, each with Nsight Compute first and a minimal test of
+  one hypothesis before any integration: q8 dense projections (1-32
+  sequences), GDN state update (state precision is not to be reduced), MoE
+  expert products and router apart, CUDA graph on a real continuous decode.
+- Combined effects are measured, not added up. Every optimisation has its own
+  switch; comparisons are made without thermal throttling.
+
+Read from the code, to be checked against the profiler: `q8_dense` computes
+every block for 32 token slots whatever the number of tokens (slots beyond T
+repeat a token and are not stored), which fits its measured time growing only
+from 14.1 to 22.5 ms between 1 and 32 sequences.
