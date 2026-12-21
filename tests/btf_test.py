@@ -159,6 +159,18 @@ try:
         if label == "semantic":
             check(bool(sem) and all(e["status"] and e["more"] >= 0 and e["eval_generated"] > 0 and e["eval_prefill"] > 0 for e in sem), L + "evaluations were generated and read (status, value of more budget), their tokens counted",
                   f"{len(sem)} read, {sum(1 for e in ev if str(e.get('method', '')).startswith('rule ('))} fell back to the rule; {b.get('btf_eval_generated')} generated + {b.get('btf_eval_prefill')} prompt")
+            # measured, not a pass criterion: how often an evaluation was readable, what one costs, whether it changed a decision
+            att = [e for e in ev if e.get("eval_generated", 0) > 0]
+            if att:
+                n = len(att)
+                print(L + f"evaluation measurements: attempted {n}, read {len(sem)} ({100.0 * len(sem) / n:.0f} %), fell back to the rule {n - len(sem)} ({100.0 * (n - len(sem)) / n:.0f} %); "
+                          f"generated per evaluation mean {sum(e['eval_generated'] for e in att) / n:.0f} (max {max(e['eval_generated'] for e in att)}), prompt per evaluation mean {sum(e['eval_prefill'] for e in att) / n:.0f}; "
+                          f"submit to first token mean {sum(e.get('eval_first_token_s', 0) for e in att) / n:.2f} s (of which queued {sum(e.get('eval_queue_s', 0) for e in att) / n:.2f} s), generation mean {sum(e.get('eval_decode_s', 0) for e in att) / n:.2f} s, "
+                          f"all evaluations {b.get('btf_eval_s', 0):.1f} s of {b.get('btf_s', 0):.1f} s in forks; "
+                          f"checkpoints with a read evaluation {b.get('btf_eval_checkpoints')}, of which the kept set differs from the fixed rule's {b.get('btf_eval_changed')}; "
+                          f"evaluation tokens {b.get('btf_eval_generated')} of {b.get('btf_generated')} generated in forks ({100.0 * b.get('btf_eval_generated', 0) / max(1, b.get('btf_generated', 1)):.1f} %)")
+                for e in att:
+                    print(L + f"  fork {e['fork']} checkpoint {e['rung']} branch {e['branch']}: {e.get('method')}, generated {e['eval_generated']}, score {e.get('score')} (rule {e.get('rule_score')}), kept {e.get('kept')} (rule alone {e.get('rule_kept')}), {e.get('decision')}")
         else:
             check(not sem and b.get("btf_eval_generated", 0) == 0, L + "the fixed rule generates nothing")
         # what comes back

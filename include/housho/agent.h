@@ -252,7 +252,10 @@ struct AgentResult {
     struct BtfEval { int fork = 0, rung = 0, branch = 0; long generated = 0; int checks = 0, checks_passed = 0, last_check_exit = -1, changes = 0, files_seen = 0, same_error = 0;
                      double score = 0, rule_score = 0; std::string decision;
                      // semantic evaluation (empty / -1 when the rule was used or the evaluation could not be read)
-                     std::string method = "rule", status, evidence, remaining, text; int facts = -1, refuted = -1, more = -1; long eval_generated = 0, eval_prefill = 0; };
+                     std::string method = "rule", status, evidence, remaining, text; int facts = -1, refuted = -1, more = -1; long eval_generated = 0, eval_prefill = 0;
+                     // measured only, never used for a decision: submit -> first token (queue + prompt evaluation), first token -> end, and
+                     // what the fixed rule alone would have done with this branch at this checkpoint (-1: not a checkpoint decision)
+                     double eval_first_token_s = 0, eval_decode_s = 0, eval_queue_s = 0; int kept = -1, rule_kept = -1; };
     struct BtfBranch { int fork = 0, branch = 0, sandbox = 0; std::string hypothesis, check, status, verdict, report; long generated = 0, prompt_evaluated = 0, inherited = 0; int rungs = 0;
                        std::string outcome;
                        // structured findings, kept separately whether or not the branch was adopted
@@ -264,6 +267,8 @@ struct AgentResult {
     int btf_skipped_no_room = 0;
     int btf_skipped_live_state = 0, btf_skipped_no_isolation = 0, btf_hard_stops = 0, btf_isolated_branches = 0;
     int fork_skipped_live_state = 0, fork_skipped_no_isolation = 0;   // thought fork with branch_isolate
+    int btf_eval_checkpoints = 0, btf_eval_changed = 0;   // checkpoints decided with at least one read evaluation; of which the set kept differs from the fixed rule's
+    double btf_eval_s = 0;               // wall time of the evaluations (queue, prompt evaluation, generation)
     long btf_eval_generated = 0, btf_eval_prefill = 0, btf_plan_prefill = 0;   // prompt tokens of plans and evaluations: counted, not charged to the bound
     int btf_knowledge_facts = 0, btf_knowledge_refuted = 0;
     int btf_adopt_solved = 0, btf_adopt_partial = 0, btf_findings_only = 0;

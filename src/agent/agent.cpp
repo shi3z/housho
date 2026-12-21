@@ -1080,6 +1080,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             e.text = trim(eng.detokenize(toks));
             e.eval_generated = (long) r.tokens.size();
             e.eval_prefill = (long) q.size();
+            e.eval_queue_s = r.t_queue; e.eval_first_token_s = r.ttft; e.eval_decode_s = std::max(0.0, r.t_total - r.ttft);
+            lead.res_.btf_eval_s += r.t_total;
             eval_spent += e.eval_generated;
             lead.res_.btf_eval_generated += e.eval_generated;
             lead.res_.btf_eval_prefill += e.eval_prefill;
@@ -1181,6 +1183,23 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             else if (alive.size() == 1 && br[k].final_rung) { stop.push_back(k); why[k] = "stopped: allotment spent"; }
             else if ((int) keep.size() < want) keep.push_back(k);
             else { stop.push_back(k); why[k] = "eliminated at checkpoint " + std::to_string(rung); lead.res_.btf_eliminated++; }
+        }
+        {   // measured only: what the fixed rule alone would have kept here (same order rule, same number, no early stop)
+            std::vector<int> ro = alive;
+            std::sort(ro.begin(), ro.end(), [&](int a, int b) {
+                if (br[a].last.rule_score != br[b].last.rule_score) return br[a].last.rule_score > br[b].last.rule_score;
+                return br[a].last.generated < br[b].last.generated;
+            });
+            bool read = false, differs = false;
+            for (size_t i = 0; i < ro.size(); ++i) {
+                const int k = ro[i];
+                const bool only_spent = alive.size() == 1 && br[k].final_rung;
+                br[k].last.rule_kept = !only_spent && (int) i < want ? 1 : 0;
+                br[k].last.kept = std::find(keep.begin(), keep.end(), k) != keep.end() ? 1 : 0;
+                read = read || br[k].last.method == "semantic";
+                differs = differs || br[k].last.kept != br[k].last.rule_kept;
+            }
+            if (read) { lead.res_.btf_eval_checkpoints++; if (differs) lead.res_.btf_eval_changed++; }
         }
         const long per = keep.empty() ? 0 : remaining / (long) keep.size();
         if (per < 300) {
