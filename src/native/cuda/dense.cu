@@ -1,4 +1,5 @@
 #include "housho/native/cuda/dense.h"
+#include "housho/native/cuda/stream.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -254,7 +255,7 @@ Q6Mat q6_upload(const GTensor & t) {
 
 void q6_forward(const Q6Mat & m, const void * d_xh, int T, float * d_y) {
     const dim3 grid((T + kNB * 8 - 1) / (kNB * 8), (m.rows / 16 + 3) / 4);
-    q6_dense<<<grid, 4 * 32>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
+    q6_dense<<<grid, 4 * 32, 0, hs()>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
 }
 
 void q8_forward(const Q8Mat & m, const void * d_xh, int T, float * d_y) {
@@ -265,7 +266,7 @@ void q8_forward(const Q8Mat & m, const void * d_xh, int T, float * d_y) {
     if (split > 16) split = 16;
     if (split > ngrp) split = ngrp;
     const dim3 grid((T + kNB * 8 - 1) / (kNB * 8), m.rows / 16);
-    q8_dense<<<grid, split * 32, (size_t) split * 32 * kNB * 4 * sizeof(float)>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
+    q8_dense<<<grid, split * 32, (size_t) split * 32 * kNB * 4 * sizeof(float), hs()>>>(m.tiles, (const __half *) d_xh, T, d_y, m.rows, m.cols);
 }
 
 } // namespace housho::native::cuda

@@ -157,3 +157,31 @@ load is about 187 W against a 300 W limit, so the power cap is not the cause
 cooled (no fan of its own) in a desktop board; chassis fan speed and inlet
 temperature are not exposed to the OS without loading a sensor driver, and
 were not read. No limit or safety setting was changed.
+
+## 9. Fixed-cost breakdown brought forward (2026-12-21)
+
+Order of the queue, changed by the user: build-btf verification, vcm2 short
+tests, this breakdown, then the registered long runs (second run of plan 2,
+equal-token-budget runs, fork comparison). Development happens on branch
+`speed` in its own worktree and build directory; the evaluation binaries
+(`build-ledger`, `build-btf`) are not rebuilt.
+
+Host-bound dispatch is tested as a hypothesis of its own, with no kernel
+changed (`scripts/fixed_cost_profile.sh`, analysis
+`scripts/nsys_step_breakdown.py`):
+
+- `QwenGpu::enqueue_seconds` / `readback_seconds`: host time of a step up to
+  its last launch, and time waiting in the readback. If the first is close to
+  the step time the host is the limit; if it is small the GPU is.
+- Nsight Systems timeline: kernel time, copies, GPU idle time split into "the
+  host had not issued the next call yet" and "issued but not started", API
+  time by call.
+- CUDA graph: with `HOUSHO_STREAM=1` the engine computes on a stream of its
+  own (default: the legacy stream, as before); one decode step is captured and
+  launched again. It repeats the same step, so it times execution control
+  only and is not a generation; the logits of its first launch are compared
+  (hash) with the dispatched step.
+
+Status: compiled, not run. Thermal throttling is a separate matter from the
+software work: every run records temperature, clock, power and clock event
+reasons each second, and no limit is changed.

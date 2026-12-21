@@ -1,4 +1,5 @@
 #include "housho/native/cuda/kv.h"
+#include "housho/native/cuda/stream.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -113,7 +114,7 @@ void KvManager::page_out(int h, Out & o) {
         if (!o.after_compute) {
             o.after_compute = new Ev;
             ck(cudaEventCreateWithFlags(&o.after_compute->e, cudaEventDisableTiming), "event");
-            ck(cudaEventRecord(o.after_compute->e, 0), "event");
+            ck(cudaEventRecord(o.after_compute->e, hs()), "event");
         }
         return o.after_compute;
     };
@@ -230,12 +231,12 @@ void KvManager::unref(int h) {
                 // RESTORING: after the kernels enqueued so far and after the copy that may still be writing the page
                 cudaEvent_t e0;
                 ck(cudaEventCreateWithFlags(&e0, cudaEventDisableTiming), "event");
-                ck(cudaEventRecord(e0, 0), "event");
+                ck(cudaEventRecord(e0, hs()), "event");
                 ck(cudaStreamWaitEvent((cudaStream_t) xfer_, e0, 0), "wait event");
                 ck(cudaEventDestroy(e0), "event");
                 ck(cudaEventRecord(ev->e, (cudaStream_t) xfer_), "event");
             } else {
-                ck(cudaEventRecord(ev->e, 0), "event");
+                ck(cudaEventRecord(ev->e, hs()), "event");
             }
             pend(gpu_[h], ev);
         } else {
@@ -264,7 +265,7 @@ void KvManager::set_table(int slot, int logical, int page) {
     if (page < 0 || page >= n_pages_) throw std::logic_error("kv page table: page " + std::to_string(page) + " for slot " + std::to_string(slot));
     // An asynchronous copy on the same stream as the kernels: ordered after every launch
     // made so far and before every later one.
-    ck(cudaMemcpyAsync(dev_.table + (size_t) slot * dev_.max_pages_per_seq + logical, &page, sizeof(int), cudaMemcpyHostToDevice, 0), "page table");
+    ck(cudaMemcpyAsync(dev_.table + (size_t) slot * dev_.max_pages_per_seq + logical, &page, sizeof(int), cudaMemcpyHostToDevice, hs()), "page table");
 }
 
 void KvManager::append(int slot) {
@@ -284,9 +285,9 @@ void KvManager::append(int slot) {
         const size_t kvp = (size_t) dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ip = (size_t) dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
         const size_t gf = (size_t) gpu_[from], gt = (size_t) gpu_[to];
         // whole page: rows beyond `row` are unwritten in both and never read before being written
-        ck(cudaMemcpyAsync((char *) dev_.k + gt * kvp, (char *) dev_.k + gf * kvp, kvp, cudaMemcpyDeviceToDevice, 0), "cow");
-        ck(cudaMemcpyAsync((char *) dev_.v + gt * kvp, (char *) dev_.v + gf * kvp, kvp, cudaMemcpyDeviceToDevice, 0), "cow");
-        ck(cudaMemcpyAsync((char *) dev_.idx + gt * ip, (char *) dev_.idx + gf * ip, ip, cudaMemcpyDeviceToDevice, 0), "cow");
+        ck(cudaMemcpyAsync((char *) dev_.k + gt * kvp, (char *) dev_.k + gf * kvp, kvp, cudaMemcpyDeviceToDevice, hs()), "cow");
+        ck(cudaMemcpyAsync((char *) dev_.v + gt * kvp, (char *) dev_.v + gf * kvp, kvp, cudaMemcpyDeviceToDevice, hs()), "cow");
+        ck(cudaMemcpyAsync((char *) dev_.idx + gt * ip, (char *) dev_.idx + gf * ip, ip, cudaMemcpyDeviceToDevice, hs()), "cow");
         Out o;
         drop_user(from, o);    // if no resident sequence uses it any more it leaves the GPU, after the copy above
         finish_out(o);
@@ -440,7 +441,7 @@ bool KvManager::restore(int slot, bool may_evict) {
                     // the GPU pages may still be read by kernels enqueued so far
                     cudaEvent_t e;
                     ck(cudaEventCreateWithFlags(&e, cudaEventDisableTiming), "event");
-                    ck(cudaEventRecord(e, 0), "event");
+                    ck(cudaEventRecord(e, hs()), "event");
                     ck(cudaStreamWaitEvent((cudaStream_t) xfer_, e, 0), "wait event");
                     ck(cudaEventDestroy(e), "event"); // released by the runtime when it has completed
                     waited = true;
@@ -488,7 +489,7 @@ void KvManager::use(int slot) {
     // the transfer stream runs its copies in order: awaiting the newest one needed covers the earlier ones
     for (size_t i = 0; i < restores_.size();) {
         if (restores_[i].first <= need) {
-            if (restores_[i].first == need) ck(cudaStreamWaitEvent(0, restores_[i].second->e, 0), "wait event");
+            if (restores_[i].first == need) ck(cudaStreamWaitEvent(hs(), restores_[i].second->e, 0), "wait event");
             if (--restores_[i].second->refs == 0) cudaEventDestroy(restores_[i].second->e), delete restores_[i].second;
             restores_[i] = restores_.back();
             restores_.pop_back();

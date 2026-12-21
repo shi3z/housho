@@ -5,6 +5,7 @@
 // to pages of its own), so a long context costs one prefill and not B. Exit status 3: out of memory.
 #include "housho/native/cuda/model.h"
 #include "housho/native/cuda/moe.h"
+#include "housho/native/cuda/stream.h"
 #include "housho/native/gguf.h"
 
 #include <cuda_profiler_api.h>
@@ -13,7 +14,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <cstdint>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace housho::native;
 using namespace housho::native::cuda;
@@ -29,13 +33,15 @@ int main(int argc, char ** argv) {
                     m.bytes_once / m.tokens / 1048576.0, m.bytes_per_pair / m.tokens / 1048576.0);
     };
     const bool moe = getenv("HOUSHO_MOE_STATS") != nullptr;
-    int B = 16, L = 512, S = 40, pre = 0;   // pre: profile the prompt evaluation instead of the decode steps
+    int B = 16, L = 512, S = 40, pre = 0, graph = 0;   // graph: capture one step and launch it S times (timing of dispatch only)
+    // pre: profile the prompt evaluation instead of the decode steps
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         if (a == "--batch") B = atoi(argv[i + 1]);
         else if (a == "--context") L = atoi(argv[i + 1]);
         else if (a == "--steps") S = atoi(argv[i + 1]);
         else if (a == "--prefill") pre = atoi(argv[i + 1]);
+        else if (a == "--graph") graph = atoi(argv[i + 1]);
     }
     std::vector<int32_t> toks;
     {
@@ -44,6 +50,7 @@ int main(int argc, char ** argv) {
         while (f >> t) toks.push_back(t);
     }
     if (toks.empty()) return 2;
+    auto ck_sync = [] { if (cudaStreamSynchronize(hs()) != cudaSuccess) throw std::runtime_error("synchronize"); };
     auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     try {
         Gguf g(argv[1]);
@@ -97,15 +104,56 @@ int main(int argc, char ** argv) {
         gpu.synchronize();
         moe_stats_take();
         const size_t h2d0 = gpu.h2d_input_bytes;
-        cudaProfilerStart();
-        t0 = now();
-        for (int i = 0; i < S; ++i) {
+        // FNV-1a over the logits of row 0 after the first measured step: equal between a normal run and a graph run
+        // when the launched graph computes what the dispatched step computes
+        auto hash0 = [&] {
+            std::vector<float> lg(gpu.config().n_vocab);
+            gpu.read_logits(0, lg.data());
+            uint64_t h = 1469598103934665603ull;
+            const unsigned char * p = (const unsigned char *) lg.data();
+            for (size_t i = 0; i < lg.size() * 4; ++i) h = (h ^ p[i]) * 1099511628211ull;
+            return h;
+        };
+        uint64_t h0 = 0;
+        size_t nodes = 0;
+        double enq = 0, rb = 0, dt = 0;
+        if (graph) {
+            graph_begin();
+            gpu.step(cur, slots, &am);
+            nodes = graph_end();
+            gpu.synchronize();
+            graph_launch();
+            ck_sync();
+            h0 = hash0();
+            cudaProfilerStart();
+            t0 = now();
+            for (int i = 0; i < S; ++i) {
+                const double a = now();
+                graph_launch();
+                const double b = now();
+                ck_sync();
+                enq += b - a, rb += now() - b;
+            }
+            dt = now() - t0;
+            cudaProfilerStop();
+        } else {
             gpu.step(cur, slots, &am);
             cur = am;
+            h0 = hash0();
+            const double e0 = gpu.enqueue_seconds, r0 = gpu.readback_seconds;
+            cudaProfilerStart();
+            t0 = now();
+            for (int i = 0; i < S; ++i) {
+                gpu.step(cur, slots, &am);
+                cur = am;
+            }
+            gpu.synchronize();
+            dt = now() - t0;
+            cudaProfilerStop();
+            enq = gpu.enqueue_seconds - e0, rb = gpu.readback_seconds - r0;
         }
-        gpu.synchronize();
-        const double dt = now() - t0;
-        cudaProfilerStop();
+        std::printf("SPLIT mode %s stream %d batch %d context %d steps %d ms_per_step %.3f host_enqueue_ms %.3f wait_ms %.3f graph_nodes %zu logits_hash %016llx\n",
+                    graph ? "graph" : "dispatch", hs() ? 1 : 0, B, L, S, dt / S * 1e3, enq / S * 1e3, rb / S * 1e3, nodes, (unsigned long long) h0);
         moe_line("decode", B, L);
         std::printf("RESULT batch %d context %d steps %d ms_per_step %.3f tok_s %.1f h2d_bytes_per_step %.0f kv_pages_free %d\n", B, L, S, dt / S * 1e3, B * S / dt,
                     (double) (gpu.h2d_input_bytes - h2d0) / S, gpu.kv_pages_free());

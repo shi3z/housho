@@ -1,4 +1,5 @@
 #include "housho/native/cuda/moe.h"
+#include "housho/native/cuda/stream.h"
 
 #include "housho/native/layout.h"
 
@@ -651,20 +652,20 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     const size_t nx = (size_t) T * w.d, nh = (size_t) P * w.nf;
     {
         Tick t(0);
-        to_half<<<(unsigned) ((nx + 255) / 256), 256>>>(d_x, (__half *) s.xh, nx);
+        to_half<<<(unsigned) ((nx + 255) / 256), 256, 0, hs()>>>(d_x, (__half *) s.xh, nx);
     }
     {
         Tick t(1);
-        moe_router<<<dim3((T + kRouterTokens - 1) / kRouterTokens, kRouterSegs), w.ne>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
-        moe_router_sum<<<(unsigned) (((size_t) T * w.ne + 255) / 256), 256>>>(s.router_part, T, w.ne, s.logits);
+        moe_router<<<dim3((T + kRouterTokens - 1) / kRouterTokens, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        moe_router_sum<<<(unsigned) (((size_t) T * w.ne + 255) / 256), 256, 0, hs()>>>(s.router_part, T, w.ne, s.logits);
     }
     {
         Tick t(2);
-        moe_topk<<<T, w.ne>>>(s.logits, w.ne, w.k, s.sel_e, s.sel_w, s.margin);
+        moe_topk<<<T, w.ne, 0, hs()>>>(s.logits, w.ne, w.k, s.sel_e, s.sel_w, s.margin);
     }
     {
         Tick t(3);
-        moe_group<<<1, w.ne>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
+        moe_group<<<1, w.ne, 0, hs()>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
     }
     if (g_moe_stats_on) {                                        // measurement only: one readback per layer and step
         cudaDeviceSynchronize();
@@ -690,10 +691,10 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     auto expert = [&](const ExpertMat & m, const void * xh, const int * index, float * y) {
         const dim3 grid(groups, (m.rows / 16 + kExpertTiles - 1) / kExpertTiles);
-        if (m.kind == 2) moe_expert_q8<<<grid, kExpertWarps * 32>>>(m.tiles, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
-        else if (m.kind == 3) moe_expert_iq3<<<grid, kExpertWarps * 32>>>(m.tiles, m.grid, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
-        else if (m.kind == 0) moe_expert<0><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
-        else moe_expert<1><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        if (m.kind == 2) moe_expert_q8<<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else if (m.kind == 3) moe_expert_iq3<<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, m.grid, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else if (m.kind == 0) moe_expert<0><<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else moe_expert<1><<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
     };
     {
         Tick t(4);
@@ -702,7 +703,7 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     {
         Tick t(5);
-        moe_act<<<(unsigned) ((nh + 255) / 256), 256>>>(s.up, s.gate, (__half *) s.hh, nh);
+        moe_act<<<(unsigned) ((nh + 255) / 256), 256, 0, hs()>>>(s.up, s.gate, (__half *) s.hh, nh);
     }
     {
         Tick t(6);
@@ -710,7 +711,7 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     {
         Tick t(7);
-        moe_reduce<<<dim3((w.d + 255) / 256, T), 256>>>(s.dn, s.pair_of, s.sel_w, w.k, w.d, d_y);
+        moe_reduce<<<dim3((w.d + 255) / 256, T), 256, 0, hs()>>>(s.dn, s.pair_of, s.sel_w, w.k, w.d, d_y);
     }
     ck(cudaGetLastError(), "moe_forward");
 }
