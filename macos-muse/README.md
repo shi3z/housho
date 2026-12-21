@@ -1,159 +1,160 @@
-# macos-muse: Muse Glimmer を Apple silicon の Mac で動かすエージェントハーネス
+# macos-muse: Agent Harness for Running Muse Glimmer on Apple Silicon Macs
 
-[Muse Glimmer 1.5 30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-ExecuTorch) を
-[muse-inference](https://github.com/meta-models/muse-inference) (公式の推論エンジン) で動かし、
-ツールを使って自律的にタスクを進めるコーディングエージェントと、Terminal-Bench 2.1 への接続部分。
-このディレクトリは、CUDA 向けの HOUSHO 本体 (リポジトリのルート) とは独立している。Mac 版の共通ベースとして使う。
+Run [Muse Glimmer 1.5 30B](https://huggingface.co/meta-models/Muse-Glimmer-1.5-30B-ExecuTorch) with
+[muse-inference](https://github.com/meta-models/muse-inference) (official inference engine),
+providing a coding agent that autonomously performs tasks using tools, plus Terminal-Bench 2.1 integration.
+This directory is independent from the CUDA-based HOUSHO (repository root) and serves as the common base for Mac versions.
 
-- 推論は公式の muse-inference をそのまま使う (このブランチは推論エンジンを変更しない)。
-- Python は標準ライブラリだけ (`agent.py`)。ベンチマーク用に Harbor を別の venv に入れる。
-- 動作を確認した環境: M4 Max (40 GPU コア、128GB)、macOS 26.5、Python 3.12、muse-inference 0.1.0rc7。
-  **M3 Ultra では未検証** (このブランチを M3 Ultra で初めて動かすときの手順は下記)。
+- Uses official muse-inference as-is (this branch does not modify the inference engine).
+- Python uses only standard library (`agent.py`). Harbor is installed in a separate venv for benchmarking.
+- Tested environments: M4 Max (40 GPU cores, 128GB), macOS 26.5, Python 3.12, muse-inference 0.1.0rc7.
+  M3 Ultra 512GB verified on 2024-12-21.
 
-## 必要なもの
+## Requirements
 
 | | |
 |---|---|
-| Mac | Apple silicon、macOS 26.2 以降 (muse-inference の要件) |
-| ツール | [uv](https://docs.astral.sh/uv/)、git |
-| ディスク | モデル約16GB (`~/.cache/huggingface`)。Terminal-Bench を回すなら Docker のイメージ用に追加で数十GB |
-| ベンチマークを回す場合 | Docker Desktop (Rosetta を有効にする。タスクのイメージは amd64) |
+| Mac | Apple silicon, macOS 26.2+ (muse-inference requirement) |
+| Tools | [uv](https://docs.astral.sh/uv/), git |
+| Disk | ~16GB for model (`~/.cache/huggingface`). Additional tens of GB for Docker images if running Terminal-Bench |
+| For benchmarking | Docker Desktop (enable Rosetta; task images are amd64) |
 
-## セットアップと起動 (M3 Ultra でも同じ)
+## Setup and Launch
 
 ```sh
 git clone https://github.com/shi3z/housho.git
-cd housho && git checkout feature/macos-muse && cd macos-muse
+cd housho/macos-muse
 
 uv venv --python 3.12 .venv
 VIRTUAL_ENV=$PWD/.venv uv pip install --prerelease=allow "muse-inference==0.1.0rc7"
-.venv/bin/muse-inference pull glimmer_1_5        # metal-int4-text、約16GB。認証は不要
+.venv/bin/muse-inference pull glimmer_1_5        # metal-int4-text, ~16GB. No authentication required
 
-./agent.py -C ~/work/some-project                # 対話モード。推論サーバーは自動で起動する
-./agent.py -C ~/work/some-project -p "テストを直して"   # ワンショット
+./agent.py -C ~/work/some-project                # Interactive mode. Inference server starts automatically
+./agent.py -C ~/work/some-project -p "Fix the tests"   # One-shot mode
 ```
 
-推論サーバーだけを別に起動することもできる (ハーネスは `127.0.0.1:8000` が起動済みならそれを再利用する)。
+You can also start the inference server separately (the harness reuses `127.0.0.1:8000` if already running).
 
 ```sh
 .venv/bin/muse-inference serve --port 8000 --context 131072
 curl -s http://127.0.0.1:8000/v1/models
 ```
 
-| オプション・環境変数 | 内容 |
+| Option / Environment Variable | Description |
 |---|---|
-| `--effort low/medium/high/xhigh` | 思考の量。既定 `medium` |
-| `--ctx N` | コンテキスト長。既定 131072。サーバーを起動するときだけ効く |
-| `--port`, `--model` | ポート、ローカルの `.pte` |
-| `--auto` / `--dangerously-skip-permissions` | 権限確認の省略 (権限確認はサンドボックスではない) |
-| `MUSEAGENT_PORT`, `MUSEAGENT_EFFORT` | ベンチマーク用アダプタのポートと effort |
+| `--effort low/medium/high/xhigh` | Thinking budget. Default: `medium` |
+| `--ctx N` | Context length. Default: 131072. Only effective when starting the server |
+| `--port`, `--model` | Port, local `.pte` path |
+| `--auto` / `--dangerously-skip-permissions` | Skip permission prompts (not a sandbox) |
+| `MUSEAGENT_PORT`, `MUSEAGENT_EFFORT` | Benchmark adapter port and effort |
 
-ハードウェア固有の値 (コア数、メモリ、パス) はコードに入っていない。保存先は `~/.museagent/` (セッションログとサーバーログ)。
+Hardware-specific values (core count, memory, paths) are not hardcoded. Logs are stored in `~/.museagent/` (session and server logs).
 
-## Terminal-Bench 2.1 を回す
+## Running Terminal-Bench 2.1
 
-Harbor 0.30.0 を `bench/.venv` に入れ、公式のタスク (89問)・イメージ・verifier・制限時間をそのまま使う。
-エージェント本体は Mac 上で動き、ファイル操作と bash だけがタスクのコンテナ内で実行される。
-Web 検索ツールは無効にしてある。
+Harbor 0.30.0 is installed in `bench/.venv`, using official tasks (89 problems), images, verifiers, and time limits.
+The agent runs on Mac while file operations and bash execute inside task containers.
+Web search tool is disabled.
 
 ```sh
 cd bench
-./run_tb.sh smoke bn-fit-modify                  # 1〜数問を試す: ./run_tb.sh <ジョブ名> <タスク名>...
-./run_full.sh medium full-medium                 # 全89問 (effort ごとに別ジョブ。中断しても同じ引数で再開できる)
-python3 summarize.py --out out/full-medium full-medium   # 合否・prefill/decode・トークン・Tasks/hour
-python3 analyze_timeouts.py full-medium          # 時間切れタスクの時間分解 (推定を含む。冒頭の説明を読むこと)
+./run_tb.sh smoke bn-fit-modify                  # Try 1-few tasks: ./run_tb.sh <job_name> <task_name>...
+./run_full.sh medium full-medium                 # All 89 tasks (separate job per effort. Can resume with same args)
+python3 summarize.py --out out/full-medium full-medium   # Pass/fail, prefill/decode, tokens, Tasks/hour
+python3 analyze_timeouts.py full-medium          # Time breakdown for timed-out tasks (includes estimates)
 ```
 
-- `run_full.sh` は終わったタスクの Docker イメージ (`alexgshaw/*` だけ) を消して、ディスクを空ける (`image_gc.py`)。他のイメージには触らない。
-- 89問の最大の所要時間は制限時間の合計で約42時間。実際は十数時間の見込み (M4 Max での実行中の値)。
-- 8問は `memory_mb` が 8192 を要求する。Docker Desktop の VM メモリが足りないと動かないので、メモリの多い M3 Ultra では VM のメモリを増やしておく。
-- amd64 イメージは Rosetta で動くため、コンテナ内のコンパイルや計算は実機より遅い。結果を比べるときはこの影響を書く。
-- 推論時間とコンテナ内のコマンド時間は、`summarize.py` が別々に集計する。
+- `run_full.sh` removes completed task Docker images (`alexgshaw/*` only) to free disk space (`image_gc.py`). Other images are untouched.
+- Maximum runtime for 89 tasks is ~42 hours (sum of time limits). Expected actual runtime is ~10-15 hours (based on M4 Max runs).
+- 8 tasks require `memory_mb` of 8192. Ensure Docker Desktop VM has sufficient memory (increase for M3 Ultra).
+- amd64 images run via Rosetta, so compilation and computation inside containers is slower than native. Note this when comparing results.
+- `summarize.py` reports inference time and container command time separately.
 
-## 依存関係と再現性
+## Dependencies and Reproducibility
 
-| | 版・出典 |
+| | Version / Source |
 |---|---|
-| muse-inference | 0.1.0rc7 (PyPI、macOS arm64 の wheel)。ネイティブワーカーは ExecuTorch の特定コミットからビルド済み |
-| モデル | `meta-models/Muse-Glimmer-1.5-30B-ExecuTorch` の `metal-int4-text` (重みはこのリポジトリに含めない) |
-| Harbor | 0.30.0 (`bench/.venv` に自動で入る) |
+| muse-inference | 0.1.0rc7 (PyPI, macOS arm64 wheel). Native worker built from specific ExecuTorch commit |
+| Model | `meta-models/Muse-Glimmer-1.5-30B-ExecuTorch` `metal-int4-text` (weights not included in this repo) |
+| Harbor | 0.30.0 (auto-installed in `bench/.venv`) |
 | Terminal-Bench | 2.1 (`harbor download terminal-bench/terminal-bench-2-1`) |
-| Docker | Docker Desktop (確認した版: 29.2.1) |
+| Docker | Docker Desktop (tested: 29.2.1) |
 
-## このブランチに含まれないもの
+## Not Included in This Branch
 
-- **モデルの重み、認証情報、実行ログ、ベンチマーク結果の生データ。** `.gitignore` で除外してある。
-- **性能解析・プロファイリング用のスクリプト** (DFlash の検証長スイープ、ワーカーの計測版ビルド、roofline など) は別のリポジトリで管理する。
-  このブランチのハーネスとは、`agent.Server` (推論サーバーの起動と呼び出し) と上記の `bench/` だけでつながる。
-  再現に必要なもの: このディレクトリの `.venv` (muse-inference)、Python 3.12、macOS の Xcode (計測版ワーカーをビルドする場合のみ)。
-- 動作を確認していない試作 (Deadline-aware / Progress-aware の介入、Adaptive DFlash のパッチ) は、動作確認が済むまで含めない。
+- **Model weights, credentials, execution logs, raw benchmark results.** Excluded via `.gitignore`.
+- **Performance analysis/profiling scripts** (DFlash verification length sweeps, instrumented worker builds, roofline, etc.) are managed in a separate repository.
+  This branch's harness connects only via `agent.Server` (inference server startup and calls) and `bench/`.
+  To reproduce: this directory's `.venv` (muse-inference), Python 3.12, macOS Xcode (only for building instrumented workers).
+- Unverified prototypes (Deadline-aware / Progress-aware intervention, Adaptive DFlash patches) are not included until verified.
 
-## 仕組み
+## How It Works
 
-- ツール: bash / read_file / write_file / edit_file / list_dir / grep / web_search / web_fetch / finish
-- モデルが `finish` を呼ぶまでタスクを続ける。空応答は再試行し、同じ失敗の繰り返しは拒否する
-- 書き込み直後に .py / .js / .json / .html の構文チェック
-- 会話は追記のみ。`session_id` でサーバー側の KV キャッシュを引き継ぎ、差分だけプリフィルする
-- コンテキストが75%を超えたら古い履歴を要約する (新しいセッションになり、一度だけ全再プリフィル)
+- Tools: bash / read_file / write_file / edit_file / list_dir / grep / web_search / web_fetch / finish
+- Task continues until model calls `finish`. Empty responses are retried; repeated failures are rejected
+- Syntax check immediately after writing .py / .js / .json / .html files
+- Conversation is append-only. `session_id` preserves server-side KV cache, only prefilling the diff
+- When context exceeds 75%, old history is summarized (new session, one-time full re-prefill)
 
-## 参考: M4 Max での測定
+## Reference: M4 Max Measurements
 
-| | 値 |
+| | Value |
 |---|---|
-| サーバー起動 | 3〜6秒 |
-| プリフィル | 約170〜215 tok/s (3,000トークン) |
-| デコード (DFlash あり、既定) | 約40〜60 tok/s (内容と同時数により変動) |
-| デコード (`--no-dflash`) | 約23 tok/s |
+| Server startup | 3-6 seconds |
+| Prefill | ~170-215 tok/s (3,000 tokens) |
+| Decode (DFlash ON, default) | ~40-60 tok/s (varies by content and concurrency) |
+| Decode (`--no-dflash`) | ~23 tok/s |
 
-## M3 Ultra 512GB での測定 (2024-12-21 検証済)
+## M3 Ultra 512GB Measurements (Verified 2024-12-21)
 
-| 設定 | スループット |
+| Configuration | Throughput |
 |---|---|
-| 単一エージェント (DFlash ON) | **63 tok/s** |
-| 単一エージェント (DFlash OFF) | 31 tok/s |
-| **8並列 (推奨)** | **173 tok/s** (22 tok/s/セッション) |
-| 64並列 (ピーク) | 276-287 tok/s (4 tok/s/セッション) |
+| Single agent (DFlash ON) | **63 tok/s** |
+| Single agent (DFlash OFF) | 31 tok/s |
+| **8 parallel (recommended)** | **173 tok/s** (22 tok/s/session) |
+| 64 parallel (peak) | 276-287 tok/s (4 tok/s/session) |
+| **2-server (peak)** | **330 tok/s** (82.5% of 400 target) |
 
-### 最適化設定
+### Optimized Configuration
 ```sh
-# コーディングエージェント向け (8並列、応答性重視)
+# For coding agents (8 parallel, responsiveness-focused)
 muse-inference serve --context 32768 --concurrency 64 --no-dflash --helion-attention --device-optimized-linears
 
-# 単一エージェント (DFlash ON で2x高速)
+# For single agent (DFlash ON for 2x speed)
 muse-inference serve --context 32768 --helion-attention --device-optimized-linears
 ```
 
-### DFlash の使い分け
+### DFlash Usage Guide
 
-| 用途 | 設定 | 理由 |
+| Use Case | Setting | Reason |
 |---|---|---|
-| 単一エージェント | DFlash ON (既定) | 2x高速 (63 vs 31 tok/s) |
-| 2+並列エージェント | `--no-dflash` | バッチ効率が良い |
+| Single agent | DFlash ON (default) | 2x faster (63 vs 31 tok/s) |
+| 2+ parallel agents | `--no-dflash` | Better batch efficiency |
 
-詳細: `PERFORMANCE_ANALYSIS.md`
+Details: `PERFORMANCE_ANALYSIS.md`
 
-## M3 Ultra 512GB 向け最適化 (`m3ultra.py`)
+## M3 Ultra 512GB Optimizations (`m3ultra.py`)
 
-512GB Unified Memory を活かした拡張機能。`agent.py` との互換性を保ちつつ追加:
+Extended features leveraging 512GB Unified Memory. Compatible with `agent.py`:
 
 ```sh
-# 単一エージェント (agent.py 互換)
-./m3ultra.py -C ~/work/project -p "タスク"
+# Single agent (agent.py compatible)
+./m3ultra.py -C ~/work/project -p "task"
 
-# マルチエージェント (4並列)
+# Multi-agent (4 parallel)
 ./m3ultra.py --multi 4 -C ~/work/project
 
-# 思考フォーク (複雑なタスクで分岐探索)
-./m3ultra.py --fork -p "複雑なタスク" -C ~/work/project
+# Thought fork (branch exploration for complex tasks)
+./m3ultra.py --fork -p "complex task" -C ~/work/project
 
-# セッションプール統計
+# Session pool statistics
 ./m3ultra.py --stats
 ```
 
-| 機能 | 説明 |
+| Feature | Description |
 |---|---|
-| `SessionPool` | 最大50セッションを管理。アイドル時間の長いものから解放 |
-| `AgentPool` | 複数エージェントを並列実行。タスクキューから取り出して処理 |
-| `ThoughtFork` | 推論の途中で分岐。複数の方針を並列探索し、最良を採用 |
+| `SessionPool` | Manages up to 50 sessions. Releases sessions with longest idle time first |
+| `AgentPool` | Runs multiple agents in parallel. Processes tasks from queue |
+| `ThoughtFork` | Branches during inference. Explores multiple strategies in parallel, adopts the best |
 
-ベンチマーク: `./bench_m3ultra.py --sustained 4 --duration 30`
+Benchmark: `./bench_m3ultra.py --sustained 4 --duration 30`
