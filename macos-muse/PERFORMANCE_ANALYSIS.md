@@ -160,9 +160,33 @@ For coding agents that need responsive individual sessions (verified 2024-12-21)
 
 **Finding**: System maintains stable throughput under sustained load with no errors or memory growth.
 
+## Multi-Server Configuration (verified 2024-12-21)
+
+Running multiple muse-inference servers provides additional throughput:
+
+| Config | Sessions | Throughput | Errors | Notes |
+|--------|----------|------------|--------|-------|
+| 1 server | 64 | 276-287 tok/s | 0 | Baseline |
+| **2 servers** | 64 (32x2) | **330 tok/s** | 0-1 | **Best** |
+| 3 servers | 96 (32x3) | 321 tok/s | 1 | No improvement |
+| 3 servers | 48 (16x3) | 298 tok/s | 0 | Error-free |
+
+**Finding**: 2-server configuration achieves **330 tok/s** (82.5% of 400 target), a 19% improvement over single server. Adding a third server does not improve throughput, indicating memory bandwidth saturation.
+
+### Multi-Server Setup
+```sh
+# Terminal 1: Primary server
+muse-inference serve --port 8000 --context 32768 --concurrency 32 --no-dflash --helion-attention
+
+# Terminal 2: Secondary server
+muse-inference serve --port 8001 --context 32768 --concurrency 32 --no-dflash --helion-attention
+
+# Load balance requests across both ports
+```
+
 ## Conclusion
 
-The M3 Ultra 512GB achieves **276-287 tok/s** peak aggregate throughput with muse-inference, representing ~70% of the 400 tok/s target. The limiting factors are:
+The M3 Ultra 512GB achieves **330 tok/s** peak aggregate throughput with 2-server configuration, representing **82.5%** of the 400 tok/s target. Single-server achieves 276-287 tok/s. The limiting factors are:
 
 1. **ExecuTorch batching inefficiency**: 14% efficiency at batch 64 vs 100% at batch 1
 2. **Sequential forward passes**: Not true batched GEMM
@@ -174,11 +198,12 @@ The M3 Ultra 512GB achieves **276-287 tok/s** peak aggregate throughput with mus
 
 | Metric | Value |
 |--------|-------|
-| Peak throughput | 276-287 tok/s |
-| Target achievement | 69-72% |
+| **Peak throughput (2-server)** | **330 tok/s** |
+| Peak throughput (1-server) | 276-287 tok/s |
+| Target achievement | 82.5% |
 | Optimal for coding agents | 8 sessions at 173 tok/s |
 | Per-session at optimal | 22 tok/s |
 | Single session (DFlash OFF) | 31 tok/s |
-| Single session (DFlash ON) | 58-71 tok/s |
+| Single session (DFlash ON) | 63 tok/s |
 
-The achieved 287 tok/s is **4.5x higher than single-session DFlash (64 tok/s)** and represents the practical limit of the current muse-inference implementation on M3 Ultra.
+The achieved 330 tok/s (2-server) is **5.2x higher than single-session DFlash (63 tok/s)** and represents the practical limit of the current muse-inference implementation on M3 Ultra with 800 GB/s memory bandwidth.
