@@ -106,11 +106,15 @@ try:
             except Exception as e:
                 res[label] = {"status": f"client error: {e}"}
         t = threading.Thread(target=run, daemon=True); t.start(); return t
-    ts = [session("rule", **dict(BTF, btf_share=0.2, btf_eval="rule")), session("semantic", **dict(BTF, btf_share=0.2, btf_eval="semantic", btf_rung_tokens=500)),   # semantic: an early checkpoint, so that an evaluation is generated before a branch can finish
+    ts = [session("rule", **dict(BTF, btf_share=0.2, btf_eval="rule")),
           session("nobudget", **dict(BTF, btf_share=0.005)), session("live", live=True, **dict(BTF, btf_share=0.2)),
           session("noiso", sandboxes=False, **dict(BTF, btf_share=0.2)),
           session("plain", **dict(AIR, thought_branches=0, air_stall=1, token_budget=40000))]
     for t in ts: t.join()
+    # The semantic session runs after the others, alone: a fork needs a free context per branch plus one for the plan or an
+    # evaluation, and beside five other sessions on 16 sequences it found none in the fourth verification (skipped, no room).
+    # An early checkpoint, so that an evaluation is generated before a branch can finish.
+    session("semantic", **dict(BTF, btf_share=0.2, btf_eval="semantic", btf_rung_tokens=500)).join()
     time.sleep(3)
     st1 = get("/v1/stats"); led = {l["task_id"]: l for l in get("/v1/ledger")["sessions"]}
     json.dump({"results": res, "own_test_exit_after": final, "ledger": led, "sandbox_ops": {k: b["ops"] for k, b in boxes.items()},
@@ -118,6 +122,8 @@ try:
     KEYS = ("status", "turns", "generated_tokens", "btf_forks", "btf_branches", "btf_rungs", "btf_eliminated", "btf_generated", "btf_cap", "btf_adopt_solved", "btf_adopt_partial",
             "btf_findings_only", "btf_skipped_no_budget", "btf_skipped_no_plan", "btf_skipped_live_state", "btf_skipped_no_isolation", "btf_hard_stops", "btf_plan_tokens",
             "btf_report_tokens", "btf_eval_generated", "btf_eval_prefill", "btf_plan_prefill", "btf_prompt_evaluated", "btf_inherited", "btf_knowledge_facts", "btf_knowledge_refuted")
+    for k, r in res.items():
+        if r.get("btf_skipped_no_room"): print(k, "fork skipped: no free context for the branches", r.get("btf_skipped_no_room"))
     for k, r in res.items(): print(k, {x: r.get(x) for x in KEYS}, "own test exit afterwards:", final.get(k))
     check(all(str(r.get("status", "")).split(":")[0] in ("done", "budget", "max_turns") for r in res.values()), "every session ended by itself or at its budget", str({k: r.get("status") for k, r in res.items()}))
     for label in ("rule", "semantic"):
