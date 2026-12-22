@@ -136,3 +136,58 @@ Speed (GPU work of one step, cache of zeros, positions near 100, so attention is
 Weights are 57.5 GB, so 39.5 ms is about 1.46 TB/s of the A100's 1.94 TB/s. Prefill of the 3,426-token prompt: 1,289 tok/s,
 with an attention kernel that is not tuned. These are short-context numbers: they say nothing about long contexts
 with many sequences, where the KV read grows (see above).
+
+## Phase 3 result (2026-12-21): INT4 weights
+
+Format (`include/housho/native/cuda/glimmer_i4.h`, `src/native/cuda/glimmer_i4.cu`): group-wise asymmetric 4-bit codes
+(`w ~ (code - zero) * scale`, group 128, zero as a 4-bit integer, scale float16), 4.19 bits per weight stored. The clip
+range of each (row, group) is the least-squares best of 16 candidates (plain round-to-nearest, no GPTQ/AWQ compensation).
+Quantisation runs on the GPU when the engine loads (about 1.3 s of kernel time; the load is dominated by reading the
+checkpoint, 18 s). The codes are stored in the register order of the A operand of `mma.m16n8k16` (bf16), so a warp reads
+512 contiguous bytes and needs no shuffling. Embeddings stay bf16; every projection and the output head are INT4.
+The fused kernel (1 to 64 tokens) turns codes into exact integers `code - zero` (bf16 magic-number trick), multiplies on the
+tensor cores, and applies the scale to the float32 accumulators; more than 64 tokens: dequantise to bf16 and use cuBLAS.
+
+Kernel checks (`glimmer_i4_check`, random weights, no checkpoint): the fused GEMM equals an independent host decode of the
+stored codes in exact arithmetic to rel L2 1e-7 for n = 1, 3, 8, 9, 16, 17, 32, 33, 64; two runs on the same input are
+bitwise equal; the dequantiser equals the host decode bitwise. Because the integer part is exact and the accumulation order
+per row does not depend on the batch, decode and prefill logits of a prompt are identical up to 1e-3 inside the fused range
+(0.0000 to 0.0056 measured), better than the bf16 path (0.0147).
+
+Quality (`glimmer_ppl`, three token sets of 8,192 tokens each, teacher forcing; BF16 engine as the reference):
+
+| Weights | Perplexity (en / code / ja / mean) | Top-1 equal to BF16 | GPU memory |
+|---|---|---|---|
+| BF16 | 6.965 / 1.701 / 4.033 / 3.629 | | 56.9 GB |
+| INT4 g128 | 7.436 / 1.754 / 4.215 / 3.803 (+4.8 %) | 91.5 % | 18.3 GB |
+| INT4 g128, output head bf16 | 7.421 / 1.752 / 4.199 / 3.794 (+4.5 %) | 91.8 % | 20.3 GB |
+| INT4 g64 | 7.316 / 1.739 / 4.190 / 3.763 (+3.7 %) | 92.4 % | 18.9 GB |
+
+The output head costs 0.3 % perplexity as INT4, so it stays INT4. The sets are this repository's documentation, source and
+the Japanese lines of its files: small, one domain each, and "ja" is mostly mixed with English identifiers. Against the
+official values, the 52-token prompt gives logits rel L2 0.095 and top-1 49 of 52 (BF16: 0.010 and 51 of 52). No task
+benchmark was run on INT4, so how much the 4.8 % perplexity costs on agent tasks is not known.
+
+Speed (`glimmer_decode_bench`, one A100, GPU time per step, graphs of whole steps for up to 64 items):
+
+| Batch | Context 100: BF16 | Context 100: INT4 | Context 3,000: INT4 |
+|---|---|---|---|
+| 1 | 36.0 ms, 27.8 tok/s | 16.2 ms, 61.9 tok/s | 35.8 ms, 27.9 tok/s (BF16: 54.6 ms, 18.3 tok/s) |
+| 8 | about 39 ms, 205 tok/s | 17.1 ms, 467 tok/s | |
+| 16 | about 40 ms, 403 tok/s | 21.9 ms, 731 tok/s | 43.7 ms, 366 tok/s (ctx 8,000: 55.3 ms, 289 tok/s) |
+| 32 | about 43 ms, 750 tok/s | 35.7 ms, 898 tok/s | ctx 8,000: 79.4 ms, 403 tok/s |
+| 64 | about 47 ms, 1,373 tok/s | 60.2 ms, 1,063 tok/s | |
+
+What this shows and what it does not:
+- INT4 is 2.2x faster than BF16 at batch 1 and 8 and still ahead at 32, but **slower at batch 64** (the fused kernel is
+  compute-bound there at about 22 % of tensor-core peak; each block re-reads the whole activation tile). BF16 weights win
+  there if the memory is available.
+- Projections take 14.1 ms of the 16.2 ms at batch 1: 15.3 GB at about 1.1 TB/s, against 1.4 to 1.5 TB/s reachable.
+  Found and fixed on the way: two-pass scalar norms (4.3 ms per step) and a per-iteration wait on the activation tile
+  (latency bound; processing two 64-column blocks per iteration cut the projections by 18 %).
+- **Long context is now the bottleneck, in both formats**: at 3,000 positions the step takes 19 to 20 ms more. The attention
+  kernel puts one block (4 warps) on each (token, head), so a single sequence uses 32 of 108 SMs and every warp walks its
+  keys serially. Numbers at context 100 say nothing about agent workloads. The fix is flash-decoding style splitting of
+  the keys over many blocks; not done.
+- Memory: INT4 leaves about 60 GB for caches: KV of 13 full layers is 13 KiB per token and the 39 window layers 100 MiB per
+  sequence, so 64 sequences at 8,000 positions need about 12 GB.
