@@ -164,8 +164,10 @@ __global__ void k_qkprep(const float * qkvg, const int * pos, const int * seq, b
 
 // Attention of one (item, head) per block: 4 warps split the keys, merged with online-softmax statistics.
 // The output is multiplied by sigmoid(gate) and stored as bf16 for o_proj. grid (n, 32), block 128.
-__global__ void k_attn(const float * q, const float * qkvg, const int * pos, const int * seq, const bf16 * kc,
-                       const bf16 * vc, bool full, int slots, bf16 * out) {
+// Split over the keys (grid z = S blocks per (item, head), keys interleaved over the 4*S warps) so that one long sequence
+// fills the GPU; k_attn_merge combines the partial softmax states in a fixed order (deterministic).
+__global__ void k_attn(const float * q, const int * pos, const int * seq, const bf16 * kc, const bf16 * vc, bool full,
+                       int slots, float * pacc, float * pml) {
     __shared__ float sm[4], sl[4];
     __shared__ float sacc[4][HD];
     const int t = blockIdx.x, head = blockIdx.y, w = threadIdx.x / 32, lane = threadIdx.x % 32;
@@ -176,7 +178,8 @@ __global__ void k_attn(const float * q, const float * qkvg, const int * pos, con
     for (int i = 0; i < 4; ++i) qv[i] = q[(size_t) t * QD + head * HD + lane * 4 + i];
     const float scale = rsqrtf((float) HD);
     float m = -INFINITY, l = 0.f, acc[4] = {0.f, 0.f, 0.f, 0.f};
-    for (int j = j0 + w; j <= p; j += 4) {
+    const int S = gridDim.z;
+    for (int j = j0 + blockIdx.z * 4 + w; j <= p; j += 4 * S) {
         const int slot = full ? j : j % slots;
         const size_t at = ((size_t) s * slots + slot) * KD + kvh * HD + lane * 4;
         float kf[4], vf[4];
@@ -199,10 +202,29 @@ __global__ void k_attn(const float * q, const float * qkvg, const int * pos, con
     const int d = threadIdx.x;
     float M = fmaxf(fmaxf(sm[0], sm[1]), fmaxf(sm[2], sm[3]));
     float L = 0.f, o = 0.f;
-    for (int i = 0; i < 4; ++i) {
-        const float e = sm[i] == -INFINITY ? 0.f : __expf(sm[i] - M);
-        L += sl[i] * e;
-        o += sacc[i][d] * e;
+    if (M != -INFINITY)
+        for (int i = 0; i < 4; ++i) {
+            const float e = sm[i] == -INFINITY ? 0.f : __expf(sm[i] - M);
+            L += sl[i] * e;
+            o += sacc[i][d] * e;
+        }
+    const size_t at = ((size_t) t * NH + head) * S + blockIdx.z;
+    pacc[at * HD + d] = o;
+    if (d == 0) pml[at * 2] = M, pml[at * 2 + 1] = L;
+}
+
+// out = bf16( softmax-weighted merge of the S partial states * sigmoid(gate) ), grid (n, 32), block 128
+__global__ void k_attn_merge(const float * qkvg, const float * pacc, const float * pml, int S, bf16 * out) {
+    const int t = blockIdx.x, head = blockIdx.y, d = threadIdx.x;
+    const size_t base = ((size_t) t * NH + head) * S;
+    float M = -INFINITY;
+    for (int i = 0; i < S; ++i) M = fmaxf(M, pml[(base + i) * 2]);
+    float L = 0.f, o = 0.f;
+    for (int i = 0; i < S; ++i) {
+        const float mi = pml[(base + i) * 2];
+        const float e = mi == -INFINITY ? 0.f : __expf(mi - M);
+        L += pml[(base + i) * 2 + 1] * e;
+        o += pacc[(base + i) * HD + d] * e;
     }
     const float g = qkvg[(size_t) t * QKVG + QD + 2 * KD + head * HD + d];
     out[(size_t) t * QD + head * HD + d] = __float2bfloat16(o / L / (1.0f + __expf(-g)));
@@ -292,6 +314,7 @@ struct GlimmerGpu::Impl {
 
     // step buffers
     float *x = nullptr, *tmp = nullptr, *qkvg = nullptr, *q = nullptr, *gu = nullptr, *logits_d = nullptr;
+    float *pacc = nullptr, *pml = nullptr;
     bf16 *hb = nullptr, *attb = nullptr, *actb = nullptr, *hfin = nullptr;
     int *d_tok = nullptr, *d_pos = nullptr, *d_seq = nullptr, *d_rows = nullptr, *d_arg = nullptr;
 
@@ -437,6 +460,8 @@ GlimmerGpu::GlimmerGpu(const SafeTensors & st, const Options & opt) : p_(new Imp
     m.gu = m.alloc<float>(T * 2 * FF);
     m.hb = m.alloc<bf16>(T * H);
     m.attb = m.alloc<bf16>(T * QD);
+    m.pacc = m.alloc<float>(std::max<size_t>(4 * T, 128) * NH * HD);
+    m.pml = m.alloc<float>(std::max<size_t>(4 * T, 128) * NH * 2);
     m.actb = m.alloc<bf16>(T * FF);
     m.hfin = m.alloc<bf16>(T * H);
     m.logits_d = m.alloc<float>(T * (size_t) V);
@@ -499,7 +524,9 @@ void GlimmerGpu::step(const std::vector<GlimmerItem> & items) {
 
         m.gemm(y.wqkvg, m.hb, n, m.qkvg);
         k_qkprep<<<dim3(n, NH + 2 * NKV), HD, 0, m.stream>>>(m.qkvg, m.d_pos, m.d_seq, !full, full, slots, m.q, y.kc, y.vc);
-        k_attn<<<dim3(n, NH), 128, 0, m.stream>>>(m.q, m.qkvg, m.d_pos, m.d_seq, y.kc, y.vc, full, slots, m.attb);
+        const int S = n >= 16 ? 4 : n >= 4 ? 8 : 16;
+        k_attn<<<dim3(n, NH, S), 128, 0, m.stream>>>(m.q, m.d_pos, m.d_seq, y.kc, y.vc, full, slots, m.pacc, m.pml);
+        k_attn_merge<<<dim3(n, NH), 128, 0, m.stream>>>(m.qkvg, m.pacc, m.pml, S, m.attb);
         m.gemm(y.wo, m.attb, n, m.tmp);
         k_post_add_norm<<<n, NB, 0, m.stream>>>(m.tmp, y.w_pa, C::post_eps, m.x, y.w_pf, C::rms_eps, m.hb);
 

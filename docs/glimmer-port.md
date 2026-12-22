@@ -191,3 +191,16 @@ What this shows and what it does not:
   the keys over many blocks; not done.
 - Memory: INT4 leaves about 60 GB for caches: KV of 13 full layers is 13 KiB per token and the 39 window layers 100 MiB per
   sequence, so 64 sequences at 8,000 positions need about 12 GB.
+
+## Phase 3b: split-key attention
+
+`k_attn` now splits the keys of each (item, head) over S blocks (S = 16 for fewer than 4 items, 8 up to 15, 4 from 16;
+fixed per graph, keys interleaved over the 4*S warps), and `k_attn_merge` combines the partial softmax states in a fixed
+order, so results stay deterministic. Checks against the official dumps are unchanged (BF16 engine, 3,426-token prompt:
+top-1 64/64, logits rel L2 0.0101; 52-token prompt 51/52 + 1 tie, 0.0108; two identical sequences identical).
+
+INT4 decode step on one A100, before -> after: batch 1, context 3,000: 35.8 -> 16.9 ms (59 tok/s; context 100: 15.5 ms);
+batch 16, context 3,000: 43.7 -> 35.5 ms (450 tok/s); batch 16, context 8,000: 55.3 -> 43.2 ms (370 tok/s).
+Still open: at batch 16 about 14 ms of the step is attention, because the 16 query heads sharing a KV head each read the keys
+again (L2 helps, but a kernel that handles a whole KV group per block would read them once); prefill attention
+(1,310 tok/s for 3,426 tokens) is untouched.
