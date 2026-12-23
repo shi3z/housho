@@ -243,7 +243,7 @@ public:
     void pause(CtxId id);
     void resume(CtxId id);
 
-    int length(CtxId id);                       // tokens of the logical history (evaluated + pending)
+    int length(CtxId id);                       // tokens of the logical history (evaluated + pending); 0 if there is no such context
     CtxInfo info(CtxId id, bool with_state_bytes = false);
     std::vector<Token> history(CtxId id);       // the logical history itself
 
