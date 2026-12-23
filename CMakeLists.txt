@@ -193,6 +193,9 @@ if(CMAKE_CUDA_COMPILER)
   # Session server for evaluation harnesses. cpp-httplib (MIT, third_party) is the only addition; no inference code.
   add_executable(test_kv_pressure tests/test_kv_pressure.cpp)
   target_link_libraries(test_kv_pressure housho_rt_native)
+  # Sequence ids exhausted while a copy is pending and a snapshot is parked: create() must not hang the scheduler.
+  add_executable(sched_seq_exhaust tests/sched_seq_exhaust.cpp)
+  target_link_libraries(sched_seq_exhaust housho_rt_native)
   add_executable(bench_sched_mix tests/bench_sched_mix.cpp)
   target_link_libraries(bench_sched_mix housho_rt_native)
   target_include_directories(bench_sched_mix PRIVATE ${CUDAToolkit_INCLUDE_DIRS})

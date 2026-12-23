@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 #include <stdexcept>
 
@@ -157,11 +158,28 @@ void Scheduler::flush_removals() {
 }
 
 int Scheduler::alloc_seq() {
+    // HOUSHO_SEQ_ALLOC_OLD=1: the code as it was, kept only to reproduce the hang it causes (see below).
+    static const bool old_path = std::getenv("HOUSHO_SEQ_ALLOC_OLD") && std::atoi(std::getenv("HOUSHO_SEQ_ALLOC_OLD")) != 0;
+    if (old_path) {
+        if (free_seqs_.empty() && !pending_rm_.empty()) flush_removals();
+        if (free_seqs_.empty() && !evict_snapshot()) {
+            throw std::runtime_error("housho: out of sequences (n_seq_max)");
+        }
+        int s = *free_seqs_.begin();
+        free_seqs_.erase(free_seqs_.begin());
+        return s;
+    }
     if (free_seqs_.empty() && !pending_rm_.empty()) flush_removals();   // rather than fail; only when ids ran out
-    if (free_seqs_.empty() && !evict_snapshot()) {
+    if (free_seqs_.empty() && evict_snapshot()) {
+        // While a copy is pending, the evicted snapshot's id is not free yet: drop_seq() put it on pending_rm_.
+        // The ids there belong to nobody any more, so they are released now. (The old code went on to erase
+        // begin() of the empty set, which never returns.)
+        if (free_seqs_.empty() && !pending_rm_.empty()) flush_removals();
+    }
+    if (free_seqs_.empty()) {
         throw std::runtime_error("housho: out of sequences (n_seq_max)");
     }
-    int s = *free_seqs_.begin();
+    const int s = *free_seqs_.begin();
     free_seqs_.erase(free_seqs_.begin());
     return s;
 }
@@ -283,7 +301,8 @@ void Scheduler::park_snapshot(Ctx & c) {
     for (const auto & s : snaps_) {
         if (s->len == c.len && s->tail == c.tail) return;      // already parked
     }
-    while ((int) snaps_.size() >= cfg_.max_snapshots) evict_snapshot();
+    if (cfg_.max_snapshots <= 0) return;                         // none are kept (and the loop below would not end)
+    while ((int) snaps_.size() >= cfg_.max_snapshots && evict_snapshot()) {}
     if (free_seqs_.empty()) return;                             // no room: skip, the prompt still runs
     auto s = std::make_unique<Snapshot>();
     s->seq = *free_seqs_.rbegin();                              // far from the contexts, which fill ids from 0
@@ -387,7 +406,12 @@ void Scheduler::pause(CtxId id)  { call([this, id] { auto it = ctxs_.find(id); i
 void Scheduler::resume(CtxId id) { post([this, id] { auto it = ctxs_.find(id); if (it != ctxs_.end()) it->second->paused = false; }); }
 
 int Scheduler::length(CtxId id) {
-    return call([this, id] { Ctx & c = at(id); return c.len + (int) c.n_pending(); });
+    // 0 for a context that does not exist (its create failed): the caller's next generate reports "unknown context".
+    // Throwing here ended the process, because agent threads ask for the length outside any handler.
+    return call([this, id] {
+        auto it = ctxs_.find(id);
+        return it == ctxs_.end() ? 0 : it->second->len + (int) it->second->n_pending();
+    });
 }
 
 CtxInfo Scheduler::info(CtxId id, bool with_state_bytes) {
