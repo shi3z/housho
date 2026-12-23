@@ -119,6 +119,8 @@ class QwenGpu {
     void set_state_sim(const std::vector<int> & mode_of_slot); // state_sim only
     size_t h2d_input_bytes = 0; // embedding rows (and their indexes) uploaded by step() so far
     double host_prep_seconds = 0; // host time of step() spent preparing those uploads
+    double enqueue_seconds = 0;   // host time of step() up to the last launch (preparation included)
+    double readback_seconds = 0;  // host time of step() waiting in the readback for the GPU to finish
     long ple_refs = 0, ple_cache_hits = 0, ple_rows_uploaded = 0;
     void set_emb_mode(int m);
     int emb_mode() const { return emb_mode_; }

@@ -1,0 +1,110 @@
+membw exit 0 | max temp 62 C, min clock 1410 MHz
+gdn exit 0 | max temp 62 C, min clock 1410 MHz
+dense_default exit 0 | max temp 61 C, min clock 1410 MHz
+dense_auto exit 0 | max temp 61 C, min clock 1410 MHz
+e2e_b1_default exit 0 | max temp 62 C, min clock 1410 MHz
+e2e_b1_auto exit 0 | max temp 60 C, min clock 1410 MHz
+e2e_b1_default2 exit 0 | max temp 58 C, min clock 1410 MHz
+e2e_b8_default exit 0 | max temp 57 C, min clock 1410 MHz
+e2e_b8_auto exit 0 | max temp 56 C, min clock 1410 MHz
+e2e_b8_default2 exit 0 | max temp 55 C, min clock 1410 MHz
+e2e_b32_default exit 0 | max temp 55 C, min clock 1410 MHz
+e2e_b32_auto exit 0 | max temp 56 C, min clock 1410 MHz
+e2e_b32_default2 exit 0 | max temp 56 C, min clock 1410 MHz
+MEMBW size_mib 2 element 4B blocks 216 read_gib_s 252.8 write_gib_s 297.0 copy_gib_s 244.3 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 2 element 16B blocks 216 read_gib_s 301.5 write_gib_s 302.5 copy_gib_s 275.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 2 element 4B blocks 864 read_gib_s 285.6 write_gib_s 298.8 copy_gib_s 280.5 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 2 element 16B blocks 864 read_gib_s 297.1 write_gib_s 299.5 copy_gib_s 284.8 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 2 element 4B blocks 3456 read_gib_s 238.0 write_gib_s 246.0 copy_gib_s 239.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 2 element 16B blocks 3456 read_gib_s 247.6 write_gib_s 237.7 copy_gib_s 244.0 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 16 element 4B blocks 216 read_gib_s 772.6 write_gib_s 1211.0 copy_gib_s 303.9 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 16 element 16B blocks 216 read_gib_s 1439.3 write_gib_s 1268.1 copy_gib_s 660.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 16 element 4B blocks 864 read_gib_s 1379.1 write_gib_s 1223.1 copy_gib_s 605.0 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 16 element 16B blocks 864 read_gib_s 1628.5 write_gib_s 1264.9 copy_gib_s 793.3 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 16 element 4B blocks 3456 read_gib_s 1327.4 write_gib_s 1270.2 copy_gib_s 608.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 16 element 16B blocks 3456 read_gib_s 1675.6 write_gib_s 1296.7 copy_gib_s 729.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 64 element 4B blocks 216 read_gib_s 391.3 write_gib_s 1411.4 copy_gib_s 307.9 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 64 element 16B blocks 216 read_gib_s 1141.2 write_gib_s 1422.0 copy_gib_s 671.7 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 64 element 4B blocks 864 read_gib_s 1059.2 write_gib_s 1415.8 copy_gib_s 637.7 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 64 element 16B blocks 864 read_gib_s 1428.3 write_gib_s 1458.6 copy_gib_s 705.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 64 element 4B blocks 3456 read_gib_s 1073.0 write_gib_s 1499.8 copy_gib_s 646.6 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 64 element 16B blocks 3456 read_gib_s 1429.4 write_gib_s 1501.2 copy_gib_s 732.6 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 512 element 4B blocks 216 read_gib_s 399.1 write_gib_s 1667.1 copy_gib_s 313.8 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 512 element 16B blocks 216 read_gib_s 1271.0 write_gib_s 1701.3 copy_gib_s 713.9 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 512 element 4B blocks 864 read_gib_s 1139.5 write_gib_s 1503.8 copy_gib_s 640.6 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 512 element 16B blocks 864 read_gib_s 1663.0 write_gib_s 1652.0 copy_gib_s 772.2 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 512 element 4B blocks 3456 read_gib_s 1157.6 write_gib_s 1596.7 copy_gib_s 653.3 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 512 element 16B blocks 3456 read_gib_s 1681.3 write_gib_s 1685.8 copy_gib_s 780.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 4096 element 4B blocks 216 read_gib_s 396.7 write_gib_s 1575.8 copy_gib_s 311.6 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 4096 element 16B blocks 216 read_gib_s 1290.2 write_gib_s 1663.1 copy_gib_s 718.4 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 4096 element 4B blocks 864 read_gib_s 1131.9 write_gib_s 1405.8 copy_gib_s 626.0 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 4096 element 16B blocks 864 read_gib_s 1688.7 write_gib_s 1672.3 copy_gib_s 775.0 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 4096 element 4B blocks 3456 read_gib_s 1136.6 write_gib_s 1435.8 copy_gib_s 629.7 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 4096 element 16B blocks 3456 read_gib_s 1701.3 write_gib_s 1685.1 copy_gib_s 778.8 (copy counts the bytes once; it reads and writes them)
+MEMBW size_mib 64 cudaMemcpy_device_to_device copy_gib_s 762.2
+MEMBW size_mib 4096 cudaMemcpy_device_to_device copy_gib_s 799.9
+GDN heads 48 key groups 16 state 128^2 float16, 36 layers, 1.50 MiB per sequence and layer, 54.0 MiB per sequence
+GDNCHECK variant 0 "run (engine): column copied to thread-local memory" state_values 905969664 differ_from_variant0 0 output_values 196608 differ 0 max_abs_output_diff 0 state_changed_by_steps 1
+GDNCHECK variant 1 "direct: state read twice from global memory, no local copy" state_values 905969664 differ_from_variant0 0 output_values 196608 differ 0 max_abs_output_diff 0 state_changed_by_steps 1
+GDN variant 0 sequences  1 us_per_launch     16.0 ms_per_step_36_layers   0.576 min_ms   0.575 max_ms   0.580 state_bytes_moved_mib_per_launch    3.0 gib_s  183.0 us_per_sequence   16.0
+GDN variant 1 sequences  1 us_per_launch     29.2 ms_per_step_36_layers   1.050 min_ms   1.044 max_ms   1.051 state_bytes_moved_mib_per_launch    4.5 gib_s  150.7 us_per_sequence   29.2
+GDN variant 0 sequences  2 us_per_launch     17.0 ms_per_step_36_layers   0.610 min_ms   0.608 max_ms   0.613 state_bytes_moved_mib_per_launch    6.0 gib_s  345.7 us_per_sequence    8.5
+GDN variant 1 sequences  2 us_per_launch     29.6 ms_per_step_36_layers   1.067 min_ms   1.064 max_ms   1.071 state_bytes_moved_mib_per_launch    9.0 gib_s  296.5 us_per_sequence   14.8
+GDN variant 0 sequences  4 us_per_launch     36.9 ms_per_step_36_layers   1.329 min_ms   1.319 max_ms   1.339 state_bytes_moved_mib_per_launch   12.0 gib_s  317.4 us_per_sequence    9.2
+GDN variant 1 sequences  4 us_per_launch     32.8 ms_per_step_36_layers   1.180 min_ms   1.176 max_ms   1.187 state_bytes_moved_mib_per_launch   18.0 gib_s  536.3 us_per_sequence    8.2
+GDN variant 0 sequences  8 us_per_launch     85.9 ms_per_step_36_layers   3.093 min_ms   3.086 max_ms   3.110 state_bytes_moved_mib_per_launch   24.0 gib_s  272.8 us_per_sequence   10.7
+GDN variant 1 sequences  8 us_per_launch     56.6 ms_per_step_36_layers   2.036 min_ms   2.028 max_ms   2.049 state_bytes_moved_mib_per_launch   36.0 gib_s  621.5 us_per_sequence    7.1
+GDN variant 0 sequences 16 us_per_launch    200.2 ms_per_step_36_layers   7.206 min_ms   7.191 max_ms   7.235 state_bytes_moved_mib_per_launch   48.0 gib_s  234.2 us_per_sequence   12.5
+GDN variant 1 sequences 16 us_per_launch    158.3 ms_per_step_36_layers   5.700 min_ms   5.678 max_ms   5.726 state_bytes_moved_mib_per_launch   72.0 gib_s  444.1 us_per_sequence    9.9
+GDN variant 0 sequences 32 us_per_launch    387.2 ms_per_step_36_layers  13.939 min_ms  13.923 max_ms  13.958 state_bytes_moved_mib_per_launch   96.0 gib_s  242.1 us_per_sequence   12.1
+GDN variant 1 sequences 32 us_per_launch    307.5 ms_per_step_36_layers  11.068 min_ms  11.031 max_ms  11.128 state_bytes_moved_mib_per_launch  144.0 gib_s  457.4 us_per_sequence    9.6
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+  HASH blk.0.attn_qkv.weight q8_nb default results_hash 6eeb90d155875c65
+  TIME blk.0.attn_qkv.weight q8_nb default       1     0.0361        36.13          771.0
+  TIME blk.0.attn_qkv.weight q8_nb default       4     0.0400         9.99          697.1
+  TIME blk.0.attn_qkv.weight q8_nb default       8     0.0453         5.66          614.6
+  TIME blk.0.attn_qkv.weight q8_nb default      16     0.0529         3.31          526.3
+  TIME blk.0.attn_qkv.weight q8_nb default      24     0.0633         2.64          439.9
+  TIME blk.0.attn_qkv.weight q8_nb default      32     0.0733         2.29          380.0
+  TIME blk.0.attn_qkv.weight q8_nb default      64     0.1458         2.28          382.2
+  TIME blk.0.attn_qkv.weight q8_nb default     128     0.2872         2.24          387.9
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+  HASH blk.0.attn_gate.weight q8_nb default results_hash 136a8051f0b41957
+  TIME blk.0.attn_gate.weight q8_nb default       1     0.0253        25.26          661.5
+  TIME blk.0.attn_gate.weight q8_nb default       4     0.0314         7.86          531.7
+  TIME blk.0.attn_gate.weight q8_nb default       8     0.0364         4.54          459.7
+  TIME blk.0.attn_gate.weight q8_nb default      16     0.0516         3.23          323.8
+  TIME blk.0.attn_gate.weight q8_nb default      24     0.0620         2.58          269.5
+  TIME blk.0.attn_gate.weight q8_nb default      32     0.0721         2.25          231.8
+  TIME blk.0.attn_gate.weight q8_nb default      64     0.1072         1.67          311.9
+  TIME blk.0.attn_gate.weight q8_nb default     128     0.1769         1.38          377.9
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+  HASH blk.0.attn_qkv.weight q8_nb auto results_hash 6eeb90d155875c65
+  TIME blk.0.attn_qkv.weight q8_nb auto       1     0.0247        24.74         1125.8
+  TIME blk.0.attn_qkv.weight q8_nb auto       4     0.0284         7.11          979.5
+  TIME blk.0.attn_qkv.weight q8_nb auto       8     0.0336         4.20          829.4
+  TIME blk.0.attn_qkv.weight q8_nb auto      16     0.0539         3.37          516.6
+  TIME blk.0.attn_qkv.weight q8_nb auto      24     0.0699         2.91          398.5
+  TIME blk.0.attn_qkv.weight q8_nb auto      32     0.0732         2.29          380.3
+  TIME blk.0.attn_qkv.weight q8_nb auto      64     0.1450         2.27          384.1
+  TIME blk.0.attn_qkv.weight q8_nb auto     128     0.2857         2.23          390.0
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+  HASH blk.0.attn_gate.weight q8_nb auto results_hash 136a8051f0b41957
+  TIME blk.0.attn_gate.weight q8_nb auto       1     0.0171        17.13          975.4
+  TIME blk.0.attn_gate.weight q8_nb auto       4     0.0198         4.94          846.0
+  TIME blk.0.attn_gate.weight q8_nb auto       8     0.0234         2.93          713.4
+  TIME blk.0.attn_gate.weight q8_nb auto      16     0.0325         2.03          513.8
+  TIME blk.0.attn_gate.weight q8_nb auto      24     0.0398         1.66          419.4
+  TIME blk.0.attn_gate.weight q8_nb auto      32     0.0721         2.25          231.9
+  TIME blk.0.attn_gate.weight q8_nb auto      64     0.1073         1.68          311.6
+  TIME blk.0.attn_gate.weight q8_nb auto     128     0.1778         1.39          376.0
+e2e_b1_default SPLIT mode dispatch stream 0 batch 1 context 8192 steps 60 ms_per_step 41.326 host_enqueue_ms 19.457 wait_ms 21.868 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b1_auto SPLIT mode dispatch stream 0 batch 1 context 8192 steps 60 ms_per_step 35.597 host_enqueue_ms 16.588 wait_ms 19.008 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b1_default2 SPLIT mode dispatch stream 0 batch 1 context 8192 steps 60 ms_per_step 41.191 host_enqueue_ms 19.325 wait_ms 21.865 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b8_default SPLIT mode dispatch stream 0 batch 8 context 8192 steps 60 ms_per_step 54.075 host_enqueue_ms 26.940 wait_ms 27.134 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b8_auto SPLIT mode dispatch stream 0 batch 8 context 8192 steps 60 ms_per_step 45.614 host_enqueue_ms 21.459 wait_ms 24.155 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b8_default2 SPLIT mode dispatch stream 0 batch 8 context 8192 steps 60 ms_per_step 51.509 host_enqueue_ms 24.341 wait_ms 27.168 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b32_default SPLIT mode dispatch stream 0 batch 32 context 8192 steps 60 ms_per_step 100.092 host_enqueue_ms 50.398 wait_ms 49.693 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b32_auto SPLIT mode dispatch stream 0 batch 32 context 8192 steps 60 ms_per_step 94.414 host_enqueue_ms 44.696 wait_ms 49.717 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+e2e_b32_default2 SPLIT mode dispatch stream 0 batch 32 context 8192 steps 60 ms_per_step 94.296 host_enqueue_ms 44.637 wait_ms 49.658 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+KERNEL_BENCH_DONE

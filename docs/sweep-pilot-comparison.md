@@ -134,13 +134,38 @@ scored. The tables that earlier reports derived from the final result of runs wi
 AIRI with `token_budget` 20,000 generated tokens per task (all branches count), stopped by the runtime and scored
 by the official verifier (`*_tok20k`).
 
+## Baseline repeats and task-by-task view (2026-12-21)
+
+Tables: [figures/pilot_task_comparison.md](figures/pilot_task_comparison.md) (solved per task and run, the three
+baseline runs side by side, activity per run) and [figures/explore_vs_think.md](figures/explore_vs_think.md)
+(commands before the first write, command classes, tokens per command), made by `scripts/pilot_task_comparison.py`
+and `scripts/explore_vs_think.py` from the stored trial records.
+
+* The same baseline condition solved 1, 3 and 2 of 8 in three runs. Every other condition has one run and lies in
+  or next to that range (1 to 4), so no condition is ranked here.
+* Only four tasks were ever solved: fix-ocaml-gc 9 of 10 runs, large-scale-text-editing 6, custom-memory-heap-crash
+  5, rstan-to-pystan 3. The other four were solved in no run.
+* T512, mailman: no score. The official verifier ran into its own limit of 1,800 s and wrote no result; the agent's
+  last command (`timeout 300 python3 eval.py`) had not returned when the agent was stopped. Whether that caused the
+  verifier to hang is not established. The trial counts neither as solved nor as failed: T512 is 4 of 7 scored.
+* `pilot_D_2` first reported 0.009 GPU-hours: the summary script read the run's duration from a last telemetry
+  line cut short by the server's stop. Fixed in the script; re-summarising all 15 runs with telemetry changed only
+  this one by more than one sample ([telemetry_resummary_diff.csv](../results/dev_comparison/telemetry_resummary_diff.csv)).
+
 ## Queue (2026-12-21 08:00)
 
 1. Done: long-context load test at 65,536 positions with 4, 8 and 16 contexts; all three ended normally
    ([vcm-memory-pressure-p0.md](vcm-memory-pressure-p0.md), section 6).
-2. Running: registered plan 3 (DYNP, then TM, DYNT, AIRP).
+2. Registered plan 3 (DYNP, TM, DYNT, AIRP): DYNP ran (07:34–08:35; 2 of 8 solved, 206,937 generated tokens,
+   0.867 GPU-busy hours; one run, not yet compared). **The sweep then stopped with a script error before TM**:
+   `scripts/think_sweep.sh` matched the name `TM` with its `T<number>` pattern and produced invalid options. No
+   TM run was started, so no result is affected. The pattern order is fixed; TM, DYNT and AIRP now run after the
+   baseline repeats with the same binary, server arguments and output directory. The order of plan 3 therefore
+   differs from the registered one (DYNP before the repeats, the other three after); conditions are unchanged.
 3. Baseline repeats `pilot_D_2`, `pilot_D_3`.
-4. Verification of `build-btf` (tests only), then the second run of T512, DYN, T8192, T16384, AIR, AIRI.
+4. Verification of `build-btf` (tests only); then the short tests of branch `vcm2` (tier checks, and the load
+   matrix only if they pass; [vcm-v2-design.md](vcm-v2-design.md)), which are not agent runs; then the second run
+   of T512, DYN, T8192, T16384, AIR, AIRI.
 5. Token-budgeted runs.
 6. After all of the above and only if its preconditions hold: the separately registered fork comparison
    ([btf-experiment-protocol.md](btf-experiment-protocol.md)).

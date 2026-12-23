@@ -1,0 +1,20 @@
+Capture range started in the application.
+Capture range ended in the application.
+Generating '/tmp/nsys-report-7f4a.qdstrm'
+[1/1] [0%                          ] b1_nsys_disp.nsys-repProcessing events...
+[1/1] [0%                          ] b1_nsys_disp.nsys-rep[1/1] [==19%                       ] b1_nsys_disp.nsys-rep[1/1] [=15%                        ] b1_nsys_disp.nsys-rep[1/1] [13%                         ] b1_nsys_disp.nsys-rep[1/1] [===24%                      ] b1_nsys_disp.nsys-rep[1/1] [==21%                       ] b1_nsys_disp.nsys-rep[1/1] [==18%                       ] b1_nsys_disp.nsys-rep[1/1] [=16%                        ] b1_nsys_disp.nsys-rep[1/1] [14%                         ] b1_nsys_disp.nsys-rep[1/1] [13%                         ] b1_nsys_disp.nsys-rep[1/1] [12%                         ] b1_nsys_disp.nsys-rep[1/1] [11%                         ] b1_nsys_disp.nsys-rep[1/1] [10%                         ] b1_nsys_disp.nsys-rep[1/1] [9%                          ] b1_nsys_disp.nsys-rep[1/1] [13%                         ] b1_nsys_disp.nsys-rep[1/1] [==18%                       ] b1_nsys_disp.nsys-rep[1/1] [===22%                      ] b1_nsys_disp.nsys-rep[1/1] [====26%                     ] b1_nsys_disp.nsys-rep[1/1] [=====31%                    ] b1_nsys_disp.nsys-rep[1/1] [======35%                   ] b1_nsys_disp.nsys-rep[1/1] [========40%                 ] b1_nsys_disp.nsys-rep[1/1] [=========44%                ] b1_nsys_disp.nsys-rep[1/1] [==========48%               ] b1_nsys_disp.nsys-rep[1/1] [===========53%              ] b1_nsys_disp.nsys-rep[1/1] [============57%             ] b1_nsys_disp.nsys-rep[1/1] [==============61%           ] b1_nsys_disp.nsys-rep[1/1] [===============66%          ] b1_nsys_disp.nsys-rep[1/1] [================70%         ] b1_nsys_disp.nsys-rep[1/1] [========================100%] b1_nsys_disp.nsys-rep[1/1] [========================100%] b1_nsys_disp.nsys-rep
+batch 1, context 8192, 60 measured steps; 148 KV pages
+VRAM allocated by the engine:
+  compute workspace                               1.491 GiB
+  positional pages (K, V, indexer keys) + tables    0.244 GiB
+  recurrent state, GPU buffers (float16 matrices)    0.057 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  61.883 GiB
+prefill of 8192 tokens: 10.2 s (805 tok/s)
+SPLIT mode dispatch stream 0 batch 1 context 8192 steps 60 ms_per_step 41.954 host_enqueue_ms 19.712 wait_ms 22.241 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+RESULT batch 1 context 8192 steps 60 ms_per_step 41.954 tok_s 23.8 h2d_bytes_per_step 4294 kv_pages_free 18
+Generated:
+	/home/shi3z/git/housho-speed/results/native_cuda/fixed_cost/b1_nsys_disp.nsys-rep

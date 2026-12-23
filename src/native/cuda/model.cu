@@ -1,4 +1,5 @@
 #include "housho/native/cuda/model.h"
+#include "housho/native/cuda/stream.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -9,7 +10,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <unordered_map>
+#include <list>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -28,6 +31,11 @@ template <class T> T * dalloc(size_t n, size_t & total) {
     total += n * sizeof(T);
     return (T *) p;
 }
+// Vectors uploaded by a captured step: a graph reads its pageable sources again at every launch.
+std::list<std::vector<int>> g_keep_i;
+std::list<std::vector<float>> g_keep_f;
+const int * kept(const std::vector<int> & v) { return capturing() ? (g_keep_i.push_back(v), g_keep_i.back().data()) : v.data(); }
+const float * kept(const std::vector<float> & v) { return capturing() ? (g_keep_f.push_back(v), g_keep_f.back().data()) : v.data(); }
 double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // residual = hc copies of the token embedding
@@ -322,12 +330,114 @@ void QwenGpu::init(const EngineOptions & o) {
     load_seconds = now() - t0;
 }
 
+// ---- compute stream and graph capture (see stream.h)
+namespace {
+cudaStream_t g_hs = nullptr;
+bool g_hs_init = false, g_cap = false;
+cudaGraph_t g_graph = nullptr;
+cudaGraphExec_t g_exec = nullptr;
+}
+cudaStream_t hs() {
+    if (!g_hs_init) {
+        g_hs_init = true;
+        const char * e = getenv("HOUSHO_STREAM");
+        if (e && atoi(e)) ck(cudaStreamCreate(&g_hs), "stream");
+    }
+    return g_hs;
+}
+bool capturing() { return g_cap; }
+void set_capturing(bool on) { g_cap = on; }
+void graph_begin() {
+    if (!hs()) throw std::runtime_error("graph capture needs HOUSHO_STREAM=1");
+    ck(cudaStreamBeginCapture(hs(), cudaStreamCaptureModeGlobal), "begin capture");
+    g_cap = true;
+}
+size_t graph_end() {
+    g_cap = false;
+    ck(cudaStreamEndCapture(hs(), &g_graph), "end capture");
+    size_t n = 0;
+    ck(cudaGraphGetNodes(g_graph, nullptr, &n), "graph nodes");
+    ck(cudaGraphInstantiate(&g_exec, g_graph, 0), "instantiate graph");
+    return n;
+}
+void graph_launch() { ck(cudaGraphLaunch(g_exec, hs()), "launch graph"); }
+
+bool moe_measuring();
+// ---- HOUSHO_GRAPH=1 (with HOUSHO_STREAM=1): the kernels of a decode step, from the embedding to the argmax, are
+// captured once per step shape and launched as one graph afterwards. Uploads, page bookkeeping, state transfers and
+// the readback stay outside, dispatched as before, so every device buffer the kernels read is current at launch.
+// The shape is everything the launches take by value: tokens, runs, outputs, and per attention layer the values of
+// attn_shape(). Pointers are those of the engine's fixed workspaces.
+namespace {
+struct StepGraph {
+    cudaGraph_t g = nullptr;
+    cudaGraphExec_t e = nullptr;
+    uint64_t last = 0;
+    size_t nodes = 0;
+};
+std::map<std::vector<long>, StepGraph> g_step_graphs;
+uint64_t g_graph_clock = 0;
+GraphStats g_graph_stats;
+int graph_mode() {
+    static const int m = [] { const char * e = getenv("HOUSHO_GRAPH"); return e ? atoi(e) : 0; }();
+    return m;
+}
+int graph_cache_max() {
+    static const int m = [] { const char * e = getenv("HOUSHO_GRAPH_CACHE"); return e ? std::max(1, atoi(e)) : 64; }();
+    return m;
+}
+} // namespace
+const GraphStats & graph_stats() { return g_graph_stats; }
+template <class F> static void run_step_graph(const std::vector<long> & key, F && body) {
+    GraphStats & st = g_graph_stats;
+    auto it = g_step_graphs.find(key);
+    if (it == g_step_graphs.end()) {
+        if ((int) g_step_graphs.size() >= graph_cache_max()) {
+            auto old = g_step_graphs.begin();
+            for (auto j = g_step_graphs.begin(); j != g_step_graphs.end(); ++j) if (j->second.last < old->second.last) old = j;
+            cudaGraphExecDestroy(old->second.e), cudaGraphDestroy(old->second.g);
+            g_step_graphs.erase(old);
+            ++st.evictions;
+        }
+        size_t free0 = 0, free1 = 0, total = 0;
+        cudaMemGetInfo(&free0, &total);
+        const double t0 = now();
+        StepGraph sg;
+        ck(cudaStreamBeginCapture(hs(), cudaStreamCaptureModeGlobal), "begin capture");
+        try {
+            body();
+        } catch (...) {
+            cudaStreamEndCapture(hs(), &sg.g);
+            if (sg.g) cudaGraphDestroy(sg.g);
+            throw;
+        }
+        ck(cudaStreamEndCapture(hs(), &sg.g), "end capture");
+        ck(cudaGraphGetNodes(sg.g, nullptr, &sg.nodes), "graph nodes");
+        ck(cudaGraphInstantiate(&sg.e, sg.g, 0), "instantiate graph");
+        st.capture_s += now() - t0;
+        cudaMemGetInfo(&free1, &total);
+        if (free0 > free1) st.vram_bytes += free0 - free1;
+        ++st.captures;
+        st.nodes = sg.nodes;
+        it = g_step_graphs.emplace(key, sg).first;
+        st.cached = (long) g_step_graphs.size();
+        st.cached_max = std::max(st.cached_max, st.cached);
+    } else {
+        ++st.reuses;
+    }
+    it->second.last = ++g_graph_clock;
+    const double t1 = now();
+    ck(cudaGraphLaunch(it->second.e, hs()), "launch graph");
+    st.launch_s += now() - t1;
+    ++st.launches;
+}
+
 // ---- virtual recurrent state
 
 // Any use of a buffer on the compute stream is ordered after its last transfer.
 void QwenGpu::sync0(int b) {
-    if (!buf_wait_[b]) return;
-    ck(cudaStreamWaitEvent(0, (cudaEvent_t) buf_event_[b], 0), "wait event");
+    if (!buf_wait_[b] || capturing()) return;
+    ck(cudaStreamWaitEvent(hs(), (cudaEvent_t) buf_event_[b], 0), "wait event");
     buf_wait_[b] = 0;
 }
 
@@ -362,7 +472,7 @@ void QwenGpu::evict_state(int slot) {
     }
     // after everything already enqueued on the compute stream, on the transfer stream
     sync0(b);
-    ck(cudaEventRecord((cudaEvent_t) ev0_, 0), "event");
+    ck(cudaEventRecord((cudaEvent_t) ev0_, hs()), "event");
     ck(cudaStreamWaitEvent((cudaStream_t) xfer_, (cudaEvent_t) ev0_, 0), "wait event");
     ck(cudaMemcpyAsync(h, arena_ + (size_t) b * state_bytes_, state_bytes_, cudaMemcpyDeviceToHost, (cudaStream_t) xfer_), "evict");
     ck(cudaEventRecord((cudaEvent_t) buf_event_[b], (cudaStream_t) xfer_), "event");
@@ -427,7 +537,7 @@ void QwenGpu::make_resident(int slot, const std::vector<int> * keep) {
         // The transfer stream is first in, first out: this copy follows the eviction that
         // wrote the host buffer and any eviction still reading buffer b. It must also follow
         // compute-stream work on b that is already enqueued (b may just have been released).
-        ck(cudaEventRecord((cudaEvent_t) ev0_, 0), "event");
+        ck(cudaEventRecord((cudaEvent_t) ev0_, hs()), "event");
         ck(cudaStreamWaitEvent((cudaStream_t) xfer_, (cudaEvent_t) ev0_, 0), "wait event");
         ck(cudaMemcpyAsync(dst, host_[slot], state_bytes_, cudaMemcpyHostToDevice, (cudaStream_t) xfer_), "reload");
         ck(cudaEventRecord((cudaEvent_t) buf_event_[b], (cudaStream_t) xfer_), "event");
@@ -501,6 +611,7 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
                      std::vector<float> * logits) {
     const int T = (int) tokens.size(), d = c_.n_embd;
     if (T == 0) return;
+    const double t_enq = now();
     if (T > max_tokens_ || slots.size() != tokens.size() || (!want.empty() && want.size() != tokens.size())) throw std::runtime_error("decode: bad batch");
     // runs of consecutive tokens of one slot; a slot has one run per step
     std::vector<int> run_start, run_len, run_slot, pos(T), out_rows;
@@ -622,7 +733,7 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         if (ref_[sbuf_[s]] > 1) {
             const int ob = sbuf_[s], nb = acquire_buf(&slots);
             sync0(ob), sync0(nb);
-            ck(cudaMemcpyAsync(arena_ + (size_t) nb * state_bytes_, arena_ + (size_t) ob * state_bytes_, state_bytes_, cudaMemcpyDeviceToDevice, 0), "private state copy");
+            ck(cudaMemcpyAsync(arena_ + (size_t) nb * state_bytes_, arena_ + (size_t) ob * state_bytes_, state_bytes_, cudaMemcpyDeviceToDevice, hs()), "private state copy");
             --ref_[ob]; // still referenced by another slot
             sbuf_[s] = nb;
             ++sstats_.private_copies;
@@ -643,62 +754,80 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         max_pos = std::max(max_pos, pos[i]);
         kv_->append(slots[i]);
     }
-    ck(cudaMemcpyAsync(d_run_start_, run_start.data(), (size_t) R * 4, cudaMemcpyHostToDevice, 0), "upload");
-    ck(cudaMemcpyAsync(d_run_len_, run_len.data(), (size_t) R * 4, cudaMemcpyHostToDevice, 0), "upload");
-    ck(cudaMemcpyAsync(d_run_buf_, sb.data(), (size_t) R * 4, cudaMemcpyHostToDevice, 0), "upload");
+    ck(cudaMemcpyAsync(d_run_start_, kept(run_start), (size_t) R * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    ck(cudaMemcpyAsync(d_run_len_, kept(run_len), (size_t) R * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    ck(cudaMemcpyAsync(d_run_buf_, kept(sb), (size_t) R * 4, cudaMemcpyHostToDevice, hs()), "upload");
     const Runs runs{R, d_run_start_, d_run_len_, d_run_buf_};
     if (emb_mode_ == 0) {
-        ck(cudaMemcpyAsync(d_emb_, emb.data(), emb.size() * 4, cudaMemcpyHostToDevice, 0), "upload");
-        if (any_ple) ck(cudaMemcpyAsync(d_ple_, ple.data(), ple.size() * 4, cudaMemcpyHostToDevice, 0), "upload");
+        ck(cudaMemcpyAsync(d_emb_, kept(emb), emb.size() * 4, cudaMemcpyHostToDevice, hs()), "upload");
+        if (any_ple) ck(cudaMemcpyAsync(d_ple_, kept(ple), ple.size() * 4, cudaMemcpyHostToDevice, hs()), "upload");
     } else {
         // pinned sources: these copies are asynchronous; the buffers are not reused before
         // the readback at the end of the step
-        ck(cudaMemcpyAsync(d_embd_raw_, h_embd_, (size_t) T * embd_row_, cudaMemcpyHostToDevice, 0), "upload");
-        k_embd_q8<<<dim3((d + 255) / 256, T), 256>>>(d_embd_raw_, embd_row_, d, d_emb_);
+        ck(cudaMemcpyAsync(d_embd_raw_, h_embd_, (size_t) T * embd_row_, cudaMemcpyHostToDevice, hs()), "upload");
+        k_embd_q8<<<dim3((d + 255) / 256, T), 256, 0, hs()>>>(d_embd_raw_, embd_row_, d, d_emb_);
         if (any_ple) {
-            if (n_staged) ck(cudaMemcpyAsync(d_rows_, h_rows_, (size_t) n_staged * ple_row_, cudaMemcpyHostToDevice, 0), "upload");
-            ck(cudaMemcpyAsync(d_idx_, h_idx_, (size_t) T * H * 4, cudaMemcpyHostToDevice, 0), "upload");
-            k_ple_rows<<<dim3((H * c_.ple_dim + 255) / 256, T), 256>>>(d_rows_, d_cache_, d_idx_, d_iq4_, H, c_.ple_dim, (int) ple_row_, (int) cache_rows_, d_ple_);
+            if (n_staged) ck(cudaMemcpyAsync(d_rows_, h_rows_, (size_t) n_staged * ple_row_, cudaMemcpyHostToDevice, hs()), "upload");
+            ck(cudaMemcpyAsync(d_idx_, h_idx_, (size_t) T * H * 4, cudaMemcpyHostToDevice, hs()), "upload");
+            k_ple_rows<<<dim3((H * c_.ple_dim + 255) / 256, T), 256, 0, hs()>>>(d_rows_, d_cache_, d_idx_, d_iq4_, H, c_.ple_dim, (int) ple_row_, (int) cache_rows_, d_ple_);
             if (n_inst) {
-                ck(cudaMemcpyAsync(d_inst_, h_inst_, (size_t) n_inst * 8, cudaMemcpyHostToDevice, 0), "upload");
-                k_ple_install<<<n_inst, 128>>>(d_rows_, d_cache_, d_inst_, (int) ple_row_);
+                ck(cudaMemcpyAsync(d_inst_, h_inst_, (size_t) n_inst * 8, cudaMemcpyHostToDevice, hs()), "upload");
+                k_ple_install<<<n_inst, 128, 0, hs()>>>(d_rows_, d_cache_, d_inst_, (int) ple_row_);
             }
         }
     }
-    ck(cudaMemcpyAsync(d_slots_, slots.data(), (size_t) T * 4, cudaMemcpyHostToDevice, 0), "upload");
-    ck(cudaMemcpyAsync(d_pos_, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice, 0), "upload");
-    k_embed<<<dim3((d + 255) / 256, T), 256>>>(d_emb_, c_.hc, d, d_res_);
-    for (auto & L : layers_) {
-        if (L.ple) ple_forward(L.pw, c_, ws_, L.pst, runs, d_ple_, d_res_, T);
-        if (L.rec) rec_forward(L.rw, ws_, L.st, runs, d_res_, T);
-        else attn_forward(L.aw, ws_, aws_, kv_->dev(), d_slots_, d_pos_, d_res_, T, max_pos, &runs);
-    }
-    if (n_out > 0) {
-        const float * res = d_res_;
-        if (n_out != T) {
-            // only the wanted tokens go through the head and the output projection
-            ck(cudaMemcpyAsync(d_want_, out_rows.data(), (size_t) n_out * 4, cudaMemcpyHostToDevice, 0), "upload");
-            k_take_rows<<<dim3((c_.hc_dim() + 255) / 256, n_out), 256>>>(d_res_, d_want_, c_.hc_dim(), d_res_out_);
-            res = d_res_out_;
+    ck(cudaMemcpyAsync(d_slots_, kept(slots), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    ck(cudaMemcpyAsync(d_pos_, kept(pos), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    // only the wanted tokens go through the head and the output projection (the row list is uploaded before the kernels)
+    if (n_out > 0 && n_out != T) ck(cudaMemcpyAsync(d_want_, kept(out_rows), (size_t) n_out * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    auto kernels = [&] {
+        k_embed<<<dim3((d + 255) / 256, T), 256, 0, hs()>>>(d_emb_, c_.hc, d, d_res_);
+        for (auto & L : layers_) {
+            if (L.ple) ple_forward(L.pw, c_, ws_, L.pst, runs, d_ple_, d_res_, T);
+            if (L.rec) rec_forward(L.rw, ws_, L.st, runs, d_res_, T);
+            else attn_forward(L.aw, ws_, aws_, kv_->dev(), d_slots_, d_pos_, d_res_, T, max_pos, &runs);
         }
-        head_forward(head_, c_, ws_, res, n_out);
-        q6_forward(out_, ws_.curh, n_out, d_logits_);
-        k_argmax<<<n_out, 1024>>>(d_logits_, c_.n_vocab, d_argmax_);
+        if (n_out > 0) {
+            const float * res = d_res_;
+            if (n_out != T) {
+                k_take_rows<<<dim3((c_.hc_dim() + 255) / 256, n_out), 256, 0, hs()>>>(d_res_, d_want_, c_.hc_dim(), d_res_out_);
+                res = d_res_out_;
+            }
+            head_forward(head_, c_, ws_, res, n_out);
+            q6_forward(out_, ws_.curh, n_out, d_logits_);
+            k_argmax<<<n_out, 1024, 0, hs()>>>(d_logits_, c_.n_vocab, d_argmax_);
+        }
+    };
+    if (graph_mode() > 0 && hs() && !capturing() && !state_sim_ && !moe_measuring()) {
+        std::vector<long> key = {(long) (uintptr_t) this, T, R, n_out};
+        for (auto & L : layers_) {
+            if (L.rec) continue;
+            const AttnShape sh = attn_shape(L.aw, aws_, max_pos);
+            key.insert(key.end(), {sh.dense, sh.nb_now, sh.vis512, sh.n_chunk});
+        }
+        run_step_graph(key, kernels);
+    } else {
+        kernels();
     }
     last_n_out_ = n_out;
     cand_ready_ = false;
     ck(cudaGetLastError(), "step");
+    const double t_rb = now();
+    enqueue_seconds += t_rb - t_enq;
     // the only readback of a step (synchronizes)
-    if (argmax) {
+    if (capturing()) {
+        // nothing runs during a capture; the caller synchronizes after launching the graph
+    } else if (argmax) {
         argmax->resize(n_out);
         if (n_out) ck(cudaMemcpy(argmax->data(), d_argmax_, (size_t) n_out * 4, cudaMemcpyDeviceToHost), "argmax");
     } else {
-        ck(cudaStreamSynchronize(0), "synchronize"); // the pinned staging buffers are reused by the next step
+        ck(cudaStreamSynchronize(hs()), "synchronize"); // the pinned staging buffers are reused by the next step
     }
-    if (logits) {
+    if (logits && !capturing()) {
         logits->resize((size_t) n_out * c_.n_vocab);
         if (n_out) ck(cudaMemcpy(logits->data(), d_logits_, logits->size() * 4, cudaMemcpyDeviceToHost), "logits");
     }
+    readback_seconds += now() - t_rb;
     for (int i = 0; i < T; ++i) {
         auto & win = window_[slots[i]];
         if (c_.ple_ngram > 0) {
@@ -738,7 +867,7 @@ void QwenGpu::release(int slot) {
 const int32_t * QwenGpu::candidates(int row, int k) {
     if (row < 0 || row >= last_n_out_ || k > kCandK) return nullptr;
     if (!cand_ready_) {
-        k_candidates<<<last_n_out_, 1024>>>(d_logits_, c_.n_vocab, d_argmax_, kCandK, kCandCap, d_cand_);
+        k_candidates<<<last_n_out_, 1024, 0, hs()>>>(d_logits_, c_.n_vocab, d_argmax_, kCandK, kCandCap, d_cand_);
         cand_host_.resize((size_t) last_n_out_ * (1 + 2 * kCandCap));
         ck(cudaMemcpy(cand_host_.data(), d_cand_, cand_host_.size() * 4, cudaMemcpyDeviceToHost), "candidates");
         cand_ready_ = true;

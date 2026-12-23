@@ -1,0 +1,28 @@
+
+blk.0.attn_qkv.weight: 10240 x 2560 Q8_0, 26.6 MiB on the GPU (26.6 MiB in the file)
+  max relative error vs float64: 1.28e-07 with the same float16 activations, 2.75e-04 vs float32 activations
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+  HASH blk.0.attn_qkv.weight q8_nb auto results_hash 6eeb90d155875c65
+   tokens  ms/launch     us/token   GB/s weights
+  TIME blk.0.attn_qkv.weight q8_nb auto       1     0.0247        24.74         1125.8
+  TIME blk.0.attn_qkv.weight q8_nb auto       4     0.0284         7.11          979.5
+  TIME blk.0.attn_qkv.weight q8_nb auto       8     0.0336         4.20          829.4
+  TIME blk.0.attn_qkv.weight q8_nb auto      16     0.0539         3.37          516.6
+  TIME blk.0.attn_qkv.weight q8_nb auto      24     0.0699         2.91          398.5
+  TIME blk.0.attn_qkv.weight q8_nb auto      32     0.0732         2.29          380.3
+  TIME blk.0.attn_qkv.weight q8_nb auto      64     0.1450         2.27          384.1
+  TIME blk.0.attn_qkv.weight q8_nb auto     128     0.2857         2.23          390.0
+
+blk.0.attn_gate.weight: 6144 x 2560 Q8_0, 15.9 MiB on the GPU (15.9 MiB in the file)
+  max relative error vs float64: 1.19e-07 with the same float16 activations, 2.68e-04 vs float32 activations
+  batch invariance: 1251 token results in 20 random batches vs the token alone, bitwise: 0 differ
+  HASH blk.0.attn_gate.weight q8_nb auto results_hash 136a8051f0b41957
+   tokens  ms/launch     us/token   GB/s weights
+  TIME blk.0.attn_gate.weight q8_nb auto       1     0.0171        17.13          975.4
+  TIME blk.0.attn_gate.weight q8_nb auto       4     0.0198         4.94          846.0
+  TIME blk.0.attn_gate.weight q8_nb auto       8     0.0234         2.93          713.4
+  TIME blk.0.attn_gate.weight q8_nb auto      16     0.0325         2.03          513.8
+  TIME blk.0.attn_gate.weight q8_nb auto      24     0.0398         1.66          419.4
+  TIME blk.0.attn_gate.weight q8_nb auto      32     0.0721         2.25          231.9
+  TIME blk.0.attn_gate.weight q8_nb auto      64     0.1073         1.68          311.6
+  TIME blk.0.attn_gate.weight q8_nb auto     128     0.1778         1.39          376.0
