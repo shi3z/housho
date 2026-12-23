@@ -258,3 +258,11 @@ per kWh, solved per task, session time of the solved tasks, thinking tokens, too
 count over the agent's own shell commands), prompt tokens evaluated again, share of the run under thermal limit. A
 reward the harness did not record is "missing", neither solved nor failed. Note for reading the arm: several sessions
 end at the task's official time limit before they have generated 20,000 tokens, so the arm is not purely equal-token.
+
+### Deviation during the second sweep (2026-12-23)
+
+Between about 16:30 and 17:05 a CPU-only job unrelated to the sweep (the reference check of another model's port)
+ran on the same machine and, in at least five runs, held about 47 GB of anonymous memory for up to two and a half
+minutes beside the 62 GB model mapping (125 GB RAM). The GPU was not used by it. The runs `T1024_tok20k_r2`
+(16:26 to 17:00) and possibly the start of `T3000_tok20k_r2` overlap it. Whether it slowed them is not known; their
+throughput is to be compared with the first runs before they are used, and the overlap is reported with them.
