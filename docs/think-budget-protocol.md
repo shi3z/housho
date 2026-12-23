@@ -234,3 +234,27 @@ make a step slower), thermal state. Expected if the hypothesis holds: re-prefill
 the share alone: solved tasks per GPU-hour must not be lower than T512's in both runs. No change to the agent or the
 engine is made for this test; a rebuild size in tokens (instead of a share of the budget) is the next step only if the
 test supports the hypothesis.
+
+## Validation of the short budgets on unused tasks (rule registered 2026-12-23, before the second runs)
+
+First runs of the 20,000-token arm (one run each, 8 pilot tasks, tuning data): T128 4, T256 3, T512 4, T1024 1,
+T2048 1, T3000 1 solved. One run each decides nothing.
+
+"Reproduced" is defined now: over the two runs of a condition (16 task-runs), T128 and T512 each have at least 3 more
+solved task-runs than each of T1024, T2048 and T3000. If only one of the two short budgets meets this, it alone goes on.
+
+If reproduced: the short budgets that met the rule and the baseline T3000 run on tasks that no run has used so far,
+`ladder:0-16` (the first 16 of the 32 ladder tasks of `benchmarks/experience/training_set.json`; that part was set
+aside on 2026-12-20 for the evaluation of runtime conditions and was not used to choose any budget), same options as
+the 20,000-token arm, 8 tasks at a time, official verifier unchanged. One run of each condition first (paired by task),
+then a second run of each. Nothing is tuned on these tasks: no condition is added, changed or dropped after looking at
+them, and a result there is reported as it is. The remaining 16 ladder tasks stay unused.
+
+T32 and T64: considered only if both T128 and T512 met the rule, and then on the pilot tasks (tuning), not on the
+ladder tasks.
+
+Reported per condition and run (`scripts/short_budget_table.py`): solved per GPU-hour, per million generated tokens and
+per kWh, solved per task, session time of the solved tasks, thinking tokens, tool calls, check commands (a pattern
+count over the agent's own shell commands), prompt tokens evaluated again, share of the run under thermal limit. A
+reward the harness did not record is "missing", neither solved nor failed. Note for reading the arm: several sessions
+end at the task's official time limit before they have generated 20,000 tokens, so the arm is not purely equal-token.
