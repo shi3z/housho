@@ -72,6 +72,8 @@ struct GenResult {
     double ttft      = 0;            // submit -> first generated token
     double t_total   = 0;            // submit -> done
     std::vector<float> itl_ms;       // inter-token latencies after the first token
+    double t_parked  = 0;            // of t_total: waiting for a place (rotation, state seats), at arrival or after being moved out
+    int    n_parks   = 0;            // times this job was made to wait for a place
     std::vector<StepCapture> capture;
 };
 
@@ -162,6 +164,12 @@ struct Stats {
     uint64_t runs = 0;               // sum over steps of the runs of consecutive sequence ids (1 per step is ideal)
     uint64_t relocations = 0;        // sequences moved to another id to close a gap
     double   relocation_s = 0;
+    // State transfers that exist only because of relocations, counted on the id a sequence was moved away from
+    // between the move and the removal of that id: reloads = the copy found the state in host memory and brought it
+    // back; evictions = the old id's reference was sent to host memory (so that the moved sequence owns the buffer,
+    // or as the least recently used). Copies from one GPU buffer to another are not included (the engine does not
+    // report them per sequence).
+    uint64_t relocation_state_evictions = 0, relocation_state_reloads = 0;
     double   busy_s = 0;             // time inside decode calls
     uint64_t prefill_rows = 0;       // prompt rows evaluated in steps
     uint64_t decode_steps = 0;       // steps that carried at least one decoding context
@@ -284,6 +292,8 @@ private:
     double fit_n_ = 0, fit_sx_ = 0, fit_sy_ = 0, fit_sxx_ = 0, fit_sxy_ = 0;   // decayed sums for the step-time fit
     int current_width() const;
     std::vector<int> pending_rm_;
+    struct RelocSrc { int seq; long evictions, reloads; };      // id a sequence was moved away from, its state counters at the move
+    std::vector<RelocSrc> reloc_src_;
     bool copies_pending_ = false;
     void copy_seq(int src, int dst);
     void drop_seq(int seq);

@@ -1,7 +1,7 @@
 // VCM3 in the engine: more logical sequences than recurrent states on the GPU (HOUSHO_STATE_SEATS).
 //
 //   vcm3_engine_check <model.gguf> --agents N [--wave W] [--rounds 4] [--gen 48] [--prompt 200] [--tool 40]
-//        [--tool-wait-ms 0] [--idle-evict 0] [--capture 8] [--ctx 4096] [--quantum 0] [--out agents.txt]
+//        [--tool-wait-ms 0] [--idle-evict 0] [--capture 8] [--ctx 4096] [--quantum 0] [--out agents.txt] [--timing 0]
 //
 // N agents, each its own context: a prompt, then `rounds` turns of "generate, wait for a tool, evaluate the tool's
 // output". Even agents take the largest logit, odd ones sample (temperature 0.8, own seed, the generator continued
@@ -13,6 +13,10 @@
 //   without:  all N at once; with HOUSHO_STATE_SEATS=S the scheduler seats S of them at a time.
 // scripts/vcm3_engine.sh compares the two files. Also printed: prompt tokens evaluated against the tokens the agents
 // submitted (any difference would be re-evaluation), state transfers, waits. Exit status 1 on any error.
+//   --timing 1: every line of --out gets, after " | ", the turn's times in seconds since the start of the run (start =
+//             submitted, first = first generated token, end) and its waits (queue = until its first batch, park = for
+//             a seat, parks = times it was made to wait); VCM3ENGINE_RELOC is printed (relocations and the state
+//             transfers they caused). Such files differ between runs: compare them with the part after " | " cut off.
 #include "housho/engine.h"
 #include "housho/scheduler.h"
 
@@ -44,7 +48,7 @@ static std::vector<Token> toks(int n, long salt) {
 
 int main(int argc, char ** argv) {
     if (argc < 2) return 2;
-    int agents = 64, wave = 0, rounds = 4, gen = 48, prompt = 200, tool = 40, tool_wait_ms = 0, idle_evict = 0, capture = 8, ctx = 4096, quantum = 0;
+    int agents = 64, wave = 0, rounds = 4, gen = 48, prompt = 200, tool = 40, tool_wait_ms = 0, idle_evict = 0, capture = 8, ctx = 4096, quantum = 0, timing = 0;
     std::string out;
     for (int i = 2; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
@@ -61,6 +65,7 @@ int main(int argc, char ** argv) {
         else if (a == "--ctx") ctx = atoi(v);
         else if (a == "--quantum") quantum = atoi(v);
         else if (a == "--out") out = v;
+        else if (a == "--timing") timing = atoi(v);
         else { std::fprintf(stderr, "unknown option %s\n", a.c_str()); return 2; }
     }
     const int width = wave > 0 ? wave : agents;
@@ -83,7 +88,8 @@ int main(int argc, char ** argv) {
                 eng.state_seats(), state_b / 1048576.0, width);
     for (const auto & kv : eng.memory_breakdown()) std::printf("  gpu memory %s %.2f GiB\n", kv.first.c_str(), kv.second / 1073741824.0);
 
-    struct Rec { std::vector<uint64_t> tok_hash, logit_hash; std::vector<int> n; std::string error; long submitted = 0; double wait_max = 0, t_end = 0; };
+    struct Turn { double start, queue, first, end, park; int parks; };
+    struct Rec { std::vector<uint64_t> tok_hash, logit_hash; std::vector<int> n; std::vector<Turn> turn; std::string error; long submitted = 0; double wait_max = 0, t_end = 0; };
     std::vector<Rec> rec((size_t) agents);
     std::atomic<long> generated{0};
     const auto t0 = std::chrono::steady_clock::now();
@@ -105,7 +111,7 @@ int main(int argc, char ** argv) {
             const GenResult g = sch.generate(c, next, p).get();
             if (g.reason == StopReason::Error) { r.error = "turn " + std::to_string(t) + ": " + g.error; break; }
             r.wait_max = std::max(r.wait_max, g.ttft);
-            (void) ts;
+            r.turn.push_back({ts, g.t_queue, ts + g.ttft, ts + g.t_total, g.t_parked, g.n_parks});
             uint64_t ht = 1469598103934665603ull, hl = ht;
             ht = fnv(ht, g.tokens.data(), g.tokens.size() * sizeof(Token));
             for (const auto & cap : g.capture) {
@@ -150,7 +156,11 @@ int main(int argc, char ** argv) {
         if (!f) { std::perror("out"); return 2; }
         for (int i = 0; i < agents; ++i) {
             const Rec & r = rec[(size_t) i];
-            for (size_t t = 0; t < r.n.size(); ++t) std::fprintf(f, "agent %d turn %zu tokens %d %016lx logits %016lx\n", i, t, r.n[t], (unsigned long) r.tok_hash[t], (unsigned long) r.logit_hash[t]);
+            for (size_t t = 0; t < r.n.size(); ++t) {
+                std::fprintf(f, "agent %d turn %zu tokens %d %016lx logits %016lx", i, t, r.n[t], (unsigned long) r.tok_hash[t], (unsigned long) r.logit_hash[t]);
+                if (timing) std::fprintf(f, " | start %.3f queue %.3f first %.3f end %.3f park %.3f parks %d", r.turn[t].start, r.turn[t].queue, r.turn[t].first, r.turn[t].end, r.turn[t].park, r.turn[t].parks);
+                std::fprintf(f, "\n");
+            }
             if (!r.error.empty()) std::fprintf(f, "agent %d error\n", i);
         }
         std::fclose(f);
@@ -168,6 +178,8 @@ int main(int argc, char ** argv) {
                 (unsigned long) s.seats_blocking, s.park_wait_s, s.park_wait_max_s);
     std::printf("VCM3ENGINE_TRANSFER %s\n", x.c_str());
     std::printf("VCM3ENGINE_SCHED {\"relocations\":%lu}\n", (unsigned long) s.relocations);   // sequences moved to another id: a copy that shares the state buffer for one pass
+    if (timing) std::printf("VCM3ENGINE_RELOC {\"relocations\":%lu,\"relocation_s\":%.4f,\"state_evictions_by_relocation\":%lu,\"state_reloads_by_relocation\":%lu,\"runs\":%lu,\"steps\":%lu}\n",
+                            (unsigned long) s.relocations, s.relocation_s, (unsigned long) s.relocation_state_evictions, (unsigned long) s.relocation_state_reloads, (unsigned long) s.runs, (unsigned long) s.steps);
     bool ok = errors == 0;      // prompt_evaluated is compared with the reference run by the script (same agents, same prompts)
     if (wave > 0 && num(x, "state_evictions") != 0) { std::printf("reference run moved a state: not a clean reference\n"); ok = false; }
     std::printf(ok ? "RUN OK\n" : "RUN FAILED\n");

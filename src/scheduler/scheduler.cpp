@@ -153,6 +153,12 @@ void Scheduler::drop_seq(int seq) {
 }
 
 void Scheduler::flush_removals() {
+    for (const RelocSrc & r : reloc_src_) {                      // measurement only (Stats::relocation_state_*)
+        const Engine::SeqTier t = eng_.seq_tier(r.seq);
+        st_.relocation_state_evictions += (uint64_t) (t.state_evictions - r.evictions);
+        st_.relocation_state_reloads += (uint64_t) (t.state_reloads - r.reloads);
+    }
+    reloc_src_.clear();
     for (int s : pending_rm_) {
         eng_.seq_remove(s);
         free_seqs_.insert(s);
@@ -458,6 +464,7 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     j.r.t_total = seconds_since(j.t_submit);
     c.decoding = false;
     c.snapshot_at = -1;
+    if (c.parked) j.r.t_parked += seconds_since(c.park_since);   // ended while it waited (cancelled): the job's own record only
     c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
     c.has_rng = true;
     c.seated = c.parked = false;            // its place is free; the next job of the context queues again
@@ -625,7 +632,11 @@ void Scheduler::defragment() {
 
     const auto t = Clock::now();
     auto move = [&](int & seq, int64_t len, int to) {
-        if (len > 0) copy_seq(seq, to);
+        if (len > 0) {
+            const Engine::SeqTier b = eng_.seq_tier(seq);
+            reloc_src_.push_back({seq, b.state_evictions, b.state_reloads});
+            copy_seq(seq, to);
+        }
         drop_seq(seq);
         seq = to;
     };
@@ -707,6 +718,7 @@ void Scheduler::rotate() {
             c.mem_wait = false;
             c.seated = false, c.parked = true, c.park_since = now;
             st_.parks++;
+            c.job->r.n_parks++;
             eng_.evict(c.seq);
         }
         if (c.seated) seated.push_back(&c);
@@ -722,12 +734,13 @@ void Scheduler::rotate() {
             const double w = secs(now - c->park_since);
             st_.park_wait_s += w;
             st_.park_wait_max_s = std::max(st_.park_wait_max_s, w);
+            c->job->r.t_parked += w;
         }
         c->parked = false, c->incoming = 0, c->seated = true, c->run_since = now, c->run_tokens = 0;
         seated.push_back(c);
     };
     auto park = [&](Ctx * c) {
-        if (!c->parked) { c->parked = true; c->park_since = now; st_.parks++; }
+        if (!c->parked) { c->parked = true; c->park_since = now; st_.parks++; c->job->r.n_parks++; }
         c->seated = false;
     };
     auto fits = [&](const std::vector<Ctx *> & set, Ctx * extra) {
