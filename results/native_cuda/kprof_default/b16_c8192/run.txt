@@ -1,0 +1,24 @@
+Capture range started in the application.
+Capture range ended in the application.
+Generating '/tmp/nsys-report-e0f5.qdstrm'
+[1/1] [0%                          ] profile.nsys-repProcessing events...
+[1/1] [0%                          ] profile.nsys-rep[1/1] [====25%                     ] profile.nsys-rep[1/1] [==19%                       ] profile.nsys-rep[1/1] [=15%                        ] profile.nsys-rep[1/1] [=====29%                    ] profile.nsys-rep[1/1] [===24%                      ] profile.nsys-rep[1/1] [==21%                       ] profile.nsys-rep[1/1] [==18%                       ] profile.nsys-rep[1/1] [=16%                        ] profile.nsys-rep[1/1] [14%                         ] profile.nsys-rep[1/1] [13%                         ] profile.nsys-rep[1/1] [==20%                       ] profile.nsys-rep[1/1] [====26%                     ] profile.nsys-rep[1/1] [======33%                   ] profile.nsys-rep[1/1] [=======39%                  ] profile.nsys-rep[1/1] [=========46%                ] profile.nsys-rep[1/1] [===========52%              ] profile.nsys-rep[1/1] [=============59%            ] profile.nsys-rep[1/1] [===============65%          ] profile.nsys-rep[1/1] [================70%         ] profile.nsys-rep[1/1] [========================100%] profile.nsys-rep[1/1] [========================100%] profile.nsys-rep
+batch 16, context 8192, 40 measured steps; 192 KV pages
+VRAM allocated by the engine:
+  compute workspace                               1.506 GiB
+  positional pages (K, V, indexer keys) + tables    0.316 GiB
+  recurrent state, GPU buffers (float16 matrices)    0.915 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  62.828 GiB
+prefill of 8192 tokens: 10.2 s (807 tok/s)
+TOKENS steps 40 decoded 640 tok_s 245.8 tokens_hash e9ba1f2b7fcdfa47 vary 0
+GRAPHSTATS {"captures":0,"reuses":0,"launches":0,"evictions":0,"cached":0,"cached_max":0,"capture_ms_mean":0.000,"capture_s":0.0000,"launch_ms_mean":0.000,"vram_mib":0.0,"nodes":0,"reuse_rate":0.0000}
+SPLIT mode dispatch stream 0 batch 16 context 8192 steps 40 ms_per_step 65.084 host_enqueue_ms 30.974 wait_ms 34.109 graph_nodes 0 logits_hash 57a1b5ddc0c5d01a
+RESULT batch 16 context 8192 steps 40 ms_per_step 65.084 tok_s 245.8 h2d_bytes_per_step 69274 kv_pages_free 48
+Generated:
+	/home/shi3z/git/housho-speed/results/native_cuda/kprof_default/b16_c8192/profile.nsys-rep
+exit 0
+62, 0x0000000000000000, 86.13 W

@@ -1,0 +1,4 @@
+default exit 0 ms_per_step 98.570 tok_s 324.6 hash c1e188dc614d9639 clock_min 1410 temp_max 67
+all exit 0 ms_per_step 90.820 tok_s 352.3 hash c1e188dc614d9639 clock_min 1410 temp_max 66
+all_graph exit 0 ms_per_step 81.511 tok_s 392.6 hash c1e188dc614d9639 clock_min 1410 temp_max 65
+HASH EQUAL

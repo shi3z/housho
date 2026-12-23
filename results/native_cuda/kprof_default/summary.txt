@@ -1,0 +1,3 @@
+RESULT batch 8 context 8192 steps 40 ms_per_step 52.063 tok_s 153.7 h2d_bytes_per_step 34637 kv_pages_free 32
+RESULT batch 16 context 8192 steps 40 ms_per_step 65.084 tok_s 245.8 h2d_bytes_per_step 69274 kv_pages_free 48
+RESULT batch 32 context 8192 steps 40 ms_per_step 94.527 tok_s 338.5 h2d_bytes_per_step 138547 kv_pages_free 80
