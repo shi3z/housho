@@ -82,6 +82,12 @@ public:
     void prefetch(int seq);                  // native engine with a host tier: bring a sequence's state back ahead of its step
     bool prefetch_if_free(int seq);          // the same, only into GPU pages that are free now (no eviction, no wait); false: not done
     void evict(int seq);                     // host tier: the sequence's pages and state start leaving the GPU (asynchronous)
+    // VCM3 (HOUSHO_STATE_SEATS=n, native engine): only n recurrent states are on the GPU at once, the sequences are
+    // logical. state_seats() is n (0: every sequence has its state on the GPU, as before): a step may hold at most n
+    // distinct sequences. evict_state() sends one state to pinned host memory and leaves the positional pages.
+    int  state_seats() const;
+    int  state_free() const;                 // state buffers nobody holds now
+    void evict_state(int seq);
     // Load tests only, and only while no generation is running: every positional page the sequence shares with
     // another gets a private copy (a GPU copy, no evaluation).
     void privatize(int seq);

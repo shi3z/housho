@@ -27,6 +27,9 @@ struct EngineOptions {
     int max_tokens = 1;     // tokens (= sequences) per step
     int n_slots = 1;        // logical sequences (agents): page table, position, token window
     int n_state_bufs = 0;   // recurrent states that can be on the GPU at once; 0: n_slots
+    // VCM3: a state that must make room leaves alone (its positional pages stay where they are; the page pool has its
+    // own pressure handling), and prefetch_if_free() never pushes another state out. false: as before.
+    bool state_evict_alone = false;
     int max_positions = 256;
     int kv_pages = 16;      // physical pages of 64 positions
     int kv_host_pages = 0;  // pages of pinned host memory that positional pages can be evicted to (0: no host tier)
@@ -51,6 +54,9 @@ struct StateStats {
     long private_copies = 0, evictions = 0, reloads = 0, zero_inits = 0, forks = 0;
     size_t bytes_d2d = 0, bytes_d2h = 0, bytes_h2d = 0;
     size_t host_pinned_bytes = 0; // pinned host memory allocated for evicted states
+    // HOUSHO_STATE_XFER_SYNC=1 (comparison only): every state transfer is waited for where it is started; the time waited
+    long sync_waits = 0;
+    double sync_wait_s = 0;
 };
 
 // What moved between the tiers for one sequence slot, cumulative (see KvSlotStats). Measurement only.
@@ -94,6 +100,8 @@ class QwenGpu {
     // scheduler does better by calling these ahead of time. Transfers run on their own
     // stream and are ordered against the compute stream with events.
     void evict(int slot);     // GPU -> pinned host memory, asynchronous
+    void evict_state(int slot);   // the recurrent state only
+    int state_bufs() const { return n_bufs_; }
     void prefetch(int slot);  // host -> GPU, asynchronous; evicts as step() does if needed
     // The same, but only if the free GPU pages suffice now: evicts no positional page and waits for none. Returns
     // whether the sequence's pages are on the GPU (or on their way) afterwards.
@@ -146,7 +154,8 @@ class QwenGpu {
     char * arena_ = nullptr;
     size_t state_bytes_ = 0;
     int n_bufs_ = 0;
-    bool state_f16_ = true, state_sim_ = false;
+    bool state_f16_ = true, state_sim_ = false, state_evict_alone_ = false, xfer_sync_ = false;
+    void xfer_wait();
     std::vector<int> sbuf_, ref_, free_bufs_, sim_mode_;
     std::vector<void *> host_, free_host_;
     std::vector<void *> buf_event_; // cudaEvent_t per buffer: its last transfer

@@ -113,6 +113,9 @@ int64_t Engine::kv_free_positions() const { return (int64_t) 1 << 40; }
 void Engine::prefetch(int) {}
 bool Engine::prefetch_if_free(int) { return true; }
 void Engine::evict(int) {}
+int Engine::state_seats() const { return 0; }
+int Engine::state_free() const { return 0; }
+void Engine::evict_state(int) {}
 void Engine::privatize(int) {}
 std::string Engine::transfer_report() const { return "{}"; }
 bool Engine::kv_tiered() const { return false; }

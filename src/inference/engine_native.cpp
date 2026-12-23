@@ -30,6 +30,7 @@ struct Engine::Native {
     native::Tokenizer tok;
     std::unique_ptr<QwenGpu> gpu;
     int max_tokens = 0, page_len = 64;
+    int seats = 0;                       // HOUSHO_STATE_SEATS: recurrent states on the GPU at once (0: one per sequence)
     bool kv_check = false;               // HOUSHO_KV_CHECK=1: verify the page bookkeeping after every operation that changes it
     std::vector<int> out_row;            // item -> output row of the last decode, -1: none
     std::vector<int32_t> argmax;         // per output row
@@ -55,6 +56,13 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     o.max_tokens = n.max_tokens;
     o.max_outputs = std::min(cfg.n_seq_max, n.max_tokens);
     o.n_state_bufs = std::max(std::min(env_int("HOUSHO_STATE_BUFS", cfg.n_seq_max), cfg.n_seq_max), std::min(cfg.n_seq_max, n.max_tokens));
+    n.seats = std::max(0, std::min(env_int("HOUSHO_STATE_SEATS", 0), cfg.n_seq_max));
+    if (n.seats > 0) {
+        // logical sequences and physical state buffers are separate: the scheduler keeps a step within the seats
+        o.n_state_bufs = n.seats;
+        o.state_evict_alone = true;
+        o.max_outputs = std::min(o.max_outputs, n.seats);
+    }
     // kv_unified: n_ctx positions shared by all sequences; otherwise split evenly
     const int per_seq = cfg.kv_unified ? cfg.n_ctx : cfg.n_ctx / std::max(1, cfg.n_seq_max);
     o.max_positions = per_seq;
@@ -129,6 +137,10 @@ int Engine::decode(const std::vector<Item> & items) {
         ++next_pos[it.seq];
         groups[gi].push_back((int) i);
     }
+    if (n.seats > 0 && (int) groups.size() > n.seats) {
+        std::fprintf(stderr, "native decode: %zu sequences in one step, %d state seats\n", groups.size(), n.seats);
+        return -101;
+    }
     std::vector<int32_t> tokens(N);
     std::vector<int> slots(N);
     std::vector<char> want(N);
@@ -179,9 +191,13 @@ void Engine::prefetch(int seq) {
         if (n.kv_check) throw;
     }
 }
+int Engine::state_seats() const { return native_->seats; }
+int Engine::state_free() const { return native_->gpu->state_buffers_free(); }
+void Engine::evict_state(int seq) { native_->gpu->evict_state(seq); }
+
 bool Engine::prefetch_if_free(int seq) {
     Native & n = *native_;
-    if (!n.gpu->kv_tiered()) return true;
+    if (!n.gpu->kv_tiered() && n.seats == 0) return true;
     const bool ok = n.gpu->prefetch_if_free(seq);
     if (n.kv_check) n.gpu->kv_check();
     return ok;
@@ -205,12 +221,12 @@ std::string Engine::transfer_report() const {
     const Native & n = *native_;
     const auto & t = n.gpu->kv_tier();       // timings are collected by the engine at the start of each step
     const auto & s = n.gpu->state_stats();
-    char b[1024];
+    char b[1280];
     snprintf(b, sizeof b, "{\"xfer_s\":%.4f,\"xfer_batches\":%ld,\"compute_stall_s\":%.4f,\"compute_stalls\":%ld,\"host_wait_s\":%.4f,\"host_waits\":%ld,"
-             "\"bytes_to_host\":%zu,\"bytes_to_gpu\":%zu,\"state_bytes_to_host\":%zu,\"state_bytes_to_gpu\":%zu,\"state_evictions\":%ld,\"state_reloads\":%ld,"
+             "\"bytes_to_host\":%zu,\"bytes_to_gpu\":%zu,\"state_bytes_to_host\":%zu,\"state_bytes_to_gpu\":%zu,\"state_evictions\":%ld,\"state_reloads\":%ld,\"state_sync_waits\":%ld,\"state_sync_wait_s\":%.4f,"
              "\"pages_to_disk\":%ld,\"pages_from_disk\":%ld,\"bytes_to_disk\":%zu,\"bytes_from_disk\":%zu,\"disk_write_s\":%.4f,\"disk_read_s\":%.4f,"
              "\"disk_pages_in_use\":%d,\"host_copies_dropped\":%ld,\"host_pages_in_use\":%d}",
-             t.xfer_s, t.xfer_batches, t.stall_s, t.stalls, t.host_wait_s, t.host_waits, t.bytes_to_host, t.bytes_to_gpu, s.bytes_d2h, s.bytes_h2d, s.evictions, s.reloads,
+             t.xfer_s, t.xfer_batches, t.stall_s, t.stalls, t.host_wait_s, t.host_waits, t.bytes_to_host, t.bytes_to_gpu, s.bytes_d2h, s.bytes_h2d, s.evictions, s.reloads, s.sync_waits, s.sync_wait_s,
              t.pages_to_disk, t.pages_from_disk, t.bytes_to_disk, t.bytes_from_disk, t.disk_write_s, t.disk_read_s, t.disk_pages_in_use, t.host_copies_dropped, t.host_pages_in_use);
     return b;
 }

@@ -371,7 +371,8 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         c.job = std::move(job);
         // host tier: the context's pages and state start coming back now, beside the running steps (with rotation the
         // context first gets a place; see rotate())
-        if (c.len > 0 && cfg_.rotate_quantum_s <= 0) eng_.prefetch(c.seq);
+        // (state seats: only into a state buffer that is free, never by pushing a running sequence's state out)
+        if (c.len > 0 && cfg_.rotate_quantum_s <= 0 && (eng_.state_seats() == 0 || eng_.state_free() > 0)) eng_.prefetch(c.seq);
         if (c.pending.empty() && c.job->prefill_only && c.len > 0) {
             finish(c, StopReason::MaxTokens);    // a prompt that a parked snapshot served completely: nothing left to evaluate
         } else if (c.pending.empty()) {
@@ -461,6 +462,9 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     c.has_rng = true;
     c.seated = c.parked = false;            // its place is free; the next job of the context queues again
     c.incoming = 0;
+    // state seats, state_evict_idle: the context now waits for its caller (a tool runs); if others wait for a place, its
+    // recurrent state starts leaving at once, beside the next steps, instead of when a step needs the buffer
+    if (cfg_.state_evict_idle && eng_.state_seats() > 0 && st_.parked_now > 0 && eng_.state_free() == 0) { eng_.evict_state(c.seq); st_.idle_state_evictions++; }
     j.promise.set_value(std::move(j.r));
     c.job.reset();
 }
@@ -691,6 +695,7 @@ void Scheduler::rotate() {
     };
     std::vector<Ctx *> seated, queue, fresh;
     Ctx * incoming = nullptr;
+    const int seats = eng_.state_seats();
     int n_seated = 0;
     for (auto & kv : ctxs_) n_seated += kv.second->job && !kv.second->paused && kv.second->seated;
     for (auto & kv : ctxs_) {
@@ -729,6 +734,13 @@ void Scheduler::rotate() {
         std::vector<int> seqs, need;
         for (Ctx * c : set) seqs.push_back(c->seq), need.push_back(need_of(*c));
         if (extra) seqs.push_back(extra->seq), need.push_back(need_of(*extra));
+        if (seats > 0 && (int) seqs.size() > seats) return false;        // one recurrent state on the GPU per seated context
+        return eng_.kv_fits(seqs, need);
+    };
+    auto pages_fit = [&](const std::vector<Ctx *> & set, Ctx * extra) {  // the positional pages alone
+        std::vector<int> seqs, need;
+        for (Ctx * c : set) seqs.push_back(c->seq), need.push_back(need_of(*c));
+        if (extra) seqs.push_back(extra->seq), need.push_back(need_of(*extra));
         return eng_.kv_fits(seqs, need);
     };
     // A context a place was made for: it joins when its pages have room without a wait (the copies of those that
@@ -760,7 +772,8 @@ void Scheduler::rotate() {
     if (qi < queue.size()) {
         Ctx * head = queue[qi];
         const double quantum = cfg_.rotate_quantum_s;
-        const int quantum_tok = cfg_.rotate_quantum_tokens;
+        // state seats without a quantum of either kind: 64 generated tokens (nobody may keep a seat for ever)
+        const int quantum_tok = cfg_.rotate_quantum_tokens > 0 || quantum > 0 || seats == 0 ? cfg_.rotate_quantum_tokens : 64;
         // without a time quantum the bound on waiting is 60 s unless one is given (a context evaluating a long prompt generates nothing)
         const double max_wait = cfg_.rotate_max_wait_s > 0 ? cfg_.rotate_max_wait_s : quantum > 0 ? 4 * quantum : 60.0;
         const double waited = head->parked ? secs(now - head->park_since) : 0;
@@ -775,9 +788,12 @@ void Scheduler::rotate() {
             if (fits(stay, head)) { ok = true; break; }
         }
         if (ok) {
+            // short of seats only (the pages of everybody fit): the states leave, the pages stay
+            const bool state_only = seats > 0 && pages_fit(seated, head);
             for (Ctx * v : out) {
                 park(v);
-                eng_.evict(v->seq);                              // its pages start leaving now, beside the next steps
+                if (state_only) eng_.evict_state(v->seq), st_.seat_state_evictions++;
+                else eng_.evict(v->seq);                         // its pages start leaving now, beside the next steps
             }
             seated = stay;
             st_.rotations++;
@@ -846,7 +862,7 @@ bool Scheduler::step() {
             }
         }
     }
-    if ((cfg_.rotate_quantum_s > 0 || cfg_.rotate_quantum_tokens > 0) && eng_.kv_tiered()) rotate();
+    if (((cfg_.rotate_quantum_s > 0 || cfg_.rotate_quantum_tokens > 0) && eng_.kv_tiered()) || eng_.state_seats() > 0) rotate();
     defragment();
     std::vector<Engine::Item> items;
     struct Part { Ctx * c; int first; int n; };

@@ -124,6 +124,9 @@ struct SchedConfig {
     // A waiting context that has waited this long gets a place even if no running context has had its quantum
     // (0: four quanta). With W contexts waiting ahead of it a context waits about W quanta at most.
     float rotate_max_wait_s = 0;
+    // State seats (Engine::state_seats() > 0): a context whose job ends while others wait for a seat sends its recurrent
+    // state to host memory at once (asynchronously) instead of when a step needs the buffer. false: the latter.
+    bool  state_evict_idle = false;
 };
 
 // Where a context lives, for the agent control block.
@@ -173,6 +176,7 @@ struct Stats {
     uint64_t parks = 0;              // times a context was made to wait for a place (on arrival or by rotation)
     uint64_t rotations = 0;          // times running contexts were moved out for a waiting one
     uint64_t rotated_out = 0;        // contexts moved out by rotations
+    uint64_t seat_state_evictions = 0, idle_state_evictions = 0;   // state seats: states sent out alone at a rotation / when a job ended
     uint64_t seats_blocking = 0;     // incoming contexts seated without their pages having room yet (the step then waits)
     double   park_wait_s = 0;        // total time contexts waited for a place
     double   park_wait_max_s = 0;    // longest single wait

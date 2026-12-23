@@ -175,6 +175,8 @@ void QwenGpu::init(const EngineOptions & o) {
     const int n_slots = o.n_slots, max_tokens = o.max_tokens, max_positions = o.max_positions;
     n_layers_ = o.n_layers < 0 ? c_.n_layer : std::min(o.n_layers, c_.n_layer);
     n_bufs_ = o.n_state_bufs > 0 ? std::min(o.n_state_bufs, n_slots) : n_slots;
+    state_evict_alone_ = o.state_evict_alone;
+    { const char * e = getenv("HOUSHO_STATE_XFER_SYNC"); xfer_sync_ = e && atoi(e) != 0; }
     if (n_bufs_ < 1) throw std::runtime_error("no state buffer");
     state_sim_ = o.state_sim;
     const char * env = getenv("HOUSHO_GDN_STATE");
@@ -331,8 +333,21 @@ void QwenGpu::unref_buf(int b) {
     if (--ref_[b] == 0) free_bufs_.push_back(b);
 }
 
+// Comparison only (HOUSHO_STATE_XFER_SYNC=1): the transfer just started is waited for here, so nothing overlaps it.
+void QwenGpu::xfer_wait() {
+    if (!xfer_sync_) return;
+    const double t = now();
+    ck(cudaStreamSynchronize((cudaStream_t) xfer_), "synchronize");
+    sstats_.sync_wait_s += now() - t;
+    ++sstats_.sync_waits;
+}
+
 void QwenGpu::evict(int slot) {
     kv_->evict(slot);                                            // positional pages (a no-op without the host tier)
+    evict_state(slot);
+}
+
+void QwenGpu::evict_state(int slot) {
     const int b = sbuf_[slot];
     if (b < 0) return;
     void * h = nullptr;
@@ -356,6 +371,7 @@ void QwenGpu::evict(int slot) {
     ++sstats_.evictions;
     ++slot_state_evictions_[(size_t) slot];
     sstats_.bytes_d2h += state_bytes_;
+    xfer_wait();
 }
 
 int QwenGpu::acquire_buf(const std::vector<int> * keep) {
@@ -369,7 +385,7 @@ int QwenGpu::acquire_buf(const std::vector<int> * keep) {
         }
         // evicting a slot that shares its buffer frees nothing; take them in turn
         while (victim >= 0 && free_bufs_.empty()) {
-            evict(victim);
+            if (state_evict_alone_) evict_state(victim); else evict(victim);
             victim = -1;
             if (!free_bufs_.empty()) break;
             for (int s = 0; s < n_slots_; ++s) {
@@ -404,6 +420,7 @@ void QwenGpu::make_resident(int slot, const std::vector<int> * keep) {
         ++sstats_.reloads;
         ++slot_state_reloads_[(size_t) slot];
         sstats_.bytes_h2d += state_bytes_;
+        xfer_wait();
     } else {
         sync0(b);
         ck(cudaMemsetAsync(dst, 0, state_bytes_, 0), "zero state");
@@ -413,6 +430,7 @@ void QwenGpu::make_resident(int slot, const std::vector<int> * keep) {
 }
 
 bool QwenGpu::prefetch_if_free(int slot) {
+    if (state_evict_alone_ && sbuf_[slot] < 0 && free_bufs_.empty()) return false;   // no state buffer without pushing a state out
     if (!kv_->restore_if_free(slot)) return false;
     std::vector<int> keep = {slot};
     make_resident(slot, &keep);
