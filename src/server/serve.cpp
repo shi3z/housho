@@ -85,6 +85,8 @@ struct Session {
     AgentResult result;
     RuntimeMetrics metrics;
     json trace = json::array();
+    std::mutex events_mu;                                          // events only (agent threads append; never held together with mu by them)
+    json events = json::array();                                  // stalls, progress, compactions (RuntimeConfig::on_event); not part of the trace
     double exec_s = 0;
     long exec_calls = 0;
     Clock::time_point t_created = Clock::now(), t_start = Clock::now(), t_end = Clock::now();
@@ -413,6 +415,22 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         if (::write(fd, line, (size_t) std::min<int>(n, (int) sizeof line - 1)) < 0) {}
         ::close(fd);
     };
+    // Measurement only, the same way: stalls, progress and compactions, <data>/ledger/<session>.events.jsonl and
+    // "events" of session.json. Kept apart from "trace", whose entries are commands (t, dur_s, command).
+    const std::string events_path = S.data_dir + "/ledger/" + s.id + ".events.jsonl";
+    rc.on_event = [&s, events_path](AgentId agent, int turn, const char * event, const std::string & members) {
+        char head[200];
+        snprintf(head, sizeof head, "{\"unix_ms\":%lld,\"t\":%.3f,\"agent\":%d,\"turn\":%d,\"event\":\"%s\"",
+                 (long long) unix_ms(), std::chrono::duration<double>(Clock::now() - s.t_start).count(), (int) agent, turn, event);
+        const std::string line = std::string(head) + (members.empty() ? "" : ",") + members + "}\n";
+        std::lock_guard<std::mutex> lk(s.events_mu);
+        json j = json::parse(line, nullptr, false);
+        if (!j.is_discarded()) s.events.push_back(std::move(j));
+        const int fd = ::open(events_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (fd < 0) return;
+        if (::write(fd, line.data(), line.size()) < 0) {}
+        ::close(fd);
+    };
     AgentConfig ac;
     const int agents = o.value("agents", 1);             // 1: single agent; N > 1: up to N-1 workers; 0: the runtime decides
     ac.can_spawn = agents != 1;
@@ -548,6 +566,10 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         persist_ledger(S, s, "", true);                           // while the runtime still exists
         s.cv.notify_all();
         json rec = {{"id", s.id}, {"options", s.options}, {"result", result_json(S, s)}, {"trace", s.trace}};
+        {
+            std::lock_guard<std::mutex> lke(s.events_mu);
+            rec["events"] = s.events;
+        }
         rec["options"].erase("instruction");
         std::ofstream(S.data_dir + "/" + s.id + "/session.json") << rec.dump(1);
     }

@@ -351,6 +351,9 @@ struct RuntimeConfig {
     // its tool calls run. (agent, its turn number, tokens generated in the turn, of which thinking, prompt tokens
     // of the turn, of which served by a snapshot, why the generation stopped)
     std::function<void(AgentId, int, long, long, long, long, const char *)> on_turn;
+    // Measurement only: stalls, progress and compactions as they happen, on the agent's thread. (agent, its turn
+    // number, event name, further members of the event as a JSON fragment `"key":value,...`). Nothing reads it back.
+    std::function<void(AgentId, int, const char *, const std::string &)> on_event;
 };
 
 // ---- agent control block ----------------------------------------------------------------------------------------
@@ -555,7 +558,9 @@ private:
     std::atomic<int> live_stall_{0};
     std::atomic<int> live_same_error_{0};         // turns since the last progress, readable by the runtime's threads                  // a thought fork was made for the current request
     void touch_file(const std::string & rel, bool whole_read, bool wrote, Addr a_res);
-    void note_progress();
+    void note_progress(const char * kind = nullptr);            // kind: what the progress was (logged); nullptr: a reset, not progress
+    void emit_event(const char * event, const std::string & members);   // measurement only (RuntimeConfig::on_event)
+    int ev_len_ = 0, ev_len_max_ = 0;                            // measurement only: context length last seen at a turn boundary, and its largest value
     std::string working_memory(std::string * pages, long room_chars);
     int interval_ = 0, reads_interval_ = 0, rereads_interval_ = 0;
     std::set<std::string> locks_;

@@ -2443,7 +2443,12 @@ static uint64_t fnv(const std::string & t) {
     return h;
 }
 
-void Agent::note_progress() {
+void Agent::emit_event(const char * event, const std::string & members) {
+    if (rt_.config().on_event) rt_.config().on_event(id_, res_.turns, event, members);
+}
+
+void Agent::note_progress(const char * kind) {
+    if (kind) emit_event("progress", std::string("\"kind\":\"") + kind + "\",\"turns_since_progress\":" + std::to_string(turns_since_progress_));
     turns_since_progress_ = 0;
     live_stall_ = 0;
     window_calls_.clear();
@@ -2725,6 +2730,11 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     res_.compact_evaluated += r.n_prompt - r.n_prompt_cached;
     if (!notice.empty()) res_.compact_evaluated_stall += r.n_prompt - r.n_prompt_cached, res_.compactions_stall++;
     res_.compactions++;
+    emit_event("compaction", std::string("\"reason\":\"") + (notice.empty() ? "budget" : "stall") + "\",\"evaluated\":" + std::to_string(r.n_prompt - r.n_prompt_cached) +
+               ",\"reused\":" + std::to_string(r.n_prompt_cached) + ",\"context_len_before\":" + std::to_string(ev_len_) +
+               ",\"context_len_after\":" + std::to_string(n_sys + (int) rest.size()) + ",\"context_budget\":" + std::to_string(cfg_.context_budget));
+    ev_len_ = n_sys + (int) rest.size();
+    ev_len_max_ = std::max(ev_len_max_, ev_len_);
     pc_tool_ = pc_mem_ = pc_fork_ = pc_init_ = 0;                // what was pending is part of the rebuilt context now
     recent_calls_.clear();                                       // what those calls returned is no longer in view
     for (const auto & kv : views_) {                             // except the files that are still in view
@@ -3349,7 +3359,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 turns_.push_back(a_o);
                 last = a_o;
                 recent_calls_.clear();
-                note_progress();
+                note_progress("fork_outcome");
                 continue;
             }
             if (pre_ctx >= 0) sch.release(pre_ctx);
@@ -3383,7 +3393,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                       "<|im_end|>\n";
             res_.cutoffs++;
             if (res_.cutoffs_in_a_row++ < 3) {
-                if (cfg_.context_budget > 0 && sch.length(ctx_) > cfg_.context_budget) {
+                if (cfg_.context_budget > 0 && (ev_len_ = sch.length(ctx_)) > cfg_.context_budget) {
+                    ev_len_max_ = std::max(ev_len_max_, ev_len_);
                     compact(task);
                     sep_.clear();
                 }
@@ -3405,7 +3416,9 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         if (calls.empty() && inbox.empty()) {
             res_.text = content;
             res_.status = closed ? "done" : "stopped (output limit)";    // not an answer: the turn was cut off repeatedly
-            publish(sch.length(ctx_));
+            ev_len_ = sch.length(ctx_);
+            ev_len_max_ = std::max(ev_len_max_, ev_len_);
+            publish(ev_len_);
             if (!next_request()) break;
             take_request(false);
             continue;
@@ -3540,7 +3553,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     } else {
                         touch_file(rel, false, true, a_res);
                         changes_.push_back(c.name + " " + rel + (cfg_.memory_tools ? " (#" + std::to_string(a_res) + ")" : ""));
-                        note_progress();
+                        note_progress("file_change");
                     }
                 } else if (failed && !repeat && !is_mem) {
                     std::string what = c.name;
@@ -3562,7 +3575,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     bool news = true;
                     for (size_t i = tests_.size(); i > 0; --i)
                         if (tests_[i - 1].command == t.command) { news = tests_[i - 1].exit != t.exit || tests_[i - 1].summary != t.summary; break; }
-                    if (news) note_progress();
+                    if (news) note_progress("test_outcome");
                     tests_.push_back(t);
                     if (t.exit != 0) failed_.push_back({"run " + cut(t.command, 80), t.summary, a_res});
                 }
@@ -3610,6 +3623,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         pending = "<|im_start|>user" + responses + "<|im_end|>\n";
 
         const int len = sch.length(ctx_);
+        ev_len_ = len;
+        ev_len_max_ = std::max(ev_len_max_, len);
         publish(len);
         turns_since_progress_++;
         live_stall_ = turns_since_progress_;
@@ -3629,6 +3644,10 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 cfg_.context_budget = std::min(cfg_.context_budget_max, cfg_.context_budget * 3 / 2);
                 res_.budget_grows++;
             }
+            const bool ev_append = cfg_.stall_append && len + (int) ((pending.size() + notice.size()) / 3) <= cfg_.context_budget;
+            emit_event("stall", std::string("\"answered\":\"") + (ev_append ? "append" : "rebuild") + "\",\"context_len\":" + std::to_string(len) +
+                       ",\"pending_chars\":" + std::to_string(pending.size()) + ",\"notice_chars\":" + std::to_string(notice.size()) +
+                       ",\"turns_since_progress\":" + std::to_string(turns_since_progress_) + ",\"context_budget\":" + std::to_string(cfg_.context_budget));
             note_progress();
             if (cfg_.stall_append && len + (int) ((pending.size() + notice.size()) / 3) <= cfg_.context_budget) {
                 // nothing already evaluated is evaluated again: the notice follows the tool results of this turn
@@ -3674,6 +3693,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         sch.release(ctx_);
     }
     ctx_ = -1;
+    emit_event("end", "\"context_len_max\":" + std::to_string(ev_len_max_) + ",\"turns_since_progress\":" + std::to_string(turns_since_progress_));
     res_.wall_s = since(t0);
     set_state(res_.status.rfind("done", 0) == 0 ? AgentState::Completed : AgentState::Failed);
     publish(0);
