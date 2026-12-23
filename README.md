@@ -117,9 +117,12 @@ Mode D, 20,000 generated tokens per task, official verifier, one run per conditi
 | T3000 | 1 | 109,724 | 281 | 170,796 (56 %) | 2.15 | 6.9 | 11.3 |
 | AG512 (adaptive, from 512) | 4 | 98,584 | 295 | 165,304 (58 %) | 8.08 | 29.2 | 45.3 |
 
-One run per condition decides nothing here: the second run of AG512 solved 1 of 8 where the first solved 4, with
-the same binary, tasks and options. The second run of every condition is in progress, and what counts as a
-reproduction was written down before it started ([protocol](docs/think-budget-protocol.md)). Several sessions end
+One run per condition decides nothing here. The second run of every condition (same binary, tasks and options)
+solved 1, 2, 2, 4, 1, 1 and 1 of 8 in the order of the table: T128, T1024 and AG512 each differ by three tasks
+between their two runs. Over both runs: T128 5 of 16, T256 5, T512 6, T1024 5, T2048 2, T3000 2, AG512 5. The rule
+written down before the second run (T128 and T512 each at least three ahead of T1024, T2048 and T3000) **is not
+met**, so the advantage of short budgets is not reproduced and nothing goes on to unused tasks
+([protocol and result](docs/think-budget-protocol.md)). Several sessions end
 at the task's official time limit before 20,000 tokens, so this is not a pure equal-token comparison.
 
 All of the prompt tokens evaluated again come from rebuilding the context at its limit (12,000 tokens): no KV

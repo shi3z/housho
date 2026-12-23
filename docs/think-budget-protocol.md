@@ -266,3 +266,26 @@ ran on the same machine and, in at least five runs, held about 47 GB of anonymou
 minutes beside the 62 GB model mapping (125 GB RAM). The GPU was not used by it. The runs `T1024_tok20k_r2`
 (16:26 to 17:00) and possibly the start of `T3000_tok20k_r2` overlap it. Whether it slowed them is not known; their
 throughput is to be compared with the first runs before they are used, and the overlap is reported with them.
+
+### Result of the two runs (2026-12-23): the short-budget advantage is not reproduced
+
+Solved task-runs of 16 (two runs of the eight pilot tasks, 20,000 generated tokens per task):
+
+| Condition | Run 1 | Run 2 | Total | Solved per GPU-hour, run 1 / run 2 |
+|---|---|---|---|---|
+| T128 | 4 | 1 | 5 | 6.47 / 1.28 |
+| T256 | 3 | 2 | 5 | 5.00 / 3.74 |
+| T512 | 4 | 2 | 6 | 6.07 / 3.82 |
+| T1024 | 1 | 4 | 5 | 1.74 / 7.25 |
+| T2048 | 1 | 1 | 2 | 1.85 / 1.88 |
+| T3000 | 1 | 1 | 2 | 2.15 / 2.00 |
+| AG512 | 4 | 1 | 5 | 8.08 / 2.29 |
+
+The registered rule asked for T128 and T512 each to have at least three more solved task-runs than each of T1024,
+T2048 and T3000. Against T2048 and T3000 both have (5 and 6 against 2), against T1024 neither has (5 and 6 against
+5). **The rule is not met**: no condition goes on to the unused tasks and T32 / T64 are not examined. The same
+condition differs by up to three solved tasks between its two runs (T128, T1024, AG512), which is as large as the
+differences between conditions. Not registered beforehand, so an observation only: the budgets up to 1,024 solved
+21 of 64 task-runs, the budgets of 2,048 and 3,000 solved 4 of 32. `T1024` run 2 overlaps the host-memory
+disturbance described above; its throughput (65.5 tok/s) is within the range of the other runs (46.6 to 87.2).
+Full table: `docs/figures/short_budget_runs12.txt`.

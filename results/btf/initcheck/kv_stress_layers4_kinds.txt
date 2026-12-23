@@ -1,0 +1,12 @@
+slots 8 maxlen 256 host tier on; tested pool 16 pages (2 contexts), reference pool 48 pages; vocab 248320
+RESULT ops 250 steps 124 refused 0 mismatches 0 forks 18 releases 23 evict_calls 29 prefetch_calls 31 aborts 17 | kv evictions 29 (by pressure 1) restores 17 pages_to_host 43 pages_to_gpu 33 pages_hit 1 pages_kept 5
+PASSED
+1920528 =========     Uninitialized access at X on access by cudaMemcpy source
+720576 =========         Host Frame: housho::native::cuda::QwenGpu::evict(int)  in native_kv_stress
+1199952 =========         Host Frame: housho::native::cuda::KvManager::append(int)  in native_kv_stress
+213392 ========= Host API memory access error at host access to X of size 196608 bytes
+720576 =========         Host Frame: housho::native::cuda::KvManager::page_out(int, housho::native::cuda::KvManager::Out&)  in native_kv_stress
+1199952 =========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*)  in native_kv_stress
+1707136 ========= Host API memory access error at host access to X of size 786432 bytes
+720576 =========         Host Frame: housho::native::cuda::KvManager::evict(int)  in native_kv_stress
+1 ========= ERROR SUMMARY: 1920528 errors
