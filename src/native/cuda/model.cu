@@ -394,7 +394,22 @@ int QwenGpu::acquire_buf(const std::vector<int> * keep) {
                 if (victim < 0 || last_used_[s] < last_used_[victim]) victim = s;
             }
         }
-        if (free_bufs_.empty()) throw std::runtime_error("no recurrent state buffer can be freed");
+        if (free_bufs_.empty()) {
+            // the reason must be readable from the message: who holds the buffers, and whether one is held by nobody
+            std::vector<int> held(n_bufs_, 0), kd;
+            int resident = 0, resident_keep = 0, ref_sum = 0, ref_max = 0, orphan = 0;
+            for (int s = 0; s < n_slots_; ++s) {
+                if (sbuf_[s] < 0) continue;
+                ++resident, ++held[sbuf_[s]];
+                if (keep && std::find(keep->begin(), keep->end(), s) != keep->end()) ++resident_keep;
+            }
+            if (keep) { kd = *keep; std::sort(kd.begin(), kd.end()); kd.erase(std::unique(kd.begin(), kd.end()), kd.end()); }
+            for (int b = 0; b < n_bufs_; ++b) ref_sum += ref_[b], ref_max = std::max(ref_max, ref_[b]), orphan += ref_[b] != held[b];
+            throw std::runtime_error("no recurrent state buffer can be freed (buffers " + std::to_string(n_bufs_) + ", slots resident " + std::to_string(resident) +
+                                     ", of them in this step " + std::to_string(resident_keep) + ", slots in this step " + std::to_string(kd.size()) + ", references " +
+                                     std::to_string(ref_sum) + ", most on one buffer " + std::to_string(ref_max) + ", buffers whose count differs from their slots " +
+                                     std::to_string(orphan) + ")");
+        }
     }
     const int b = free_bufs_.back();
     free_bufs_.pop_back();
@@ -591,6 +606,17 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     for (int i = 0; i < R; ++i) {
         const int s = run_slot[i];
         make_resident(s, &slots);
+        if (ref_[sbuf_[s]] > 1 && free_bufs_.empty()) {
+            // No buffer for a private copy. Slots outside this step that share the buffer give it up first:
+            // evicting one of them frees no buffer (acquire_buf would then find no victim and fail), but once
+            // they are all out, s owns the buffer and needs no copy. Sharers inside the step keep theirs; the
+            // seat count guarantees a free buffer or another victim for them.
+            for (int t = 0; t < n_slots_ && ref_[sbuf_[s]] > 1; ++t) {
+                if (t == s || sbuf_[t] != sbuf_[s]) continue;
+                if (std::find(slots.begin(), slots.end(), t) != slots.end()) continue;
+                if (state_evict_alone_) evict_state(t); else evict(t);
+            }
+        }
         if (ref_[sbuf_[s]] > 1) {
             const int ob = sbuf_[s], nb = acquire_buf(&slots);
             sync0(ob), sync0(nb);
