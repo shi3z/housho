@@ -35,3 +35,14 @@ KV pages in use at most, state memory; temperature, clock, throttle share.
 repeated-prefill share is at most 10 % and its solved per GPU-hour is not below A of the same run. It is dropped if
 stalls per session rise by more than half, or if the share of stalls followed directly by another stall doubles.
 Two runs of 8 tasks do not establish a difference in solving ability; solved counts are reported as observations.
+
+## Known properties of condition B (noted before any run)
+
+* The notice text is the same in both conditions. Its sentence "everything those calls returned is kept for you
+  below" describes a rebuilt context; in B the results are simply still in the context above the notice.
+* The appended notice is not archived: a later budget rebuild does not show it again.
+* The runtime's list of recent calls (used to refuse an immediately repeated identical call) is cleared by a rebuild
+  and not by an appended notice, so B refuses repeated calls over a longer stretch than A. This is part of what B is.
+* Recovery after a stall counts file changes and new test outcomes; outcomes of forks are tallied separately.
+* Per-stall, progress and compaction events come from the `events` array of the session records (binary `234e117`
+  or later); metrics by `scripts/stall_metrics.py`.
