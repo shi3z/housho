@@ -186,3 +186,53 @@ Runs longer than a few minutes at 16 or more decoding rows reach 84 to 85 C and 
 down (1,268 to 1,348 MHz mean against 1,410). Kernel and switch comparisons are made in
 short runs that start at 70 C or below and are checked to have stayed at 1,410 MHz; load
 cells report their throttled share and are not compared across different shares.
+
+## 6. The file tier: swap slot or store for dormant contexts (2026-12-23)
+
+Measured (branch `vcm2`, `results/native_cuda/vcm3_state_run1`, state alone, 32 state buffers on the GPU, 64 / 128 /
+256 logical agents, every block compared at the end, all exact):
+
+| path | per 58.6 MiB state | rate |
+|---|---|---|
+| GPU to pinned host memory | 3.26-3.31 ms | 17.3-17.6 GiB/s |
+| pinned host memory to GPU | 3.15-3.20 ms | 17.8-18.2 GiB/s |
+| swap through host memory (out + in) | p50 6.4 ms, max 6.7-10.7 ms | |
+| file write (pwrite + fdatasync) | mean 20-46 ms | 1.24-2.90 GiB/s |
+| file read (O_DIRECT) | mean 9.1 ms | 6.25-6.31 GiB/s |
+
+A swap that touches the file costs 16-37 ms at the median and up to 206 ms (256 agents), 2.5 to 30 times the swap
+through host memory, and one device serves all agents.
+
+Model, not a measurement (`scripts/ssd_tier_sim.py`, `results/analysis/ssd_tier_sim.txt`): 256 agents replaying 48
+saved pilot sessions on 32 seats with a 6 s quantum, a context (state + positional pages) either in memory (C contexts
+fit) or in the file. Writes are counted, not queued: where the write time exceeds the 7,200 s simulated, the policy
+cannot run on one device at all.
+
+| C in memory | policy | file round trips per agent-hour | write time, state + pages, 12,000 positions | the same, 32,768 positions | longest wait for a seat |
+|---|---|---|---|---|---|
+| 128 | swap, victim = off a seat longest | 76.6 | 1,122 + 6,060 s | 1,121 + 16,524 s | 42 s |
+| 128 | swap, victim = next seat furthest away | 43.9 | 643 + 3,469 s | 642 + 9,460 s | 42 s |
+| 128 | dormant only (tool wait of 30 s or more; forced after 300 s) | 6.3 | 92 + 496 s | 92 + 1,355 s | 302 s |
+| 192 | swap, off a seat longest | 76.5 | 1,121 + 6,052 s | 1,119 + 16,500 s | 42 s |
+| 192 | swap, next seat furthest away | 21.9 | 320 + 1,730 s | 320 + 4,724 s | 42 s |
+| 192 | dormant only | 3.3 | 48 + 257 s | 48 + 703 s | 300 s |
+| 256 | (everything in memory) | 0 | 0 | 0 | 42 s |
+
+What the model says, to be tested before anything is built on it:
+
+* With first-in-first-out seating, "the context that has been off a seat longest" is the next one to be seated: as a
+  victim it is the worst choice, and the number of round trips then does not depend on how much memory there is (76.5
+  at 48 and at 192 contexts). The engine's pressure eviction of positional pages is of this kind (least recently used
+  among the contexts outside the current step). Whether this is behind the measured collapse of rotation at 65,536
+  positions (section 0) is a hypothesis; it has not been examined.
+* Contexts that wait for a long tool call are rare when 256 agents share 32 seats (24-42 such victims in two hours):
+  most of an agent's time is waiting for a seat. "Dormant" in practice means "not admitted": the 3-10 round trips per
+  agent-hour of that policy are almost all the forced ones after 300 s, and its longest wait is that bound.
+* As a swap slot the file does not work at these sizes: 4,700 to 16,500 s of writing in 7,200 s at 32,768 positions.
+  The recurrent state is 6-15 % of the bytes; the positional pages decide.
+* All 256 contexts fit in memory at 12,000 positions (94 GiB of state and pages against 125 GiB of host memory plus the
+  GPU pool); at 32,768 positions 128 fit in 115 GiB.
+
+Policy adopted for the next steps: the file is not a seat-rotation target. Rotation happens between the GPU and pinned
+host memory only; a context goes to the file when it is not admitted to the rotating set, and comes back when a place
+in that set is free. Not implemented; the engine's disk tier is still the overflow of the host tier.
