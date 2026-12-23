@@ -196,3 +196,16 @@ Reported per condition and task: solved (per run and of all runs), generated tok
 share, own checks, tool calls, time until the task ended, thermally limited share of the run.
 Derived: solved per GPU-hour, per million generated tokens, per kWh (from the 1 Hz power log).
 No ranking is stated from fewer than two runs per condition; missing values stay missing.
+
+### Dynamic budget starting from T512 (registered 2026-12-23, before its runs)
+
+No new mechanism: the existing action-guided mode AG512 (`think_action`) is the candidate.
+Ordinary turns have 512 tokens of deliberation, exactly as T512; 4,096 only on the first turn
+(planning) and when there is a concrete sign that the work is stuck: no file change and no new
+test outcome for three turns, or two failed test runs in a row. Known difference besides the
+budget: the sentence with which the runtime closes a deliberation differs between AG512 and
+T512; a difference in results cannot be attributed to the budget rule alone.
+
+Test: AG512 beside T512 in the 20,000-token arm, two runs each (the same runs as above for
+T512). It goes on to the equal-time step under the same rule as the fixed budgets. Recorded in
+addition: turns that received the long budget, and thinking tokens per turn.
