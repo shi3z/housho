@@ -99,12 +99,15 @@ int main(int argc, char ** argv) {
         const size_t h2d0 = gpu.h2d_input_bytes;
         cudaProfilerStart();
         t0 = now();
+        unsigned long long th = 1469598103934665603ULL;
         for (int i = 0; i < S; ++i) {
             gpu.step(cur, slots, &am);
             cur = am;
+            for (int v : am) { th ^= (unsigned long long) (unsigned) v; th *= 1099511628211ULL; }
         }
         gpu.synchronize();
         const double dt = now() - t0;
+        std::printf("TOKENS batch %d context %d steps %d tokens_hash %016llx last %d\n", B, L, S, th, am.empty() ? -1 : (int) am[0]);
         cudaProfilerStop();
         moe_line("decode", B, L);
         std::printf("RESULT batch %d context %d steps %d ms_per_step %.3f tok_s %.1f h2d_bytes_per_step %.0f kv_pages_free %d\n", B, L, S, dt / S * 1e3, B * S / dt,
