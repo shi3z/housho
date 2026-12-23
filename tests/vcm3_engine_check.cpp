@@ -15,6 +15,7 @@
 // submitted (any difference would be re-evaluation), state transfers, waits. Exit status 1 on any error.
 #include "housho/engine.h"
 #include "housho/scheduler.h"
+#include "housho/native/cuda/stream.h"
 
 #include <atomic>
 #include <chrono>
@@ -168,6 +169,9 @@ int main(int argc, char ** argv) {
                 (unsigned long) s.seats_blocking, s.park_wait_s, s.park_wait_max_s);
     std::printf("VCM3ENGINE_TRANSFER %s\n", x.c_str());
     std::printf("VCM3ENGINE_SCHED {\"relocations\":%lu}\n", (unsigned long) s.relocations);   // sequences moved to another id: a copy that shares the state buffer for one pass
+    { const native::cuda::GraphStats & g = native::cuda::graph_stats();
+      std::printf("VCM3ENGINE_GRAPH {\"captures\":%ld,\"reuses\":%ld,\"launches\":%ld,\"evictions\":%ld,\"cached_max\":%ld,\"capture_s\":%.3f,\"vram_mib\":%.1f}\n",
+                  g.captures, g.reuses, g.launches, g.evictions, g.cached_max, g.capture_s, g.vram_bytes / 1048576.0); }
     bool ok = errors == 0;      // prompt_evaluated is compared with the reference run by the script (same agents, same prompts)
     if (wave > 0 && num(x, "state_evictions") != 0) { std::printf("reference run moved a state: not a clean reference\n"); ok = false; }
     std::printf(ok ? "RUN OK\n" : "RUN FAILED\n");
