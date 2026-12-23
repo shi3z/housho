@@ -1,0 +1,63 @@
+nobudget {'status': 'done', 'turns': 10, 'generated_tokens': 2008, 'btf_forks': 0, 'btf_branches': 0, 'btf_rungs': 0, 'btf_eliminated': 0, 'btf_generated': 0, 'btf_cap': 0, 'btf_adopt_solved': 0, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_skipped_no_budget': 1, 'btf_skipped_no_plan': 0, 'btf_skipped_live_state': 0, 'btf_skipped_no_isolation': 0, 'btf_hard_stops': 0, 'btf_plan_tokens': 0, 'btf_report_tokens': 0, 'btf_eval_generated': 0, 'btf_eval_prefill': 0, 'btf_plan_prefill': 0, 'btf_prompt_evaluated': 0, 'btf_inherited': 0, 'btf_knowledge_facts': 0, 'btf_knowledge_refuted': 0} own test exit afterwards: 0
+plain {'status': 'done', 'turns': 10, 'generated_tokens': 2008, 'btf_forks': 0, 'btf_branches': 0, 'btf_rungs': 0, 'btf_eliminated': 0, 'btf_generated': 0, 'btf_cap': 0, 'btf_adopt_solved': 0, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_skipped_no_budget': 0, 'btf_skipped_no_plan': 0, 'btf_skipped_live_state': 0, 'btf_skipped_no_isolation': 0, 'btf_hard_stops': 0, 'btf_plan_tokens': 0, 'btf_report_tokens': 0, 'btf_eval_generated': 0, 'btf_eval_prefill': 0, 'btf_plan_prefill': 0, 'btf_prompt_evaluated': 0, 'btf_inherited': 0, 'btf_knowledge_facts': 0, 'btf_knowledge_refuted': 0} own test exit afterwards: 0
+noiso {'status': 'done', 'turns': 10, 'generated_tokens': 2008, 'btf_forks': 0, 'btf_branches': 0, 'btf_rungs': 0, 'btf_eliminated': 0, 'btf_generated': 0, 'btf_cap': 0, 'btf_adopt_solved': 0, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_skipped_no_budget': 0, 'btf_skipped_no_plan': 0, 'btf_skipped_live_state': 0, 'btf_skipped_no_isolation': 1, 'btf_hard_stops': 0, 'btf_plan_tokens': 0, 'btf_report_tokens': 0, 'btf_eval_generated': 0, 'btf_eval_prefill': 0, 'btf_plan_prefill': 0, 'btf_prompt_evaluated': 0, 'btf_inherited': 0, 'btf_knowledge_facts': 0, 'btf_knowledge_refuted': 0} own test exit afterwards: 0
+semantic {'status': 'done', 'turns': 10, 'generated_tokens': 2008, 'btf_forks': 0, 'btf_branches': 0, 'btf_rungs': 0, 'btf_eliminated': 0, 'btf_generated': 0, 'btf_cap': 0, 'btf_adopt_solved': 0, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_skipped_no_budget': 0, 'btf_skipped_no_plan': 0, 'btf_skipped_live_state': 0, 'btf_skipped_no_isolation': 0, 'btf_hard_stops': 0, 'btf_plan_tokens': 0, 'btf_report_tokens': 0, 'btf_eval_generated': 0, 'btf_eval_prefill': 0, 'btf_plan_prefill': 0, 'btf_prompt_evaluated': 0, 'btf_inherited': 0, 'btf_knowledge_facts': 0, 'btf_knowledge_refuted': 0} own test exit afterwards: 0
+rule {'status': 'done', 'turns': 10, 'generated_tokens': 9060, 'btf_forks': 1, 'btf_branches': 3, 'btf_rungs': 1, 'btf_eliminated': 0, 'btf_generated': 6624, 'btf_cap': 8000, 'btf_adopt_solved': 1, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_skipped_no_budget': 0, 'btf_skipped_no_plan': 0, 'btf_skipped_live_state': 0, 'btf_skipped_no_isolation': 0, 'btf_hard_stops': 0, 'btf_plan_tokens': 205, 'btf_report_tokens': 1793, 'btf_eval_generated': 0, 'btf_eval_prefill': 0, 'btf_plan_prefill': 166, 'btf_prompt_evaluated': 1697, 'btf_inherited': 9477, 'btf_knowledge_facts': 11, 'btf_knowledge_refuted': 6} own test exit afterwards: 0
+live {'status': 'done', 'turns': 10, 'generated_tokens': 2008, 'btf_forks': 0, 'btf_branches': 0, 'btf_rungs': 0, 'btf_eliminated': 0, 'btf_generated': 0, 'btf_cap': 0, 'btf_adopt_solved': 0, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_skipped_no_budget': 0, 'btf_skipped_no_plan': 0, 'btf_skipped_live_state': 1, 'btf_skipped_no_isolation': 0, 'btf_hard_stops': 0, 'btf_plan_tokens': 0, 'btf_report_tokens': 0, 'btf_eval_generated': 0, 'btf_eval_prefill': 0, 'btf_plan_prefill': 0, 'btf_prompt_evaluated': 0, 'btf_inherited': 0, 'btf_knowledge_facts': 0, 'btf_knowledge_refuted': 0} own test exit afterwards: 0
+PASS every session ended by itself or at its budget  [{'nobudget': 'done', 'plain': 'done', 'noiso': 'done', 'semantic': 'done', 'rule': 'done', 'live': 'done'}]
+PASS rule: a budgeted fork was made  [1 fork(s), skipped for budget 0, for plan 0, live state 0, no isolation 0]
+PASS rule: 2 to 4 branches per fork  [{1: 3}]
+PASS rule: every branch has a hypothesis and a check
+PASS rule: the hypotheses of a fork's branches differ
+PASS rule: every branch ended with a recorded outcome  [[('done', 'adopted: state and environme'), ('btf_stopped', 'findings returned'), ('btf_stopped', 'findings returned')]]
+PASS rule: every branch had a sandbox of its own  [[1, 2, 3] made for 3 branches]
+PASS rule: every sandbox was dropped and nothing of a branch is left in the container  [made [1, 2, 3], dropped [1, 2, 3], left 0]
+PASS rule: no branch works in a directory copy inside the shared container
+PASS rule: branch commands went to sandboxes  [29 commands]
+PASS rule: the bound is the share of the task budget  [8000]
+PASS rule: generated tokens of all forks (plan, branches, evaluations, findings) within the bound, overshoot under 100 per branch  [6624 of 8000]
+PASS rule: the ledger has every branch, ended  [3 in ledger, 3 logged]
+PASS rule: the fork total is the sum of its generated parts (plan, branches with their findings, evaluations)  [6624 vs 6624]
+PASS rule: every branch inherited the lead's context at the fork (nothing of it evaluated again)  [inherited [3159, 3159, 3159]]
+PASS rule: the scheduler counted a fork with inherited tokens for every branch  [3 of 3]
+rule: prompt tokens: plan 166 | branches 1697 | evaluations 0 | inherited without evaluation 9477 (reported apart from the generated budget)
+PASS rule: checkpoint decisions recorded with their evidence  [3 evaluations, 1 checkpoints]
+PASS rule: the fixed rule generates nothing
+PASS rule: every fork ended in exactly one recorded kind of return  [solved 1, partial 0, findings only 0]
+PASS rule: findings of every branch are stored separately, adopted or not
+PASS rule: the lead got a reference to every branch's details
+PASS rule: every stopped branch stated its findings  [2 stopped; report characters [2825, 3122]]
+rule: reports over 160 tokens: 2 of 2 | knowledge: 11 facts, 6 refuted (reported, not a check)
+FAIL semantic: a budgeted fork was made  [0 fork(s), skipped for budget 0, for plan 0, live state 0, no isolation 0]
+FAIL semantic: 2 to 4 branches per fork  [{}]
+FAIL semantic: every branch has a hypothesis and a check
+PASS semantic: the hypotheses of a fork's branches differ
+FAIL semantic: every branch ended with a recorded outcome  [[]]
+FAIL semantic: every branch had a sandbox of its own  [[] made for 0 branches]
+PASS semantic: every sandbox was dropped and nothing of a branch is left in the container  [made [], dropped [], left 0]
+PASS semantic: no branch works in a directory copy inside the shared container
+FAIL semantic: branch commands went to sandboxes  [0 commands]
+FAIL semantic: the bound is the share of the task budget  [0]
+PASS semantic: generated tokens of all forks (plan, branches, evaluations, findings) within the bound, overshoot under 100 per branch  [0 of 0]
+PASS semantic: the ledger has every branch, ended  [0 in ledger, 0 logged]
+PASS semantic: the fork total is the sum of its generated parts (plan, branches with their findings, evaluations)  [0 vs 0]
+FAIL semantic: every branch inherited the lead's context at the fork (nothing of it evaluated again)  [inherited []]
+FAIL semantic: the scheduler counted a fork with inherited tokens for every branch  [0 of 0]
+semantic: prompt tokens: plan 0 | branches 0 | evaluations 0 | inherited without evaluation 0 (reported apart from the generated budget)
+FAIL semantic: checkpoint decisions recorded with their evidence  [0 evaluations, 0 checkpoints]
+FAIL semantic: evaluations were generated and read (status, value of more budget), their tokens counted  [0 read, 0 fell back to the rule; 0 generated + 0 prompt]
+PASS semantic: every fork ended in exactly one recorded kind of return  [solved 0, partial 0, findings only 0]
+FAIL semantic: findings of every branch are stored separately, adopted or not
+FAIL semantic: the lead got a reference to every branch's details
+PASS semantic: every stopped branch stated its findings  [0 stopped; report characters []]
+semantic: reports over 160 tokens: 0 of 0 | knowledge: 0 facts, 0 refuted (reported, not a check)
+PASS nobudget: no fork when the bound cannot pay for one  [skipped 1]
+PASS live: no fork while the container has running state  [skipped 1 time(s)]
+PASS noiso: no fork when no sandbox can be had  [skipped 1 time(s)]
+PASS plain: nothing of btf without the flag
+PASS nothing was written to the experience store
+PASS generated tokens, sum over sessions == scheduler total  [19100 vs 19100]
+PASS prefill tokens, sum over sessions == scheduler total  [12639 vs 12639]
+PASS no context is left over  [0]
+own test after each session (0 = passes; reported, not a check): {'nobudget': 0, 'plain': 0, 'noiso': 0, 'semantic': 0, 'rule': 0, 'live': 0}
+13 FAILED: ['semantic: a budgeted fork was made', 'semantic: 2 to 4 branches per fork', 'semantic: every branch has a hypothesis and a check', 'semantic: every branch ended with a recorded outcome', 'semantic: every branch had a sandbox of its own', 'semantic: branch commands went to sandboxes', 'semantic: the bound is the share of the task budget', "semantic: every branch inherited the lead's context at the fork (nothing of it evaluated again)", 'semantic: the scheduler counted a fork with inherited tokens for every branch', 'semantic: checkpoint decisions recorded with their evidence', 'semantic: evaluations were generated and read (status, value of more budget), their tokens counted', 'semantic: findings of every branch are stored separately, adopted or not', "semantic: the lead got a reference to every branch's details"]
