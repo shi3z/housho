@@ -107,11 +107,14 @@ int main(int argc, char ** argv) {
         // FNV-1a over the logits of row 0 after the first measured step: equal between a normal run and a graph run
         // when the launched graph computes what the dispatched step computes
         auto hash0 = [&] {
+            // (all rows since 2026-12-23; row 0 only before, so hashes of batches above 1 differ from earlier result files)
             std::vector<float> lg(gpu.config().n_vocab);
-            gpu.read_logits(0, lg.data());
             uint64_t h = 1469598103934665603ull;
-            const unsigned char * p = (const unsigned char *) lg.data();
-            for (size_t i = 0; i < lg.size() * 4; ++i) h = (h ^ p[i]) * 1099511628211ull;
+            for (int row = 0; row < (int) slots.size(); ++row) {
+                gpu.read_logits(row, lg.data());
+                const unsigned char * p = (const unsigned char *) lg.data();
+                for (size_t i = 0; i < lg.size() * 4; ++i) h = (h ^ p[i]) * 1099511628211ull;
+            }
             return h;
         };
         uint64_t h0 = 0;

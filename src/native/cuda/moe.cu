@@ -59,6 +59,27 @@ __global__ void moe_router(const float * wt, const float * x, int T, int d, int 
         if (t0 + j < T) part[((size_t) seg * T + t0 + j) * ne + e] = a[j];
 }
 
+// HOUSHO_ROUTER_NT=auto: the same kernel with NT (1, 2, 4) token slots per block instead of 8, for steps of fewer than
+// 8 tokens: moe_router evaluates 8 slots per block whatever T (slots beyond T repeat a token and are not stored). A
+// token's accumulator sees the same operations in the same order, so the sums are bit-identical.
+template <int NT>
+__global__ void moe_router_nt(const float * wt, const float * x, int T, int d, int ne, double * part) {
+    const int e = threadIdx.x, t0 = blockIdx.x * NT, seg = blockIdx.y;
+    const float * xp[NT];
+    double a[NT];
+    for (int j = 0; j < NT; ++j) {
+        xp[j] = x + (size_t) (t0 + j < T ? t0 + j : t0) * d;
+        a[j] = 0.0;
+    }
+    const int i1 = (int) ((long) (seg + 1) * d / kRouterSegs);
+    for (int i = (int) ((long) seg * d / kRouterSegs); i < i1; ++i) {
+        const double w = wt[(size_t) i * ne + e];
+        for (int j = 0; j < NT; ++j) a[j] += w * (double) xp[j][i];
+    }
+    for (int j = 0; j < NT; ++j)
+        if (t0 + j < T) part[((size_t) seg * T + t0 + j) * ne + e] = a[j];
+}
+
 __global__ void moe_router_sum(const double * part, int T, int ne, float * logits) {
     const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (size_t) T * ne) return;
@@ -141,6 +162,37 @@ __global__ void moe_group(const int * sel_e, int T, int k, int ne, int * pair_to
             ++j;
         }
     for (int gi = 0; gi * gmax < c; ++gi) groups[goff[e] + gi] = ExpertGroup{e, off[e] + gi * gmax, min(gmax, c - gi * gmax)};
+}
+
+// HOUSHO_MOE_GROUP_SCAN=1: moe_group with the two running sums over the experts (pair offsets, group offsets) computed by
+// all threads (a scan inside each warp, then the totals of the warps before) instead of by thread 0 alone. Integers:
+// the layout is the same. Needs ne to be a multiple of 32.
+__global__ void moe_group_scan(const int * sel_e, int T, int k, int ne, int * pair_token, int * pair_of, ExpertGroup * groups, int * n_groups, int gmax) {
+    __shared__ int wc[32];
+    __shared__ int wg[32];
+    const int e = threadIdx.x, P = T * k, lane = e & 31, w = e >> 5;
+    int c = 0;
+    for (int q = 0; q < P; ++q) c += sel_e[q] == e;
+    const int g = (c + gmax - 1) / gmax;
+    int ic = c, ig = g;                                          // inclusive sums over the lanes of the warp
+    for (int dlt = 1; dlt < 32; dlt <<= 1) {
+        const int vc = __shfl_up_sync(0xffffffffu, ic, dlt), vg = __shfl_up_sync(0xffffffffu, ig, dlt);
+        if (lane >= dlt) ic += vc, ig += vg;
+    }
+    if (lane == 31) wc[w] = ic, wg[w] = ig;
+    __syncthreads();
+    int off = ic - c, goff = ig - g;
+    for (int j = 0; j < w; ++j) off += wc[j], goff += wg[j];
+    if (e == ne - 1) *n_groups = goff + g;
+    if (c == 0) return;
+    int j = 0;
+    for (int q = 0; q < P; ++q)
+        if (sel_e[q] == e) {
+            pair_token[off + j] = q / k;
+            pair_of[q] = off + j;
+            ++j;
+        }
+    for (int gi = 0; gi * gmax < c; ++gi) groups[goff + gi] = ExpertGroup{e, off + gi * gmax, min(gmax, c - gi * gmax)};
 }
 
 constexpr int kTileA = 288, kTileB = 272, kSuperB = 8 * kTileB + 32;
@@ -656,6 +708,11 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     {
         Tick t(1);
+        static const bool nt_auto = [] { const char * e = getenv("HOUSHO_ROUTER_NT"); return e && !strcmp(e, "auto"); }();
+        if (nt_auto && T == 1) moe_router_nt<1><<<dim3(1, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        else if (nt_auto && T == 2) moe_router_nt<2><<<dim3(1, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        else if (nt_auto && T <= 4) moe_router_nt<4><<<dim3(1, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        else
         moe_router<<<dim3((T + kRouterTokens - 1) / kRouterTokens, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
         moe_router_sum<<<(unsigned) (((size_t) T * w.ne + 255) / 256), 256, 0, hs()>>>(s.router_part, T, w.ne, s.logits);
     }
@@ -665,6 +722,9 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     {
         Tick t(3);
+        static const bool scan = [] { const char * e = getenv("HOUSHO_MOE_GROUP_SCAN"); return e && atoi(e) != 0; }();
+        if (scan && w.ne % 32 == 0 && w.ne <= 1024) moe_group_scan<<<1, w.ne, 0, hs()>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
+        else
         moe_group<<<1, w.ne, 0, hs()>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
     }
     if (g_moe_stats_on) {                                        // measurement only: one readback per layer and step
