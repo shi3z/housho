@@ -156,6 +156,7 @@ class QwenGpu {
     int n_bufs_ = 0;
     bool state_f16_ = true, state_sim_ = false, state_evict_alone_ = false, xfer_sync_ = false;
     void xfer_wait();
+    bool sharer_fix_ = true;
     std::vector<int> sbuf_, ref_, free_bufs_, sim_mode_;
     std::vector<void *> host_, free_host_;
     std::vector<void *> buf_event_; // cudaEvent_t per buffer: its last transfer

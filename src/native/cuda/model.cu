@@ -177,6 +177,7 @@ void QwenGpu::init(const EngineOptions & o) {
     n_bufs_ = o.n_state_bufs > 0 ? std::min(o.n_state_bufs, n_slots) : n_slots;
     state_evict_alone_ = o.state_evict_alone;
     { const char * e = getenv("HOUSHO_STATE_XFER_SYNC"); xfer_sync_ = e && atoi(e) != 0; }
+    { const char * e = getenv("HOUSHO_STATE_SHARER_FIX"); sharer_fix_ = !(e && atoi(e) == 0); }   // 0: the behaviour before the fix, for the regression test
     if (n_bufs_ < 1) throw std::runtime_error("no state buffer");
     state_sim_ = o.state_sim;
     const char * env = getenv("HOUSHO_GDN_STATE");
@@ -606,7 +607,7 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     for (int i = 0; i < R; ++i) {
         const int s = run_slot[i];
         make_resident(s, &slots);
-        if (ref_[sbuf_[s]] > 1 && free_bufs_.empty()) {
+        if (sharer_fix_ && ref_[sbuf_[s]] > 1 && free_bufs_.empty()) {
             // No buffer for a private copy. Slots outside this step that share the buffer give it up first:
             // evicting one of them frees no buffer (acquire_buf would then find no victim and fail), but once
             // they are all out, s owns the buffer and needs no copy. Sharers inside the step keep theirs; the

@@ -167,6 +167,7 @@ int main(int argc, char ** argv) {
                 (unsigned long) s.parks, (unsigned long) s.rotations, (unsigned long) s.rotated_out, (unsigned long) s.seat_state_evictions, (unsigned long) s.idle_state_evictions,
                 (unsigned long) s.seats_blocking, s.park_wait_s, s.park_wait_max_s);
     std::printf("VCM3ENGINE_TRANSFER %s\n", x.c_str());
+    std::printf("VCM3ENGINE_SCHED {\"relocations\":%lu}\n", (unsigned long) s.relocations);   // sequences moved to another id: a copy that shares the state buffer for one pass
     bool ok = errors == 0;      // prompt_evaluated is compared with the reference run by the script (same agents, same prompts)
     if (wave > 0 && num(x, "state_evictions") != 0) { std::printf("reference run moved a state: not a clean reference\n"); ok = false; }
     std::printf(ok ? "RUN OK\n" : "RUN FAILED\n");
