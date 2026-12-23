@@ -1052,13 +1052,13 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             // An evaluation generated from the branch's own state (a copy that shares its pages and recurrent state, as
             // the thinking probe does; the branch's context is not touched). Its tokens, prompt included, are the fork's.
             const std::string ask = tail + "<|im_start|>user\n[Runtime evaluation of this attempt; this is not part of your work and nothing here is executed. Answer from what "
-                                    "has actually been observed so far, not from what you expect. Exactly these six lines, no tool call:\n"
+                                    "has actually been observed so far, not from what you expect. Exactly these six lines in this order, each at most 25 words, no tool call:\n"
                                     "STATUS: confirmed | refuted | partly | untested   (your hypothesis: " + cut(plans[k].hyp, 200) + ")\n"
-                                    "FACTS: <number of new facts established in this attempt> ; <the most important one>\n"
-                                    "REFUTED: <number of explanations ruled out in this attempt> ; <which>\n"
+                                    "MORE: <0 to 3: is more budget for this attempt worth it? 0 = no, stop it; 3 = close to a verified solution>\n"
                                     "EVIDENCE: reproducible | weak | none ; <the command or observation that shows it>\n"
                                     "REMAINING: small | medium | large ; <what is left until the request is solved>\n"
-                                    "MORE: <0 to 3: is more budget for this attempt worth it? 0 = no, stop it; 3 = close to a verified solution>]<|im_end|>\n"
+                                    "FACTS: <number of new facts established in this attempt> ; <the most important one>\n"
+                                    "REFUTED: <number of explanations ruled out in this attempt> ; <which>]<|im_end|>\n"
                                     "<|im_start|>assistant\n<think>\n\n</think>\n\n";
             const std::vector<Token> q = eng.tokenize(ask);
             // only if the fork can pay for it (and for the ones still due, and for everyone's findings); else the rule decides
@@ -1081,6 +1081,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             e.text = trim(eng.detokenize(toks));
             e.eval_generated = (long) r.tokens.size();
             e.eval_prefill = (long) q.size();
+            e.eval_queue_s = r.t_queue; e.eval_first_token_s = r.ttft; e.eval_decode_s = std::max(0.0, r.t_total - r.ttft);
+            lead.res_.btf_eval_s += r.t_total;
             eval_spent += e.eval_generated;
             lead.res_.btf_eval_generated += e.eval_generated;
             lead.res_.btf_eval_prefill += e.eval_prefill;
@@ -1182,6 +1184,23 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             else if (alive.size() == 1 && br[k].final_rung) { stop.push_back(k); why[k] = "stopped: allotment spent"; }
             else if ((int) keep.size() < want) keep.push_back(k);
             else { stop.push_back(k); why[k] = "eliminated at checkpoint " + std::to_string(rung); lead.res_.btf_eliminated++; }
+        }
+        {   // measured only: what the fixed rule alone would have kept here (same order rule, same number, no early stop)
+            std::vector<int> ro = alive;
+            std::sort(ro.begin(), ro.end(), [&](int a, int b) {
+                if (br[a].last.rule_score != br[b].last.rule_score) return br[a].last.rule_score > br[b].last.rule_score;
+                return br[a].last.generated < br[b].last.generated;
+            });
+            bool read = false, differs = false;
+            for (size_t i = 0; i < ro.size(); ++i) {
+                const int k = ro[i];
+                const bool only_spent = alive.size() == 1 && br[k].final_rung;
+                br[k].last.rule_kept = !only_spent && (int) i < want ? 1 : 0;
+                br[k].last.kept = std::find(keep.begin(), keep.end(), k) != keep.end() ? 1 : 0;
+                read = read || br[k].last.method == "semantic";
+                differs = differs || br[k].last.kept != br[k].last.rule_kept;
+            }
+            if (read) { lead.res_.btf_eval_checkpoints++; if (differs) lead.res_.btf_eval_changed++; }
         }
         const long per = keep.empty() ? 0 : remaining / (long) keep.size();
         if (per < 300) {
@@ -3310,7 +3329,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     if (pre_ctx >= 0) sch.release(pre_ctx);
                     pre_ctx = -1;
                     ctx_ = won;
-                    if (led_) sch.set_account(ctx_, led_->main);     // the adopted branch's context is this agent's from here on
+                    if (led_) sch.set_account(ctx_, led_->main, false); // the adopted branch's context is this agent's from here on; the fork stays counted for the branch
                     sep_ = won_sep;
                     res_.branch_state_adopted++;
                     pending = "<|im_start|>user\n[Runtime: your attempt was the one kept; its files are now the workspace at " + rt_.config().workspace +
@@ -3611,9 +3630,17 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 res_.budget_grows++;
             }
             note_progress();
-            compact(task, notice);
-            pending.clear();
-            sep_.clear();
+            if (cfg_.stall_append && len + (int) ((pending.size() + notice.size()) / 3) <= cfg_.context_budget) {
+                // nothing already evaluated is evaluated again: the notice follows the tool results of this turn
+                const std::string tail = "<|im_end|>\n";
+                if (pending.size() >= tail.size() && pending.compare(pending.size() - tail.size(), tail.size(), tail) == 0)
+                    pending.insert(pending.size() - tail.size(), "\n\n[Runtime notice] " + notice);
+                res_.stall_appends++;
+            } else {
+                compact(task, notice);
+                pending.clear();
+                sep_.clear();
+            }
         } else if (cfg_.context_budget > 0 && len + (int) (pending.size() / 3) > cfg_.context_budget) {
             // what is pending is already archived: the compacted context shows it as recent activity
             compact(task);

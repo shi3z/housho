@@ -21,7 +21,9 @@ PORT = int(os.environ.get("PORT", 8097)); BASE = f"http://127.0.0.1:{PORT}"
 IMAGE = os.environ.get("IMAGE", "python:3.12-slim")
 PHASES = os.environ.get("PHASES", "ABC")
 # a thought fork is made at the first file write after the first turn (the state before that turn is what the branches inherit)
-FORK = ("Step 1: run `ls -la /app` and `python3 --version`, nothing else, and read the output. Step 2, in a later turn: use the write_file tool (not a shell redirect) "
+# Step 1 must not print anything that differs between runs: `ls -la` printed the directory's time, the second turn then
+# saw a different prompt each run, and on 2026-12-23 the model finished without the write that starts the fork.
+FORK = ("Step 1: run `ls /app | wc -l` and `python3 --version`, nothing else, and read the output. Step 2, in a later turn: use the write_file tool (not a shell redirect) "
         "to create /app/fizz.py, which prints FizzBuzz for 1 to 30, one per line. Step 3: run it and check the output has 30 lines.")
 fails = []
 def check(ok, what, detail=""):

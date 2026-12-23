@@ -10,7 +10,7 @@ Model: Qwen3.8 Flash Next, GGUF UD-IQ4_XS, unmodified weights. Hardware: one NVI
 Inference path: HOUSHO's own CUDA engine. No llama.cpp, GGML, PyTorch or vLLM in it; llama.cpp appears only as a
 numerical reference in tests. The earlier llama.cpp-based backend is [history](docs/history-llamacpp-backend.md).
 
-## Status (2026-12-20)
+## Status (2026-12-23)
 
 **No official benchmark score exists yet.** What is measured, what is only implemented, and what is missing:
 
@@ -62,6 +62,81 @@ Text the runtime shows the model carries no wall-clock time, process number or d
 the same input and seed, batched together on the GPU, were identical in all 26 commands and 3,150 tokens
 ([record](results/official_benchmarks/dev_smoke/repro/README.md)). Runs started minutes apart differ because the
 task container's own clock is visible in tool output.
+
+## Measurements, 2026-12-23
+
+![Kernel switches end to end and the first run of the thinking-budget sweep](docs/figures/measurements_1223.png)
+
+Everything below is measured on the A100 unless a line says otherwise. None of it is an official benchmark score.
+
+### Engine: kernel switches, end to end (pure decode)
+
+Branch `speed`; every switch is off by default. Step time at 8,192 positions, 60 steps, against the default engine
+(mean of a run before and after; the two differ by at most 0.3 %). The logits hash is the same in all 54 runs of a
+batch size. Clock 1,410 MHz in every run, 57-71 °C: no thermal throttling.
+
+| Sequences | Default, ms per step | Router fused | Group scan | Dense surplus removed + direct state update | All switches | Indexer grid in buckets of 64 | All + graph replay |
+|---|---|---|---|---|---|---|---|
+| 1 | 41.18 | -3.9 % | -2.1 % | -13.5 % | -19.6 % | +0.1 % | -25.1 % |
+| 2 | 42.82 | -3.7 % | -1.9 % | -13.0 % | -18.7 % | -0.1 % | -24.9 % |
+| 4 | 45.42 | -1.4 % | -1.8 % | -13.5 % | -16.7 % | 0.0 % | -23.3 % |
+| 8 | 51.60 | 0.0 % | -1.7 % | -13.3 % | -14.9 % | +0.1 % | -23.0 % |
+| 16 | 64.96 | 0.0 % | -1.2 % | -2.4 % | -3.7 % | +0.1 % | -12.5 % |
+| 32 | 94.46 | 0.0 % | -0.7 % | -2.8 % | -3.7 % | +0.1 % | -13.6 % |
+
+At 32 sequences this is 339 -> 352 tok/s with all switches and 392 tok/s with graph replay. Capturing and
+instantiating the graph (1,994 nodes) takes 2.5 to 4.2 ms. The graph figure is a replay in the profiler with a
+fixed set of sequences, together with a separate compute stream and the bucketed grid; its own share is not
+separated, and the engine has no graph path yet. **None of the switches has been measured under agent load.**
+
+### Recurrent state on fewer GPU buffers than agents (VCM3)
+
+Branch `vcm2`. The delta-net state of a sequence is 58.6 MiB, so 256 agents do not fit beside the weights.
+
+| Check | Result |
+|---|---|
+| State swap alone, 32 GPU buffers, 64 / 128 / 256 logical states, 3,000 swaps each | every restored state bit-identical; GPU to pinned host 3.26 ms (17.5 GiB/s), host to GPU 3.15 ms (18.2 GiB/s), swap p50 6.4 ms, max 6.7 to 10.7 ms |
+| The same with a file for the states beyond 32 (600 swaps) | bit-identical; swap p50 15.6 / 33.8 / 37.3 ms, max 47 / 42 / 206 ms at 64 / 128 / 256; write 2.9 -> 1.2 GiB/s, read 6.3 GiB/s |
+| In the engine and scheduler: 64 agents on 32 seats, four turns each | **failed**: 255 of 256 agent-turns bit-identical to the reference (tokens and top-8 logits), one decode ended with "no recurrent state buffer can be freed". Cause not found yet; 128 and 256 agents were not run. 179.3 tok/s against 180.4 for the reference, 221 state evictions, no prompt token evaluated again because of an eviction |
+
+The file is kept for contexts that sleep for a long time, not for seat rotation
+([model and policy](docs/scaling-next-steps.md)); that policy is not implemented.
+
+### Thinking budget per turn: first run on the eight development tasks
+
+Mode D, 20,000 generated tokens per task, official verifier, one run per condition. These are the tuning tasks:
+**development data, not a score**. The GPU was thermally limited for 79 to 98 % of every run.
+
+| Condition | Solved of 8 | Thinking tokens | Tool calls | Prompt tokens evaluated again | Solved per GPU-hour | Solved per million generated tokens | Solved per kWh |
+|---|---|---|---|---|---|---|---|
+| T128 | 4 | 45,294 | 516 | 220,208 (48 %) | 6.47 | 31.3 | 37.7 |
+| T256 | 3 | 63,306 | 460 | 256,673 (57 %) | 5.00 | 22.6 | 27.6 |
+| T512 | 4 | 70,452 | 378 | 193,793 (51 %) | 6.07 | 32.1 | 36.6 |
+| T1024 | 1 | 96,578 | 358 | 199,811 (55 %) | 1.74 | 7.1 | 10.5 |
+| T2048 | 1 | 110,138 | 287 | 169,296 (54 %) | 1.85 | 6.9 | 11.2 |
+| T3000 | 1 | 109,724 | 281 | 170,796 (56 %) | 2.15 | 6.9 | 11.3 |
+| AG512 (adaptive, from 512) | 4 | 98,584 | 295 | 165,304 (58 %) | 8.08 | 29.2 | 45.3 |
+
+One run per condition decides nothing here. The second run of every condition (same binary, tasks and options)
+solved 1, 2, 2, 4, 1, 1 and 1 of 8 in the order of the table: T128, T1024 and AG512 each differ by three tasks
+between their two runs. Over both runs: T128 5 of 16, T256 5, T512 6, T1024 5, T2048 2, T3000 2, AG512 5. The rule
+written down before the second run (T128 and T512 each at least three ahead of T1024, T2048 and T3000) **is not
+met**, so the advantage of short budgets is not reproduced and nothing goes on to unused tasks
+([protocol and result](docs/think-budget-protocol.md)). Several sessions end
+at the task's official time limit before 20,000 tokens, so this is not a pure equal-token comparison.
+
+All of the prompt tokens evaluated again come from rebuilding the context at its limit (12,000 tokens): no KV
+eviction, fork or rebuild after a tool call contributed. The only prefix shared before and after a rebuild is the
+system prompt (2,152 tokens), which is reused every time.
+
+### Budgeted thought fork: gate
+
+The five checks of the evaluation binary pass (same output, engine correctness 28 of 28, agent runtime 34 of 34,
+ledger test twice in a row after its prompt was made time-independent, fork test). The registered comparison has
+not started. One earlier run of the agent test gave a different output for the same input; three repeats did not
+show it again, and it is **not resolved**. A first uninitialised-memory pass over the KV stress test reported
+1,920,528 reads; the 100 that were printed are all the whole-page copy made at copy-on-write, which includes rows
+not yet written; the rest are not classified yet.
 
 ## Native engine
 

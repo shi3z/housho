@@ -144,7 +144,7 @@ json result_json(Server & S, Session & s) {
         {"lead_prompt_tokens", r.prompt_tokens}, {"lead_cached_tokens", r.cached_tokens}, {"worker_prefill_tokens", m.worker_prefill},
         {"fork_inherited_tokens", m.fork_inherited_tokens}, {"forks", m.forks}, {"spawns", m.spawns}, {"tasks", m.tasks}, {"tasks_done", m.tasks_done},
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
-        {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
+        {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"stall_appends", r.stall_appends}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
         {"btf_forks", r.btf_forks}, {"btf_skipped_no_budget", r.btf_skipped_no_budget}, {"btf_skipped_no_plan", r.btf_skipped_no_plan}, {"btf_branches", r.btf_branches},
         {"btf_rungs", r.btf_rungs}, {"btf_eliminated", r.btf_eliminated}, {"btf_adopt_solved", r.btf_adopt_solved}, {"btf_adopt_partial", r.btf_adopt_partial},
@@ -153,7 +153,7 @@ json result_json(Server & S, Session & s) {
         {"btf_evals", btf_evals_json(r)}, {"btf_branch_log", btf_branches_json(r)},
         {"btf_skipped_live_state", r.btf_skipped_live_state}, {"btf_skipped_no_room", r.btf_skipped_no_room}, {"btf_skipped_no_isolation", r.btf_skipped_no_isolation}, {"btf_hard_stops", r.btf_hard_stops},
         {"btf_isolated_branches", r.btf_isolated_branches}, {"fork_skipped_live_state", r.fork_skipped_live_state}, {"fork_skipped_no_isolation", r.fork_skipped_no_isolation},
-        {"btf_eval_generated", r.btf_eval_generated}, {"btf_eval_prefill", r.btf_eval_prefill}, {"btf_plan_prefill", r.btf_plan_prefill}, {"btf_knowledge_facts", r.btf_knowledge_facts}, {"btf_knowledge_refuted", r.btf_knowledge_refuted},
+        {"btf_eval_generated", r.btf_eval_generated}, {"btf_eval_prefill", r.btf_eval_prefill}, {"btf_eval_s", r.btf_eval_s}, {"btf_eval_checkpoints", r.btf_eval_checkpoints}, {"btf_eval_changed", r.btf_eval_changed}, {"btf_plan_prefill", r.btf_plan_prefill}, {"btf_knowledge_facts", r.btf_knowledge_facts}, {"btf_knowledge_refuted", r.btf_knowledge_refuted},
         {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
         {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_long_turns", r.think_long_turns}, {"think_raises", r.think_raises}, {"probes", r.probes}, {"probes_unreadable", r.probes_unreadable}, {"probe_closes_ready", r.probe_closes_ready}, {"probe_closes_regress", r.probe_closes_regress}, {"probe_closes_stale", r.probe_closes_stale}, {"probe_kept", r.probe_kept}, {"probe_tokens", r.probe_tokens}, {"probe_continues", r.probe_continues}, {"probe_raises", r.probe_raises}, {"probe_skipped", r.probe_skipped}, {"probe_fork_s", r.probe_fork_s}, {"probe_gen_s", r.probe_gen_s}, {"probe_prompt_tokens", r.probe_prompt_tokens}, {"think_tier_turns", std::vector<int>(r.think_tier_turns, r.think_tier_turns + 5)}, {"air_hints", r.air_hints}, {"air_long", r.air_long}, {"air_forks", r.air_forks}, {"air_fork_no_room", r.air_fork_no_room}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
         {"answer_extends", r.answer_extends}, {"errors", [&] { json a = json::array(); for (const auto & e : r.errors) a.push_back(json::parse(clean(e))); return a; }()}, {"branch_plans", r.branch_plans}, {"branch_state_adopted", r.branch_state_adopted},
@@ -424,6 +424,7 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.working_memory = o.value("working_memory", false);
     ac.file_prefetch = o.value("file_prefetch", false);
     ac.stall_turns = o.value("stall_turns", 0);
+    ac.stall_append = o.value("stall_append", false);
     ac.thought_branches = o.value("thought_branches", 0);
     ac.branch_share_state = o.value("branch_share_state", true);
     ac.verifier_search = o.value("verifier_search", false);
@@ -1108,7 +1109,8 @@ static json btf_evals_json(const AgentResult & r) {
         a.push_back({{"fork", e.fork}, {"rung", e.rung}, {"branch", e.branch}, {"generated", e.generated}, {"checks", e.checks}, {"checks_passed", e.checks_passed},
                      {"last_check_exit", e.last_check_exit}, {"changes", e.changes}, {"files_seen", e.files_seen}, {"same_error", e.same_error}, {"score", e.score}, {"rule_score", e.rule_score}, {"decision", e.decision},
                      {"method", e.method}, {"status", e.status}, {"evidence", e.evidence}, {"remaining", e.remaining}, {"facts", e.facts}, {"refuted", e.refuted}, {"more", e.more},
-                     {"eval_generated", e.eval_generated}, {"eval_prefill", e.eval_prefill}, {"text", json::parse(clean(e.text))}});
+                     {"eval_generated", e.eval_generated}, {"eval_prefill", e.eval_prefill}, {"eval_queue_s", e.eval_queue_s}, {"eval_first_token_s", e.eval_first_token_s}, {"eval_decode_s", e.eval_decode_s},
+                     {"kept", e.kept}, {"rule_kept", e.rule_kept}, {"text", json::parse(clean(e.text))}});
     return a;
 }
 static json btf_branches_json(const AgentResult & r) {
