@@ -85,6 +85,28 @@ struct Scheduler::Snapshot {
     uint64_t hits = 0;
 };
 
+const double * WaitHist::edges() {
+    static const struct E {
+        double v[kBuckets - 1];
+        E() { for (int i = 0; i < kBuckets - 1; ++i) v[i] = 0.01 * std::pow(30000.0, (double) i / (kBuckets - 2)); }
+    } e;
+    return e.v;
+}
+
+void WaitHist::add(double s) {
+    const double * e = edges();
+    int b = 0;
+    while (b < kBuckets - 1 && s >= e[b]) ++b;
+    n[b]++;
+    count++;
+    sum_s += s;
+    if (s > max_s) max_s = s;
+}
+
+static inline int rows_bucket(int n) {      // [0, 1, 2-4, 5-8, 9-16, 17-32, 33+]
+    return n <= 1 ? n : n <= 4 ? 2 : n <= 8 ? 3 : n <= 16 ? 4 : n <= 32 ? 5 : 6;
+}
+
 static inline uint64_t mix(uint64_t h, Token t) {
     h ^= (uint64_t) (uint32_t) t + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
     return h;
@@ -566,6 +588,7 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
 
     if (j.r.tokens.empty()) {
         j.r.ttft = std::chrono::duration<double>(now - j.t_submit).count();
+        st_.ttft.add(j.r.ttft);
     } else {
         j.r.itl_ms.push_back(std::chrono::duration<float, std::milli>(now - j.t_last).count());
     }
@@ -722,6 +745,7 @@ void Scheduler::rotate() {
             const double w = secs(now - c->park_since);
             st_.park_wait_s += w;
             st_.park_wait_max_s = std::max(st_.park_wait_max_s, w);
+            st_.park_wait.add(w);
         }
         c->parked = false, c->incoming = 0, c->seated = true, c->run_since = now, c->run_tokens = 0;
         seated.push_back(c);
@@ -814,6 +838,7 @@ void Scheduler::rotate() {
 }
 
 bool Scheduler::step() {
+    const auto t_enter = Clock::now();                           // time split only (Stats::step_plan_s)
     // contexts set aside for memory come back when the pool has more room than when they left, or when nothing
     // else is running that could free any
     {
@@ -862,8 +887,15 @@ bool Scheduler::step() {
             }
         }
     }
+    const auto t_rot = Clock::now();
     if (((cfg_.rotate_quantum_s > 0 || cfg_.rotate_quantum_tokens > 0) && eng_.kv_tiered()) || eng_.state_seats() > 0) rotate();
+    const auto t_defrag = Clock::now();
     defragment();
+    {
+        const auto t_planned = Clock::now();
+        st_.rotate_s += std::chrono::duration<double>(t_defrag - t_rot).count();
+        st_.defrag_s += std::chrono::duration<double>(t_planned - t_defrag).count();
+    }
     std::vector<Engine::Item> items;
     struct Part { Ctx * c; int first; int n; };
     std::vector<Part> parts;
@@ -951,6 +983,7 @@ bool Scheduler::step() {
                 // fit beside the memory that idle contexts hold. Waiting cannot change that; it is an explicit error.
                 by_commit.front()->mem_deferred = false;
                 finish(*by_commit.front(), StopReason::Error, "KV cache is full");
+                st_.step_plan_s += seconds_since(t_enter);
                 return true;
             }
             for (Ctx * c : pre) if (!c->mem_deferred) fit.push_back(c);
@@ -976,6 +1009,7 @@ bool Scheduler::step() {
             if (budget == 0 && n_decode == 0) {
                 // nothing can make room: the largest waiting prompt cannot be served
                 finish(*pre.front(), StopReason::Error, "KV cache is full");
+                st_.step_plan_s += seconds_since(t_enter);
                 return true;
             }
         }
@@ -1004,13 +1038,17 @@ bool Scheduler::step() {
                 if (!c->job->scheduled) {
                     c->job->scheduled = true;
                     c->job->r.t_queue = seconds_since(c->job->t_submit);
+                    st_.queue_wait.add(c->job->r.t_queue);
                     if (c->job->p.on_scheduled) c->job->p.on_scheduled();
                 }
             }
         }
     }
 
-    if (items.empty()) return false;
+    if (items.empty()) {
+        st_.step_plan_s += seconds_since(t_enter);
+        return false;
+    }
 
     int n_runs = 0;
     {
@@ -1022,6 +1060,7 @@ bool Scheduler::step() {
     st_.runs += n_runs;
 
     const auto t_start = Clock::now();
+    st_.step_plan_s += std::chrono::duration<double>(t_start - t_enter).count();
     int rc = eng_.decode(items);
     flush_removals();
     while (rc == 1 && evict_snapshot()) {
@@ -1033,6 +1072,23 @@ bool Scheduler::step() {
     st_.batch_time_s += dur * n_decode;
     st_.prefill_rows += n_prefill;
     if (n_decode > 0) { st_.decode_steps++; st_.decode_step_s += dur; }
+    {   // time split: the kind of the step (measured), and its time divided by rows (an attribution rule, see Stats)
+        if (n_prefill == 0) { st_.pure_decode_steps++; st_.pure_decode_step_s += dur; }
+        else if (n_decode > 0) { st_.mixed_steps++; st_.mixed_step_s += dur; st_.mixed_decode_rows += (uint64_t) n_decode; }
+        else { st_.prefill_only_steps++; st_.prefill_only_step_s += dur; }
+        const int rb = rows_bucket(n_decode);
+        st_.rows_hist_steps[rb]++;
+        st_.rows_hist_s[rb] += dur;
+        if (n_prefill > 0) {
+            int again = 0;                                       // the decoding parts come first, one row each
+            for (size_t i = (size_t) n_decode; i < parts.size(); ++i) if (parts[i].c->job && parts[i].c->job->p.prefill_again) again += parts[i].n;
+            const double per_row = dur / (double) items.size();
+            st_.prefill_again_rows += (uint64_t) again;
+            st_.prefill_again_row_share_s += per_row * again;
+            st_.prefill_new_row_share_s += per_row * (n_prefill - again);
+            st_.decode_row_share_s += per_row * n_decode;
+        }
+    }
     {   // accounts: the time of this pass for every owner that had rows in it (also when the pass was refused)
         const uint64_t ns = (uint64_t) (dur * 1e9);
         const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -1108,7 +1164,9 @@ bool Scheduler::step() {
         c.pend_i += p.n;
         c.last_served = tick_;
         if (c.snapshot_at == c.len) {
+            const auto t_snap = Clock::now();
             park_snapshot(c);
+            st_.snapshot_copy_s += seconds_since(t_snap);
             c.snapshot_at = -1;
         }
     }
@@ -1167,6 +1225,7 @@ bool Scheduler::step() {
         on_logits(*with_logits[i], need ? eng_.logits(with_logits[i]->logits_item) : nullptr, picked[i]);
     }
     const double dur_post = seconds_since(t_start) - dur;
+    st_.post_step_s += dur_post;
     if (n_prefill == 0 && n_decode > 0 && n_runs == 1) {         // pure decode steps feed the step-time fit
         const double decay = 0.995, x = n_decode, y = (dur + dur_post) * 1e3;
         fit_n_ = fit_n_ * decay + 1;
@@ -1194,10 +1253,34 @@ void Scheduler::loop() {
             if (stop_) return;
             cmds.swap(cmds_);
         }
-        for (auto & f : cmds) f();
+        if (!cmds.empty()) {
+            const auto t_cmd = Clock::now();
+            for (auto & f : cmds) f();
+            st_.cmd_s += seconds_since(t_cmd);
+        }
         if (!step()) {
-            std::unique_lock<std::mutex> lk(mu_);
-            cv_.wait(lk, [this] { return stop_ || !cmds_.empty(); });
+            // time split: why nothing ran, taken before the wait (counters only)
+            bool any = false, seat = false, kv = false;
+            for (const auto & kv_ : ctxs_) {
+                const Ctx & c = *kv_.second;
+                if (!c.job) continue;
+                any = true;
+                seat = seat || c.parked;
+                kv = kv || c.mem_wait || c.mem_deferred;
+            }
+            const auto t_idle = Clock::now();
+            {
+                std::unique_lock<std::mutex> lk(mu_);
+                cv_.wait(lk, [this] { return stop_ || !cmds_.empty(); });
+            }
+            const double w = seconds_since(t_idle);
+            st_.idle_s += w;
+            st_.idle_waits++;
+            if (!any) st_.idle_no_job_s += w;
+            else {
+                st_.idle_blocked_s += w;
+                (seat ? st_.idle_blocked_seat_s : kv ? st_.idle_blocked_kv_s : st_.idle_blocked_other_s) += w;
+            }
         }
     }
 }

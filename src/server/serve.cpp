@@ -983,15 +983,57 @@ int main(int argc, char ** argv) {
             used = S.used;
             n = (int) S.sessions.size();
         }
-        res.set_content(json({{"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
+        json out = json({{"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
                               {"places", S.capacity}, {"decode_tokens", st.decode_tokens}, {"prefill_tokens", st.prefill_tokens},
                               {"cached_tokens", st.cached_tokens}, {"forks", st.forks}, {"memory", json::parse(eng.memory_report(), nullptr, false)}, {"busy_s", st.busy_s}, {"steps", st.steps}, {"decode_steps", st.decode_steps}, {"decode_step_s", st.decode_step_s},
                               {"cells_unique", st.cells_unique}, {"kv_free_positions", st.kv_free}, {"kv_total_positions", S.kv_total}, {"mem_waits", st.mem_waits},
                               {"mem_waiting", st.mem_waiting}, {"mem_defers", st.mem_defers}, {"mem_deferred", st.mem_deferred}, {"batch_time_s", st.batch_time_s}, {"snapshot_hits", st.snapshot_hits}, {"live_contexts", st.live_contexts}, {"cells_logical", st.cells_logical}, {"energy_j", S.energy_j.load()},
                               {"gpu_temp_c", g.temperature_c}, {"gpu_power_w", g.power_mw / 1000.0}, {"gpu_util", g.util_percent},
                               {"gpu_mem_used", g.used}, {"gpu_process_used", g.process_used}, {"gpu_peak_process_used", gpu.peak_process_used()},
-                              {"gpu_throttle", throttle_reason_names(g.throttle_reasons)}, {"sm_clock_mhz", g.sm_clock_mhz}, {"engine_memory", mem}}).dump(),
-                        "application/json");
+                              {"gpu_throttle", throttle_reason_names(g.throttle_reasons)}, {"sm_clock_mhz", g.sm_clock_mhz}, {"engine_memory", mem}});
+        // Time split (Stats, scheduler.h): direct counters for a non-overlapping split of the wall time. Step kinds, host
+        // times and idle are measured; the *_row_share_s keys are an attribution of step time by rows, not a measurement.
+        out.update(json({
+            {"prefill_rows", st.prefill_rows}, {"pure_decode_steps", st.pure_decode_steps}, {"pure_decode_step_s", st.pure_decode_step_s},
+            {"mixed_steps", st.mixed_steps}, {"mixed_step_s", st.mixed_step_s}, {"mixed_decode_rows", st.mixed_decode_rows},
+            {"prefill_only_steps", st.prefill_only_steps}, {"prefill_only_step_s", st.prefill_only_step_s},
+            {"prefill_again_rows", st.prefill_again_rows}, {"prefill_again_row_share_s", st.prefill_again_row_share_s},
+            {"prefill_new_row_share_s", st.prefill_new_row_share_s}, {"decode_row_share_s", st.decode_row_share_s},
+            {"decode_rows_hist_buckets", json::array({"0", "1", "2-4", "5-8", "9-16", "17-32", "33+"})},
+            {"decode_rows_hist_steps", std::vector<uint64_t>(st.rows_hist_steps, st.rows_hist_steps + Stats::kRowBuckets)},
+            {"decode_rows_hist_s", std::vector<double>(st.rows_hist_s, st.rows_hist_s + Stats::kRowBuckets)},
+            {"step_plan_s", st.step_plan_s}, {"rotate_s", st.rotate_s}, {"defrag_s", st.defrag_s}, {"relocation_s", st.relocation_s},
+            {"post_step_s", st.post_step_s}, {"snapshot_copy_s", st.snapshot_copy_s}, {"cmd_s", st.cmd_s},
+            {"idle_s", st.idle_s}, {"idle_no_job_s", st.idle_no_job_s}, {"idle_blocked_s", st.idle_blocked_s},
+            {"idle_blocked_seat_s", st.idle_blocked_seat_s}, {"idle_blocked_kv_s", st.idle_blocked_kv_s}, {"idle_blocked_other_s", st.idle_blocked_other_s},
+            {"idle_waits", st.idle_waits}, {"park_wait_s", st.park_wait_s}, {"park_wait_max_s", st.park_wait_max_s}, {"parks", st.parks}}));
+        {   // waits per job: log-scale histograms; counts[0] is below edges[0], counts[i] is [edges[i-1], edges[i]), the last is edges.back() and more
+            out["wait_hist_edges_s"] = std::vector<double>(WaitHist::edges(), WaitHist::edges() + WaitHist::kBuckets - 1);
+            auto hist = [&](const char * name, const WaitHist & h) {
+                const std::string k = name;
+                out[k + "_hist"] = std::vector<uint64_t>(h.n, h.n + WaitHist::kBuckets);
+                out[k + "_count"] = h.count;
+                out[k + "_sum_s"] = h.sum_s;
+                out[k + "_max_s"] = h.max_s;
+            };
+            hist("queue_wait", st.queue_wait);       // submit -> first batch that carried the job
+            hist("park_wait", st.park_wait);         // one stay without a seat (recorded when the seat is given)
+            hist("ttft", st.ttft);                   // submit -> first generated token
+        }
+        {   // Waits on transfers, from the engine's own timers (no synchronisation is added for them); they lie inside busy_s.
+            //   kv_xfer_wait_s    KV pages: the calling thread blocked until a GPU page came free (host_wait_s) plus the
+            //                     compute stream waiting for a copy to the GPU that a step needed (compute_stall_s)
+            //   state_xfer_wait_s recurrent states: only counted with HOUSHO_STATE_XFER_SYNC=1 (state_sync_wait_s). In the
+            //                     default asynchronous mode the compute stream waits on a GPU event and no clock sees it.
+            const json x = json::parse(eng.transfer_report(), nullptr, false);
+            if (x.is_object() && !x.empty()) {
+                out["transfer"] = x;
+                out["kv_xfer_wait_s"] = x.value("host_wait_s", 0.0) + x.value("compute_stall_s", 0.0);
+                out["state_xfer_wait_s"] = x.value("state_sync_wait_s", 0.0);
+                out["xfer_stream_s"] = x.value("xfer_s", 0.0);       // time the transfer stream spent copying (overlaps computation)
+            }
+        }
+        res.set_content(out.dump(), "application/json");
     });
     http.Get("/v1/models", [&](const httplib::Request &, httplib::Response & res) {
         res.set_content(json({{"object", "list"}, {"data", json::array({{{"id", "housho"}, {"object", "model"}}})}}).dump(), "application/json");

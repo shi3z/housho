@@ -168,6 +168,21 @@ int main(int argc, char ** argv) {
                 (unsigned long) s.parks, (unsigned long) s.rotations, (unsigned long) s.rotated_out, (unsigned long) s.seat_state_evictions, (unsigned long) s.idle_state_evictions,
                 (unsigned long) s.seats_blocking, s.park_wait_s, s.park_wait_max_s);
     std::printf("VCM3ENGINE_TRANSFER %s\n", x.c_str());
+    // time split of the scheduler (Stats, scheduler.h): step kinds and host times are measured, *_row_share_s is an attribution by rows
+    std::printf("VCM3ENGINE_TIME {\"busy_s\":%.3f,\"steps\":%lu,\"pure_decode_steps\":%lu,\"pure_decode_step_s\":%.3f,\"mixed_steps\":%lu,\"mixed_step_s\":%.3f,\"mixed_decode_rows\":%lu,"
+                "\"prefill_only_steps\":%lu,\"prefill_only_step_s\":%.3f,\"prefill_rows\":%lu,\"prefill_again_rows\":%lu,\"prefill_again_row_share_s\":%.3f,\"prefill_new_row_share_s\":%.3f,"
+                "\"decode_row_share_s\":%.3f,\"step_plan_s\":%.3f,\"rotate_s\":%.3f,\"defrag_s\":%.3f,\"post_step_s\":%.3f,\"snapshot_copy_s\":%.3f,\"cmd_s\":%.3f,"
+                "\"idle_s\":%.3f,\"idle_no_job_s\":%.3f,\"idle_blocked_s\":%.3f,\"idle_blocked_seat_s\":%.3f,\"idle_blocked_kv_s\":%.3f,\"idle_blocked_other_s\":%.3f,"
+                "\"kv_xfer_wait_s\":%.4f,\"state_xfer_wait_s\":%.4f,\"queue_wait_max_s\":%.3f,\"park_wait_hist_max_s\":%.3f,\"ttft_max_s\":%.3f,"
+                "\"decode_rows_hist_steps\":[%lu,%lu,%lu,%lu,%lu,%lu,%lu],\"decode_rows_hist_s\":[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f]}\n",
+                s.busy_s, (unsigned long) s.steps, (unsigned long) s.pure_decode_steps, s.pure_decode_step_s, (unsigned long) s.mixed_steps, s.mixed_step_s, (unsigned long) s.mixed_decode_rows,
+                (unsigned long) s.prefill_only_steps, s.prefill_only_step_s, (unsigned long) s.prefill_rows, (unsigned long) s.prefill_again_rows, s.prefill_again_row_share_s, s.prefill_new_row_share_s,
+                s.decode_row_share_s, s.step_plan_s, s.rotate_s, s.defrag_s, s.post_step_s, s.snapshot_copy_s, s.cmd_s,
+                s.idle_s, s.idle_no_job_s, s.idle_blocked_s, s.idle_blocked_seat_s, s.idle_blocked_kv_s, s.idle_blocked_other_s,
+                num(x, "host_wait_s") + num(x, "compute_stall_s"), num(x, "state_sync_wait_s"), s.queue_wait.max_s, s.park_wait.max_s, s.ttft.max_s,
+                (unsigned long) s.rows_hist_steps[0], (unsigned long) s.rows_hist_steps[1], (unsigned long) s.rows_hist_steps[2], (unsigned long) s.rows_hist_steps[3],
+                (unsigned long) s.rows_hist_steps[4], (unsigned long) s.rows_hist_steps[5], (unsigned long) s.rows_hist_steps[6],
+                s.rows_hist_s[0], s.rows_hist_s[1], s.rows_hist_s[2], s.rows_hist_s[3], s.rows_hist_s[4], s.rows_hist_s[5], s.rows_hist_s[6]);
     std::printf("VCM3ENGINE_SCHED {\"relocations\":%lu}\n", (unsigned long) s.relocations);   // sequences moved to another id: a copy that shares the state buffer for one pass
     { const native::cuda::GraphStats & g = native::cuda::graph_stats();
       std::printf("VCM3ENGINE_GRAPH {\"captures\":%ld,\"reuses\":%ld,\"launches\":%ld,\"evictions\":%ld,\"cached_max\":%ld,\"capture_s\":%.3f,\"vram_mib\":%.1f}\n",

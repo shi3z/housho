@@ -2696,6 +2696,7 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     p.max_tokens = 0;
     p.cache_prefix = n_sys + n_stable;
     p.priority = cfg_.priority;
+    p.prefill_again = true;                                      // measurement tag: these rows are the compaction rebuild (Stats::prefill_again_*)
     p.on_scheduled = [this] { set_state(AgentState::Running); };
     set_state(AgentState::Ready);
     const GenResult r = rt_.sched().generate(ctx_, prompt, p).get();

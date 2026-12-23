@@ -58,6 +58,9 @@ struct GenParams {
     std::vector<Token> forced;       // teacher forcing: emit these tokens instead of sampling
     int      capture_topk = 0;       // > 0: keep the k largest logits of every position; < 0: keep all logits (ids empty)
     int      cache_prefix = 0;       // park a reusable snapshot after this many tokens of the prompt (0: none)
+    // Measurement tag only (nothing is scheduled by it): the prompt rows of this job evaluate again what the context
+    // had evaluated before (the agent's compaction rebuild). Their step time is counted in Stats::prefill_again_*.
+    bool     prefill_again = false;
     std::function<bool(Token)> on_token;   // scheduler thread; return false to stop
     std::function<void()> on_scheduled;    // scheduler thread; the job entered a batch for the first time
 };
@@ -149,6 +152,17 @@ struct StepRecord {
     int    n_runs = 1;               // runs of consecutive sequence ids in the batch (each is a forward pass)
 };
 
+// Fixed log-scale histogram of waits (no per-job storage). Bucket 0: below 10 ms; buckets 1..14: between consecutive
+// edges; bucket 15: 300 s and more. edges() returns the kBuckets - 1 edges in seconds (10 ms ... 300 s, constant ratio).
+struct WaitHist {
+    static constexpr int kBuckets = 16;
+    uint64_t n[kBuckets] = {};
+    uint64_t count = 0;
+    double   sum_s = 0, max_s = 0;
+    void add(double s);
+    static const double * edges();
+};
+
 struct Stats {
     uint64_t steps = 0;
     uint64_t decode_tokens = 0;      // generated tokens
@@ -185,6 +199,42 @@ struct Stats {
     int      parked_snapshots = 0;
     int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)
     int64_t  cells_logical = 0;      // sum of context lengths (what independent caches would hold)
+
+    // ---- time split (counters only: nothing is scheduled by them; steady clock) ----
+    // Step kinds. Every step is exactly one of the three, so the counts sum to `steps` and the times to `busy_s`
+    // (the time inside Engine::decode, as busy_s; a refused pass is counted with the rows it carried).
+    uint64_t pure_decode_steps = 0;  double pure_decode_step_s = 0;    // decoding rows only
+    uint64_t mixed_steps = 0;        double mixed_step_s = 0;          // decoding rows and prompt rows
+    uint64_t mixed_decode_rows = 0;                                    // decoding rows carried by the mixed steps
+    uint64_t prefill_only_steps = 0; double prefill_only_step_s = 0;   // prompt rows only
+    // Prompt rows of jobs tagged GenParams::prefill_again (compaction rebuilds), counted like prefill_rows.
+    uint64_t prefill_again_rows = 0;
+    // Row share: step time x rows of the kind / all rows of the step. This is an ATTRIBUTION RULE, not a measurement
+    // of GPU time per kind: a step has one duration and the rows of a pass are not timed apart. The prompt shares
+    // cover mixed and prefill-only steps, decode_row_share_s covers the mixed steps only, so that
+    // pure_decode_step_s + decode_row_share_s + prefill_new_row_share_s + prefill_again_row_share_s = busy_s.
+    double   prefill_again_row_share_s = 0, prefill_new_row_share_s = 0, decode_row_share_s = 0;
+    // Steps and their time by the number of decoding rows: [0, 1, 2-4, 5-8, 9-16, 17-32, 33+].
+    static constexpr int kRowBuckets = 7;
+    uint64_t rows_hist_steps[kRowBuckets] = {};
+    double   rows_hist_s[kRowBuckets] = {};
+    // Host time of the scheduler thread, none of it inside busy_s and none of it overlapping another of these:
+    double   step_plan_s = 0;        // step(): from its entry to the decode call (admission, rotation, defragmentation, building the batch), also of calls that found nothing to run
+    double   rotate_s = 0;           //   of it: rotate()
+    double   defrag_s = 0;           //   of it: defragment() (relocation_s is the part that moved a sequence)
+    double   post_step_s = 0;        // step(): after the decode call (accounts, history, sampling, logit readback, on_token callbacks, snapshots)
+    double   snapshot_copy_s = 0;    //   of it: park_snapshot() (host side; the backend applies the copy lazily in the next pass)
+    double   cmd_s = 0;              // loop(): executing queued commands (create, generate with prefix reuse, release, stats, ...)
+    // Idle: the scheduler thread asleep on its condition variable because step() had nothing to run.
+    // idle_s = idle_no_job_s + idle_blocked_s; idle_blocked_s = the three reasons below. The reason is taken when the
+    // wait starts (first that applies, in this order): a job is parked without a seat; a job waits for KV memory
+    // (set aside or deferred); otherwise (jobs exist but are paused or not admitted).
+    double   idle_s = 0, idle_no_job_s = 0, idle_blocked_s = 0;
+    double   idle_blocked_seat_s = 0, idle_blocked_kv_s = 0, idle_blocked_other_s = 0;
+    uint64_t idle_waits = 0;
+    // Waits per job: submit -> first batch that carried it; one stay without a seat (recorded when the seat is given);
+    // submit -> first generated token.
+    WaitHist queue_wait, park_wait, ttft;
 };
 
 // Measured cost of the contexts of one owner (an agent, a branch, a probe). The scheduler is the only writer; any
