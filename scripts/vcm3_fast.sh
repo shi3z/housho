@@ -9,7 +9,7 @@ B=$1; M=$2; O=$3; mkdir -p $O
 ALL="HOUSHO_Q8_NB=auto HOUSHO_GDN_DIRECT=4 HOUSHO_ROUTER_NT=auto HOUSHO_MOE_GROUP_SCAN=1 HOUSHO_IDX_BUCKET=64 HOUSHO_STREAM=1"
 cool() { while [ "$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader)" -gt 65 ]; do sleep 30; done; }
 env $ALL HOUSHO_GRAPH=1 $B/vcm3_share_check $M > $O/share_graph.txt 2>&1; echo $? > $O/share_graph.exit
-env $ALL HOUSHO_GRAPH=1 $B/native_kv_stress $M --layers 12 --seed 9 --ops 1500 --maxlen 4096 --poison 1 > $O/stress_graph.txt 2>&1; echo $? > $O/stress_graph.exit
+env $ALL HOUSHO_GRAPH=1 $B/native_kv_stress $M --layers 12 --seed 9 --ops 1500 --host 1 --abort 1 --slots 8 --pool-contexts 2 --maxlen 4096 --poison 1 > $O/stress_graph.txt 2>&1; echo $? > $O/stress_graph.exit
 [ "$(cat $O/share_graph.exit)" = 0 ] && [ "$(cat $O/stress_graph.exit)" = 0 ] || { echo "small checks failed: not started" | tee $O/NOT_STARTED; exit 3; }
 for C in default all graph; do
     cool
