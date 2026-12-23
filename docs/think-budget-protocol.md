@@ -209,3 +209,28 @@ T512; a difference in results cannot be attributed to the budget rule alone.
 Test: AG512 beside T512 in the 20,000-token arm, two runs each (the same runs as above for
 T512). It goes on to the equal-time step under the same rule as the fixed budgets. Recorded in
 addition: turns that received the long budget, and thinking tokens per turn.
+
+## Re-prefill: a long budget with a small rebuild (registered 2026-12-23, before any run)
+
+Finding from the saved runs (`scripts/reprefill_breakdown.py`, ledger counters of the lead agents): in the 20,000-token
+arm 48-57 % of all prompt tokens are evaluated again, and all of them at compactions at the context limit (budget
+12,000, at most 24,000). Positional pages evicted and restored: 0. Forks: 0. Thinking stripped: 0. Tool results are new
+tokens, nothing is rebuilt after a tool call. The common prefix of the context before and after a compaction is the
+system prompt, 2,152 tokens in every session, and it is reused every time (a snapshot at its end); after it the rebuilt
+text differs from the first token on, so no further positional rows or recurrent state can be reused: both depend on
+every token before them. Per compaction 2,800-8,800 tokens are evaluated (mean about 5,000) and a compaction comes
+every 3,600-5,300 generated tokens. The earlier long-budget run (60,000, rebuild to half) still re-evaluated 40 %:
+its rebuilds were 30,000 tokens each.
+
+Hypothesis: what matters is the distance between compactions relative to the size of a rebuild. A budget of 48,000
+with a rebuild to a quarter (12,000) and the stable prefix leaves room for 36,000 new tokens; a session of the
+20,000-token arm produces about 35,000 (generated plus tool results), so most sessions would compact once or not at all.
+
+Test, with the evaluation binary unchanged (session options only): condition T512 with
+`context_budget 48000, context_budget_max 48000, compact_target 0.25, stable_prefix true`, tag `_tok20k_rp48`, two runs,
+beside the two T512 runs of the 20,000-token arm. The 8 pilot tasks are tuning tasks. Reported: re-prefill share,
+compactions, tokens evaluated per compaction, total tok/s, solved per GPU-hour and per kWh, step time (longer contexts
+make a step slower), thermal state. Expected if the hypothesis holds: re-prefill share under 20 %. It is not adopted on
+the share alone: solved tasks per GPU-hour must not be lower than T512's in both runs. No change to the agent or the
+engine is made for this test; a rebuild size in tokens (instead of a share of the budget) is the next step only if the
+test supports the hypothesis.
