@@ -1085,8 +1085,27 @@ __global__ void k_attn_out_sum(const float * part, int n_chunk, int n_head, int 
     atth[at] = __float2half(acc * sigmoidf(gate[at]));
 }
 
+static int idx_bucket() {
+    static const int bucket = [] { const char * e = getenv("HOUSHO_IDX_BUCKET"); return e ? std::max(1, atoi(e)) : 1; }();
+    return bucket;
+}
+// Everything in attn_forward's launches that depends on the longest position of the step (the rest depends on the
+// number of tokens and runs). attn_forward takes its grid sizes from here, and a captured step is reused only for
+// steps with the same values.
+AttnShape attn_shape(const AttnLayerW & w, const AttnWs & a, int max_pos) {
+    AttnShape sh;
+    const int budget = w.top_k + w.ratio - 1;
+    sh.dense = max_pos + 1 <= budget;
+    sh.nb_now = sh.dense ? 0 : std::min(a.nb_max, ((max_pos + 1) / w.ratio + idx_bucket() - 1) / idx_bucket() * idx_bucket());
+    sh.vis_now = std::min(max_pos + 1, a.max_vis);
+    sh.vis512 = (sh.vis_now + 511) / 512;
+    sh.n_chunk = std::min(a.n_chunk, (sh.vis_now + kAttnChunk - 1) / kAttnChunk);
+    return sh;
+}
+
 void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos,
                   const Runs * runs) {
+    const AttnShape sh = attn_shape(w, a, max_pos);
     if (T > s.max_tokens || T > a.max_tokens) throw std::runtime_error("attn_forward: more tokens than the workspace holds");
     const int d = w.d, hd = w.head_dim, per_kv = w.n_head / w.n_head_kv;
     const float theta_scale = powf(w.freq_base, -2.0f / (float) w.n_rot);
@@ -1109,8 +1128,7 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
         // HOUSHO_IDX_BUCKET=n: the grids of the indexer kernels are rounded up to n position blocks, so that their size
         // changes every n * ratio positions instead of every ratio (a captured step then stays valid that long). The
         // blocks beyond a token's own count return at once, as they do for the shorter sequences of a mixed step.
-        static const int bucket = [] { const char * e = getenv("HOUSHO_IDX_BUCKET"); return e ? std::max(1, atoi(e)) : 1; }();
-        const int nb_now = std::min(a.nb_max, ((max_pos + 1) / w.ratio + bucket - 1) / bucket * bucket);
+        const int nb_now = sh.nb_now;
         if (runs && a.pooled && runs->n <= a.max_runs && w.idx_dim <= 256 && attn_tile()) {
             k_run_of<<<runs->n, 256, 0, hs()>>>(runs->start, runs->len, a.run_of);
             k_idx_pool<<<dim3(nb_now, runs->n), w.idx_dim, 0, hs()>>>(kv, w.attn_index, d_slots, d_pos, runs->start, runs->len, w.ratio, budget, w.idx_k_norm, w.n_rot, theta_scale,
@@ -1123,7 +1141,7 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
     }
     const int tile = per_kv == 12 && hd % 4 == 0 && a.part ? attn_tile() : 0;
     // blocks only as far as the longest context of this step reaches
-    const int vis_now = std::min(max_pos + 1, a.max_vis);
+    const int vis_now = sh.vis_now;
     if (tile == 8)
         k_attn_scores_rt<8><<<dim3((vis_now + 128 * 8 - 1) / (128 * 8), w.n_head_kv, T), 128, (size_t) per_kv * hd * sizeof(float), hs()>>>(
             a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
@@ -1136,7 +1154,7 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
     k_attn_softmax<<<dim3(w.n_head, T), 256, 0, hs()>>>(a.sc, a.nvis, a.max_vis);
     if (a.part) {
         // only as many chunks as the longest context of this step needs
-        const int n_chunk = std::min(a.n_chunk, (std::min(max_pos + 1, a.max_vis) + kAttnChunk - 1) / kAttnChunk);
+        const int n_chunk = sh.n_chunk;
         if (tile) k_attn_out_part_rt<4><<<dim3(w.n_head_kv, n_chunk, T), hd / 4, 0, hs()>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, n_chunk, a.part);
         else
         k_attn_out_part<<<dim3(w.n_head_kv, n_chunk, T), hd, 0, hs()>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, n_chunk, a.part);

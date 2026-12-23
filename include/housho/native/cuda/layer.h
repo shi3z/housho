@@ -124,6 +124,11 @@ struct AttnWs {
 
 AttnLayerW attn_upload(const Gguf & g, const QwenConfig & c, int layer);
 AttnWs attn_workspace(const AttnLayerW & w, int max_tokens, int max_positions);
+// What attn_forward's launches take from the longest position of a step (see layer.cu).
+struct AttnShape {
+    int dense = 0, nb_now = 0, vis_now = 0, vis512 = 0, n_chunk = 0;
+};
+AttnShape attn_shape(const AttnLayerW & w, const AttnWs & a, int max_pos);
 // d_pos: device int [T], the position of each token in its sequence. The caller has
 // appended that position to the slot (KvManager::append) before the call. max_pos: the
 // largest of the positions (block selection runs only when some token needs it).

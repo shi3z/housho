@@ -11,4 +11,11 @@ void set_capturing(bool on);
 void graph_begin();        // start capturing the compute stream (needs HOUSHO_STREAM=1)
 size_t graph_end();        // end the capture and instantiate; returns the number of nodes
 void graph_launch();       // run the captured step again on the compute stream
+// HOUSHO_GRAPH=1: the kernel section of every decode step as a cached graph (see model.cu)
+struct GraphStats {
+    long captures = 0, reuses = 0, launches = 0, evictions = 0, cached = 0, cached_max = 0;
+    double capture_s = 0, launch_s = 0;      // host time of capture + instantiate, and of cudaGraphLaunch
+    size_t vram_bytes = 0, nodes = 0;        // device memory taken by instantiated graphs (free memory before - after), nodes of the last capture
+};
+const GraphStats & graph_stats();
 }

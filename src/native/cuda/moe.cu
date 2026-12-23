@@ -695,6 +695,7 @@ void set_moe_group(int n) { g_moe_group = n == 16 ? 16 : 8; }
 static bool g_moe_stats_on = false;
 static MoeStats g_moe_stats;
 void moe_stats_enable(bool on) { g_moe_stats_on = on; }
+bool moe_measuring() { return g_moe_prof_on || g_moe_stats_on; }   // measurements that read back inside a step
 MoeStats moe_stats_take() { MoeStats r = g_moe_stats; g_moe_stats = MoeStats(); return r; }
 
 void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int T, float * d_y) {

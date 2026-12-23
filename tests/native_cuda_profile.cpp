@@ -33,6 +33,7 @@ int main(int argc, char ** argv) {
                     m.bytes_once / m.tokens / 1048576.0, m.bytes_per_pair / m.tokens / 1048576.0);
     };
     const bool moe = getenv("HOUSHO_MOE_STATS") != nullptr;
+    int vary = 0;   // --vary n: each measured step decodes B - (7 i mod (n + 1)) of the B sequences, rotating (batch composition changes)
     int B = 16, L = 512, S = 40, pre = 0, graph = 0;   // graph: capture one step and launch it S times (timing of dispatch only)
     // pre: profile the prompt evaluation instead of the decode steps
     for (int i = 3; i + 1 < argc; i += 2) {
@@ -42,6 +43,7 @@ int main(int argc, char ** argv) {
         else if (a == "--steps") S = atoi(argv[i + 1]);
         else if (a == "--prefill") pre = atoi(argv[i + 1]);
         else if (a == "--graph") graph = atoi(argv[i + 1]);
+        else if (a == "--vary") vary = atoi(argv[i + 1]);
     }
     std::vector<int32_t> toks;
     {
@@ -148,14 +150,34 @@ int main(int argc, char ** argv) {
             const double e0 = gpu.enqueue_seconds, r0 = gpu.readback_seconds;
             cudaProfilerStart();
             t0 = now();
+            // every token of every measured step goes into a hash: a run with HOUSHO_GRAPH=1 must give the same value
+            uint64_t th = 1469598103934665603ull;
+            long decoded = 0;
             for (int i = 0; i < S; ++i) {
-                gpu.step(cur, slots, &am);
-                cur = am;
+                if (vary > 0) {
+                    const int n = std::max(1, B - (7 * i) % (vary + 1));
+                    std::vector<int> sl(n);
+                    std::vector<int32_t> in(n);
+                    for (int j = 0; j < n; ++j) sl[j] = (i + j) % B, in[j] = cur[sl[j]];
+                    gpu.step(in, sl, &am);
+                    for (int j = 0; j < n; ++j) cur[sl[j]] = am[j];
+                } else {
+                    gpu.step(cur, slots, &am);
+                    cur = am;
+                }
+                decoded += (long) am.size();
+                for (int32_t t : am) th = (th ^ (uint64_t) (uint32_t) t) * 1099511628211ull;
             }
             gpu.synchronize();
             dt = now() - t0;
             cudaProfilerStop();
             enq = gpu.enqueue_seconds - e0, rb = gpu.readback_seconds - r0;
+            const GraphStats & gs = graph_stats();
+            std::printf("TOKENS steps %d decoded %ld tok_s %.1f tokens_hash %016llx vary %d\n", S, decoded, decoded / dt, (unsigned long long) th, vary);
+            std::printf("GRAPHSTATS {\"captures\":%ld,\"reuses\":%ld,\"launches\":%ld,\"evictions\":%ld,\"cached\":%ld,\"cached_max\":%ld,\"capture_ms_mean\":%.3f,"
+                        "\"capture_s\":%.4f,\"launch_ms_mean\":%.3f,\"vram_mib\":%.1f,\"nodes\":%zu,\"reuse_rate\":%.4f}\n",
+                        gs.captures, gs.reuses, gs.launches, gs.evictions, gs.cached, gs.cached_max, gs.captures ? gs.capture_s / gs.captures * 1e3 : 0.0, gs.capture_s,
+                        gs.launches ? gs.launch_s / gs.launches * 1e3 : 0.0, gs.vram_bytes / 1048576.0, gs.nodes, gs.launches ? (double) gs.reuses / gs.launches : 0.0);
         }
         std::printf("SPLIT mode %s stream %d batch %d context %d steps %d ms_per_step %.3f host_enqueue_ms %.3f wait_ms %.3f graph_nodes %zu logits_hash %016llx\n",
                     graph ? "graph" : "dispatch", hs() ? 1 : 0, B, L, S, dt / S * 1e3, enq / S * 1e3, rb / S * 1e3, nodes, (unsigned long long) h0);

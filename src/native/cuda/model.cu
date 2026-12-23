@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
 #include <unordered_map>
 #include <list>
 #include <chrono>
@@ -356,6 +357,76 @@ size_t graph_end() {
 }
 void graph_launch() { ck(cudaGraphLaunch(g_exec, hs()), "launch graph"); }
 
+bool moe_measuring();
+// ---- HOUSHO_GRAPH=1 (with HOUSHO_STREAM=1): the kernels of a decode step, from the embedding to the argmax, are
+// captured once per step shape and launched as one graph afterwards. Uploads, page bookkeeping, state transfers and
+// the readback stay outside, dispatched as before, so every device buffer the kernels read is current at launch.
+// The shape is everything the launches take by value: tokens, runs, outputs, and per attention layer the values of
+// attn_shape(). Pointers are those of the engine's fixed workspaces.
+namespace {
+struct StepGraph {
+    cudaGraph_t g = nullptr;
+    cudaGraphExec_t e = nullptr;
+    uint64_t last = 0;
+    size_t nodes = 0;
+};
+std::map<std::vector<long>, StepGraph> g_step_graphs;
+uint64_t g_graph_clock = 0;
+GraphStats g_graph_stats;
+int graph_mode() {
+    static const int m = [] { const char * e = getenv("HOUSHO_GRAPH"); return e ? atoi(e) : 0; }();
+    return m;
+}
+int graph_cache_max() {
+    static const int m = [] { const char * e = getenv("HOUSHO_GRAPH_CACHE"); return e ? std::max(1, atoi(e)) : 64; }();
+    return m;
+}
+} // namespace
+const GraphStats & graph_stats() { return g_graph_stats; }
+template <class F> static void run_step_graph(const std::vector<long> & key, F && body) {
+    GraphStats & st = g_graph_stats;
+    auto it = g_step_graphs.find(key);
+    if (it == g_step_graphs.end()) {
+        if ((int) g_step_graphs.size() >= graph_cache_max()) {
+            auto old = g_step_graphs.begin();
+            for (auto j = g_step_graphs.begin(); j != g_step_graphs.end(); ++j) if (j->second.last < old->second.last) old = j;
+            cudaGraphExecDestroy(old->second.e), cudaGraphDestroy(old->second.g);
+            g_step_graphs.erase(old);
+            ++st.evictions;
+        }
+        size_t free0 = 0, free1 = 0, total = 0;
+        cudaMemGetInfo(&free0, &total);
+        const double t0 = now();
+        StepGraph sg;
+        ck(cudaStreamBeginCapture(hs(), cudaStreamCaptureModeGlobal), "begin capture");
+        try {
+            body();
+        } catch (...) {
+            cudaStreamEndCapture(hs(), &sg.g);
+            if (sg.g) cudaGraphDestroy(sg.g);
+            throw;
+        }
+        ck(cudaStreamEndCapture(hs(), &sg.g), "end capture");
+        ck(cudaGraphGetNodes(sg.g, nullptr, &sg.nodes), "graph nodes");
+        ck(cudaGraphInstantiate(&sg.e, sg.g, 0), "instantiate graph");
+        st.capture_s += now() - t0;
+        cudaMemGetInfo(&free1, &total);
+        if (free0 > free1) st.vram_bytes += free0 - free1;
+        ++st.captures;
+        st.nodes = sg.nodes;
+        it = g_step_graphs.emplace(key, sg).first;
+        st.cached = (long) g_step_graphs.size();
+        st.cached_max = std::max(st.cached_max, st.cached);
+    } else {
+        ++st.reuses;
+    }
+    it->second.last = ++g_graph_clock;
+    const double t1 = now();
+    ck(cudaGraphLaunch(it->second.e, hs()), "launch graph");
+    st.launch_s += now() - t1;
+    ++st.launches;
+}
+
 // ---- virtual recurrent state
 
 // Any use of a buffer on the compute stream is ordered after its last transfer.
@@ -649,23 +720,36 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     }
     ck(cudaMemcpyAsync(d_slots_, kept(slots), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_pos_, kept(pos), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
-    k_embed<<<dim3((d + 255) / 256, T), 256, 0, hs()>>>(d_emb_, c_.hc, d, d_res_);
-    for (auto & L : layers_) {
-        if (L.ple) ple_forward(L.pw, c_, ws_, L.pst, runs, d_ple_, d_res_, T);
-        if (L.rec) rec_forward(L.rw, ws_, L.st, runs, d_res_, T);
-        else attn_forward(L.aw, ws_, aws_, kv_->dev(), d_slots_, d_pos_, d_res_, T, max_pos, &runs);
-    }
-    if (n_out > 0) {
-        const float * res = d_res_;
-        if (n_out != T) {
-            // only the wanted tokens go through the head and the output projection
-            ck(cudaMemcpyAsync(d_want_, kept(out_rows), (size_t) n_out * 4, cudaMemcpyHostToDevice, hs()), "upload");
-            k_take_rows<<<dim3((c_.hc_dim() + 255) / 256, n_out), 256, 0, hs()>>>(d_res_, d_want_, c_.hc_dim(), d_res_out_);
-            res = d_res_out_;
+    // only the wanted tokens go through the head and the output projection (the row list is uploaded before the kernels)
+    if (n_out > 0 && n_out != T) ck(cudaMemcpyAsync(d_want_, kept(out_rows), (size_t) n_out * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    auto kernels = [&] {
+        k_embed<<<dim3((d + 255) / 256, T), 256, 0, hs()>>>(d_emb_, c_.hc, d, d_res_);
+        for (auto & L : layers_) {
+            if (L.ple) ple_forward(L.pw, c_, ws_, L.pst, runs, d_ple_, d_res_, T);
+            if (L.rec) rec_forward(L.rw, ws_, L.st, runs, d_res_, T);
+            else attn_forward(L.aw, ws_, aws_, kv_->dev(), d_slots_, d_pos_, d_res_, T, max_pos, &runs);
         }
-        head_forward(head_, c_, ws_, res, n_out);
-        q6_forward(out_, ws_.curh, n_out, d_logits_);
-        k_argmax<<<n_out, 1024, 0, hs()>>>(d_logits_, c_.n_vocab, d_argmax_);
+        if (n_out > 0) {
+            const float * res = d_res_;
+            if (n_out != T) {
+                k_take_rows<<<dim3((c_.hc_dim() + 255) / 256, n_out), 256, 0, hs()>>>(d_res_, d_want_, c_.hc_dim(), d_res_out_);
+                res = d_res_out_;
+            }
+            head_forward(head_, c_, ws_, res, n_out);
+            q6_forward(out_, ws_.curh, n_out, d_logits_);
+            k_argmax<<<n_out, 1024, 0, hs()>>>(d_logits_, c_.n_vocab, d_argmax_);
+        }
+    };
+    if (graph_mode() > 0 && hs() && !capturing() && !state_sim_ && !moe_measuring()) {
+        std::vector<long> key = {(long) (uintptr_t) this, T, R, n_out};
+        for (auto & L : layers_) {
+            if (L.rec) continue;
+            const AttnShape sh = attn_shape(L.aw, aws_, max_pos);
+            key.insert(key.end(), {sh.dense, sh.nb_now, sh.vis512, sh.n_chunk});
+        }
+        run_step_graph(key, kernels);
+    } else {
+        kernels();
     }
     last_n_out_ = n_out;
     cand_ready_ = false;
