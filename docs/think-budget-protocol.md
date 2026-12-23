@@ -174,3 +174,25 @@ histories that part within the first few commands ([token-ledger.md](token-ledge
 and their order are unchanged. Two further runs of the baseline on `build-ledger` are appended after the queue to
 measure the spread between runs of one condition; differences between conditions smaller than that spread will be
 reported as not distinguishable.
+
+## Fixed short budgets around T512 (registered 2026-12-23, before any of these runs)
+
+Reason: T512 solved 4 and 5 of 8 in its two equal-time runs and 4 of 8 in the 20,000-token arm,
+against 1 to 3 for the baseline D (= T3000) over three runs. Whether this is a property of a
+short fixed budget or one draw is tested by repetition and by its neighbours.
+
+Conditions: T128, T256, T512, T1024, T2048 and the baseline D (T3000). Same eight pilot tasks,
+same binary (`build-ledger`), same harness, official verifier for scoring only.
+
+Step 1, equal generated tokens: every task stops at 20,000 generated tokens and is scored at
+that point. Two runs per condition (`_tok20k`, `_tok20k_r2`); the existing `_tok20k` runs of
+T512 and T3000 are run 1 of those two conditions.
+
+Step 2, equal time: only conditions whose two token-arm runs both solve at least as many tasks
+as the better of the two baseline runs go on; each gets two equal-time runs beside the existing
+ones. If none qualifies, step 2 consists of one more T512 and one more D run.
+
+Reported per condition and task: solved (per run and of all runs), generated tokens, re-prefill
+share, own checks, tool calls, time until the task ended, thermally limited share of the run.
+Derived: solved per GPU-hour, per million generated tokens, per kWh (from the 1 Hz power log).
+No ranking is stated from fewer than two runs per condition; missing values stay missing.
