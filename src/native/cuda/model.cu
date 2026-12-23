@@ -260,7 +260,7 @@ void QwenGpu::init(const EngineOptions & o) {
             break;
         }
     kv_ = new KvManager(n_attn, c_.head_dim * c_.n_head_kv, c_.idx_dim, o.kv_pages, n_slots, max_positions, 64, o.kv_host_pages, xfer_);
-    if (o.kv_poison) kv_->set_poison(true);
+    if (o.kv_poison || (getenv("HOUSHO_KV_POISON") && atoi(getenv("HOUSHO_KV_POISON")))) kv_->set_poison(true);   // the variable: for runs through other tools (profiler)
     if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);
     pos_.assign(n_slots, 0);
     window_.resize(n_slots);

@@ -53,7 +53,8 @@ int main(int argc, char ** argv) {
             stage = what;
             std::vector<int32_t> t;
             for (size_t i = 0; i < slots_of_rows.size(); ++i) t.push_back(tok());
-            std::vector<char> want(t.size(), 1);
+            std::vector<char> want(t.size(), 0);                 // logits of the last token of every slot's run
+            for (size_t i = 0; i < t.size(); ++i) want[i] = i + 1 == t.size() || slots_of_rows[i + 1] != slots_of_rows[i];
             std::vector<int32_t> am_r, am_t;
             std::vector<float> lr, lt;
             ref.decode(t, slots_of_rows, want, &am_r, &lr);
