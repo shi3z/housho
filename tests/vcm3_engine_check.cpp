@@ -73,6 +73,7 @@ int main(int argc, char ** argv) {
     Engine eng(ec);
     SchedConfig sc;
     sc.max_snapshots = 0;
+    sc.trace = true;                                             // per step: rows that decode, rows of prompts
     sc.rotate_quantum_tokens = quantum;
     sc.state_evict_idle = idle_evict != 0;
     Scheduler sch(eng, sc);
@@ -125,6 +126,18 @@ int main(int argc, char ** argv) {
         for (auto & t : th) t.join();
     }
     const double wall = since();
+    // logical agents against the sequences that actually take part in a step
+    long steps = 0, dec_rows = 0, pre_rows = 0, dec_steps = 0, dec_max = 0;
+    double step_ms = 0;
+    for (const StepRecord & r : sch.drain_trace()) {
+        ++steps, dec_rows += r.n_decode, pre_rows += r.n_prefill, step_ms += r.dur_ms;
+        dec_steps += r.n_decode > 0;
+        dec_max = std::max<long>(dec_max, r.n_decode);
+    }
+    std::printf("VCM3ENGINE_STEPS {\"agents\":%d,\"seats\":%d,\"steps\":%ld,\"busy_s\":%.2f,\"decoding_per_step_mean\":%.2f,\"decoding_per_decode_step_mean\":%.2f,\"decoding_per_step_max\":%ld,"
+                "\"prompt_rows_per_step_mean\":%.1f,\"step_ms_mean\":%.2f}\n",
+                agents, eng.state_seats(), steps, step_ms / 1e3, steps ? (double) dec_rows / steps : 0.0, dec_steps ? (double) dec_rows / dec_steps : 0.0, dec_max,
+                steps ? (double) pre_rows / steps : 0.0, steps ? step_ms / steps : 0.0);
     const Stats s = sch.stats();
     const std::string x = eng.transfer_report();
     long submitted = 0;
@@ -153,6 +166,7 @@ int main(int argc, char ** argv) {
                 (long) num(x, "state_sync_waits"), num(x, "state_sync_wait_s"), num(x, "bytes_to_host") / 1073741824.0, num(x, "bytes_to_gpu") / 1073741824.0,
                 (unsigned long) s.parks, (unsigned long) s.rotations, (unsigned long) s.rotated_out, (unsigned long) s.seat_state_evictions, (unsigned long) s.idle_state_evictions,
                 (unsigned long) s.seats_blocking, s.park_wait_s, s.park_wait_max_s);
+    std::printf("VCM3ENGINE_TRANSFER %s\n", x.c_str());
     bool ok = errors == 0;      // prompt_evaluated is compared with the reference run by the script (same agents, same prompts)
     if (wave > 0 && num(x, "state_evictions") != 0) { std::printf("reference run moved a state: not a clean reference\n"); ok = false; }
     std::printf(ok ? "RUN OK\n" : "RUN FAILED\n");

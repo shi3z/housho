@@ -31,5 +31,17 @@ if [ $same = 1 ] || [ "$n" != 64 ]; then
     run async_lazy2 env HOUSHO_STATE_SEATS=32 $B/vcm3_engine_check $M $A --idle-evict 0 --out $O/async_lazy2.agents
     for v in async_idle sync_lazy sync_idle async_lazy2; do echo "COMPARE tokens $v vs async_lazy: $(diff $O/async_lazy.agents $O/$v.agents | grep -c '^<') of $(wc -l < $O/async_lazy.agents) differ"; done
 fi
-grep -h VCM3ENGINE_RESULT $O/*.txt > $O/results.jsonl
+# Step 3 (only if 64 was identical): positional pages move too. Longer prompts (2,000 tokens), a GPU page pool that
+# holds the seated contexts but not all 64 (3 GiB), 8 GiB of pinned host memory. Exactness against a reference in waves
+# with the default pool and no host tier; then the same load without logits captured, for the cost of the page
+# transfers beside the state transfers (reported apart: VCM3ENGINE_TRANSFER has both).
+if [ -e $O/seats_a64.exit ] && [ "$(diff $O/ref_a64.agents $O/seats_a64.agents | grep -c '^<')" = 0 ]; then
+    K="--agents 64 --prompt 2000 --rounds 3"
+    run kv_ref $B/vcm3_engine_check $M $K --wave 32 --out $O/kv_ref.agents
+    run kv_seats env HOUSHO_STATE_SEATS=32 HOUSHO_NATIVE_KV_GIB=3 HOUSHO_KV_HOST_GIB=8 $B/vcm3_engine_check $M $K --out $O/kv_seats.agents
+    echo "COMPARE pages and state, 64 agents: $(wc -l < $O/kv_ref.agents) agent-turns, $(diff $O/kv_ref.agents $O/kv_seats.agents | grep -c '^<') differ; prompt evaluated reference $(grep -o '"prompt_evaluated":[0-9]*' $O/kv_ref.txt | cut -d: -f2) seats $(grep -o '"prompt_evaluated":[0-9]*' $O/kv_seats.txt | cut -d: -f2)"
+    run kv_state_only env HOUSHO_STATE_SEATS=32 $B/vcm3_engine_check $M $K --capture 0 --out $O/kv_state_only.agents
+    run kv_both env HOUSHO_STATE_SEATS=32 HOUSHO_NATIVE_KV_GIB=3 HOUSHO_KV_HOST_GIB=8 $B/vcm3_engine_check $M $K --capture 0 --out $O/kv_both.agents
+fi
+grep -h 'VCM3ENGINE_' $O/*.txt > $O/results.jsonl
 echo VCM3_ENGINE_DONE
