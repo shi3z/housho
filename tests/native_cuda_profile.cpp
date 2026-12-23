@@ -121,9 +121,11 @@ int main(int argc, char ** argv) {
         size_t nodes = 0;
         double enq = 0, rb = 0, dt = 0;
         if (graph) {
+            const double tc = now();
             graph_begin();
             gpu.step(cur, slots, &am);
             nodes = graph_end();
+            std::printf("GRAPH capture_and_instantiate_ms %.3f nodes %zu\n", (now() - tc) * 1e3, nodes);
             gpu.synchronize();
             graph_launch();
             ck_sync();

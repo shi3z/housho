@@ -1106,14 +1106,18 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
         k_dot<<<dim3(w.idx_heads * w.idx_dim, T), 256, 0, hs()>>>(w.idx_q, s.cur, d, a.iqraw);
         k_attn_prep<<<dim3(w.idx_heads, T), w.idx_dim, 0, hs()>>>(2, a.iqraw, w.idx_q_norm, d_pos, d_slots, kv, w.attn_index, w.idx_dim, w.n_rot, theta_scale, w.eps, a.iq, nullptr,
                                                          nullptr, nullptr);
-        const int nb_now = (max_pos + 1) / w.ratio;
+        // HOUSHO_IDX_BUCKET=n: the grids of the indexer kernels are rounded up to n position blocks, so that their size
+        // changes every n * ratio positions instead of every ratio (a captured step then stays valid that long). The
+        // blocks beyond a token's own count return at once, as they do for the shorter sequences of a mixed step.
+        static const int bucket = [] { const char * e = getenv("HOUSHO_IDX_BUCKET"); return e ? std::max(1, atoi(e)) : 1; }();
+        const int nb_now = std::min(a.nb_max, ((max_pos + 1) / w.ratio + bucket - 1) / bucket * bucket);
         if (runs && a.pooled && runs->n <= a.max_runs && w.idx_dim <= 256 && attn_tile()) {
             k_run_of<<<runs->n, 256, 0, hs()>>>(runs->start, runs->len, a.run_of);
             k_idx_pool<<<dim3(nb_now, runs->n), w.idx_dim, 0, hs()>>>(kv, w.attn_index, d_slots, d_pos, runs->start, runs->len, w.ratio, budget, w.idx_k_norm, w.n_rot, theta_scale,
                                                            w.eps, a.nb_max, a.pooled);
             k_idx_score_run<<<dim3((nb_now + 127) / 128, T), 128, 0, hs()>>>(a.iq, a.pooled, a.run_of, d_pos, w.ratio, budget, w.idx_heads, w.idx_dim, a.nb_max, a.score);
         } else
-        k_idx_score<<<dim3((max_pos + 1) / w.ratio, T), w.idx_dim, 0, hs()>>>(a.iq, kv, w.attn_index, d_slots, d_pos, w.ratio, budget, w.idx_heads, w.idx_k_norm, w.n_rot, theta_scale,
+        k_idx_score<<<dim3(nb_now, T), w.idx_dim, 0, hs()>>>(a.iq, kv, w.attn_index, d_slots, d_pos, w.ratio, budget, w.idx_heads, w.idx_k_norm, w.n_rot, theta_scale,
                                                                     w.eps, a.nb_max, a.score);
         k_idx_select<<<T, 1024, 0, hs()>>>(a.score, d_pos, w.ratio, budget, w.top_k / w.ratio, a.nb_max, a.max_vis, a.vis, a.nvis);
     }

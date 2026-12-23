@@ -6,6 +6,8 @@
 #   moe     both
 #   prev    HOUSHO_Q8_NB=auto HOUSHO_GDN_DIRECT=4   (measured 2026-12-23, e2e_switches_run1)
 #   all     the four
+#   bucket  HOUSHO_IDX_BUCKET=64         indexer grids rounded up to 64 position blocks (for a captured step)
+#   all_graph  all + bucket, one step captured and launched again
 # The hash of the logits of all rows after the first measured step must be equal in every variant of a batch size.
 set -u
 MODEL=$1; BIN=$2; OUT=$3; BATCHES=${BATCHES:-"1 2 4 8 16 32"}; CTX=${CTX:-8192}; STEPS=${STEPS:-60}
@@ -29,6 +31,10 @@ for B in $BATCHES; do
     run b${B}_moe "HOUSHO_ROUTER_NT=auto HOUSHO_MOE_GROUP_SCAN=1" --batch $B
     run b${B}_prev "HOUSHO_Q8_NB=auto HOUSHO_GDN_DIRECT=4" --batch $B
     run b${B}_all "HOUSHO_Q8_NB=auto HOUSHO_GDN_DIRECT=4 HOUSHO_ROUTER_NT=auto HOUSHO_MOE_GROUP_SCAN=1" --batch $B
+    # CUDA graph, two questions: what the bucketed indexer grid costs in the dispatched step (empty blocks), and what a
+    # replayed step with all switches takes (timing only: the same step again) and what capture + instantiate costs
+    run b${B}_bucket HOUSHO_IDX_BUCKET=64 --batch $B
+    run b${B}_all_graph "HOUSHO_STREAM=1 HOUSHO_IDX_BUCKET=64 HOUSHO_Q8_NB=auto HOUSHO_GDN_DIRECT=4 HOUSHO_ROUTER_NT=auto HOUSHO_MOE_GROUP_SCAN=1" --batch $B --graph 1
     run b${B}_default2 X=0 --batch $B
 done
 echo E2E_SWITCHES2_DONE
