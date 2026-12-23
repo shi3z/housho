@@ -1,0 +1,13 @@
+batch 4, context 8192, 60 measured steps; 160 KV pages
+VRAM allocated by the engine:
+  compute workspace                               1.494 GiB
+  positional pages (K, V, indexer keys) + tables    0.264 GiB
+  recurrent state, GPU buffers (float16 matrices)    0.229 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  62.077 GiB
+prefill of 8192 tokens: 10.2 s (804 tok/s)
+SPLIT mode dispatch stream 0 batch 4 context 8192 steps 60 ms_per_step 39.262 host_enqueue_ms 18.403 wait_ms 20.859 graph_nodes 0 logits_hash aae6ca23ad7fa29d
+RESULT batch 4 context 8192 steps 60 ms_per_step 39.262 tok_s 101.9 h2d_bytes_per_step 17178 kv_pages_free 24

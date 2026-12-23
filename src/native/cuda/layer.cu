@@ -1236,6 +1236,10 @@ static int gdn_chunk() {
     return g_gdn_chunk;
 }
 
+static int gdn_direct_min() {
+    static const int v = getenv("HOUSHO_GDN_DIRECT") ? atoi(getenv("HOUSHO_GDN_DIRECT")) : 0;
+    return v;
+}
 static bool Sd_check(const RecLayerW & w) { return w.Sd > 128 || w.K > 9; }
 
 void set_gdn_chunk(int c) { g_gdn_chunk = c < 2 ? 0 : std::min(c, 32); }
@@ -1267,6 +1271,10 @@ void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const Runs & r
         if (!ws) ck(cudaMalloc(&ws, (size_t) kChunkRuns * w.Hv * 2 * 32 * Sd * sizeof(float)), "cudaMalloc gdn chunk workspace");
         k_gdn_update_chunk<<<dim3(w.Hv, runs.n), 512, 0, hs()>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk,
                                                         w.Hv, gdn_chunk(), ws, s.o);
+    } else if (gdn_direct_min() > 0 && runs.n == T && T >= gdn_direct_min()) {
+        // HOUSHO_GDN_DIRECT=<n>: with n or more sequences, all single tokens, the kernel that reads and writes the state in
+        // global memory without a thread-local copy (bit-equal state and output in the micro-benchmark). Default: off.
+        k_gdn_update<<<dim3(w.Hv, T), Sd, 0, hs()>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, nullptr, runs.buf, Sd, w.Hk, w.Hv, s.o);
     } else {
         k_gdn_update_run<<<dim3(w.Hv, runs.n), Sd, 0, hs()>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk, w.Hv,
                                                      s.o);
