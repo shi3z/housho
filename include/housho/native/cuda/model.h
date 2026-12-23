@@ -32,6 +32,7 @@ struct EngineOptions {
     bool state_evict_alone = false;
     int max_positions = 256;
     int kv_pages = 16;      // physical pages of 64 positions
+    bool kv_poison = false; // test only: unwritten positional rows hold NaN (see KvManager::set_poison)
     int kv_host_pages = 0;  // pages of pinned host memory that positional pages can be evicted to (0: no host tier)
     int kv_disk_pages = 0;  // pages of a file that host pages can move to when host memory is full (0: no disk tier)
     std::string kv_disk_path;

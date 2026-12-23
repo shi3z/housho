@@ -415,9 +415,26 @@ int KvManager::alloc_gpu(bool may_evict) {
     return p;
 }
 
+void KvManager::set_poison(bool on) {
+    poison_ = on;
+    if (!on) return;
+    const size_t kvb = (size_t) n_pages_ * dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ib = (size_t) n_pages_ * dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
+    ck(cudaMemset(dev_.k, 0xff, kvb), "poison");
+    ck(cudaMemset(dev_.v, 0xff, kvb), "poison");
+    ck(cudaMemset(dev_.idx, 0xff, ib), "poison");
+}
+
 int KvManager::alloc() {
     if (free_handles_.empty()) throw std::runtime_error("kv pool: out of pages");
     const int g = alloc_gpu();
+    if (poison_) {
+        // a fresh page holds what its last owner left: overwrite it, after everything enqueued on the compute stream
+        const size_t kvp = (size_t) dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ip = (size_t) dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
+        ck(cudaMemsetAsync((char *) dev_.k + (size_t) g * kvp, 0xff, kvp, 0), "poison");
+        ck(cudaMemsetAsync((char *) dev_.v + (size_t) g * kvp, 0xff, kvp, 0), "poison");
+        ck(cudaMemsetAsync((char *) dev_.idx + (size_t) g * ip, 0xff, ip, 0), "poison");
+        ++poisoned_pages_;
+    }
     const int h = free_handles_.back();
     free_handles_.pop_back();
     ref_[h] = 1;

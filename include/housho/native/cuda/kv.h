@@ -75,7 +75,12 @@ class KvManager {
     // xfer_stream: a cudaStream_t for transfers (may be null when host_pages == 0)
     KvManager(int n_attn, int kv_width, int idx_width, int n_pages, int n_slots, int max_positions, int page_len = 64, int host_pages = 0, void * xfer_stream = nullptr);
     ~KvManager();
+    // Test only: fill the whole pool now, and every page handed out by alloc() from here on, with 0xff bytes (float16 NaN).
+    // A kernel that uses a row nobody has written then changes the logits. Pages that come back from the host are not touched.
+    void set_poison(bool on);
     KvManager(const KvManager &) = delete;
+    bool poison_ = false;
+    long poisoned_pages_ = 0;
     KvManager & operator=(const KvManager &) = delete;
 
     const KvPoolDev & dev() const { return dev_; }
