@@ -102,6 +102,7 @@ add_library(housho_native STATIC
   src/native/context.cpp
   src/native/layout.cpp
   src/native/qwen38_ref.cpp
+  src/native/nemochonk_ref.cpp
   src/native/tokenizer.cpp
 )
 target_include_directories(housho_native PUBLIC include)
@@ -147,6 +148,32 @@ target_link_libraries(native_fork_test housho_native)
 
 add_executable(native_layout_test tests/native_layout_test.cpp)
 target_link_libraries(native_layout_test housho_native)
+
+# ---- NemoChonk CPU reference (src/native/nemochonk_ref.cpp is part of housho_native) ----
+# MXFP4 decoder against the definition of the format: no model, no reference library.
+add_executable(native_mxfp4_test tests/native_mxfp4_test.cpp)
+target_link_libraries(native_mxfp4_test housho_native)
+
+# The comparison with the upstream llama.cpp reference is built only when NEMO_LLAMA_DIR names
+# its source tree (with a CPU build in NEMO_LLAMA_LIB_DIR). It is a different tree from
+# LLAMA_DIR, and only this test links it.
+set(NEMO_LLAMA_DIR "" CACHE PATH "llama.cpp reference tree with NemoChonk support (empty: no nemochonk_ref_check)")
+set(NEMO_LLAMA_LIB_DIR "" CACHE PATH "directory with its libllama.so and libggml*.so (default: NEMO_LLAMA_DIR/build-cpu/bin)")
+if(NEMO_LLAMA_DIR)
+  if(NEMO_LLAMA_LIB_DIR)
+    set(_nemo_lib_dir "${NEMO_LLAMA_LIB_DIR}")
+  else()
+    set(_nemo_lib_dir "${NEMO_LLAMA_DIR}/build-cpu/bin")
+  endif()
+  if(NOT EXISTS "${_nemo_lib_dir}/libllama.so")
+    message(FATAL_ERROR "libllama.so not found in ${_nemo_lib_dir}; set -DNEMO_LLAMA_LIB_DIR")
+  endif()
+  add_executable(nemochonk_ref_check tests/nemochonk_ref_check.cpp)
+  target_include_directories(nemochonk_ref_check PRIVATE tests ${NEMO_LLAMA_DIR}/include ${NEMO_LLAMA_DIR}/ggml/include)
+  target_link_libraries(nemochonk_ref_check housho_native
+    ${_nemo_lib_dir}/libllama.so ${_nemo_lib_dir}/libggml.so ${_nemo_lib_dir}/libggml-base.so pthread)
+  set_target_properties(nemochonk_ref_check PROPERTIES BUILD_RPATH "${_nemo_lib_dir}")
+endif()
 
 # ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
 include(CheckLanguage)

@@ -127,9 +127,13 @@ Layout layout(GType t) {
         case GType::IQ2_S: return {256, 82};
         case GType::IQ4_XS: return {256, 136};
         case GType::IQ1_M: return {256, 56};
+        case GType::MXFP4: return {32, 17};
     }
     throw std::runtime_error("gguf: unknown tensor type");
 }
+
+// E2M1 values of MXFP4, doubled; index = 4-bit code (sign in bit 3)
+const int8_t kMxfp4Values[16] = {0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12};
 
 float f16_to_f32(uint16_t h) {
     const uint32_t sign = (uint32_t) (h & 0x8000) << 16;
@@ -182,6 +186,7 @@ const char * gtype_name(GType t) {
         case GType::Q4_K: return "Q4_K";
         case GType::Q5_K: return "Q5_K";
         case GType::Q4_0: return "Q4_0";
+        case GType::MXFP4: return "MXFP4";
         default: return "other";
     }
 }
@@ -311,6 +316,7 @@ bool can_dequantize(GType t) {
     switch (t) {
         case GType::F32: case GType::F16: case GType::BF16: case GType::Q8_0:
         case GType::Q6_K: case GType::IQ4_NL: case GType::IQ4_XS: case GType::IQ3_S:
+        case GType::MXFP4:
             return true;
         default:
             return false;
@@ -351,6 +357,29 @@ void dequantize(const GTensor & t, uint64_t first, uint64_t count, float * out) 
                 const float d = f16_to_f32(h);
                 const int8_t * q = (const int8_t *) (p + 2);
                 for (int i = 0; i < 32; ++i) out[b * 32 + i] = d * q[i];
+            }
+            return;
+        }
+        case GType::MXFP4: {
+            // block of 32: one E8M0 scale byte e, then 16 bytes of two 4-bit E2M1 codes. Byte j
+            // holds element j in its low nibble and element j + 16 in its high nibble.
+            // value = kMxfp4Values[code] * 2^(e - 128): the table holds the E2M1 values doubled
+            // (0, 0.5, 1, 1.5, 2, 3, 4, 6 and their negatives), so the scale 2^(e - 127) of the
+            // format is halved. e = 255 (NaN in the format) is not special, as in the reference
+            // decoder (ggml-quants.c, dequantize_row_mxfp4 with GGML_E8M0_TO_FP32_HALF).
+            if (first % 32 || count % 32) throw std::runtime_error("gguf: MXFP4 range must be whole blocks");
+            const uint8_t * p = t.data + first / 32 * 17;
+            for (uint64_t b = 0; b < count / 32; ++b, p += 17, out += 32) {
+                const uint32_t e = p[0];
+                // 2^(e - 128) as float32 bits: subnormal for e < 2, else exponent field e - 1
+                const uint32_t bits = e < 2 ? 0x00200000u << e : (e - 1) << 23;
+                float d;
+                memcpy(&d, &bits, 4);
+                const uint8_t * qs = p + 1;
+                for (int j = 0; j < 16; ++j) {
+                    out[j] = (float) kMxfp4Values[qs[j] & 0xf] * d;
+                    out[j + 16] = (float) kMxfp4Values[qs[j] >> 4] * d;
+                }
             }
             return;
         }
