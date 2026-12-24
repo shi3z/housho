@@ -361,7 +361,10 @@ MuseKvUsage MuseGpu::kv_usage() const {
         u.page_bytes[i] = k[i]->page_bytes(), u.pages_total[i] = k[i]->pages_total(), u.pages_free[i] = k[i]->pages_free(), u.pages_pending[i] = k[i]->pages_pending();
         u.pages_referenced[i] = k[i]->pages_referenced(), u.copies_on_write[i] = k[i]->copies_on_write();
     }
-    if (kvl_) u.trim_refs_dropped = kvl_->trim_refs_dropped(), u.trim_pages_freed = kvl_->trim_pages_freed();
+    if (kvl_) {
+        u.trim_refs_dropped = kvl_->trim_refs_dropped(), u.trim_pages_freed = kvl_->trim_pages_freed();
+        u.trim_pages_reused = kvl_->trim_pages_reused(), u.trim_pages_reused_by_other = kvl_->trim_pages_reused_by_other();
+    }
     return u;
 }
 int MuseGpu::kv_slot_pages(int slot, int pool) const { return pool == 0 ? kv_->slot_pages(slot) : kvl_ ? kvl_->slot_pages(slot) : 0; }

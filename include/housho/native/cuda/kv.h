@@ -124,6 +124,10 @@ class KvManager {
     int slot_pages(int slot) const { return (int) pages_[(size_t) slot].size(); }   // pages the slot references
     long trim_refs_dropped() const { return trim_refs_; }       // references dropped by trim()
     long trim_pages_freed() const { return trim_freed_; }       // of those, the last reference: the page became free
+    // Reuse, measured: GPU pages that a trim freed and that were handed out again (to an append, a private copy or a
+    // restore), and of those the ones that went to another slot than the one whose trim freed them.
+    long trim_pages_reused() const { return trim_reused_; }
+    long trim_pages_reused_by_other() const { return trim_reused_other_; }
     int pages_referenced() const;                               // distinct pages (handles) referenced by any slot, on any tier
     int pages_free() const { return (int) free_.size(); }
     int pages_pending() const { return (int) pending_.size(); }
@@ -225,7 +229,9 @@ class KvManager {
     std::vector<int> base_;
     int window_ = 0;
     bool strict_ = false, poison_free_ = false;
-    long trim_refs_ = 0, trim_freed_ = 0;
+    long trim_refs_ = 0, trim_freed_ = 0, trim_reused_ = 0, trim_reused_other_ = 0;
+    std::vector<int> trim_mark_;              // window pool only, per GPU page: 1 + the slot whose trim freed it (0: not freed by a trim)
+    int cur_slot_ = -1;                       // the slot the current allocation is for (statistics only)
     std::vector<int> minus_;                  // -1s, for clear_table
     // handles (without the host tier a handle is its GPU page)
     std::vector<int> gpu_, host_, users_, free_handles_, free_host_;

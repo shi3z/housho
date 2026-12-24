@@ -54,6 +54,7 @@ struct MuseKvUsage {
     int pages_free[2] = {0, 0}, pages_pending[2] = {0, 0};     // GPU pages free now / becoming free when an event completes
     int pages_referenced[2] = {0, 0};                          // distinct pages referenced by any slot, on any tier
     long trim_refs_dropped = 0, trim_pages_freed = 0;          // local pool: references dropped by trims; pages they freed
+    long trim_pages_reused = 0, trim_pages_reused_by_other = 0; // of the freed pages: handed out again; to another sequence
     long copies_on_write[2] = {0, 0};
     size_t gpu_bytes_in_use() const { return (size_t) (pages_total[0] - pages_free[0] - pages_pending[0]) * page_bytes[0] + (size_t) (pages_total[1] - pages_free[1] - pages_pending[1]) * page_bytes[1]; }
     size_t bytes_referenced() const { return (size_t) pages_referenced[0] * page_bytes[0] + (size_t) pages_referenced[1] * page_bytes[1]; }

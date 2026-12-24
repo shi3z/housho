@@ -414,6 +414,11 @@ int KvManager::alloc_gpu(bool may_evict) {
     if (free_.empty()) throw std::runtime_error("kv pool: out of pages");
     const int p = free_.back();
     free_.pop_back();
+    if (!trim_mark_.empty() && trim_mark_[(size_t) p]) {        // statistics of the window pool: a page a trim freed is in use again
+        ++trim_reused_;
+        trim_reused_other_ += trim_mark_[(size_t) p] - 1 != cur_slot_;
+        trim_mark_[(size_t) p] = 0;
+    }
     return p;
 }
 
@@ -516,7 +521,7 @@ void KvManager::set_window(int window) {
     for (int s = 0; s < n_slots_; ++s)
         if (len_[(size_t) s] != 0) throw std::logic_error("kv set_window: the pool is in use");
     window_ = window > 0 ? window : 0;
-    if (window_ > 0) strict_ = true;
+    if (window_ > 0) strict_ = true, trim_mark_.assign((size_t) n_pages_, 0);
 }
 
 int KvManager::pages_referenced() const {
@@ -540,7 +545,10 @@ void KvManager::trim(int slot) {
     Out o;
     for (int i = 0; i < n; ++i) {
         const int h = pg[(size_t) i];
-        trim_freed_ += ref_[(size_t) h] == 1;
+        if (ref_[(size_t) h] == 1) {
+            ++trim_freed_;
+            if (gpu_[(size_t) h] >= 0) trim_mark_[(size_t) gpu_[(size_t) h]] = 1 + slot;
+        }
         ++trim_refs_;
         if (resident_[(size_t) slot]) drop_user(h, o);
         else unref(h);
@@ -552,6 +560,7 @@ void KvManager::trim(int slot) {
 }
 
 void KvManager::append(int slot) {
+    cur_slot_ = slot;
     if (!resident_[slot]) use(slot);
     const int pos = len_[slot], row = pos % dev_.page_len;
     const int lp = pos / dev_.page_len - base_[slot];           // index into the slot's page list (base_ is 0 without a window)
@@ -610,6 +619,7 @@ void KvManager::fork(int src, int dst) {
 }
 
 void KvManager::privatize(int slot) {
+    cur_slot_ = slot;
     begin_step({slot});
     use(slot);                                                   // resident, its pages on the GPU and awaited
     const size_t kvp = (size_t) dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ip = (size_t) dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
@@ -727,6 +737,7 @@ void KvManager::evict(int slot) {
 
 bool KvManager::restore(int slot, bool may_evict) {
     if (resident_[slot]) return true;
+    cur_slot_ = slot;
     // all or nothing: count first
     int need = 0;
     for (int h : pages_[slot]) need += users_[h] == 0 && gpu_[h] < 0;

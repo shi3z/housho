@@ -26,6 +26,13 @@
 //            over 32 slots, with a second model (ring off, no tier) in the same process as the shadow reference: at
 //            random checkpoints and at the end a sequence is recomputed from scratch there and every recorded
 //            position compared. Invariants after every operation.
+//   reuse    pages freed by one agent's trim are allocated to other agents: 6 agents in a local pool that only
+//            suffices with reuse, no host tier, every recorded position against clean executions (second model)
+//   ctx      one sequence to --ctx positions in 1,024-row chunks, ring off and ring on (--ring 2: both in this process;
+//            0 / 1: one, through files): hash of the last row of every chunk; at 2,048 / 8,192 / 32,768 / 65,536
+//            positions a fork decodes 8 rows greedily. Bytes held per sequence at each length. --budget S: stop early
+//   gen      greedy generation, one row per step, --steps steps from a 600-token prompt, ring off and on: tokens and
+//            logits hashes of every step equal
 //   cap      (g) one sequence evaluated to --ctx positions, then private copies of it (KvManager::privatize: a GPU
 //            copy instead of an evaluation) until the pool is full: sequences that fit, bytes per sequence.
 #include "housho/native/cuda/muse_model.h"
@@ -147,9 +154,9 @@ static std::unique_ptr<MuseGpu> make(const Gguf & g, EngineOptions o, int ring, 
 static void print_usage(const char * label, const MuseGpu & m) {
     const MuseKvUsage u = m.kv_usage();
     printf("%s: ring %s; global pool %d pages of %zu B (free %d, pending %d, referenced %d); local pool %d pages of %zu B (free %d, pending %d, referenced %d); "
-           "trim: %ld references dropped, %ld pages freed; copies on write %ld + %ld; GPU bytes in use %zu\n",
+           "trim: %ld references dropped, %ld pages freed, %ld of them allocated again (%ld to another sequence); copies on write %ld + %ld; GPU bytes in use %zu\n",
            label, u.ring ? "on" : "off", u.pages_total[0], u.page_bytes[0], u.pages_free[0], u.pages_pending[0], u.pages_referenced[0], u.pages_total[1], u.page_bytes[1],
-           u.pages_free[1], u.pages_pending[1], u.pages_referenced[1], u.trim_refs_dropped, u.trim_pages_freed, u.copies_on_write[0], u.copies_on_write[1], u.gpu_bytes_in_use());
+           u.pages_free[1], u.pages_pending[1], u.pages_referenced[1], u.trim_refs_dropped, u.trim_pages_freed, u.trim_pages_reused, u.trim_pages_reused_by_other, u.copies_on_write[0], u.copies_on_write[1], u.gpu_bytes_in_use());
     fflush(stdout);
 }
 
@@ -562,11 +569,226 @@ static int run_stress(const Gguf & g, int n_layers, int ring, int window, int op
     return (differ || bad_rows || leak) ? 1 : 0;
 }
 
+// ---- reuse: pages freed by one agent's trim go to other agents --------------------------------------------------
+// 6 agents with different tokens advance in turns (256-row steps, and steps with one row of each) to more than three
+// windows each, in a local pool WITHOUT a host tier that holds their windows and one step and nothing more: the run can
+// only complete if pages freed by trims are allocated again. Every recorded position is then compared with a clean
+// execution of the agent's tokens (second model, ring off).
+static int run_reuse(const Gguf & g, int n_layers) {
+    const int A = 6, W = 2048, target = 3 * W + 300, lps = (W - 1 + 63) / 64 + 1;
+    EngineOptions o;
+    o.max_tokens = 256, o.max_outputs = 64, o.n_slots = A, o.max_positions = ((target + 600) / 64 + 1) * 64, o.kv_pages = 400, o.n_layers = n_layers;
+    const int local_pages = A * lps + 256 / 64 + A;
+    setenv("HOUSHO_MUSE_KV_LOCAL_PAGES", std::to_string(local_pages).c_str(), 1);
+    setenv("HOUSHO_MUSE_KV_GLOBAL_PAGES", std::to_string(A * (o.max_positions / 64 + 1)).c_str(), 1);
+    setenv("HOUSHO_MUSE_KV_VERBOSE", "1", 1);
+    auto xp = make(g, o, 1, 0, true);
+    unsetenv("HOUSHO_MUSE_KV_LOCAL_PAGES"), unsetenv("HOUSHO_MUSE_KV_GLOBAL_PAGES");
+    EngineOptions ro;
+    ro.max_tokens = 1024, ro.max_outputs = 1024, ro.n_slots = 2, ro.max_positions = o.max_positions, ro.kv_pages = o.max_positions / 64 + 4, ro.n_layers = n_layers;
+    auto rp = make(g, ro, 0, 0, false);
+    MuseGpu & x = *xp, & r = *rp;
+    const int V = x.n_vocab();
+    std::vector<std::vector<int32_t>> t((size_t) A);
+    std::vector<std::map<int, uint64_t>> rec((size_t) A);
+    std::vector<float> lg;
+    std::vector<int32_t> am;
+    Inv inv;
+    long bad = 0, rows = 0;
+    const double t0 = now();
+    auto tok = [&](int a) { return t[(size_t) a].empty() ? g_pr[0] : alt_tok(a + 1, (long) t[(size_t) a].size()); };
+    for (int round = 0; (int) t[0].size() < target; ++round) {
+        for (int a = 0; a < A; ++a) {
+            std::vector<int32_t> tk;
+            std::vector<char> want;
+            std::vector<int> ps;
+            for (int i = 0; i < 256; ++i) {
+                tk.push_back(tok(a)), t[(size_t) a].push_back(tk.back());
+                want.push_back(i % 16 == 15);
+                if (want.back()) ps.push_back((int) t[(size_t) a].size() - 1);
+            }
+            x.decode(tk, std::vector<int>(256, a), want, &am, &lg);
+            const Rows h = hash_rows(lg, (int) ps.size(), V);
+            bad += h.bad, rows += 256;
+            for (size_t i = 0; i < ps.size(); ++i) rec[(size_t) a][ps[i]] = h.hash[i];
+            inv(x, A, "reuse step");
+        }
+        if (round % 4 == 3)
+            for (int k = 0; k < 8; ++k) {       // one row of every agent in a step
+                std::vector<int32_t> tk;
+                std::vector<int> sl;
+                for (int a = 0; a < A; ++a) tk.push_back(tok(a)), t[(size_t) a].push_back(tk.back()), sl.push_back(a);
+                x.decode(tk, sl, {}, &am, &lg);
+                const Rows h = hash_rows(lg, A, V);
+                bad += h.bad, rows += A;
+                for (int a = 0; a < A; ++a) rec[(size_t) a][(int) t[(size_t) a].size() - 1] = h.hash[(size_t) a];
+                inv(x, A, "reuse step");
+            }
+    }
+    const MuseKvUsage u = x.kv_usage();
+    print_usage("reuse, end", x);
+    long verified = 0, differ = 0;
+    for (int a = 0; a < A; ++a) {
+        const int n = (int) t[(size_t) a].size();
+        std::vector<uint64_t> got;
+        for (int at = 0; at < n; at += 1024) {
+            const int c = std::min(1024, n - at);
+            std::vector<char> want((size_t) c, 0);
+            int nw = 0;
+            for (int i = 0; i < c; ++i)
+                if (rec[(size_t) a].count(at + i)) want[(size_t) i] = 1, ++nw;
+            r.decode(std::vector<int32_t>(t[(size_t) a].begin() + at, t[(size_t) a].begin() + at + c), std::vector<int>((size_t) c, 0), want, &am, &lg);
+            const Rows h = hash_rows(lg, nw, V);
+            bad += h.bad;
+            got.insert(got.end(), h.hash.begin(), h.hash.end());
+        }
+        r.release(0);
+        size_t k = 0;
+        for (const auto & e : rec[(size_t) a]) ++verified, differ += got[k++] != e.second;
+    }
+    const long ever = (long) A * ((t[0].size() + 63) / 64);
+    printf("REUSE layers=%d: %d agents to %zu positions each (%ld rows) in a local pool of %d pages without a host tier (their page lists needed %ld pages over the run); trims freed %ld pages, "
+           "%ld of them were allocated again, %ld by another agent than the one that freed them; %ld positions compared with clean executions, %ld different, %ld rows with NaN/Inf; "
+           "%ld invariant checks; %.0f s\n",
+           n_layers, A, t[0].size(), rows, u.pages_total[1], ever, u.trim_pages_freed, u.trim_pages_reused, u.trim_pages_reused_by_other, verified, differ, bad, inv.checks, now() - t0);
+    return (differ || bad || u.trim_pages_reused_by_other == 0 || ever <= u.pages_total[1]) ? 1 : 0;
+}
+
+// ---- labelled hash files: runs of the two modes in different processes are compared through them ----------------
+struct Trace {
+    std::vector<std::pair<std::string, std::pair<uint64_t, int32_t>>> rows;     // label -> (hash of the logits, greedy token)
+    std::string path;
+    FILE * f = nullptr;
+    void open(const std::string & p) { path = p, f = fopen(p.c_str(), "w"); if (!f) throw std::runtime_error("cannot write " + p); }
+    void add(const std::string & label, uint64_t h, int32_t tok) {
+        rows.push_back({label, {h, tok}});
+        if (f) fprintf(f, "%s %016llx %d\n", label.c_str(), (unsigned long long) h, tok), fflush(f);
+    }
+    static Trace read(const std::string & p) {
+        Trace t;
+        FILE * f = fopen(p.c_str(), "r");
+        if (!f) return t;
+        char l[64];
+        unsigned long long h;
+        int tok;
+        while (fscanf(f, "%63s %llx %d", l, &h, &tok) == 3) t.rows.push_back({l, {h, tok}});
+        fclose(f);
+        return t;
+    }
+};
+// Labels both traces have, in order: how many agree in hash and in token.
+static int compare_traces(const char * what, const Trace & a, const Trace & b) {
+    std::map<std::string, std::pair<uint64_t, int32_t>> mb(b.rows.begin(), b.rows.end());
+    long common = 0, same_h = 0, same_t = 0;
+    std::string first, last;
+    for (const auto & e : a.rows) {
+        const auto it = mb.find(e.first);
+        if (it == mb.end()) continue;
+        ++common, last = e.first;
+        same_h += it->second.first == e.second.first, same_t += it->second.second == e.second.second;
+        if (it->second.first != e.second.first && first.empty()) first = e.first;
+    }
+    printf("%s: ring off %zu entries, ring on %zu entries, %ld in both (last: %s): logits hashes equal %ld / %ld, greedy tokens equal %ld / %ld%s\n", what, a.rows.size(), b.rows.size(), common,
+           last.c_str(), same_h, common, same_t, common, first.empty() ? "" : (", first difference at " + first).c_str());
+    return common > 0 && same_h == common && same_t == common ? 0 : 1;
+}
+
+// One sequence in 1,024-row chunks to `ctx` positions (the last row of every chunk is hashed); at 2,048, 8,192, 32,768
+// and 65,536 positions a fork of it decodes 8 rows greedily, one per step, and is released. Stops before `budget` s.
+static void run_ctx_one(const Gguf & g, int n_layers, int ring, int ctx, double budget, Trace & tr) {
+    EngineOptions o;
+    o.max_tokens = 1024, o.max_outputs = 1, o.n_slots = 2, o.max_positions = ctx + 1024, o.kv_pages = ctx / 64 + 80, o.n_layers = n_layers;
+    setenv("HOUSHO_MUSE_KV_VERBOSE", "1", 1);
+    const double t0 = now();
+    auto mp = make(g, o, ring, 0, true);
+    MuseGpu & m = *mp;
+    const int V = m.n_vocab();
+    printf("ctx: ring %s, %d layers, to %d positions; loaded in %.1f s\n%s", ring ? "ON" : "off", n_layers, ctx, m.load_seconds, m.vram().table().c_str());
+    std::vector<float> lg;
+    std::vector<int32_t> am;
+    std::vector<char> want(1024, 0);
+    want.back() = 1;
+    double last_dt = 0;
+    long bad = 0;
+    for (int at = 0; at < ctx; at += 1024) {
+        if (now() - t0 + last_dt * 1.15 + 5 > budget) {
+            printf("  STOPPED at %d positions: the time budget of %.0f s would be exceeded\n", at, budget);
+            break;
+        }
+        const double c0 = now();
+        std::vector<int32_t> t;
+        for (int i = 0; i < 1024; ++i) t.push_back(trunk_tok(at + i));
+        m.decode(t, std::vector<int>(1024, 0), want, &am, &lg);
+        Rows h = hash_rows(lg, 1, V);
+        bad += h.bad;
+        tr.add("c" + std::to_string(at + 1024), h.hash[0], am[0]);
+        last_dt = now() - c0;
+        const int n = at + 1024;
+        if (n == 2048 || n == 8192 || n == 32768 || n == 65536) {
+            m.kv_check();
+            m.fork(0, 1);
+            int32_t tk = am[0];
+            const double s0 = now();
+            for (int i = 0; i < 8; ++i) {
+                m.decode({tk}, {1}, {}, &am, &lg);
+                h = hash_rows(lg, 1, V);
+                bad += h.bad;
+                tr.add("f" + std::to_string(n) + "_" + std::to_string(i), h.hash[0], am[0]);
+                tk = am[0];
+            }
+            const double step_ms = (now() - s0) * 1000 / 8;
+            m.release(1);
+            m.kv_check();
+            printf("  %6d positions: last chunk %.2f s, 1-row step %.1f ms; the sequence holds %d global + %d local pages = %zu B (%.0f B per position); GPU %s\n", n, last_dt, step_ms,
+                   m.kv_slot_pages(0, 0), m.kv_slot_pages(0, 1), m.kv_slot_bytes(0), (double) m.kv_slot_bytes(0) / n, smi().c_str());
+            fflush(stdout);
+        }
+    }
+    print_usage("  usage", m);
+    printf("  ring %s: %zu entries, rows with NaN/Inf %ld, %.0f s\n", ring ? "ON" : "off", tr.rows.size(), bad, now() - t0);
+    if (bad) tr.add("NAN", 0, -1);      // makes the comparison fail
+}
+
+// Continuous greedy generation, one row per step, from a 600-token prompt.
+static void run_gen_one(const Gguf & g, int n_layers, int ring, int steps, Trace & tr) {
+    EngineOptions o;
+    o.max_tokens = 1024, o.max_outputs = 1, o.n_slots = 1, o.max_positions = ((600 + steps) / 64 + 2) * 64, o.kv_pages = o.max_positions / 64 + 20, o.n_layers = n_layers;
+    setenv("HOUSHO_MUSE_KV_VERBOSE", "1", 1);
+    auto mp = make(g, o, ring, 0, true);
+    MuseGpu & m = *mp;
+    const int V = m.n_vocab();
+    std::vector<float> lg;
+    std::vector<int32_t> am, t;
+    std::vector<char> want(600, 0);
+    want.back() = 1;
+    for (int i = 0; i < 600; ++i) t.push_back(trunk_tok(i));
+    m.decode(t, std::vector<int>(600, 0), want, &am, &lg);
+    long bad = 0;
+    int32_t tk = am[0];
+    const double t0 = now();
+    for (int i = 0; i < steps; ++i) {
+        m.decode({tk}, {0}, {}, &am, &lg);
+        const Rows h = hash_rows(lg, 1, V);
+        bad += h.bad;
+        tr.add("g" + std::to_string(600 + i), h.hash[0], am[0]);
+        tk = am[0];
+        if ((i + 1) % 1000 == 0) printf("  ring %s: %d steps, length %d, %.1f ms per step so far\n", ring ? "ON" : "off", i + 1, m.position(0), (now() - t0) * 1000 / (i + 1)), fflush(stdout);
+    }
+    m.kv_check();
+    printf("gen: ring %s, %d layers: %d greedy 1-row steps from position 600 to %d (the window boundary of the first position passes 2,048 x k: %d crossings of a multiple of the window); "
+           "%.1f ms per step; rows with NaN/Inf %ld; GPU %s\n",
+           ring ? "ON" : "off", n_layers, steps, m.position(0), m.position(0) / 2048, (now() - t0) * 1000 / steps, bad, smi().c_str());
+    print_usage("  usage", m);
+    if (bad) tr.add("NAN", 0, -1);
+}
+
 int main(int argc, char ** argv) {
     if (argc < 2) return 2;
     setvbuf(stdout, nullptr, _IOLBF, 0);
     std::string ids_path, out, mode;
-    int n_layers = -1, ring = 1, window = 0, many = 4, ops = 2000, ctx = 8192, pages = 0;
+    int n_layers = -1, ring = 1, window = 0, many = 4, ops = 2000, ctx = 8192, pages = 0, steps = 6000;
+    double budget = 1e9;
+    std::string tag = "run";
     unsigned seed = 1;
     for (int a = 2; a < argc; ++a) {
         const std::string s = argv[a];
@@ -582,6 +804,9 @@ int main(int argc, char ** argv) {
         else if (s == "--seed") seed = (unsigned) atoi(val());
         else if (s == "--ctx") ctx = atoi(val());
         else if (s == "--pages") pages = atoi(val());
+        else if (s == "--steps") steps = atoi(val());
+        else if (s == "--budget") budget = atof(val());
+        else if (s == "--tag") tag = val();
         else if (s == "--fault") g_fault = val(), g_no_counts = g_fault != "counts";
         else return 2;
     }
@@ -674,10 +899,32 @@ int main(int argc, char ** argv) {
             rc = run_matrix(g, pl, out, n_layers, ring);
         } else if (mode == "stress") {
             rc = run_stress(g, n_layers, ring, window, ops, seed, pages);
+        } else if (mode == "reuse") {
+            rc = run_reuse(g, n_layers);
+        } else if (mode == "ctx" || mode == "gen") {
+            // --ring 0 | 1: this mode only, written to <out>/<mode>_<tag>_ring<r>.txt and compared with the other mode's
+            // file when it is there; --ring 2: both in this process
+            Trace tr[2];
+            for (int rg = 0; rg < 2; ++rg) {
+                const std::string path = out + "/" + mode + "_" + tag + "_ring" + std::to_string(rg) + ".txt";
+                if (ring == 2 || ring == rg) {
+                    tr[rg].open(path);
+                    if (mode == "ctx") run_ctx_one(g, n_layers, rg, ctx, budget, tr[rg]);
+                    else run_gen_one(g, n_layers, rg, steps, tr[rg]);
+                } else {
+                    tr[rg] = Trace::read(path);
+                }
+            }
+            if (tr[0].rows.empty() || tr[1].rows.empty()) {
+                printf("%s layers=%d tag=%s: ring %d written; the other mode's file is not there yet, nothing compared\n", mode == "ctx" ? "CTX" : "GEN", n_layers, tag.c_str(), ring);
+                rc = 0;
+            } else {
+                rc = compare_traces((std::string(mode == "ctx" ? "CTX" : "GEN") + " layers=" + std::to_string(n_layers) + " tag=" + tag).c_str(), tr[0], tr[1]);
+            }
         } else if (mode == "cap") {
             // pool: `pages` pages of all 52 planes (default 19,400 = 61.6 GiB: what the 80 GiB card has left beside the
             // weights and 2 GiB of workspace); the ring splits it for sequences of --ctx positions
-            const int kv_pages = pages > 0 ? pages : 19400, n_slots = 420;
+            const int kv_pages = pages > 0 ? pages : 19400, n_slots = ctx <= 2048 ? 760 : 420;
             EngineOptions o;
             o.max_tokens = 1024, o.max_outputs = 1, o.n_slots = n_slots, o.max_positions = ctx, o.kv_pages = kv_pages, o.n_layers = n_layers;
             setenv("HOUSHO_MUSE_KV_VERBOSE", "1", 1);

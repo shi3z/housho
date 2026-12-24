@@ -1,5 +1,5 @@
 #!/bin/bash
-# Old model (qwen4exp) with the generalised KvManager of branch muse-kv: native_cuda_profile against the untouched
+# Old model (qwen4exp) with the generalised KvManager of branch muse-kv (final code):
 # binary of housho-fast, same arguments and token file; tokens_hash and logits_hash must be equal. Needs ~70 GiB.
 O=/tmp/claude-1000/s/361883821474/scratchpad/kvring/old
 M=/home/shi3z/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf
