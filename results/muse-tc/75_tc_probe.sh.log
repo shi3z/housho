@@ -1,0 +1,118 @@
+start 2026-12-24T17:17:44+09:00 gpu 82, 1410 MHz, 427 MiB
+af8ccad02d849bbbbde5ad8c39582870bea0585b14e9769e8257f43db98e3384  /tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_gemm_bench.v7
+after waiting: 2026-12-24T17:19:25+09:00 gpu 67, 1410 MHz, 427 MiB
+gpu at start: 67, 1410 MHz, 861 MiB (temperature C, SM clock, memory used on the device incl. other processes)
+
+==== blk.0.ffn_up.weight: Q4_K [6656 -> 19968], 74.8 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 70.6 MB (stored blocks 74.8 MB), built on the GPU in 0.31 ms
+  column segments of the tc sum for this row length: 1 (of 26 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.007 T32 0.008 T64 0.010 T128 0.014 T256 0.022 T512 0.035 T1024 0.062
+  accuracy against float64 (159744 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.404e-07 max 1.944e-06
+    tc        vs float32 activations: rms 2.069e-04 max 9.712e-04 | vs float16-rounded activations: rms 1.080e-07 max 8.905e-07
+    cublas16  vs float32 activations: rms 2.954e-04 max 1.403e-03 | vs float16-rounded activations: rms 2.103e-04 max 9.461e-04
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.084e-04, max abs 6.123e-04 (result rms 0.503)
+  [gpu 68, 1410 MHz, 1457 MiB after waiting 0 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.1728      1.54     432.8       1  yes
+  scalar               2     0.1877      2.83     398.3       1  yes
+  scalar               4     0.2508      4.24     298.1       1  yes
+  scalar               8     0.4725      4.50     158.2       1  yes
+  scalar              16     0.9116      4.67     164.0       2  yes
+  scalar              32     1.7671      4.81     169.2       4  yes
+  scalar              64     3.4397      4.95     173.9       8  yes
+  scalar             128     6.6595      5.11     179.6      16  yes
+  scalar             256    12.9446      5.26     184.8      32  yes
+  scalar             512    25.7090      5.29     186.1      64  yes
+  scalar            1024    76.3572      3.56     125.3     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  cublas16             1     0.1731      1.54    1536.0       1  NO: 1 of 1 rows differ
+  cublas16             2     0.1763      3.02    1507.8       1  NO: 2 of 2 rows differ
+  cublas16             4     0.1782      5.97    1491.6       1  NO: 4 of 4 rows differ
+  cublas16             8     0.1811     11.74    1468.1       1  NO: 8 of 8 rows differ
+  cublas16            16     0.1867     22.77    1423.4       1  NO: 16 of 16 rows differ
+  cublas16            32     0.1824     46.64    1457.6       1  NO: 32 of 32 rows differ
+  cublas16            64     0.1846     92.15    1439.9       1  NO: 64 of 64 rows differ
+  cublas16           128     0.2002    169.96    1327.8       1  NO: 128 of 128 rows differ
+  cublas16           256     0.3164    215.10     840.2       1  yes
+  cublas16           512     0.5511    246.97     482.4       1  NO: 512 of 512 rows differ
+  cublas16          1024     1.2235    222.48     217.3       1  yes
+  [cublas16: gpu before 70, 1395 MHz, 1457 MiB, after 70, 1305 MHz, 1457 MiB]
+  big/nb8/w8         256     0.7535     90.31     396.9       4  yes
+  big/nb8/w8         512     1.4945     91.07     400.2       8  yes
+  big/nb8/w8        1024     2.9736     91.54     402.3      16  yes
+  [big/nb8/w8: gpu before 69, 1380 MHz, 1457 MiB, after 70, 1380 MHz, 1457 MiB]
+  big/nb8/w16        256     0.6329    107.51     472.5       4  yes
+  big/nb8/w16        512     1.2536    108.56     477.1       8  yes
+  big/nb8/w16       1024     2.4829    109.63     481.8      16  yes
+  [big/nb8/w16: gpu before 69, 1395 MHz, 1457 MiB, after 70, 1365 MHz, 1457 MiB]
+  d/nb8/pf1          256     1.3043     52.17     229.3       4  yes
+  d/nb8/pf1          512     2.5775     52.80     232.0       8  yes
+  d/nb8/pf1         1024     5.0851     53.53     235.2      16  yes
+  [d/nb8/pf1: gpu before 69, 1395 MHz, 1457 MiB, after 72, 1410 MHz, 1457 MiB]
+  d/nb8/pf1 -x       256     1.2674     53.69     235.9       4  (timing experiment)
+  d/nb8/pf1 -x       512     2.5002     54.44     239.2       8  (timing experiment)
+  d/nb8/pf1 -x      1024     4.8937     55.62     244.4      16  (timing experiment)
+  [d/nb8/pf1 -x: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  d/nb8/pf1 -w       256     1.1975     56.82     249.7       4  (timing experiment)
+  d/nb8/pf1 -w       512     2.3575     57.73     253.7       8  (timing experiment)
+  d/nb8/pf1 -w      1024     4.5566     59.74     262.5      16  (timing experiment)
+  [d/nb8/pf1 -w: gpu before 70, 1410 MHz, 1457 MiB, after 72, 1410 MHz, 1457 MiB]
+  d/nb8/pf1 -xw      256     1.1743     57.95     254.7       4  (timing experiment)
+  d/nb8/pf1 -xw      512     2.3293     58.43     256.8       8  (timing experiment)
+  d/nb8/pf1 -xw     1024     4.5435     59.91     263.3      16  (timing experiment)
+  [d/nb8/pf1 -xw: gpu before 71, 1410 MHz, 1457 MiB, after 72, 1410 MHz, 1457 MiB]
+  d/nb16/pf1         256     1.3060     52.11     114.5       2  yes
+  d/nb16/pf1         512     2.6154     52.04     114.3       4  yes
+  d/nb16/pf1        1024     5.2683     51.67     113.5       8  yes
+  [d/nb16/pf1: gpu before 70, 1410 MHz, 1457 MiB, after 72, 1410 MHz, 1457 MiB]
+  d/nb16/pf1 -x      256     1.1851     57.42     126.2       2  (timing experiment)
+  d/nb16/pf1 -x      512     2.3487     57.95     127.3       4  (timing experiment)
+  d/nb16/pf1 -x     1024     4.6795     58.17     127.8       8  (timing experiment)
+  [d/nb16/pf1 -x: gpu before 70, 1410 MHz, 1457 MiB, after 72, 1410 MHz, 1457 MiB]
+  d/nb16/pf1 -w      256     1.1607     58.63     128.8       2  (timing experiment)
+  d/nb16/pf1 -w      512     2.3331     58.33     128.2       4  (timing experiment)
+  d/nb16/pf1 -w     1024     4.5130     60.31     132.5       8  (timing experiment)
+  [d/nb16/pf1 -w: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  d/nb16/pf1 -xw     256     1.1073     61.45     135.0       2  (timing experiment)
+  d/nb16/pf1 -xw     512     2.2081     61.64     135.4       4  (timing experiment)
+  d/nb16/pf1 -xw    1024     4.3527     62.53     137.4       8  (timing experiment)
+  [d/nb16/pf1 -xw: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  s2/nb8/pf1         256     0.9027     75.39     331.3       4  yes
+  s2/nb8/pf1         512     1.7986     75.67     332.5       8  yes
+  s2/nb8/pf1        1024     3.6080     75.44     331.5      16  yes
+  [s2/nb8/pf1: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  s2/nb8/pf1 -x      256     0.7115     95.65     420.3       4  (timing experiment)
+  s2/nb8/pf1 -x      512     1.4121     96.38     423.5       8  (timing experiment)
+  s2/nb8/pf1 -x     1024     2.8251     96.35     423.4      16  (timing experiment)
+  [s2/nb8/pf1 -x: gpu before 70, 1395 MHz, 1457 MiB, after 72, 1305 MHz, 1457 MiB]
+  s2/nb8/pf1 -w      256     0.7565     89.95     395.3       4  (timing experiment)
+  s2/nb8/pf1 -w      512     1.4746     92.30     405.6       8  (timing experiment)
+  s2/nb8/pf1 -w     1024     2.9176     93.29     410.0      16  (timing experiment)
+  [s2/nb8/pf1 -w: gpu before 70, 1395 MHz, 1457 MiB, after 73, 1395 MHz, 1457 MiB]
+  s2/nb8/pf1 -xw     256     0.5770    117.94     518.3       4  (timing experiment)
+  s2/nb8/pf1 -xw     512     1.1467    118.68     521.5       8  (timing experiment)
+  s2/nb8/pf1 -xw    1024     2.2750    119.65     525.8      16  (timing experiment)
+  [s2/nb8/pf1 -xw: gpu before 71, 1395 MHz, 1457 MiB, after 74, 1395 MHz, 1457 MiB]
+  s2/nb16/pf1        256     0.7717     88.18     193.7       2  yes
+  s2/nb16/pf1        512     1.5390     88.43     194.3       4  yes
+  s2/nb16/pf1       1024     3.0855     88.22     193.8       8  yes
+  [s2/nb16/pf1: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1365 MHz, 1457 MiB]
+  s2/nb16/pf1 -x     256     0.5840    116.53     256.0       2  (timing experiment)
+  s2/nb16/pf1 -x     512     1.1518    118.16     259.6       4  (timing experiment)
+  s2/nb16/pf1 -x    1024     2.2779    119.49     262.6       8  (timing experiment)
+  [s2/nb16/pf1 -x: gpu before 71, 1395 MHz, 1457 MiB, after 73, 1365 MHz, 1457 MiB]
+  s2/nb16/pf1 -w     256     0.6668    102.06     224.3       2  (timing experiment)
+  s2/nb16/pf1 -w     512     1.3173    103.32     227.0       4  (timing experiment)
+  s2/nb16/pf1 -w    1024     2.5852    105.29     231.4       8  (timing experiment)
+  [s2/nb16/pf1 -w: gpu before 71, 1395 MHz, 1457 MiB, after 73, 1380 MHz, 1457 MiB]
+  s2/nb16/pf1 -xw    256     0.4897    138.97     305.3       2  (timing experiment)
+  s2/nb16/pf1 -xw    512     0.9617    141.52     311.0       4  (timing experiment)
+  s2/nb16/pf1 -xw   1024     1.9305    141.00     309.8       8  (timing experiment)
+  [s2/nb16/pf1 -xw: gpu before 71, 1395 MHz, 1457 MiB, after 74, 1380 MHz, 1457 MiB]
+  [gpu at the end of the matrix: 71, 1395 MHz, 1457 MiB]
+
+MUSE_GEMM_BENCH OK (0 failures)
+EXIT 0
+end 2026-12-24T17:19:34+09:00 gpu 70, 1410 MHz, 427 MiB

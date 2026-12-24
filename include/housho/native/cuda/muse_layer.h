@@ -13,6 +13,7 @@
 
 #include "housho/native/cuda/kv.h"
 #include "housho/native/cuda/q4k.h"
+#include "housho/native/cuda/q4k_tc.h"
 #include "housho/native/muse.h"
 
 namespace housho::native::cuda {
@@ -45,8 +46,41 @@ struct MuseWs {
     float * fg = nullptr;       // [T][n_ff]
     float * fu = nullptr;       // [T][n_ff]
     double * inv_freq = nullptr;    // [key_length / 2] rotation frequencies base^(-2i/n), float64
+    // Kernel family of the products with the Q4_K matrices (muse_gemm_family()); with kMuseGemmTc the prepared
+    // forms of the three kinds of product inputs
+    int gemm = 0;
+    TcIn tc_d, tc_q, tc_ff;     // inputs of width n_embd, q_dim, n_ff
     size_t bytes = 0;
 };
+
+// The kernel family of every product with a Q4_K matrix, chosen once per process by HOUSHO_MUSE_GEMM:
+//   scalar (default)   q4k_matmul_f32: float32 products (cuda/q4k.h)
+//   tc                 q4k_tc_matmul: Tensor Cores, activations rounded to float16 (cuda/q4k_tc.h)
+// Within a family a token's result does not depend on the other tokens of the step; the two families differ from
+// each other within rounding. The choice is never made per step, so a sequence sees one family for its whole life.
+// Throws std::runtime_error for another value.
+constexpr int kMuseGemmScalar = 0, kMuseGemmTc = 1;
+int muse_gemm_family();
+const char * muse_gemm_name(int family);
+
+// Time of a step by component (HOUSHO_MUSE_PROFILE=1 or muse_prof_enable): events recorded on the compute stream
+// between the launches, no synchronisation added. muse_prof_step_end() is called after the step's readback.
+enum MuseProf {
+    kProfEmbed, kProfNorm, kProfPrep, kProfQ, kProfKV, kProfGate, kProfQkPrep, kProfAttn, kProfO, kProfFfnGate, kProfFfnUp, kProfSilu, kProfFfnDown, kProfHead, kProfArgmax,
+    kMuseProfN
+};
+void muse_prof_enable(bool on);
+bool muse_prof_on();
+void muse_prof_mark(int component);     // the launches since the previous mark belong to component (-1: start of the step)
+void muse_prof_step_end();
+void muse_prof_reset();
+const double * muse_prof_ms();          // [kMuseProfN] accumulated milliseconds
+long muse_prof_steps();
+const char * muse_prof_name(int component);
+// HOUSHO_MUSE_TC_STATS=1 (tc family): largest |x| seen at the inputs of the products, by kind of input; a value
+// above 65504 cannot be represented in float16. [5]: attention input, gated attention output, feed-forward input,
+// SwiGLU product, head input. Costs a synchronisation per product input.
+const float * muse_tc_stats();
 
 MuseLayerW muse_layer_upload(const Gguf & g, const MuseConfig & c, int layer);
 MuseHeadW muse_head_upload(const Gguf & g, const MuseConfig & c);
@@ -59,6 +93,6 @@ void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T);
 // logits[t] = cap * tanh((output (rms(x[t]) * output_norm)) * logit_scale / cap). d_x: [T][n_embd] (not changed),
 // d_y: [T][n_embd] scratch, d_logits: [T][n_vocab].
-void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, const float * d_x, int T, float * d_y, float * d_logits);
+void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits);
 
 } // namespace housho::native::cuda

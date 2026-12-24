@@ -209,7 +209,7 @@ if(CMAKE_CUDA_COMPILER)
   target_link_libraries(native_cuda_n4_grouped_bench housho_native CUDA::cudart)
   # The GPU engine proper: native code, CUDA runtime only.
   add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu src/native/cuda/agents.cpp
-    src/native/cuda/gpu_model.cpp src/native/cuda/q4k.cu src/native/cuda/muse_model.cu src/native/cuda/muse_layer.cu)
+    src/native/cuda/gpu_model.cpp src/native/cuda/q4k.cu src/native/cuda/q4k_tc.cu src/native/cuda/muse_model.cu src/native/cuda/muse_layer.cu)
   set_target_properties(housho_native_cuda PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_compile_options(housho_native_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
   target_link_libraries(housho_native_cuda PUBLIC housho_native CUDA::cudart)
@@ -307,4 +307,9 @@ if(CMAKE_CUDA_COMPILER)
   set_target_properties(muse_q4k_check PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_compile_options(muse_q4k_check PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
   target_link_libraries(muse_q4k_check housho_native_cuda)
+  # Linear-layer kernel families (scalar, Tensor Core) against a cuBLAS yardstick; cuBLAS is linked by this benchmark only.
+  add_executable(muse_gemm_bench tests/muse_gemm_bench.cu)
+  set_target_properties(muse_gemm_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_compile_options(muse_gemm_bench PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
+  target_link_libraries(muse_gemm_bench housho_native_cuda CUDA::cublas)
 endif()

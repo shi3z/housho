@@ -1,0 +1,453 @@
+start 2026-12-24T20:16:33+09:00 gpu 83, 1410 MHz, 427 MiB
+a9b1f43e03a11ce5f12a86e446bb46be375c9dd761609e32fc31ba7e07dfdf85  /tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_gemm_bench.v25
+after waiting: 2026-12-24T20:18:53+09:00 gpu 68, 1410 MHz, 427 MiB
+gpu at start: 68, 1410 MHz, 861 MiB (temperature C, SM clock, memory used on the device incl. other processes)
+
+==== blk.0.ffn_up.weight: Q4_K [6656 -> 19968], 74.8 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 70.6 MB (stored blocks 74.8 MB), built on the GPU in 0.29 ms
+  column segments of the tc sum for this row length: 1 (of 26 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.007 T32 0.008 T64 0.010 T128 0.014 T256 0.022 T512 0.035 T1024 0.062
+  accuracy against float64 (159744 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.404e-07 max 1.944e-06
+    tc        vs float32 activations: rms 2.069e-04 max 9.712e-04 | vs float16-rounded activations: rms 1.080e-07 max 8.905e-07
+    cublas16  vs float32 activations: rms 2.954e-04 max 1.403e-03 | vs float16-rounded activations: rms 2.103e-04 max 9.461e-04
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.084e-04, max abs 6.123e-04 (result rms 0.503)
+  [gpu 67, 1410 MHz, 1457 MiB after waiting 5 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.1719      1.55     435.0       1  yes
+  scalar               2     0.1870      2.84     399.7       1  yes
+  scalar               4     0.2499      4.25     299.1       1  yes
+  scalar               8     0.4712      4.51     158.6       1  yes
+  scalar              12     0.8563      3.72     174.6       2  yes
+  scalar              16     0.9095      4.68     164.4       2  yes
+  scalar              24     1.3381      4.77     167.6       3  yes
+  scalar              32     1.7665      4.82     169.3       4  yes
+  scalar              48     2.6199      4.87     171.2       6  yes
+  scalar              64     3.4403      4.94     173.8       8  yes
+  scalar              96     5.0650      5.04     177.1      12  yes
+  scalar             128     6.6588      5.11     179.6      16  yes
+  scalar             192     9.7930      5.21     183.2      24  yes
+  scalar             256    13.0052      5.23     184.0      32  yes
+  scalar             384    19.4072      5.26     184.9      48  yes
+  scalar             512    25.7318      5.29     185.9      64  yes
+  scalar            1024    76.4655      3.56     125.1     128  yes
+  [scalar: gpu before 67, 1410 MHz, 1457 MiB, after 72, 1395 MHz, 1457 MiB]
+  cublas16             1     0.1690      1.57    1573.2       1  NO: 1 of 1 rows differ
+  cublas16             2     0.1705      3.12    1559.5       1  NO: 2 of 2 rows differ
+  cublas16             4     0.1728      6.15    1538.1       1  NO: 4 of 4 rows differ
+  cublas16             8     0.1766     12.04    1505.3       1  NO: 8 of 8 rows differ
+  cublas16            12     0.1792     17.80    1483.4       1  NO: 12 of 12 rows differ
+  cublas16            16     0.1808     23.53    1470.4       1  NO: 16 of 16 rows differ
+  cublas16            24     0.1780     35.85    1493.6       1  NO: 24 of 24 rows differ
+  cublas16            32     0.1776     47.90    1496.8       1  NO: 32 of 32 rows differ
+  cublas16            48     0.1790     71.29    1485.1       1  NO: 48 of 48 rows differ
+  cublas16            64     0.1807     94.13    1470.7       1  NO: 64 of 64 rows differ
+  cublas16            96     0.2228    114.51    1192.8       1  NO: 96 of 96 rows differ
+  cublas16           128     0.2010    169.27    1322.4       1  NO: 128 of 128 rows differ
+  cublas16           192     0.3069    166.31     866.2       1  yes
+  cublas16           256     0.3199    212.69     830.8       1  yes
+  cublas16           384     0.5063    201.59     525.0       1  NO: 384 of 384 rows differ
+  cublas16           512     0.6000    226.83     443.0       1  NO: 512 of 512 rows differ
+  cublas16          1024     1.2240    222.39     217.2       1  yes
+  [cublas16: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1095 MHz, 1457 MiB]
+  tc (dispatch)        1     0.0753      3.53     992.6       1  yes  [terms nb1 w4]
+  tc (dispatch)        2     0.0766      6.94     975.4       1  yes  [terms nb1 w4]
+  tc (dispatch)        4     0.0795     13.38     940.5       1  yes  [terms nb1 w4]
+  tc (dispatch)        8     0.0862     24.66     867.0       1  yes  [terms nb1 w4]
+  tc (dispatch)       12     0.1117     28.56     669.4       1  yes  [terms nb2 w6]
+  tc (dispatch)       16     0.1229     34.59     608.1       1  yes  [terms nb2 w6]
+  tc (dispatch)       24     0.1499     42.55     498.6       1  yes  [big nb4 w8]
+  tc (dispatch)       32     0.1486     57.22     502.9       1  yes  [big nb4 w8]
+  tc (dispatch)       48     0.1610     79.26     464.4       1  yes  [big nb8 w12]
+  tc (dispatch)       64     0.1578    107.78     473.6       1  yes  [big nb8 w12]
+  tc (dispatch)       96     0.3183     80.17     469.7       2  yes  [big nb8 w12]
+  tc (dispatch)      128     0.3093    109.99     483.4       2  yes  [big nb8 w12]
+  tc (dispatch)      192     0.4692    108.77     478.0       3  yes  [big nb8 w12]
+  tc (dispatch)      256     0.5782    117.70     517.2       4  yes  [big nb8 w16]
+  tc (dispatch)      384     0.9523    107.19     471.0       6  yes  [big nb8 w12]
+  tc (dispatch)      512     1.1382    119.57     525.5       8  yes  [big nb8 w16]
+  tc (dispatch)     1024     2.1989    123.79     544.0      16  yes  [big nb8 w16]
+  [tc (dispatch): gpu before 70, 1320 MHz, 1457 MiB, after 72, 1260 MHz, 1457 MiB]
+  tc (disp/tile)       1     0.0622      4.27    1135.0       1  yes  [terms nb1 w4]
+  tc (disp/tile)       2     0.0638      8.34    1107.2       1  yes  [terms nb1 w4]
+  tc (disp/tile)       4     0.0666     15.96    1060.0       1  yes  [terms nb1 w4]
+  tc (disp/tile)       8     0.0683     31.15    1034.4       1  yes  [terms nb1 w4]
+  tc (disp/tile)      12     0.0934     34.14     755.8       1  yes  [terms nb2 w6]
+  tc (disp/tile)      16     0.1005     42.33     702.8       1  yes  [terms nb2 w6]
+  tc (disp/tile)      24     0.1329     48.00     531.3       1  yes  [big nb4 w8]
+  tc (disp/tile)      32     0.1315     64.70     537.1       1  yes  [big nb4 w8]
+  tc (disp/tile)      48     0.1545     82.60     457.1       1  yes  [big nb8 w12]
+  tc (disp/tile)      64     0.1530    111.18     461.4       1  yes  [big nb8 w12]
+  tc (disp/tile)      96     0.3025     84.36     466.8       2  yes  [big nb8 w12]
+  tc (disp/tile)     128     0.3041    111.90     464.4       2  yes  [big nb8 w12]
+  tc (disp/tile)     192     0.4674    109.19     453.2       3  yes  [big nb8 w12]
+  tc (disp/tile)     256     0.5619    121.10     502.6       4  yes  [big nb8 w16]
+  tc (disp/tile)     384     0.9132    111.78     463.9       6  yes  [big nb8 w12]
+  tc (disp/tile)     512     1.0757    126.52     525.1       8  yes  [big nb8 w16]
+  tc (disp/tile)    1024     2.1401    127.19     527.9      16  yes  [big nb8 w16]
+  [tc (disp/tile): gpu before 70, 1380 MHz, 1457 MiB, after 73, 1305 MHz, 1457 MiB]
+  scalar         other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (dispatch)  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (disp/tile) other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  [gpu at the end of the matrix: 71, 1395 MHz, 1457 MiB]
+
+==== blk.0.ffn_down.weight: Q4_K [19968 -> 6656], 74.8 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 70.6 MB (stored blocks 74.8 MB), built on the GPU in 0.21 ms
+  column segments of the tc sum for this row length: 1 (of 78 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.009 T32 0.012 T64 0.019 T128 0.029 T256 0.049 T512 0.091 T1024 0.177
+  accuracy against float64 (53248 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 3.010e-07 max 4.832e-06
+    tc        vs float32 activations: rms 2.059e-04 max 2.707e-03 | vs float16-rounded activations: rms 1.715e-07 max 5.074e-06
+    cublas16  vs float32 activations: rms 2.940e-04 max 5.722e-03 | vs float16-rounded activations: rms 2.099e-04 max 4.356e-03
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.085e-04, max abs 5.330e-03 (result rms 0.871)
+  [gpu 68, 1410 MHz, 1535 MiB after waiting 5 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.1620      1.64     461.4       1  yes
+  scalar               2     0.1709      3.11     437.5       1  yes
+  scalar               4     0.2432      4.37     307.4       1  yes
+  scalar               8     0.4760      4.47     157.1       1  yes
+  scalar              12     0.7948      4.01     188.1       2  yes
+  scalar              16     0.8671      4.90     172.4       2  yes
+  scalar              24     1.2613      5.06     177.8       3  yes
+  scalar              32     1.6344      5.20     183.0       4  yes
+  scalar              48     2.3755      5.37     188.8       6  yes
+  scalar              64     3.1271      5.44     191.3       8  yes
+  scalar              96     4.5982      5.55     195.1      12  yes
+  scalar             128     6.0331      5.64     198.3      16  yes
+  scalar             192     8.8973      5.74     201.7      24  yes
+  scalar             256    12.5661      5.42     190.4      32  yes
+  scalar             384    26.1971      3.90     137.0      48  yes
+  scalar             512    35.5327      3.83     134.7      64  yes
+  scalar            1024    76.5735      3.55     125.0     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1535 MiB, after 73, 1380 MHz, 1535 MiB]
+  cublas16             1     0.1637      1.62    1623.7       1  NO: 1 of 1 rows differ
+  cublas16             2     0.1668      3.19    1594.0       1  NO: 2 of 2 rows differ
+  cublas16             4     0.1670      6.37    1591.4       1  NO: 4 of 4 rows differ
+  cublas16             8     0.1696     12.54    1567.1       1  NO: 8 of 8 rows differ
+  cublas16            12     0.1700     18.77    1564.0       1  NO: 12 of 12 rows differ
+  cublas16            16     0.1727     24.63    1539.4       1  NO: 16 of 16 rows differ
+  cublas16            24     0.1749     36.47    1519.7       1  NO: 24 of 24 rows differ
+  cublas16            32     0.1768     48.12    1503.8       1  NO: 32 of 32 rows differ
+  cublas16            48     0.1802     70.82    1475.5       1  NO: 48 of 48 rows differ
+  cublas16            64     0.1822     93.38    1459.1       1  NO: 64 of 64 rows differ
+  cublas16            96     0.2028    125.81    1310.5       1  NO: 96 of 96 rows differ
+  cublas16           128     0.2099    162.08    1266.3       1  NO: 128 of 128 rows differ
+  cublas16           192     0.3113    163.96     853.9       1  NO: 192 of 192 rows differ
+  cublas16           256     0.3345    203.42     794.6       1  NO: 256 of 256 rows differ
+  cublas16           384     0.5175    197.26     513.7       1  NO: 384 of 384 rows differ
+  cublas16           512     0.6368    213.73     417.4       1  NO: 512 of 512 rows differ
+  cublas16          1024     1.3119    207.48     202.6       1  yes
+  [cublas16: gpu before 71, 1395 MHz, 1535 MiB, after 72, 1125 MHz, 1535 MiB]
+  tc (dispatch)        1     0.0858      3.10     871.2       1  yes  [terms nb1 w6]
+  tc (dispatch)        2     0.0965      5.51     774.9       1  yes  [terms nb1 w6]
+  tc (dispatch)        4     0.1197      8.88     624.4       1  yes  [terms nb1 w6]
+  tc (dispatch)        8     0.1691     12.58     442.1       1  yes  [terms nb1 w6]
+  tc (dispatch)       12     0.1614     19.76     463.1       1  yes  [terms nb2 w6]
+  tc (dispatch)       16     0.2076     20.49     360.2       1  yes  [terms nb2 w6]
+  tc (dispatch)       24     0.2766     23.07     270.3       1  yes  [big nb4 w8]
+  tc (dispatch)       32     0.2732     31.14     273.7       1  yes  [big nb4 w8]
+  tc (dispatch)       48     0.2747     46.44     544.2       2  yes  [big nb4 w8]
+  tc (dispatch)       64     0.2740     62.10     545.8       2  yes  [big nb4 w8]
+  tc (dispatch)       96     0.3253     78.45     459.7       2  yes  [big nb8 w8]
+  tc (dispatch)      128     0.3291    103.37     454.3       2  yes  [big nb8 w8]
+  tc (dispatch)      192     0.4450    114.69     504.0       3  yes  [big nb8 w12]
+  tc (dispatch)      256     0.5670    120.02     527.4       4  yes  [big nb8 w16]
+  tc (dispatch)      384     0.9293    109.84     482.7       6  yes  [big nb8 w12]
+  tc (dispatch)      512     1.1484    118.51     520.8       8  yes  [big nb8 w16]
+  tc (dispatch)     1024     2.2713    119.84     526.6      16  yes  [big nb8 w16]
+  [tc (dispatch): gpu before 71, 1335 MHz, 1535 MiB, after 74, 1335 MHz, 1535 MiB]
+  tc (disp/tile)       1     0.0704      3.78    1002.9       1  yes  [terms nb1 w6]
+  tc (disp/tile)       2     0.0713      7.46     990.5       1  yes  [terms nb1 w6]
+  tc (disp/tile)       4     0.0757     14.04     932.5       1  yes  [terms nb1 w6]
+  tc (disp/tile)       8     0.1204     17.67     586.5       1  yes  [terms nb1 w6]
+  tc (disp/tile)      12     0.1315     24.25     536.8       1  yes  [terms nb2 w6]
+  tc (disp/tile)      16     0.1357     31.33     520.2       1  yes  [terms nb2 w6]
+  tc (disp/tile)      24     0.2263     28.19     312.0       1  yes  [big nb4 w8]
+  tc (disp/tile)      32     0.2255     37.72     313.1       1  yes  [big nb4 w8]
+  tc (disp/tile)      48     0.2276     56.06     620.5       2  yes  [big nb4 w8]
+  tc (disp/tile)      64     0.2268     75.02     622.7       2  yes  [big nb4 w8]
+  tc (disp/tile)      96     0.3800     67.16     371.6       2  yes  [big nb8 w8]
+  tc (disp/tile)     128     0.3828     88.89     368.9       2  yes  [big nb8 w8]
+  tc (disp/tile)     192     0.4418    115.51     479.4       3  yes  [big nb8 w12]
+  tc (disp/tile)     256     0.5415    125.66     521.5       4  yes  [big nb8 w16]
+  tc (disp/tile)     384     0.9244    110.42     458.3       6  yes  [big nb8 w12]
+  tc (disp/tile)     512     1.1004    123.68     513.3       8  yes  [big nb8 w16]
+  tc (disp/tile)    1024     2.1894    124.32     516.0      16  yes  [big nb8 w16]
+  [tc (disp/tile): gpu before 72, 1380 MHz, 1535 MiB, after 73, 1335 MHz, 1535 MiB]
+  scalar         other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (dispatch)  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (disp/tile) other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  [gpu at the end of the matrix: 72, 1395 MHz, 1535 MiB]
+
+==== blk.0.attn_q.weight: Q4_K [6656 -> 4096], 15.3 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 14.5 MB (stored blocks 15.3 MB), built on the GPU in 0.07 ms
+  column segments of the tc sum for this row length: 1 (of 26 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.008 T2 0.008 T4 0.008 T8 0.008 T16 0.008 T32 0.009 T64 0.011 T128 0.015 T256 0.022 T512 0.035 T1024 0.063
+  accuracy against float64 (32768 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.410e-07 max 2.582e-06
+    tc        vs float32 activations: rms 1.968e-04 max 1.327e-03 | vs float16-rounded activations: rms 1.085e-07 max 1.255e-06
+    cublas16  vs float32 activations: rms 2.818e-04 max 1.737e-03 | vs float16-rounded activations: rms 2.036e-04 max 1.299e-03
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.078e-04, max abs 9.265e-04 (result rms 0.504)
+  [gpu 68, 1410 MHz, 1051 MiB after waiting 10 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.0400      1.36     383.0       1  yes
+  scalar               2     0.0429      2.54     357.5       1  yes
+  scalar               4     0.0553      3.94     277.1       1  yes
+  scalar               8     0.1088      4.01     140.9       1  yes
+  scalar              12     0.1684      3.89     182.1       2  yes
+  scalar              16     0.1878      4.65     163.3       2  yes
+  scalar              24     0.2623      4.99     175.4       3  yes
+  scalar              32     0.3400      5.13     180.4       4  yes
+  scalar              48     0.4977      5.26     184.9       6  yes
+  scalar              64     0.6579      5.30     186.5       8  yes
+  scalar              96     0.9945      5.26     185.0      12  yes
+  scalar             128     1.3470      5.18     182.2      16  yes
+  scalar             192     2.0350      5.14     180.9      24  yes
+  scalar             256     2.6975      5.17     181.9      32  yes
+  scalar             384     4.0150      5.21     183.3      48  yes
+  scalar             512     5.3118      5.26     184.8      64  yes
+  scalar            1024    15.7324      3.55     124.8     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1051 MiB, after 73, 1395 MHz, 1051 MiB]
+  cublas16             1     0.0441      1.24    1236.3       1  NO: 1 of 1 rows differ
+  cublas16             2     0.0446      2.44    1221.6       1  NO: 2 of 2 rows differ
+  cublas16             4     0.0446      4.89    1222.4       1  NO: 4 of 4 rows differ
+  cublas16             8     0.0449      9.71    1214.3       1  NO: 8 of 8 rows differ
+  cublas16            12     0.0449     14.57    1214.3       1  NO: 12 of 12 rows differ
+  cublas16            16     0.0458     19.06    1191.5       1  NO: 16 of 16 rows differ
+  cublas16            24     0.0454     28.82    1200.9       1  NO: 24 of 24 rows differ
+  cublas16            32     0.0464     37.64    1176.2       1  NO: 32 of 32 rows differ
+  cublas16            48     0.0468     55.95    1165.7       1  NO: 48 of 48 rows differ
+  cublas16            64     0.0527     66.19    1034.2       1  NO: 64 of 64 rows differ
+  cublas16            96     0.0580     90.20     939.6       1  NO: 96 of 96 rows differ
+  cublas16           128     0.0595    117.31     916.5       1  NO: 128 of 128 rows differ
+  cublas16           192     0.0821    127.53     664.2       1  NO: 192 of 192 rows differ
+  cublas16           256     0.0858    162.67     635.4       1  NO: 256 of 256 rows differ
+  cublas16           384     0.0978    214.05     557.4       1  NO: 384 of 384 rows differ
+  cublas16           512     0.1386    201.45     393.5       1  NO: 512 of 512 rows differ
+  cublas16          1024     0.2714    205.71     200.9       1  yes
+  [cublas16: gpu before 71, 1395 MHz, 1051 MiB, after 73, 1185 MHz, 1051 MiB]
+  tc (dispatch)        1     0.0228      2.39     673.2       1  yes  [terms nb1 w10]
+  tc (dispatch)        2     0.0230      4.73     665.6       1  yes  [terms nb1 w10]
+  tc (dispatch)        4     0.0241      9.04     636.0       1  yes  [terms nb1 w10]
+  tc (dispatch)        8     0.0292     14.96     525.9       1  yes  [terms nb1 w10]
+  tc (dispatch)       12     0.0363     18.03     422.6       1  yes  [terms nb2 w10]
+  tc (dispatch)       16     0.0398     21.90     384.9       1  yes  [terms nb2 w10]
+  tc (dispatch)       24     0.0551     23.75     556.5       2  yes  [terms nb2 w3]
+  tc (dispatch)       32     0.0734     23.77     417.9       2  yes  [terms nb2 w3]
+  tc (dispatch)       48     0.0970     26.98     316.2       2  yes  [big nb4 w8]
+  tc (dispatch)       64     0.0969     36.01     316.5       2  yes  [big nb4 w8]
+  tc (dispatch)       96     0.0957     54.71     480.9       3  yes  [big nb4 w8]
+  tc (dispatch)      128     0.1117     62.49     274.6       2  yes  [big nb8 w8]
+  tc (dispatch)      192     0.1128     92.80     407.8       3  yes  [big nb8 w8]
+  tc (dispatch)      256     0.1511     92.40     406.1       4  yes  [big nb8 w12]
+  tc (dispatch)      384     0.1867    112.15     492.9       6  yes  [big nb8 w16]
+  tc (dispatch)      512     0.2952     94.58     415.6       8  yes  [big nb8 w12]
+  tc (dispatch)     1024     0.5423    102.97     452.5      16  yes  [big nb8 w16]
+  [tc (dispatch): gpu before 71, 1350 MHz, 1051 MiB, after 72, 1395 MHz, 1051 MiB]
+  tc (disp/tile)       1     0.0204      2.67     709.6       1  yes  [terms nb1 w10]
+  tc (disp/tile)       2     0.0208      5.25     697.1       1  yes  [terms nb1 w10]
+  tc (disp/tile)       4     0.0217     10.06     667.9       1  yes  [terms nb1 w10]
+  tc (disp/tile)       8     0.0256     17.06     566.4       1  yes  [terms nb1 w10]
+  tc (disp/tile)      12     0.0320     20.42     452.0       1  yes  [terms nb2 w10]
+  tc (disp/tile)      16     0.0359     24.28     403.1       1  yes  [terms nb2 w10]
+  tc (disp/tile)      24     0.0415     31.57     698.8       2  yes  [terms nb2 w3]
+  tc (disp/tile)      32     0.0461     37.88     628.9       2  yes  [terms nb2 w3]
+  tc (disp/tile)      48     0.0797     32.84     363.4       2  yes  [big nb4 w8]
+  tc (disp/tile)      64     0.0794     43.97     364.9       2  yes  [big nb4 w8]
+  tc (disp/tile)      96     0.0800     65.45     543.3       3  yes  [big nb4 w8]
+  tc (disp/tile)     128     0.1296     53.84     223.4       2  yes  [big nb8 w8]
+  tc (disp/tile)     192     0.1307     80.12     332.5       3  yes  [big nb8 w8]
+  tc (disp/tile)     256     0.1492     93.56     388.3       4  yes  [big nb8 w12]
+  tc (disp/tile)     384     0.1777    117.85     489.1       6  yes  [big nb8 w16]
+  tc (disp/tile)     512     0.2913     95.83     397.7       8  yes  [big nb8 w12]
+  tc (disp/tile)    1024     0.5161    108.19     449.0      16  yes  [big nb8 w16]
+  [tc (disp/tile): gpu before 71, 1395 MHz, 1051 MiB, after 72, 1395 MHz, 1051 MiB]
+  scalar         other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (dispatch)  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (disp/tile) other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  [gpu at the end of the matrix: 71, 1395 MHz, 1051 MiB]
+
+==== blk.0.attn_output.weight: Q4_K [4096 -> 6656], 15.3 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 14.5 MB (stored blocks 15.3 MB), built on the GPU in 0.08 ms
+  column segments of the tc sum for this row length: 1 (of 16 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.007 T32 0.008 T64 0.010 T128 0.011 T256 0.016 T512 0.025 T1024 0.041
+  accuracy against float64 (53248 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.338e-07 max 3.415e-06
+    tc        vs float32 activations: rms 2.125e-04 max 2.506e-03 | vs float16-rounded activations: rms 9.363e-08 max 1.676e-06
+    cublas16  vs float32 activations: rms 2.994e-04 max 3.963e-03 | vs float16-rounded activations: rms 2.139e-04 max 3.657e-03
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.083e-04, max abs 1.721e-03 (result rms 0.395)
+  [gpu 68, 1410 MHz, 1035 MiB after waiting 5 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.0415      1.31     369.2       1  yes
+  scalar               2     0.0440      2.48     348.5       1  yes
+  scalar               4     0.0584      3.74     262.8       1  yes
+  scalar               8     0.1093      3.99     140.3       1  yes
+  scalar              12     0.1756      3.73     174.7       2  yes
+  scalar              16     0.1968      4.43     155.8       2  yes
+  scalar              24     0.2756      4.75     167.0       3  yes
+  scalar              32     0.3589      4.86     170.9       4  yes
+  scalar              48     0.5269      4.97     174.6       6  yes
+  scalar              64     0.7046      4.95     174.1       8  yes
+  scalar              96     1.0504      4.98     175.2      12  yes
+  scalar             128     1.3988      4.99     175.4      16  yes
+  scalar             192     2.1094      4.96     174.5      24  yes
+  scalar             256     2.8734      4.86     170.8      32  yes
+  scalar             384     4.2306      4.95     174.0      48  yes
+  scalar             512     5.6079      4.98     175.0      64  yes
+  scalar            1024    11.2092      4.98     175.1     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1035 MiB, after 73, 1395 MHz, 1035 MiB]
+  cublas16             1     0.0416      1.31    1309.5       1  yes
+  cublas16             2     0.0422      2.59    1293.3       1  NO: 2 of 2 rows differ
+  cublas16             4     0.0425      5.13    1282.4       1  NO: 4 of 4 rows differ
+  cublas16             8     0.0429     10.18    1272.4       1  NO: 8 of 8 rows differ
+  cublas16            12     0.0429     15.26    1271.6       1  NO: 12 of 12 rows differ
+  cublas16            16     0.0432     20.20    1262.3       1  NO: 16 of 16 rows differ
+  cublas16            24     0.0437     29.96    1248.2       1  yes
+  cublas16            32     0.0468     37.27    1164.6       1  yes
+  cublas16            48     0.0441     59.38    1237.0       1  NO: 48 of 48 rows differ
+  cublas16            64     0.0445     78.47    1226.1       1  NO: 64 of 64 rows differ
+  cublas16            96     0.0486    107.60    1120.8       1  yes
+  cublas16           128     0.0508    137.46    1073.9       1  yes
+  cublas16           192     0.0798    131.22     683.4       1  yes
+  cublas16           256     0.1375    101.50     396.5       1  yes
+  cublas16           384     0.1484    141.09     367.4       1  yes
+  cublas16           512     0.1486    187.92     367.0       1  yes
+  cublas16          1024     0.2378    234.79     229.3       1  yes
+  [cublas16: gpu before 71, 1395 MHz, 1035 MiB, after 72, 1335 MHz, 1035 MiB]
+  tc (dispatch)        1     0.0205      2.66     747.0       1  yes  [terms nb1 w6]
+  tc (dispatch)        2     0.0211      5.17     726.8       1  yes  [terms nb1 w6]
+  tc (dispatch)        4     0.0220      9.91     696.5       1  yes  [terms nb1 w6]
+  tc (dispatch)        8     0.0241     18.11     636.7       1  yes  [terms nb1 w6]
+  tc (dispatch)       12     0.0284     23.05     540.3       1  yes  [terms nb2 w6]
+  tc (dispatch)       16     0.0310     28.11     494.2       1  yes  [terms nb2 w6]
+  tc (dispatch)       24     0.0624     20.97     245.7       1  yes  [big nb4 w8]
+  tc (dispatch)       32     0.0621     28.10     247.0       1  yes  [big nb4 w8]
+  tc (dispatch)       48     0.0643     40.67     476.7       2  yes  [big nb4 w8]
+  tc (dispatch)       64     0.0622     56.10     493.1       2  yes  [big nb4 w8]
+  tc (dispatch)       96     0.0760     68.84     403.4       2  yes  [big nb8 w8]
+  tc (dispatch)      128     0.0727     96.03     422.0       2  yes  [big nb8 w8]
+  tc (dispatch)      192     0.0971    107.82     473.8       3  yes  [big nb8 w12]
+  tc (dispatch)      256     0.1199    116.44     511.7       4  yes  [big nb8 w16]
+  tc (dispatch)      384     0.1878    111.50     490.0       6  yes  [big nb8 w12]
+  tc (dispatch)      512     0.2311    120.78     530.8       8  yes  [big nb8 w16]
+  tc (dispatch)     1024     0.4577    121.98     536.1      16  yes  [big nb8 w16]
+  [tc (dispatch): gpu before 71, 1380 MHz, 1035 MiB, after 72, 1380 MHz, 1035 MiB]
+  tc (disp/tile)       1     0.0178      3.07     815.1       1  yes  [terms nb1 w6]
+  tc (disp/tile)       2     0.0179      6.09     808.5       1  yes  [terms nb1 w6]
+  tc (disp/tile)       4     0.0179     12.17     807.9       1  yes  [terms nb1 w6]
+  tc (disp/tile)       8     0.0189     23.10     767.1       1  yes  [terms nb1 w6]
+  tc (disp/tile)      12     0.0216     30.28     670.3       1  yes  [terms nb2 w6]
+  tc (disp/tile)      16     0.0236     37.02     614.5       1  yes  [terms nb2 w6]
+  tc (disp/tile)      24     0.0519     25.23     279.3       1  yes  [big nb4 w8]
+  tc (disp/tile)      32     0.0513     33.98     282.1       1  yes  [big nb4 w8]
+  tc (disp/tile)      48     0.0531     49.31     545.8       2  yes  [big nb4 w8]
+  tc (disp/tile)      64     0.0519     67.21     557.9       2  yes  [big nb4 w8]
+  tc (disp/tile)      96     0.0861     60.82     336.6       2  yes  [big nb8 w8]
+  tc (disp/tile)     128     0.0840     83.13     345.0       2  yes  [big nb8 w8]
+  tc (disp/tile)     192     0.0964    108.59     450.7       3  yes  [big nb8 w12]
+  tc (disp/tile)     256     0.1139    122.55     508.6       4  yes  [big nb8 w16]
+  tc (disp/tile)     384     0.1868    112.08     465.2       6  yes  [big nb8 w12]
+  tc (disp/tile)     512     0.2217    125.92     522.6       8  yes  [big nb8 w16]
+  tc (disp/tile)    1024     0.4384    127.35     528.6      16  yes  [big nb8 w16]
+  [tc (disp/tile): gpu before 71, 1395 MHz, 1035 MiB, after 73, 1335 MHz, 1035 MiB]
+  scalar         other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (dispatch)  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (disp/tile) other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  [gpu at the end of the matrix: 70, 1395 MHz, 1035 MiB]
+
+==== blk.0.attn_k.weight: Q4_K [6656 -> 256], 1.0 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 0.9 MB (stored blocks 1.0 MB), built on the GPU in 0.02 ms
+  column segments of the tc sum for this row length: 1 (of 26 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.007 T32 0.008 T64 0.011 T128 0.015 T256 0.022 T512 0.035 T1024 0.064
+  accuracy against float64 (2048 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.420e-07 max 1.594e-06
+    tc        vs float32 activations: rms 1.930e-04 max 1.010e-03 | vs float16-rounded activations: rms 1.083e-07 max 1.019e-06
+    cublas16  vs float32 activations: rms 2.764e-04 max 1.316e-03 | vs float16-rounded activations: rms 1.937e-04 max 9.002e-04
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.073e-04, max abs 9.314e-04 (result rms 0.506)
+  [gpu 68, 1410 MHz, 951 MiB after waiting 5 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.0128      0.27      74.6       1  yes
+  scalar               2     0.0147      0.46      65.0       1  yes
+  scalar               4     0.0157      0.87      61.1       1  yes
+  scalar               8     0.0257      1.06      37.3       1  yes
+  scalar              12     0.0280      1.46      68.4       2  yes
+  scalar              16     0.0283      1.93      67.8       2  yes
+  scalar              24     0.0284      2.88     101.3       3  yes
+  scalar              32     0.0332      3.28     115.4       4  yes
+  scalar              48     0.0581      2.82      99.0       6  yes
+  scalar              64     0.0593      3.68     129.3       8  yes
+  scalar              96     0.0835      3.92     137.7      12  yes
+  scalar             128     0.1041      4.19     147.3      16  yes
+  scalar             192     0.1370      4.78     167.9      24  yes
+  scalar             256     0.1819      4.80     168.6      32  yes
+  scalar             384     0.2604      5.03     176.7      48  yes
+  scalar             512     0.3389      5.15     181.0      64  yes
+  scalar            1024     0.9990      3.49     122.8     128  yes
+  [scalar: gpu before 68, 1410 MHz, 951 MiB, after 71, 1395 MHz, 951 MiB]
+  cublas16             1     0.0148      0.23     230.8       1  NO: 1 of 1 rows differ
+  cublas16             2     0.0149      0.46     228.0       1  NO: 2 of 2 rows differ
+  cublas16             4     0.0152      0.90     223.9       1  NO: 4 of 4 rows differ
+  cublas16             8     0.0153      1.78     223.1       1  NO: 8 of 8 rows differ
+  cublas16            12     0.0152      2.69     224.1       1  NO: 12 of 12 rows differ
+  cublas16            16     0.0154      3.55     221.6       1  NO: 16 of 16 rows differ
+  cublas16            24     0.0152      5.38     224.0       1  NO: 24 of 24 rows differ
+  cublas16            32     0.0156      6.99     218.3       1  NO: 32 of 32 rows differ
+  cublas16            48     0.0158     10.34     215.4       1  NO: 48 of 48 rows differ
+  cublas16            64     0.0159     13.70     214.1       1  NO: 64 of 64 rows differ
+  cublas16            96     0.0185     17.73     184.6       1  NO: 96 of 96 rows differ
+  cublas16           128     0.0185     23.60     184.4       1  NO: 128 of 128 rows differ
+  cublas16           192     0.0195     33.60     175.0       1  NO: 192 of 192 rows differ
+  cublas16           256     0.0199     43.89     171.5       1  NO: 256 of 256 rows differ
+  cublas16           384     0.0253     51.67     134.5       1  NO: 384 of 384 rows differ
+  cublas16           512     0.0556     31.38      61.3       1  NO: 512 of 512 rows differ
+  cublas16          1024     0.0336    103.89     101.5       1  yes
+  [cublas16: gpu before 69, 1395 MHz, 951 MiB, after 69, 1410 MHz, 951 MiB]
+  tc (dispatch)        1     0.0121      0.28      79.3       1  yes  [terms nb1 w13]
+  tc (dispatch)        2     0.0124      0.55      77.2       1  yes  [terms nb1 w13]
+  tc (dispatch)        4     0.0123      1.10      77.7       1  yes  [terms nb1 w13]
+  tc (dispatch)        8     0.0129      2.11      74.0       1  yes  [terms nb1 w13]
+  tc (dispatch)       12     0.0144      2.84      66.5       1  yes  [terms nb2 w13]
+  tc (dispatch)       16     0.0153      3.56      62.5       1  yes  [terms nb2 w13]
+  tc (dispatch)       24     0.0149      5.47     128.2       2  yes  [terms nb2 w13]
+  tc (dispatch)       32     0.0153      7.11     124.9       2  yes  [terms nb2 w13]
+  tc (dispatch)       48     0.0152     10.74     188.9       3  yes  [terms nb2 w13]
+  tc (dispatch)       64     0.0163     13.40     235.5       4  yes  [terms nb2 w13]
+  tc (dispatch)       96     0.0180     18.16     319.2       6  yes  [terms nb2 w13]
+  tc (dispatch)      128     0.0233     18.73     329.3       8  yes  [terms nb2 w10]
+  tc (dispatch)      192     0.0289     22.61     397.5      12  yes  [terms nb2 w7]
+  tc (dispatch)      256     0.0341     25.55     449.1      16  yes  [terms nb2 w5]
+  tc (dispatch)      384     0.0534     24.49     430.5      24  yes  [terms nb2 w4]
+  tc (dispatch)      512     0.0647     26.99     474.4      32  yes  [terms nb2 w3]
+  tc (dispatch)     1024     0.0948     36.81     323.5      32  yes  [big nb4 w8]
+  [tc (dispatch): gpu before 69, 1410 MHz, 951 MiB, after 70, 1410 MHz, 951 MiB]
+  tc (disp/tile)       1     0.0115      0.30      78.9       1  yes  [terms nb1 w13]
+  tc (disp/tile)       2     0.0118      0.58      76.4       1  yes  [terms nb1 w13]
+  tc (disp/tile)       4     0.0117      1.16      77.3       1  yes  [terms nb1 w13]
+  tc (disp/tile)       8     0.0121      2.24      74.5       1  yes  [terms nb1 w13]
+  tc (disp/tile)      12     0.0137      2.99      66.1       1  yes  [terms nb2 w13]
+  tc (disp/tile)      16     0.0145      3.75      62.3       1  yes  [terms nb2 w13]
+  tc (disp/tile)      24     0.0146      5.59     123.7       2  yes  [terms nb2 w13]
+  tc (disp/tile)      32     0.0145      7.54     125.3       2  yes  [terms nb2 w13]
+  tc (disp/tile)      48     0.0148     11.06     183.6       3  yes  [terms nb2 w13]
+  tc (disp/tile)      64     0.0159     13.74     228.1       4  yes  [terms nb2 w13]
+  tc (disp/tile)      96     0.0176     18.61     308.9       6  yes  [terms nb2 w13]
+  tc (disp/tile)     128     0.0220     19.86     329.6       8  yes  [terms nb2 w10]
+  tc (disp/tile)     192     0.0261     25.05     415.8      12  yes  [terms nb2 w7]
+  tc (disp/tile)     256     0.0323     27.05     449.0      16  yes  [terms nb2 w5]
+  tc (disp/tile)     384     0.0426     30.70     509.6      24  yes  [terms nb2 w4]
+  tc (disp/tile)     512     0.0509     34.26     568.8      32  yes  [terms nb2 w3]
+  tc (disp/tile)    1024     0.0785     44.43     368.8      32  yes  [big nb4 w8]
+  [tc (disp/tile): gpu before 69, 1410 MHz, 951 MiB, after 69, 1410 MHz, 951 MiB]
+  scalar         other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (dispatch)  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  tc (disp/tile) other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  [gpu at the end of the matrix: 69, 1410 MHz, 951 MiB]
+
+MUSE_GEMM_BENCH OK (0 failures)
+EXIT 0
+end 2026-12-24T20:19:33+09:00 gpu 68, 1410 MHz, 427 MiB

@@ -6,7 +6,9 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -174,13 +176,100 @@ void rms(const float * x, int T, int n, float eps, const float * gain, float * o
     k_rms<<<T, kNormThreads, 0, hs()>>>(x, n, eps, gain, out, add);
 }
 
+// ---- step profile: events on the compute stream
+struct Prof {
+    bool on = false, init = false;
+    std::vector<cudaEvent_t> ev;
+    std::vector<int> comp;
+    size_t n = 0;
+    double ms[kMuseProfN] = {};
+    long steps = 0;
+};
+Prof g_prof;
+float g_tc_stats[5] = {};
+bool tc_stats_on() {
+    static const bool on = getenv("HOUSHO_MUSE_TC_STATS") && atoi(getenv("HOUSHO_MUSE_TC_STATS"));
+    return on;
+}
+
+// The one place that chooses the kernel of a product: y[t] = W x[t]; in = the prepared form of x (tc family).
+void prep(const MuseWs & s, const float * x, int T, TcIn & in, int cols, int stat) {
+    if (s.gemm != kMuseGemmTc) return;
+    if (tc_stats_on()) g_tc_stats[stat] = std::max(g_tc_stats[stat], q4k_tc_max_abs(x, (size_t) T * cols));
+    q4k_tc_prep(x, T, in);
+}
+void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in, int T, float * y) {
+    if (s.gemm == kMuseGemmTc) q4k_tc_matmul(m, in, T, y);
+    else q4k_matmul_f32(m, x, T, y);
+}
+
 } // namespace
+
+int muse_gemm_family() {
+    static const int f = [] {
+        const char * e = getenv("HOUSHO_MUSE_GEMM");
+        if (!e || !*e || std::string(e) == "scalar") return kMuseGemmScalar;
+        if (std::string(e) == "tc") return kMuseGemmTc;
+        throw std::runtime_error("HOUSHO_MUSE_GEMM: scalar or tc expected");
+    }();
+    return f;
+}
+const char * muse_gemm_name(int family) { return family == kMuseGemmTc ? "tc (Tensor Cores, float16 activations)" : "scalar (float32 products)"; }
+
+void muse_prof_enable(bool on) { g_prof.on = on; }
+bool muse_prof_on() {
+    if (!g_prof.init) {
+        g_prof.init = true;
+        if (getenv("HOUSHO_MUSE_PROFILE") && atoi(getenv("HOUSHO_MUSE_PROFILE"))) g_prof.on = true;
+    }
+    return g_prof.on;
+}
+void muse_prof_mark(int component) {
+    if (!muse_prof_on()) return;
+    if (g_prof.n == g_prof.ev.size()) {
+        cudaEvent_t e;
+        ck(cudaEventCreateWithFlags(&e, cudaEventDefault), "event");
+        g_prof.ev.push_back(e), g_prof.comp.push_back(0);
+    }
+    ck(cudaEventRecord(g_prof.ev[g_prof.n], hs()), "event record");
+    g_prof.comp[g_prof.n++] = component;
+}
+void muse_prof_step_end() {
+    if (!g_prof.n) return;
+    for (size_t i = 1; i < g_prof.n; ++i) {
+        float ms = 0;
+        ck(cudaEventElapsedTime(&ms, g_prof.ev[i - 1], g_prof.ev[i]), "event time");
+        if (g_prof.comp[i] >= 0) g_prof.ms[g_prof.comp[i]] += ms;
+    }
+    g_prof.n = 0;
+    ++g_prof.steps;
+}
+void muse_prof_reset() {
+    for (double & v : g_prof.ms) v = 0;
+    g_prof.steps = 0, g_prof.n = 0;
+}
+const double * muse_prof_ms() { return g_prof.ms; }
+long muse_prof_steps() { return g_prof.steps; }
+const char * muse_prof_name(int c) {
+    static const char * names[kMuseProfN] = {"embedding (decode rows, norm)", "norms (4 per layer)", "tc input preparation", "attn q product", "attn k, v products", "attn gate product",
+                                             "q/k norm, rotation, K/V write", "attention", "attn o product", "ffn gate product", "ffn up product", "SiLU x up",
+                                             "ffn down product", "head (rows, norm, product, cap)", "argmax"};
+    return c >= 0 && c < kMuseProfN ? names[c] : "?";
+}
+const float * muse_tc_stats() { return g_tc_stats; }
 
 MuseLayerW muse_layer_upload(const Gguf & g, const MuseConfig & c, int layer) {
     MuseLayerW w;
     const std::string p = "blk." + std::to_string(layer) + ".";
     auto mat = [&](const char * name) {
         Q4KMat m = q4k_upload(g.get(p + name));
+        if (muse_gemm_family() == kMuseGemmTc && q4k_tc_nonuniform(m)) throw std::runtime_error(p + name + ": blocks with more than one scale or minimum; HOUSHO_MUSE_GEMM=tc does not apply");
+        // The tc family holds the layer matrices in the tile layout of its kernels instead of the stored blocks (same
+        // codes and scales, reordered at load; same results). HOUSHO_MUSE_TC_LAYOUT=stored keeps the stored blocks
+        // only, =both keeps both.
+        static const std::string layout = getenv("HOUSHO_MUSE_TC_LAYOUT") && *getenv("HOUSHO_MUSE_TC_LAYOUT") ? getenv("HOUSHO_MUSE_TC_LAYOUT") : "tile";
+        if (layout != "tile" && layout != "both" && layout != "stored") throw std::runtime_error("HOUSHO_MUSE_TC_LAYOUT: tile, both or stored expected");
+        if (muse_gemm_family() == kMuseGemmTc && layout != "stored") q4k_tc_to_tiles(m, layout == "both");
         w.bytes += m.bytes;
         return m;
     };
@@ -200,6 +289,7 @@ MuseLayerW muse_layer_upload(const Gguf & g, const MuseConfig & c, int layer) {
 MuseHeadW muse_head_upload(const Gguf & g, const MuseConfig & c) {
     MuseHeadW w;
     w.out = q4k_upload(g.get("output.weight"));
+    if (muse_gemm_family() == kMuseGemmTc && q4k_tc_nonuniform(w.out)) throw std::runtime_error("output.weight: blocks with more than one scale or minimum; HOUSHO_MUSE_GEMM=tc does not apply");
     w.bytes = w.out.bytes;
     w.out_norm = upload_f32(g.get("output_norm.weight"), c.n_embd, w.bytes);
     return w;
@@ -227,6 +317,13 @@ MuseWs muse_workspace(const MuseConfig & c, int max_tokens) {
     std::vector<double> f((size_t) half);
     for (int i = 0; i < half; ++i) f[(size_t) i] = std::pow((double) c.rope_freq_base_swa, -2.0 * i / c.key_length);   // as MuseRef
     ck(cudaMemcpy(s.inv_freq, f.data(), f.size() * 8, cudaMemcpyHostToDevice), "upload");
+    s.gemm = muse_gemm_family();
+    if (s.gemm == kMuseGemmTc) {
+        if (c.n_embd % 16 || c.q_dim() % 16 || c.kv_dim() % 16 || c.n_ff % 16 || c.n_vocab % 16 || c.q_dim() % 256)
+            throw std::runtime_error("muse-glimmer: matrix shapes not supported by the Tensor-Core kernels");
+        s.tc_d = q4k_tc_in_alloc(max_tokens, c.n_embd), s.tc_q = q4k_tc_in_alloc(max_tokens, c.q_dim()), s.tc_ff = q4k_tc_in_alloc(max_tokens, c.n_ff);
+        s.bytes += s.tc_d.bytes + s.tc_q.bytes + s.tc_ff.bytes;
+    }
     return s;
 }
 
@@ -241,15 +338,22 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     if (kv.kv_width != c.kv_dim() || w.index >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
     // ---- attention
     rms(d_x, T, d, c.eps, w.attn_norm, s.h, 0);
-    q4k_matmul_f32(w.q, s.h, T, s.q);
-    q4k_matmul_f32(w.k, s.h, T, s.k);
-    q4k_matmul_f32(w.v, s.h, T, s.v);
-    q4k_matmul_f32(w.gate, s.h, T, s.gate);
+    muse_prof_mark(kProfNorm);
+    prep(s, s.h, T, s.tc_d, d, 0);
+    muse_prof_mark(kProfPrep);
+    matmul(s, w.q, s.h, s.tc_d, T, s.q);
+    muse_prof_mark(kProfQ);
+    matmul(s, w.k, s.h, s.tc_d, T, s.k);
+    matmul(s, w.v, s.h, s.tc_d, T, s.v);
+    muse_prof_mark(kProfKV);
+    matmul(s, w.gate, s.h, s.tc_d, T, s.gate);
+    muse_prof_mark(kProfGate);
     const double * inv_freq = w.sliding ? s.inv_freq : nullptr;
     k_qk_prep<<<dim3(H, T), hd / 2, 0, hs()>>>(s.q, H, hd, c.eps, w.q_norm, inv_freq, d_pos, d_slots, nullptr, nullptr, nullptr, kv.table, kv.max_pages_per_seq, kv.n_attn, kv.page_len,
                                                kv.kv_width, w.index);
     k_qk_prep<<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.k, Hkv, hd, c.eps, w.k_norm, inv_freq, d_pos, d_slots, (__half *) kv.k, (__half *) kv.v, s.v, kv.table, kv.max_pages_per_seq,
                                                  kv.n_attn, kv.page_len, kv.kv_width, w.index);
+    muse_prof_mark(kProfQkPrep);
     AttnArgs A;
     A.K = (const __half *) kv.k, A.V = (const __half *) kv.v, A.table = kv.table, A.slots = d_slots, A.pos = d_pos;
     A.max_pages = kv.max_pages_per_seq, A.n_attn = kv.n_attn, A.page_len = kv.page_len, A.kv_width = kv.kv_width, A.layer = w.index;
@@ -257,22 +361,37 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     A.window = w.sliding ? c.sliding_window : 0;
     A.scale = (float) (1.0 / std::sqrt((double) hd));
     k_attn<<<dim3(H, T), hd, 0, hs()>>>(A, s.q, s.gate, s.att);
-    q4k_matmul_f32(w.o, s.att, T, s.br);
+    muse_prof_mark(kProfAttn);
+    prep(s, s.att, T, s.tc_q, c.q_dim(), 1);
+    muse_prof_mark(kProfPrep);
+    matmul(s, w.o, s.att, s.tc_q, T, s.br);
+    muse_prof_mark(kProfO);
     rms(s.br, T, d, kMusePostNormEps, w.post_attn_norm, d_x, 1);
     // ---- feed-forward
     rms(d_x, T, d, c.eps, w.ffn_norm, s.h, 0);
-    q4k_matmul_f32(w.ffn_gate, s.h, T, s.fg);
-    q4k_matmul_f32(w.ffn_up, s.h, T, s.fu);
+    muse_prof_mark(kProfNorm);
+    prep(s, s.h, T, s.tc_d, d, 2);
+    muse_prof_mark(kProfPrep);
+    matmul(s, w.ffn_gate, s.h, s.tc_d, T, s.fg);
+    muse_prof_mark(kProfFfnGate);
+    matmul(s, w.ffn_up, s.h, s.tc_d, T, s.fu);
+    muse_prof_mark(kProfFfnUp);
     const size_t n = (size_t) T * c.n_ff;
     k_silu_mul<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(s.fg, s.fu, n);
-    q4k_matmul_f32(w.ffn_down, s.fg, T, s.br);
+    muse_prof_mark(kProfSilu);
+    prep(s, s.fg, T, s.tc_ff, c.n_ff, 3);
+    muse_prof_mark(kProfPrep);
+    matmul(s, w.ffn_down, s.fg, s.tc_ff, T, s.br);
+    muse_prof_mark(kProfFfnDown);
     rms(s.br, T, d, kMusePostNormEps, w.post_ffw_norm, d_x, 1);
+    muse_prof_mark(kProfNorm);
     ck(cudaGetLastError(), "muse layer");
 }
 
-void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, const float * d_x, int T, float * d_y, float * d_logits) {
+void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits) {
     rms(d_x, T, c.n_embd, c.eps, w.out_norm, d_y, 0);
-    q4k_matmul_f32(w.out, d_y, T, d_logits);
+    prep(s, d_y, T, s.tc_d, c.n_embd, 4);
+    matmul(s, w.out, d_y, s.tc_d, T, d_logits);
     const size_t n = (size_t) T * c.n_vocab;
     k_softcap<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(d_logits, n, (double) c.logit_scale, (double) c.final_logit_softcapping);
     ck(cudaGetLastError(), "muse head");

@@ -5,6 +5,8 @@
 //   --cpu   dumps of the in-tree CPU reference (tests/muse_ref_check --out): <name>.cpu.json, <name>.cpu_kvf16.json,
 //           chat957.cpu*.json.gen.txt
 //   --out   where this run writes <name>.gpu.json (+ .last.f32)
+//   --other DIR      <name>.gpu.json of a run with the other kernel family (HOUSHO_MUSE_GEMM): compared in tf
+//   --gen-ref FILE   token ids of another run's greedy generation: compared in gen
 //   sections (comma separated, run in this order):
 //     tf      teacher forcing of short (34 tokens), chat957, long2675 in 1,024-row chunks: logits of every position
 //             against reference B and the CPU reference; residual after every layer; VRAM
@@ -22,6 +24,7 @@
 #include "muse_test_util.h"
 
 #include <chrono>
+#include <thread>
 #include <set>
 
 using namespace housho::native;
@@ -115,7 +118,7 @@ static void against(const char * what, const std::string & path, const Run & r, 
 int main(int argc, char ** argv) {
     if (argc < 2) return 2;
     setvbuf(stdout, nullptr, _IOLBF, 0);
-    std::string ref_dir, cpu_dir, out_dir, sections;
+    std::string ref_dir, cpu_dir, out_dir, sections, other_dir, gen_ref;
     int n_layers = -1, gen_n = 200;
     for (int a = 2; a < argc; ++a) {
         const std::string s = argv[a];
@@ -123,6 +126,8 @@ int main(int argc, char ** argv) {
         else if (s == "--cpu" && a + 1 < argc) cpu_dir = argv[++a];
         else if (s == "--out" && a + 1 < argc) out_dir = argv[++a];
         else if (s == "--sections" && a + 1 < argc) sections = argv[++a];
+        else if (s == "--other" && a + 1 < argc) other_dir = argv[++a];     // <name>.gpu.json of another run (other kernel family)
+        else if (s == "--gen-ref" && a + 1 < argc) gen_ref = argv[++a];     // token ids of another run's greedy generation
         else if (s == "--layers" && a + 1 < argc) n_layers = atoi(argv[++a]);
         else if (s == "--gen" && a + 1 < argc) gen_n = atoi(argv[++a]);
         else return 2;
@@ -138,12 +143,13 @@ int main(int argc, char ** argv) {
         Gguf g(argv[1]);
         const bool want_long = sec.count("long") > 0, want_p16k = sec.count("p16k") > 0;
         EngineOptions o;
-        o.max_tokens = 1024, o.max_outputs = 1024, o.n_slots = 40;
+        o.max_tokens = sec.count("speed") ? 2048 : 1024, o.max_outputs = 1024, o.n_slots = sec.count("speed") ? 136 : 40;
         o.max_positions = want_long ? 102400 : 20480;
         o.kv_pages = want_long ? 1700 : 700;        // 3.25 MiB each
         o.kv_host_pages = sec.count("fork") ? 128 : 0;
         o.kv_poison = true;                         // a row nobody wrote is NaN: reading one would show in the logits
         o.n_layers = n_layers;
+        printf("kernel family of the matrix products: %s\n", muse_gemm_name(muse_gemm_family()));
         printf("GPU before load: %s (temperature, clock, memory used)\n", smi().c_str());
         MuseGpu m(g, o);
         const MuseConfig & c = m.config();
@@ -176,6 +182,7 @@ int main(int argc, char ** argv) {
                 against("reference B (float32, independent)", ref_dir + "/" + names[p] + ".torch.json", base[p], W);
                 against("CPU reference MuseRef (float32 K/V)", cpu_dir + "/" + names[p] + ".cpu.json", base[p], W);
                 against("CPU reference MuseRef (float16 K/V)", cpu_dir + "/" + names[p] + ".cpu_kvf16.json", base[p], W);
+                if (!other_dir.empty()) against("the GPU run of the other kernel family", other_dir + "/" + names[p] + ".gpu.json", base[p], W);
                 if (!out_dir.empty()) {
                     write_dump(out_dir + "/" + names[p] + ".gpu.json", "housho MuseGpu", base[p].dump);
                     FILE * f = fopen((out_dir + "/" + names[p] + ".gpu.json.last.f32").c_str(), "wb");
@@ -335,6 +342,21 @@ int main(int argc, char ** argv) {
                 printf("\n");
                 if (std::string(v) == "cpu_kvf16" && same < std::min<size_t>(32, cg.size())) printf("NOTE: differs within the first 32 tokens\n");
             }
+            if (!gen_ref.empty()) {
+                const std::vector<int32_t> og = read_ids(gen_ref);
+                size_t same = 0;
+                while (same < og.size() && same < gen_tokens.size() && og[same] == gen_tokens[same]) ++same;
+                printf("greedy continuation of the other kernel family (%s): %zu tokens; this run %zu tokens; the first %zu are equal", gen_ref.c_str(), og.size(), gen_tokens.size(), same);
+                if (same < og.size() && same < gen_tokens.size())
+                    printf("; at step %zu this run %d, the other %d, this run's top1 - top2 at the step before was %.4f", same, gen_tokens[same], og[same], same ? (double) gap[same - 1] : 0.0);
+                else if (og.size() == gen_tokens.size()) printf(": IDENTICAL SAMPLE");
+                printf("\n");
+                float gmin = 1e30f;
+                size_t gat = 0;
+                for (size_t i = 0; i < gap.size(); ++i)
+                    if (gap[i] < gmin) gmin = gap[i], gat = i;
+                printf("smallest top1 - top2 of this run's steps: %.4f at step %zu\n", (double) gmin, gat);
+            }
         }
 
         if (sec.count("fork")) {
@@ -375,39 +397,91 @@ int main(int argc, char ** argv) {
         }
 
         if (sec.count("speed")) {
-            printf("\n==== speed: FIRST NUMBERS OF AN UNOPTIMISED PATH (float32 products, no Tensor Cores, no fused projections)\n");
+            printf("\n==== speed: FIRST MEASUREMENTS OF ONE RUN, kernel family %s (no fused projections, one attention block per token and head)\n", muse_gemm_name(muse_gemm_family()));
+            // waits for a cool GPU (at most 10 minutes), since the clock falls above about 83 C
+            auto cool = [&](int limit) {
+                const double t0 = now();
+                while (atoi(smi().c_str()) > limit && now() - t0 < 600) std::this_thread::sleep_for(std::chrono::seconds(5));
+                printf("GPU %s after waiting %.0f s for <= %d C\n", smi().c_str(), now() - t0, limit);
+            };
+            // per-component times of the steps profiled since the last reset; wall = host time per step of the same steps
+            auto breakdown = [&](const char * what, double wall_ms) {
+                const double * ms = muse_prof_ms();
+                const long steps = muse_prof_steps();
+                if (!steps) return;
+                double gpu = 0, lin = 0;
+                for (int i = 0; i < kMuseProfN; ++i) gpu += ms[i];
+                for (int i : {(int) kProfQ, (int) kProfKV, (int) kProfGate, (int) kProfO, (int) kProfFfnGate, (int) kProfFfnUp, (int) kProfFfnDown}) lin += ms[i];
+                printf("  breakdown of a step, %s (%ld profiled steps; events on the stream, launch gaps count for the component being launched):\n", what, steps);
+                for (int i = 0; i < kMuseProfN; ++i) printf("    %-34s %9.3f ms  %5.1f %%\n", muse_prof_name(i), ms[i] / steps, 100 * ms[i] / steps / wall_ms);
+                printf("    %-34s %9.3f ms  %5.1f %%\n    %-34s %9.3f ms\n    (products of the 52 layers together %9.3f ms = %.1f %%)\n", "host and transfers (wall - events)", wall_ms - gpu / steps,
+                       100 * (wall_ms - gpu / steps) / wall_ms, "wall per step", wall_ms, lin / steps, 100 * lin / steps / wall_ms);
+            };
+            cool(68);
             printf("GPU before: %s (temperature C, SM clock, memory used)\n", smi().c_str());
             std::vector<int32_t> am;
             {
+                // 2,048 prompt rows of the long prompt in chunks of C rows, one output in the last chunk; profiled by events
                 const std::vector<int32_t> & pr = ids[2];
-                for (int ch = 0; ch < 2; ++ch) {
-                    std::vector<int32_t> toks(pr.begin() + ch * 1024, pr.begin() + (ch + 1) * 1024);
-                    std::vector<char> want(1024, 0);
-                    want.back() = 1;
+                const int total = 2048;
+                const char * only = getenv("MUSE_CHECK_CHUNKS");    // e.g. "1024" to measure one chunk size
+                for (int C : {1024, 256, 512, 1024, 2048}) {
+                    if (only && atoi(only) != C) continue;
+                    if (atoi(smi().c_str()) > 72) cool(68);
+                    const std::string before = smi();
+                    muse_prof_reset(), muse_prof_enable(true);
                     const double t0 = now();
-                    m.decode(toks, std::vector<int>(1024, 30), want, &am);
-                    m.synchronize();
+                    double first = 0, last = 0;
+                    for (int at = 0; at < total; at += C) {
+                        std::vector<int32_t> toks(pr.begin() + at, pr.begin() + at + C);
+                        std::vector<char> want((size_t) C, 0);
+                        if (at + C == total) want.back() = 1;
+                        const double t1 = now();
+                        m.decode(toks, std::vector<int>((size_t) C, 30), want, &am);
+                        m.synchronize();
+                        last = now() - t1;
+                        if (!at) first = last;
+                    }
                     const double dt = now() - t0;
-                    printf("prompt chunk of 1,024 rows at positions %d..%d (one output): %.2f s = %.1f tokens/s\n", ch * 1024, ch * 1024 + 1023, dt, 1024 / dt);
+                    muse_prof_enable(false);
+                    printf("prompt of 2,048 rows in chunks of %d: %.3f s = %.1f tokens/s (first chunk %.3f s = %.1f, last chunk %.3f s = %.1f)  [gpu before %s, after %s]\n", C, dt, total / dt, first,
+                           C / first, last, C / last, before.c_str(), smi().c_str());
+                    char what[64];
+                    snprintf(what, sizeof what, "chunks of %d prompt rows", C);
+                    breakdown(what, dt * 1000 / (total / C));
+                    m.release(30);
                 }
-                m.release(30);
             }
-            // sequences forked from the prompt (957 positions each); 1, 8, 32 of them per step
-            for (int s = 0; s < 32; ++s) m.fork(G, s);
-            for (int n : {1, 8, 32}) {
+            // sequences forked from the prompt (957 positions each); 1 to 128 of them per step
+            const int kSeq = 128;
+            for (int s = 0; s < kSeq; ++s) m.fork(G, s < 38 ? s : s + 2);
+            for (int n : {1, 8, 16, 32, 64, 128}) {
+                if (atoi(smi().c_str()) > 74) cool(68);
                 std::vector<int32_t> toks((size_t) n, 954);
                 std::vector<int> slots;
-                for (int s = 0; s < n; ++s) slots.push_back(s);
+                for (int s = 0; s < n; ++s) slots.push_back(s < 38 ? s : s + 2);
                 for (int w = 0; w < 2; ++w) m.decode(toks, slots, {}, &am), toks = am;
                 m.synchronize();
                 const int steps = 12;
+                const std::string before = smi();
                 const double t0 = now();
                 for (int k = 0; k < steps; ++k) m.decode(toks, slots, {}, &am), toks = am;
                 m.synchronize();
                 const double dt = (now() - t0) / steps;
-                printf("decode, %2d sequences per step (context about 1,000): %.1f ms per step = %.1f tokens/s in total\n", n, dt * 1000, n / dt);
+                printf("decode, %3d sequences per step (context about 1,000): %.2f ms per step = %.1f tokens/s in total  [gpu before %s, after %s]\n", n, dt * 1000, n / dt, before.c_str(),
+                       smi().c_str());
+                muse_prof_reset(), muse_prof_enable(true);
+                const int psteps = 6;
+                const double t1 = now();
+                for (int k = 0; k < psteps; ++k) m.decode(toks, slots, {}, &am), toks = am;
+                m.synchronize();
+                const double pdt = (now() - t1) / psteps;
+                muse_prof_enable(false);
+                char what[64];
+                snprintf(what, sizeof what, "%d decoding rows", n);
+                breakdown(what, pdt * 1000);
             }
-            for (int s = 0; s < 32; ++s) m.release(s);
+            for (int s = 0; s < kSeq; ++s) m.release(s < 38 ? s : s + 2);
             printf("GPU after: %s\n", smi().c_str());
         }
 
@@ -468,6 +542,11 @@ int main(int argc, char ** argv) {
             const size_t ws1 = m.vram().bytes.at("compute workspace");
             printf("compute workspace before %zu B, after %zu B (fixed); pages in use %d of %d\n", ws0, ws1, m.kv().pages_in_use(), m.kv().pages_total());
             printf("%sGPU after: %s\n", m.vram().table().c_str(), smi().c_str());
+        }
+        if (getenv("HOUSHO_MUSE_TC_STATS") && muse_gemm_family() == kMuseGemmTc) {
+            const float * st = muse_tc_stats();
+            printf("\nlargest |x| at the inputs of the products over the whole run (float16 holds up to 65504): attention input %.4g, gated attention output %.4g, "
+                   "feed-forward input %.4g, SwiGLU product %.4g, head input %.4g\n", st[0], st[1], st[2], st[3], st[4]);
         }
         m.kv_check();
     } catch (const std::exception & e) {
