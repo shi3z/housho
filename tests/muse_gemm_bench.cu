@@ -40,6 +40,7 @@ static double now() { return std::chrono::duration<double>(std::chrono::steady_c
 
 static int g_fail = 0;
 static bool g_probe = false;    // --probe: timing experiments on two tilings
+static bool g_stream = false;   // --stream: only the read-pattern test
 static bool g_quick = false;    // --dispatch: only scalar, cublas and the production dispatch of tc
 
 static std::string smi() {
@@ -279,7 +280,7 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
             if (w <= cols / 256) {
                 vars.push_back(tc(1, w, 0, 2, 1, 0, 1, 16)), vars.push_back(tc(2, w, 0, 2, 1, 0, 8, 32));
                 for (int nbv : {1, 2}) {    // codes by arithmetic
-                    Variant v = tc(nbv, w, 0, 2, 1, 0, nbv == 1 ? 1 : 8, nbv == 1 ? 16 : 32);
+                    Variant v = tc(nbv, w, 0, 2, 1, 0, nbv == 1 ? 1 : 8, nbv == 1 ? 64 : 128);
                     v.tl.var = 1, v.name += "/a";
                     vars.push_back(v);
                 }
@@ -480,6 +481,76 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     q4k_free(m);
 }
 
+// ---- --stream: how fast the device delivers the weights for a few tokens, by pattern of the reads (no arithmetic)
+// MODE 0: the reads of the tc kernels on the stored blocks (per lane and super-block 20 words of 4 bytes; a warp
+//         instruction reads 8 pieces of 16 bytes, in 8 rows); MODE 1: a tile's super-block as 544 consecutive words,
+//         a warp instruction reads 32 consecutive words; MODE 2: the same region read with 16-byte loads (a warp
+//         instruction reads 512 consecutive bytes). P warps per row tile, each a range of super-blocks.
+template <int MODE> __global__ void stream_k(const uint32_t * w, int nb, uint32_t * out) {
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5, P = blockDim.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int b0 = (int) ((long) warp * nb / P), b1 = (int) ((long) (warp + 1) * nb / P);
+    uint32_t acc = 0;
+    if (MODE == 0) {
+        const uint32_t * wa = w + (size_t) (blockIdx.x * 16 + gid) * nb * 36, * wb = wa + (size_t) 8 * nb * 36;
+        for (int b = b0; b < b1; ++b) {
+            const uint32_t * pa = wa + b * 36, * pb = wb + b * 36;
+            for (int ch = 0; ch < 8; ++ch) acc ^= pa[4 + ch * 4 + tid] ^ pb[4 + ch * 4 + tid];
+            acc ^= pa[0] ^ pa[2] ^ pb[0] ^ pb[2];
+        }
+    } else if (MODE == 1) {
+        const uint32_t * t = w + (size_t) blockIdx.x * nb * 544;
+        for (int b = b0; b < b1; ++b)
+            for (int k = 0; k < 17; ++k) acc ^= t[(size_t) b * 544 + k * 32 + lane];
+    } else {
+        const uint4 * t = (const uint4 *) (w + (size_t) blockIdx.x * nb * 544);
+        for (int b = b0; b < b1; ++b) {
+            for (int k = 0; k < 4; ++k) {
+                const uint4 v = t[(size_t) b * 136 + k * 32 + lane];
+                acc ^= v.x ^ v.y ^ v.z ^ v.w;
+            }
+            acc ^= ((const uint32_t *) t)[(size_t) b * 544 + 512 + lane];
+        }
+    }
+    for (int o = 16; o; o >>= 1) acc ^= __shfl_xor_sync(0xffffffffu, acc, o);
+    if (!lane) out[blockIdx.x * P + warp] = acc;
+}
+
+static void stream_test() {
+    printf("\n==== stream: delivery of the weights by read pattern (no arithmetic; an upper bound for few tokens)\n");
+    const size_t words = (size_t) 1248 * 26 * 576 + 1024;       // the larger of the two layouts of the largest shape
+    uint32_t * d_w = nullptr, * d_o = nullptr;
+    CK(cudaMalloc(&d_w, words * 4));
+    CK(cudaMalloc(&d_o, 1248 * 32 * 4));
+    CK(cudaMemset(d_w, 0x5a, words * 4));
+    cool_wait(68, 600);
+    struct Shape { const char * name; int tiles, nb; };
+    for (const Shape sh : {Shape{"19968 x 6656 (ffn_up, ffn_gate)", 1248, 26}, Shape{"6656 x 19968 (ffn_down)", 416, 78}, Shape{"4096 x 6656 (attn_q, attn_gate)", 256, 26}, Shape{"6656 x 4096 (attn_output)", 416, 16}}) {
+        printf("  %s  [gpu %s]\n", sh.name, smi().c_str());
+        for (int P : {1, 2, 4, 8, 16}) {
+            if (P > sh.nb || (long) sh.tiles * P > 24000) continue;
+            printf("    %2d warps per row tile (%5d warps):", P, sh.tiles * P);
+            for (int mode = 0; mode < 3; ++mode) {
+                double best = 1e30;
+                for (int i = 0; i < 30; ++i) {
+                    const double t0 = now();
+                    if (mode == 0) stream_k<0><<<sh.tiles, P * 32>>>(d_w, sh.nb, d_o);
+                    else if (mode == 1) stream_k<1><<<sh.tiles, P * 32>>>(d_w, sh.nb, d_o);
+                    else stream_k<2><<<sh.tiles, P * 32>>>(d_w, sh.nb, d_o);
+                    CK(cudaDeviceSynchronize());
+                    best = std::min(best, now() - t0);
+                }
+                const double bytes = (double) sh.tiles * sh.nb * (mode == 0 ? 2304 : 2176);
+                printf("  %s %.4f ms %6.0f GB/s", mode == 0 ? "stored blocks" : mode == 1 ? "| tile layout, 4-byte loads" : "| tile layout, 16-byte loads", best * 1e3, bytes / best / 1e9);
+            }
+            printf("\n");
+        }
+    }
+    printf("  [gpu %s]\n", smi().c_str());
+    CK(cudaFree(d_w));
+    CK(cudaFree(d_o));
+}
+
 int main(int argc, char ** argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: muse_gemm_bench model.gguf [tensor ...]\n");
@@ -492,9 +563,11 @@ int main(int argc, char ** argv) {
         for (int i = 2; i < argc; ++i) {
             if (std::string(argv[i]) == "--dispatch") g_quick = true;
             else if (std::string(argv[i]) == "--probe") g_probe = true;
+            else if (std::string(argv[i]) == "--stream") g_stream = true;
             else names.push_back(argv[i]);
         }
-        if (names.empty()) names = {"blk.0.ffn_up.weight", "blk.0.ffn_down.weight", "blk.0.attn_q.weight", "blk.0.attn_output.weight"};
+        if (g_stream) stream_test();
+        if (names.empty() && !g_stream) names = {"blk.0.ffn_up.weight", "blk.0.ffn_down.weight", "blk.0.attn_q.weight", "blk.0.attn_output.weight"};
         cublasHandle_t cb;
         if (cublasCreate(&cb) != CUBLAS_STATUS_SUCCESS) {
             fprintf(stderr, "cublasCreate failed\n");
