@@ -21,14 +21,15 @@ number is a COLD short run or STEADY-STATE HOT. ONE run each unless stated. Logs
 | `HOUSHO_MUSE_GEMM` / `HOUSHO_MUSE_TC_LAYOUT` | `tc` / `tile` | `scalar` (first implementation) / `stored`, `both` |
 | `HOUSHO_MUSE_ATTN` | `fast` | `ref` (reference kernel), `flash` (experimental, not validated here) |
 | `HOUSHO_MUSE_ATTN_WS_MB` | 272 (score workspace) | larger for many rows x long contexts, see 4.2 |
-| `HOUSHO_MUSE_KV_RING` | 0 (one pool, 53,248 B per position) | 1: sliding layers keep the window only (13,312 B per position beyond it) |
+| `HOUSHO_MUSE_KV_RING` | 1: sliding layers keep the window only (13,312 B per position beyond it) | 0: one pool, 53,248 B per position (also when a disk tier is configured) |
 | `HOUSHO_MUSE_KV_F32` | 0 | 1: float32 K/V, diagnosis only (reference attention, one pool) |
 | `HOUSHO_MUSE_KV_CHECK`, `HOUSHO_KV_POISON` | 0 | 1: page-table check + read counters before every step / freed pages = NaN |
 | `HOUSHO_DECODE_BATCH` (alias `HOUSHO_DECODE_ROWS_MAX`) | 0 | cap on decoding rows per step; other policies: `docs/muse-scheduler.md` |
 
-tc + fast is the default because it passed section 3. The ring stays OFF by default: every identity test passed, but
-host tier + rotation under the scheduler is unverified with it. Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for
-`MuseGpu` (only the old model's `model.cu`); nothing was built: not verified, known identity failure on the old model.
+tc + fast is the default because it passed section 3. The ring became the default on 2026-12-25 after every identity
+check of section 3 passed (validation re-run on that default queued: `3r0`). `HOUSHO_PREFIX_WAIT=1` (default 0): agents
+submitted together wait for the shared-prefix snapshot. `HOUSHO_MUSE_ATTN_WS_MB=auto`: workspace from the configuration.
+Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu`; nothing was built: not verified.
 
 ## 3. Numerical status against reference B (limits unchanged; run `30_int_core`, tc + fast, FP16 K/V)
 
@@ -63,7 +64,7 @@ host tier + rotation under the scheduler is unverified with it. Step-graph captu
   tokens (377 / 365); 7.1 GB to the host, 10.6-24.6 GB back; generated tok/s 64.8 -> 61.8 -> 60.4 (hot).
 
 ## 4. Measurements
-### 4.1 One-matrix microbenchmark (from `muse-tc`, not repeated here)
+### 4.1 One-matrix microbenchmark (from `muse-tc`, not repeated)
 Tensor-core Q4_K product, `ffn_up`, tile layout: 138 TFLOPS at 1,024 tokens, 0.062 ms at 1 token; 119..129 throttled.
 
 ### 4.2 Synthetic whole-model decode grid, COLD (`36a`, `37a`-`37f`; 8 steps per cell, each started at <= 68 C)
@@ -98,7 +99,6 @@ Components, ms per step (forks):
 Anomaly and cause: 128 x 32,768 and 64 / 128 x 65,536 are slow because their scores exceed the 272 MiB workspace
 and the step falls back to the streaming kernel. With `HOUSHO_MUSE_ATTN_WS_MB=1100` (`37f`): 433 -> 545, 199 -> 308,
 266 -> 356 tok/s. Default unchanged: logits equality of the two kernels at these sizes was not checked.
-For orientation (context ~1,000, `muse-tc` log): scalar + reference attention gave 15.6 tok/s at 1 and 72.7 at 64.
 
 ### 4.3 Synthetic prefill, one sequence (`36b`; slightly throttled, 1,290..1,395 MHz), tok/s
 
@@ -116,7 +116,7 @@ At 32,768 the 13 full layers take 65 % of the chunk time. Filling 0 -> 65,536 to
 | tok/s | 876 | 746 | 669 | 645 | 631 | 644 | 616 | 606 | 622 | 603 | 592 |
 
 COLD peak of this cell 896 tok/s (1,410 MHz, 68 C); STEADY-STATE HOT 592..650 tok/s (83-84 C, 915..1,200 MHz) from
-the second minute on; overall 652.6. Part of the drop is the context growing.
+the second minute on; overall 652.6.
 
 ### 4.5 Trace replay (`39a`-`39c`, `3h`): synthetic load with the SHAPE of recorded agents, scheduler + engine
 Trace `load_default_p32` (27 sessions of the OLD model's agents; greedy; first 840 s of the load only). All runs
@@ -149,11 +149,9 @@ generated tokens per session, context budget 12,000 = agent default, ring off, 4
 | reasoning share; reasoning tokens per turn mean / p50 / p90 / max | 52.5 %; 195 / 30 / 529 / 4,000 | | 47.2 %; 161 / 34 / 416 / 4,000 | |
 | visible + tool-call tokens per turn mean / p50; server errors | 176 / 146; 0 | | 181 / 137; 0 | |
 
-- Solved counts this small are observations, not a comparison of solving ability.
 - 16 agents gave no more throughput than 8: 61 % of the wall time was prefill, the 1,426 mixed steps took 1.14 s
   each with every decoder waiting, each agent got half the rate, and 12 of 16 sessions hit their time limit.
 - Cause of the re-prefill: 45 of 61 (8 agents) and 79 of 104 (16) compactions came from the 12,000-token budget.
-- A 24-agent run (`3g`) was prepared and NOT run: at this prefill share it would mostly measure time-outs.
 - Anomaly: the first 8-agent attempt reached a foreign local program on port 8189 (the launcher's readiness probe
   accepted its HTTP 404); stopped after 60 s; launcher fixed (`curl -f`), port changed, server identity checked.
 
@@ -190,20 +188,26 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
 ## 5. Status of the targets and open items
 - **Targets, by measurement only.** Pure decode 400 / 600 / 800 tok/s: met COLD at 2K-8K (909 / 767 at 64 rows,
   1,074 / 902 at 128), 468 at 32K; HOT 592-650 at 64 x 2K-6K (800 not met), 517 at 128 x 8K; 65K: 199-356 (not met).
-  Prefill 1,000 / 2,000: 1,595-1,699 at position 0, ~1,000 at 8K, 520-550 at 32K; hot under load 660-890; 2,000 not
-  met. Real agent load 200 / 300 / 400: NOT met (60-72 tok/s with 8-16 real agents; 130-187 in trace replay).
-  Re-prefill < 10 % of prompt rows: not met (17-29 % at budget 48,000). 256 x 8K GPU-resident: accommodated, not at
-  a practical speed. 1,024 agents with host RAM: not attempted.
-- **Capacity arithmetic (not measured).** One private 8K agent with the ring = 193 MB. 512 agents = 99 GB (GPU 58 +
-  host 41). 1,024 agents = 198 GB: does NOT fit GPU + host RAM at 8K with 16 GB kept free; it needs contexts of
-  about 5K, shared prefixes, or dormant agents on SSD.
+  Prefill 1,000 / 2,000: 1,595-1,699 cold at position 0, ~1,000 at 8K, 520-550 at 32K; HOT inside the scheduler
+  520-700 rows/s (real agents) and 660-890 (replays); 2,000 not met. Real agent load 200 / 300 / 400: NOT met (60-72
+  tok/s with 8-16 agents; 130-187 in trace replay). Re-prefill < 10 % of prompt rows: not met (17-29 % at budget
+  48,000). 256 x 8K GPU-resident: accommodated, not at a practical speed. 1,024 agents: not attempted.
+- **Prefill inside the scheduler (measured).** Real agents: 678 / 694 rows/s at budget 12,000 (8 / 16 agents), 581 /
+  524 at 48,000 (A1 / B1); fitted cost 1.06-1.21 ms per prompt row hot = 830-940 rows/s. The cold bench gives 1.0 ms
+  per row at 8K: the scheduler's rate is the bench rate at the hot clock (555-1,200 of 1,410 MHz) and at deeper
+  contexts; chunking and mixing with decode rows delay the decoders but do not explain the rate (hypothesis until
+  the step-budget replays `3w1`-`3w3` have run).
+- **Shared prefix (measured).** Real agents: 2,415 of the 2,501-2,854 tokens of a first prompt are identical and ARE
+  served from the prefix snapshot (7 of 8 and 15 of 16 sessions; 68 hits / 1 miss including rebuilds). Only agents
+  submitted in the same instant missed it (the synthetic 256-agent start); `HOUSHO_PREFIX_WAIT=1` closes that
+  (CPU check on the scripted engine: same hash, prompt rows 38,944 -> 19,576; GPU run `3s` queued).
+- **Capacity arithmetic (not measured).** 8K agent with the ring and a shared 2,415-token prefix: 91 private global
+  pages (77.5 MB) + 33 local (84.3 MB) = 162 MB. 512 agents = 83 GB (GPU pool 62 + host 21): fits. 1,024 agents =
+  166 GB: GPU 62 + host 104 does NOT fit 125 GB RAM with 16 GB free; it fits at contexts <= ~6.9K (144 MB per
+  agent, host 85 GB, no containers) or with a longer shared prefix, or with dormant agents on SSD.
 - **Numerical.** Long-prompt max 0.488 against 0.5 = failing / at the limit; K/V precision fix untested.
-- **Not verified.** Ring + host tier + rotation under the scheduler; cancel-and-resume identity; `flash` attention;
-  split vs streaming attention kernel equality at >= 64 rows x >= 32K; old-model identity on the merged build
-  (`3q1`, `3q2` queued); second stall pair (`3n`, `3o` queued); ring matrix with the read counters (`3p` queued);
-  `muse-sched` policies and findings on the GPU (step budget, defragment relocations, passes above 128 rows);
-  the 256-agent run without the row cap (`3k`); 24-agent real run; `net-pool` (not merged: real-agent concurrency
-  stays <= 26; host load was not recorded in the runs above and has to be from now on).
-- **Next levers, from the time budgets.** Prefill is the bound: prompt rows share the step with the decoders (step
-  budget policy), the 12,000-token agent budget causes most rebuilds (use 48,000 on Muse), cold starts of many
-  agents need the prefix snapshot before the wave, and the 13 full-attention layers dominate beyond 8K.
+- **Not verified / queued.** Validation on the ring default (`3r0`); budget 32,000 (`3r`); 256 x 8K with prefix wait
+  (`3s`); 16 agents with budget 48,000 (`3u`); workspace kernel equality (`3v`); scheduler replays (`3w1`-`3w3`);
+  512 x 8K with the host tier (`3z`); old-model engine identity on the merged build (`3q2`; bit identity `3q1`
+  passed: same hashes, 159.6 tok/s). Not started: `flash` attention, K/V precision switch, reasoning-strength
+  comparison, uncapped 256 agents, 24-26 real agents, `net-pool` (not merged; concurrency stays <= 26).
