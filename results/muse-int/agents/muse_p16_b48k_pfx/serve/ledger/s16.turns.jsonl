@@ -12,3 +12,5 @@
 {"unix_ms":1798144542496,"t_s":405.533,"branch_id":"a1","turn":12,"generated":67,"thinking":0,"prompt":33,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798144704421,"t_s":567.458,"branch_id":"a1","turn":13,"generated":899,"thinking":226,"prompt":2,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798144728652,"t_s":591.688,"branch_id":"a1","turn":14,"generated":93,"thinking":43,"prompt":217,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798144763870,"t_s":626.906,"branch_id":"a1","turn":15,"generated":326,"thinking":131,"prompt":405,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798144797883,"t_s":660.919,"branch_id":"a1","turn":16,"generated":274,"thinking":30,"prompt":827,"prompt_cached":0,"stop":"eog"}
