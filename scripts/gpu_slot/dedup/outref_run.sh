@@ -10,6 +10,8 @@ S=/tmp/claude-1000/s/361883821474/scratchpad; W=${DEDUP_TREE:-/home/shi3z/git/ho
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
 OUT=results/muse-int/outref
+BUD=${OUTREF_BUDGET:-48000}                       # the budget chosen by the sweep (docs/muse-context-budget-protocol.md); 48,000 unless set
+echo "context budget $BUD"
 cd $W || exit 1
 [ -n "$JOB" ] || { echo "usage: outref_run.sh <job> [options]"; exit 2; }
 [ -e $OUT/$JOB/summary.json ] && { echo "$JOB exists: not run again"; exit 0; }
@@ -22,7 +24,7 @@ sha256sum $BIN/housho-serve
 unset HOUSHO_TOOL_OUTPUT_REF                      # the condition is set by the session option only
 export HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=48 HOUSHO_MUSE_KV_RING=0
 BIN=$BIN PORT=8191 OUT_LADDER=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=4 EXPERIENCE=$OUT/$JOB/experience HARBOR_MODEL=housho/muse-glimmer-1.5-30b-int4-q4_k \
-  OPTIONS='{"token_budget":20000,"context_budget":48000,"context_budget_max":48000,"compact_target":0.25,"stable_prefix":true'"$XOPT"'}' SERVE_ARGS="--prefill-chunk 1024" timeout -s INT 3240 scripts/run_terminal_bench.sh $M pilot D 8 1
+  OPTIONS='{"token_budget":20000,"context_budget":'"$BUD"',"context_budget_max":'"$BUD"',"compact_target":0.25,"stable_prefix":true'"$XOPT"'}' SERVE_ARGS="--prefill-chunk 1024" timeout -s INT 3240 scripts/run_terminal_bench.sh $M pilot D 8 1
 RC=$?; grep -q muse-glimmer $OUT/$JOB/stats_before.json || echo "WRONG SERVER: stats_before.json is not from a Muse housho-serve"
 echo "run script exit $RC $(date -Is) gpu $($Q)"
 if pgrep -x housho-serve > /dev/null; then echo "server still up: stopping it"; pkill -x housho-serve; sleep 5; fi
