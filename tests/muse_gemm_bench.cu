@@ -6,7 +6,7 @@
 // (tc and scalar: stored Q4_K bytes x passes over the matrix; cublas: the float16 matrix once).
 // Checks: error against a float64 reference (activations as given, and activations rounded to float16), bit identity
 // of a token's result across T, across indexes in the batch and across tilings. Exit status 1 on a tc failure.
-//   muse_gemm_bench model.gguf [tensor ...]
+//   muse_gemm_bench model.gguf [--dispatch] [tensor ...]     --dispatch: tc only as q4k_tc_matmul chooses its tiling
 #include "housho/native/cuda/q4k.h"
 #include "housho/native/cuda/q4k_tc.h"
 #include "housho/native/q4k.h"
@@ -39,6 +39,8 @@ static double now() { return std::chrono::duration<double>(std::chrono::steady_c
     } while (0)
 
 static int g_fail = 0;
+static bool g_probe = false;    // --probe: timing experiments on two tilings
+static bool g_quick = false;    // --dispatch: only scalar, cublas and the production dispatch of tc
 
 static std::string smi() {
     std::string s;
@@ -99,6 +101,8 @@ struct Variant {
     int kind;       // 0 scalar, 1 cublas, 2 tc
     TcTiling tl;
     std::string name;
+    int segs = 0;   // tc: column segments of the sum; 0 = the family's (q4k_tc_segments)
+    int t_min = 1, t_max = 1024;
 };
 
 static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_t cb) {
@@ -170,7 +174,8 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     // one call; x: device float32 [T][cols], pin: its prepared form
     auto call = [&](const Variant & v, const float * x, const TcIn & pin, int T) {
         if (v.kind == 0) q4k_matmul_f32(m, x, T, d_y);
-        else if (v.kind == 2) q4k_tc_matmul_tiled(m, pin, T, d_y, v.tl);
+        else if (v.kind == 2 && v.tl.nb == 0) q4k_tc_matmul(m, pin, T, d_y);      // the production dispatch
+        else if (v.kind == 2) q4k_tc_matmul_tiled(m, pin, T, d_y, v.tl, v.segs);
         else {
             const float one = 1.0f, zero = 0.0f;
             cublasStatus_t st = cublasGemmEx(cb, CUBLAS_OP_T, CUBLAS_OP_N, rows, T, cols, &one, d_wh, CUDA_R_16F, cols, pin.xh, CUDA_R_16F, cols, &zero, cb_c32 ? (void *) d_y : d_yh,
@@ -244,27 +249,57 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         return e;
     };
 
+    const int S0 = q4k_tc_segments(cols);
+    printf("  column segments of the tc sum for this row length: %d (of %d super-blocks)\n", S0, cols / 256);
     std::vector<Variant> vars;
     vars.push_back({0, {}, "scalar"});
     vars.push_back({1, {}, "cublas16"});
-    auto tc = [&](int nb, int wpb, int stage) {
+    // name: d = activations from global memory, s1 / s2 = staged, sp = one warp per column segment; nb token groups
+    // per warp; pf super-blocks read ahead; S = segments if not the family's
+    auto tc = [&](int nb, int wpb, int stage, int split, int pf, int segs, int t_min, int t_max) {
         Variant v;
-        v.kind = 2, v.tl.nb = nb, v.tl.wpb = wpb, v.tl.stage = stage;
-        v.name = std::string(stage ? "tc-st" : "tc") + "/nb" + std::to_string(nb) + "/w" + std::to_string(wpb);
+        v.kind = 2, v.tl.nb = nb, v.tl.wpb = wpb, v.tl.stage = stage, v.tl.split = split, v.tl.pf = pf, v.segs = segs;
+        v.t_min = t_min, v.t_max = t_max;
+        v.name = std::string(split ? "sp" : stage == 2 ? "s2" : stage ? "s1" : "d") + "/nb" + std::to_string(nb) + "/pf" + std::to_string(pf) + (segs ? "/S" + std::to_string(segs) : "");
         return v;
     };
-    for (int nb : {1, 2, 4, 8, 16}) vars.push_back(tc(nb, 4, 0));
-    for (int nb : {1, 8}) vars.push_back(tc(nb, 1, 0)), vars.push_back(tc(nb, 8, 0));
-    for (int nb : {4, 8, 16}) vars.push_back(tc(nb, 8, 1));
-    vars.push_back(tc(8, 4, 1));
-    auto wanted = [](const Variant & v, int T) {
-        if (v.kind != 2) return true;
-        const int nb = v.tl.nb;
-        if (!(nb == 1 || nb * 8 <= 2 * T)) return false;        // not more than twice the tokens
-        if (!(nb >= 8 || T <= nb * 64)) return false;           // not more than 8 passes with small token groups
-        if (v.tl.stage && T < 32) return false;
-        return true;
-    };
+    if (!g_quick) {
+        // few tokens
+        for (int pf : {0, 1, 2, 4}) vars.push_back(tc(1, 4, 0, 0, pf, 0, 1, 64));
+        for (int pf : {1, 2, 4}) vars.push_back(tc(1, 8, 0, 1, pf, 0, 1, 64));
+        if (2 * S0 <= 8) for (int pf : {1, 4}) vars.push_back(tc(1, 8, 0, 1, pf, 2 * S0, 1, 64));
+        if (4 * S0 <= 8) vars.push_back(tc(1, 8, 0, 1, 2, 4 * S0, 1, 64));
+        for (int pf : {1, 2}) vars.push_back(tc(2, 4, 0, 0, pf, 0, 8, 128)), vars.push_back(tc(2, 8, 0, 1, pf, 0, 8, 128));
+        // many tokens
+        for (int pf : {1, 2}) vars.push_back(tc(4, 4, 0, 0, pf, 0, 16, 256));
+        vars.push_back(tc(4, 8, 0, 1, 1, 0, 16, 256));
+        vars.push_back(tc(4, 8, 1, 0, 1, 0, 32, 256));
+        vars.push_back(tc(4, 8, 2, 0, 1, 0, 32, 256));
+        for (int pf : {0, 1}) vars.push_back(tc(8, 4, 0, 0, pf, 0, 32, 1024));
+        vars.push_back(tc(8, 8, 0, 1, 1, 0, 32, 1024));
+        vars.push_back(tc(8, 8, 1, 0, 1, 0, 32, 1024));
+        vars.push_back(tc(8, 8, 2, 0, 1, 0, 32, 1024));
+        vars.push_back(tc(16, 4, 0, 0, 1, 0, 64, 1024));
+        vars.push_back(tc(16, 8, 2, 0, 1, 0, 64, 1024));
+        // where the time goes (results are wrong by construction, not checked): without the reads of the activations
+        // after the first super-block (x), of the code words (w), of both
+        if (g_probe) {
+            vars.resize(2);
+            for (int st : {0, 2})
+                for (int nb : {8, 16})
+                    for (int dbg : {0, 1, 2, 3}) {
+                        Variant v = tc(nb, st ? 8 : 4, st, 0, 1, 0, 256, 1024);
+                        v.tl.dbg = dbg;
+                        v.name += dbg == 0 ? "" : dbg == 1 ? " -x" : dbg == 2 ? " -w" : " -xw";
+                        vars.push_back(v);
+                    }
+        }
+    } else {
+        Variant v;
+        v.kind = 2, v.name = "tc (dispatch)";
+        vars.push_back(v);
+    }
+    auto wanted = [](const Variant & v, int T) { return v.kind != 2 || (T >= v.t_min && T <= v.t_max); };
 
     // prepared form: time per T
     printf("  q4k_tc_prep (float32 -> float16 + block sums), ms per call:");
@@ -282,8 +317,16 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     q4k_tc_prep(d_x, kTmax, in);
     CK(cudaDeviceSynchronize());
 
-    const Variant canon = tc(8, 4, 0);
-    const std::vector<float> full_tc = run_prefix(canon, kTmax, nullptr), full_sc = run_prefix(vars[0], kTmax, nullptr), full_cb = run_prefix(vars[1], kTmax, nullptr);
+    // the reference result of an arithmetic (S): one tiling at T = 1024
+    std::vector<std::pair<int, std::vector<float>>> fulls;
+    auto full_of = [&](int segs) -> const std::vector<float> & {
+        for (auto & f : fulls)
+            if (f.first == segs) return f.second;
+        fulls.emplace_back(segs, run_prefix(tc(8, 4, 0, 0, 0, segs, 1, 1024), kTmax, nullptr));
+        return fulls.back().second;
+    };
+    fulls.reserve(8);
+    const std::vector<float> full_tc = full_of(0), full_sc = run_prefix(vars[0], kTmax, nullptr), full_cb = run_prefix(vars[1], kTmax, nullptr);
     {
         const Err a = errors(full_sc, kTmax), b = errors(full_tc, kTmax), c = errors(full_cb, kTmax);
         printf("  accuracy against float64 (%ld values of %zu tokens; error / RMS of the reference result):\n", a.n, ref_tok.size());
@@ -301,23 +344,24 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     }
 
     cool_wait(68, 600);
-    printf("  %-14s %5s %10s %9s %9s %7s  %s\n", "variant", "T", "ms", "TFLOPS", "GB/s", "passes", "rows bit-identical to the variant family's T=1024 result");
+    printf("  %-16s %5s %10s %9s %9s %7s  %s\n", "variant", "T", "ms", "TFLOPS", "GB/s", "passes", "rows bit-identical to the variant family's T=1024 result");
     for (const Variant & v : vars) {
         const std::string before = smi();
         for (int T : kTs) {
             if (!wanted(v, T)) continue;
             double ms = 0;
             const std::vector<float> y = run_prefix(v, T, &ms);
-            const std::vector<float> & full = v.kind == 0 ? full_sc : v.kind == 1 ? full_cb : full_tc;
+            const std::vector<float> & full = v.kind == 0 ? full_sc : v.kind == 1 ? full_cb : full_of(v.segs);
             long diff = 0;
             for (int r = 0; r < T; ++r) diff += memcmp(&y[(size_t) r * rows], &full[(size_t) r * rows], (size_t) rows * 4) != 0;
-            const long passes = v.kind == 0 ? (T > 8 ? (T + 7) / 8 : 1) : v.kind == 1 ? 1 : (T + v.tl.nb * 8 - 1) / (v.tl.nb * 8);
+            const int vnb = v.kind == 2 ? (v.tl.nb ? v.tl.nb : q4k_tc_default_tiling(m, T).nb) : 1;
+            const long passes = v.kind == 0 ? (T > 8 ? (T + 7) / 8 : 1) : v.kind == 1 ? 1 : (T + vnb * 8 - 1) / (vnb * 8);
             const double bytes = v.kind == 1 ? (double) rows * cols * 2 : (double) m.bytes * passes;
-            printf("  %-14s %5d %10.4f %9.2f %9.1f %7ld  %s", v.name.c_str(), T, ms, 2.0 * rows * cols * T / (ms * 1e-3) / 1e12, bytes / (ms * 1e-3) / 1e9, passes,
-                   diff ? "NO: " : "yes");
-            if (diff) printf("%ld of %d rows differ", diff, T);
+            printf("  %-16s %5d %10.4f %9.2f %9.1f %7ld  %s", v.name.c_str(), T, ms, 2.0 * rows * cols * T / (ms * 1e-3) / 1e12, bytes / (ms * 1e-3) / 1e9, passes,
+                   v.tl.dbg ? "(timing experiment)" : diff ? "NO: " : "yes");
+            if (diff && !v.tl.dbg) printf("%ld of %d rows differ", diff, T);
             printf("\n");
-            if (diff && v.kind != 1) printf("  FAIL %s T %d: batch dependence\n", v.name.c_str(), T), ++g_fail;
+            if (diff && v.kind != 1 && !v.tl.dbg) printf("  FAIL %s T %d: batch dependence\n", v.name.c_str(), T), ++g_fail;
         }
         printf("  [%s: gpu before %s, after %s]\n", v.name.c_str(), before.c_str(), smi().c_str());
         if (temperature() > 76) cool_wait(68, 300);
@@ -329,7 +373,9 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         const std::vector<int> sc = {1000, 3, 500, 77, 1023, 8, 9}, sc2 = {700, 64, 5, 255, 31, 1, 0, 1023, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13};
         for (const Variant & v : vars) {
             if (v.kind == 1) continue;
-            if (v.kind == 2 && !(v.tl.nb == 1 || v.tl.nb == 8)) continue;
+            if (v.kind == 2 && (v.segs || v.tl.dbg)) continue;
+            if (g_probe) continue;
+            if (v.kind == 0 && !g_quick) continue;
             const std::vector<float> & full = v.kind == 0 ? full_sc : full_tc;
             long bad = 0, bad2 = 0, bad3 = 0, bad4 = 0;
             const std::vector<float> y = run_idx(v, rev);
@@ -366,7 +412,11 @@ int main(int argc, char ** argv) {
     try {
         Gguf g(argv[1]);
         std::vector<std::string> names;
-        for (int i = 2; i < argc; ++i) names.push_back(argv[i]);
+        for (int i = 2; i < argc; ++i) {
+            if (std::string(argv[i]) == "--dispatch") g_quick = true;
+            else if (std::string(argv[i]) == "--probe") g_probe = true;
+            else names.push_back(argv[i]);
+        }
         if (names.empty()) names = {"blk.0.ffn_up.weight", "blk.0.ffn_down.weight", "blk.0.attn_q.weight", "blk.0.attn_output.weight"};
         cublasHandle_t cb;
         if (cublasCreate(&cb) != CUBLAS_STATUS_SUCCESS) {

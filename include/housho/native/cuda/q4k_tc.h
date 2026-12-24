@@ -12,8 +12,10 @@
 //                                 q - 8 in -8..7 are exact in float16, so the weights carry no rounding at all
 //                           s_b = sum of the block's 256 xh in float32, fixed order (q4k_tc_prep)
 //                           e_b = fl32(fl32(dmin * m) - 8 * d)
-//   result                  y = (((0 + u_0) + u_1) + ...) with u_b = fl32(d_b * p_b - fl32(e_b * s_b)) (one fused
-//                               multiply-add), blocks in ascending order, float32
+//   segment s               the blocks [s nb / S, (s + 1) nb / S) of the nb blocks of a row, S = q4k_tc_segments(cols):
+//                           g_s = (((0 + u_b) + u_b+1) + ...) with u_b = fl32(d_b * p_b - fl32(e_b * s_b)) (one fused
+//                           multiply-add), blocks in ascending order, float32
+//   result                  y = (((0 + g_0) + g_1) + ...), segments in ascending order, float32
 // Row o always sits in row o % 16 of the weight operand. Nothing above depends on T, on the token's index in the
 // batch, or on the tile shape a launch uses: the tiling parameters only choose which warp computes which
 // (row, token) pairs. The one property of the hardware this relies on is that an element of an mma result depends
@@ -45,15 +47,24 @@ void q4k_tc_prep(const float * d_x, int T, TcIn & in);
 // y[t] = W x[t] for t < T. d_y: float32 [T][rows]. rows must be a multiple of 16. Launch only.
 void q4k_tc_matmul(const Q4KMat & m, const TcIn & in, int T, float * d_y);
 
+// Number of column segments of the sum (part of the arithmetic, fixed by the row length): see the header comment.
+int q4k_tc_segments(int cols);
+
 // Tiling of a launch (results are bit-identical for every valid tiling; for benchmarks and tests):
 //   nb     token groups of 8 per warp: 1, 2, 4, 8 or 16
-//   wpb    warps per block, each warp owns 16 output rows
-//   stage  0: activations read from global memory; 1: each block copies its tokens' 256 columns to shared memory
+//   wpb    warps per block
+//   stage  0: activations read from global memory; 1, 2: each block (8 warps) copies its tokens' 256 columns of a
+//          super-block to shared memory (2: the next super-block's are read while the current one is computed)
+//   split  0: a warp owns 16 output rows and runs through all column segments; 1: a warp owns one segment of them
+//   pf     super-blocks whose code words a warp reads ahead
+// Only some combinations are built (q4k_tc.cu).
 struct TcTiling {
-    int nb = 0, wpb = 4, stage = 0;
+    int nb = 0, wpb = 4, stage = 0, split = 0, pf = 1;
+    int dbg = 0;    // timing experiments with WRONG results: 1 = the activations of the first super-block for all, 2 = the code words of the first super-blocks for all
 };
 TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T);
-void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, const TcTiling & tl);
+// segments: 0 = q4k_tc_segments(cols); another value is another arithmetic (benchmarks only).
+void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, const TcTiling & tl, int segments = 0);
 
 // Number of super-blocks that are not of the short form (synchronizes; for load time).
 long q4k_tc_nonuniform(const Q4KMat & m);
