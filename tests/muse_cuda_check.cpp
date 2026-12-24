@@ -423,43 +423,28 @@ int main(int argc, char ** argv) {
             std::vector<char> want(1024, 0);
             want.back() = 1;
             const size_t ws0 = m.vram().bytes.at("compute workspace");
+            const int P = chunks * 1024;
             for (int ch = 0; ch < chunks; ++ch) {
+                // before the last chunk: a fork, which will take the same tokens with another chunk boundary
+                if (ch + 1 == chunks) m.fork(0, 2);
                 std::vector<int32_t> toks;
                 for (int i = 0; i < 1024; ++i) toks.push_back(token_at((long) ch * 1024 + i));
                 const double t0 = now();
                 m.decode(toks, std::vector<int>(1024, 0), want, &am, ch + 1 == chunks ? &lg : nullptr);
                 m.synchronize();
-                if (ch < 2 || ch + 1 == chunks || ch % 16 == 0) printf("  chunk at positions %d..%d: %.2f s\n", ch * 1024, ch * 1024 + 1023, now() - t0);
+                if (ch < 2 || ch + 2 >= chunks || ch % 8 == 0) printf("  chunk at positions %d..%d: %.2f s\n", ch * 1024, ch * 1024 + 1023, now() - t0);
             }
             const uint64_t h_chunk = hash_bits(lg.data(), (size_t) V);
-            // 1-row steps on a fork of the context; then, because the engine has no truncation, a second sequence is
-            // built from the same tokens with its last position evaluated as a 1-row step
-            const int P = chunks * 1024;
+            const int32_t next = am[0];
             {
-                m.fork(0, 1);
-                std::vector<float> l1;
-                const double t0 = now();
-                const int steps = 4;
-                int32_t t = am[0];
-                for (int k = 0; k < steps; ++k) m.decode({t}, {1}, {}, &am, &l1), t = am[0];
-                printf("1-row steps at context %d: %.1f ms per step; logits finite: %s\n", P, (now() - t0) * 1000 / steps, std::isfinite(l1[0]) && std::isfinite(l1[(size_t) V - 1]) ? "yes" : "NO");
-                m.release(1);
-            }
-            m.release(0);
-            {
-                // chunk boundary moved by one: 1,023-row chunks give the last position as the first row of a 1-row step
+                // the fork: 1,023 rows, then the last position as a 1-row step
                 std::vector<int32_t> toks;
-                int at = 0;
-                while (at < P - 1) {
-                    const int n = std::min(1024, P - 1 - at);
-                    toks.clear();
-                    for (int i = 0; i < n; ++i) toks.push_back(token_at((long) at + i));
-                    std::vector<char> w2((size_t) n, 0);
-                    w2.back() = 1;
-                    m.decode(toks, std::vector<int>((size_t) n, 2), w2, &am);
-                    at += n;
-                }
+                for (int i = 0; i < 1023; ++i) toks.push_back(token_at((long) P - 1024 + i));
+                std::vector<char> w2(1023, 0);
+                w2.back() = 1;
+                m.decode(toks, std::vector<int>(1023, 2), w2, &am);
                 std::vector<float> l1;
+                m.synchronize();
                 const double t0 = now();
                 m.decode({token_at((long) P - 1)}, {2}, {}, &am, &l1);
                 const bool same = hash_bits(l1.data(), (size_t) V) == h_chunk;
@@ -467,6 +452,18 @@ int main(int argc, char ** argv) {
                        (now() - t0) * 1000, same ? "bit-identical" : "DIFFERENT");
                 fail += !same;
                 m.release(2);
+            }
+            {
+                // 1-row steps on top of the context
+                std::vector<float> l1;
+                const int steps = 6;
+                int32_t t = next;
+                m.decode({t}, {0}, {}, &am, &l1), t = am[0];
+                m.synchronize();
+                const double t0 = now();
+                for (int k = 0; k < steps; ++k) m.decode({t}, {0}, {}, &am, &l1), t = am[0];
+                printf("1-row steps at context %d: %.1f ms per step (logits read back); logits finite: %s\n", P + 1, (now() - t0) * 1000 / steps,
+                       std::isfinite(l1[0]) && std::isfinite(l1[(size_t) V - 1]) ? "yes" : "NO");
             }
             const size_t ws1 = m.vram().bytes.at("compute workspace");
             printf("compute workspace before %zu B, after %zu B (fixed); pages in use %d of %d\n", ws0, ws1, m.kv().pages_in_use(), m.kv().pages_total());

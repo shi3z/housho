@@ -1,10 +1,10 @@
 #!/bin/bash
 # Muse Glimmer attention and page pool at a context of 100,352 positions, with a model truncated to its first 4 layers
 # (3 sliding, 1 full; values are not the model's): 1,024-row chunks, then 1-row steps, in the fixed workspace.
-# About 8 GiB of VRAM, about 10 minutes.
+# About 8 GiB of VRAM, about 6 minutes.
 export OMP_NUM_THREADS=8
 S=/tmp/claude-1000/s/361883821474/scratchpad/muse2
-BIN=${MUSE_CHECK_BIN:-$S/bin/muse_cuda_check.v1}
+BIN=${MUSE_CHECK_BIN:-$S/bin/muse_cuda_check.v2}
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 R=/home/shi3z/git/housho-ext/muse-study/ref
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
