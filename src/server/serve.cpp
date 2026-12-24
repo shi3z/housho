@@ -1109,6 +1109,11 @@ int main(int argc, char ** argv) {
         out["prefix_waits"] = st.prefix_waits;
         out["prefix_wait_hits"] = st.prefix_wait_hits;
         out["prefix_wait_takeovers"] = st.prefix_wait_takeovers;
+        if (st.census_requests)
+            out["dup_census"] = {{"requests", st.census_requests}, {"same_context", st.census_same_context}, {"same_request", st.census_same_request}, {"same_greedy", st.census_same_greedy},
+                                 {"fresh", st.census_fresh}, {"fresh_tokens", st.census_fresh_tokens}, {"fresh_reused", st.census_fresh_reused}, {"fresh_lcp", st.census_fresh_lcp},
+                                 {"decode_rows", st.census_decode_rows}, {"rows_sharing", st.census_rows_sharing}, {"shared_positions", st.census_shared_positions},
+                                 {"sharing_positions", st.census_sharing_positions}, {"decode_positions", st.census_decode_positions}};
         {
             static const char * const tn[] = {"running", "ready", "blocked", "dormant", "finished"};
             json now = json::object(), tr = json::object();

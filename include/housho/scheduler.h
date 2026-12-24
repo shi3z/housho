@@ -182,6 +182,20 @@ struct Stats {
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
     uint64_t prefix_waits = 0, prefix_wait_hits = 0;   // HOUSHO_PREFIX_WAIT: jobs held for a prefix in flight; of them started from its snapshot
+    // HOUSHO_DUP_CENSUS=1 (default 0; measurement only, nothing is scheduled by it): duplication between contexts.
+    uint64_t census_requests = 0;           // jobs submitted
+    uint64_t census_same_context = 0;       //   whose whole token sequence (history + prompt) equals that of another job running at that moment
+    uint64_t census_same_request = 0;       //   ... and whose sampling settings and seed are equal too (the same computation AND the same output)
+    uint64_t census_same_greedy = 0;        //   ... both greedy (temperature 0)
+    uint64_t census_fresh = 0;              // jobs that start a context at position 0 (first prompts and rebuilds)
+    uint64_t census_fresh_tokens = 0;       //   their prompt tokens
+    uint64_t census_fresh_reused = 0;       //   of them served by a parked snapshot (not evaluated)
+    uint64_t census_fresh_lcp = 0;          //   longest prefix in common with ANY live context or snapshot (>= reused): what longest-prefix reuse could serve
+    uint64_t census_decode_rows = 0;        // decoding rows in passes
+    uint64_t census_rows_sharing = 0;       //   of them whose context shares history (pages) with another decoding row of the same pass
+    uint64_t census_shared_positions = 0;   //   positions those rows share with it
+    uint64_t census_sharing_positions = 0;  //   context length of those rows
+    uint64_t census_decode_positions = 0;   // context length of all decoding rows
     // Agent tiers (always counted; HOUSHO_AGENT_TIERS=1 also uses them to choose what leaves the GPU, see step()).
     //   0 RUNNING   a job that takes part in passes
     //   1 READY     a job that waits: for admission, for memory, for a prefix in flight, for a place
@@ -428,6 +442,7 @@ private:
     std::atomic<CtxId> next_id_{1};
     double row_ms_ = 0;                     // smoothed time per row of a step
     uint64_t tick_ = 0;
+    bool census_ = false;                   // HOUSHO_DUP_CENSUS
     bool tiers_ = false;                    // HOUSHO_AGENT_TIERS
     double tier_dormant_s_ = 60, tier_soon_s_ = 2, tier_min_resident_s_ = 10, tier_max_wait_s_ = 30;
     int  tier_state(const Ctx & c, Clock::time_point now) const;

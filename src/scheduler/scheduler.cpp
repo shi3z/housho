@@ -72,6 +72,8 @@ struct Scheduler::Ctx {
     bool forked = false;
     Engine::SeqTier tier0;                  // host tier counters of its sequence at the last tier_flush
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
+    std::shared_ptr<const std::vector<Token>> census_toks;   // HOUSHO_DUP_CENSUS: history + prompt of the running job
+    bool census_fresh = false;
     // agent tiers
     int tier = 2;                           // state when last looked at (BLOCKED: created, no job yet)
     Clock::time_point idle_since;           // end of its last job (or its creation)
@@ -157,6 +159,7 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     // memory, both protections are ignored for contexts without a job. Contexts with a job never leave this way
     // (that is rotation, SchedConfig::rotate_quantum_*). Nothing is dropped: host memory only; the disk tier is not
     // touched by this code.
+    if (const char * e = std::getenv("HOUSHO_DUP_CENSUS")) census_ = std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_AGENT_TIERS")) tiers_ = std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_TIER_DORMANT_S")) tier_dormant_s_ = std::atof(e);
     if (const char * e = std::getenv("HOUSHO_TIER_SOON_S")) tier_soon_s_ = std::atof(e);
@@ -660,6 +663,48 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         c.decoding = false;
         c.snapshot_at = params.cache_prefix > 0 ? base + params.cache_prefix : -1;
         if (c.snapshot_at >= 0 && c.snapshot_at <= c.len) c.snapshot_at = -1;
+        if (census_) {
+            // counting only: the token sequence this job will have evaluated when its generation starts
+            std::vector<Token> all = collect(c);
+            const size_t reused = all.size();
+            all.insert(all.end(), c.pending.begin(), c.pending.end());
+            st_.census_requests++;
+            bool same_ctx = false, same_req = false, same_greedy = false;
+            size_t lcp = 0;
+            auto common = [&](const std::vector<Token> & o) {
+                size_t n = 0;
+                const size_t m = std::min(o.size(), all.size());
+                while (n < m && o[n] == all[n]) ++n;
+                return n;
+            };
+            for (auto & kv : ctxs_) {
+                Ctx & o = *kv.second;
+                if (&o == &c) continue;
+                if (o.job && o.census_toks) {
+                    if (*o.census_toks == all) {
+                        same_ctx = true;
+                        const GenParams & q = o.job->p;
+                        if (q.temperature == 0 && params.temperature == 0) same_greedy = true;
+                        if (q.temperature == params.temperature && q.top_p == params.top_p && q.top_k == params.top_k && q.repeat_penalty == params.repeat_penalty &&
+                            (params.temperature == 0 || q.seed == params.seed)) same_req = true;
+                    }
+                    if (fresh) lcp = std::max(lcp, common(*o.census_toks));
+                } else if (fresh && o.len > 0) {
+                    lcp = std::max(lcp, common(collect(o)));
+                }
+            }
+            if (fresh) {
+                for (const auto & sn : snaps_) {
+                    Ctx tmp;
+                    tmp.tail = sn->tail, tmp.len = sn->len;
+                    lcp = std::max(lcp, common(collect(tmp)));
+                }
+                st_.census_fresh++, st_.census_fresh_tokens += all.size(), st_.census_fresh_lcp += std::max(lcp, reused);
+            }
+            st_.census_same_context += same_ctx, st_.census_same_request += same_req, st_.census_same_greedy += same_greedy;
+            c.census_fresh = fresh;
+            c.census_toks = std::make_shared<const std::vector<Token>>(std::move(all));
+        }
         job->p = std::move(params);
         job->prefill_only = job->p.max_tokens <= 0 && job->p.forced.empty();
         c.touch = job->t_submit;
@@ -852,6 +897,8 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     c.snapshot_at = -1;
     c.idle_since = Clock::now();
     c.mem_held = false;
+    if (c.census_fresh) st_.census_fresh_reused += (uint64_t) j.r.n_prompt_cached, c.census_fresh = false;
+    c.census_toks.reset();
     c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
     c.has_rng = true;
     c.seated = c.parked = false;            // its place is free; the next job of the context queues again
@@ -1775,6 +1822,24 @@ bool Scheduler::step() {
         }
     }
     st_.prefill_tokens += n_prefill;
+    if (census_ && n_decode > 0) {
+        // decoding rows of this pass whose history is shared with another decoding row of the pass: the nearest span to
+        // the tail that something else also holds, and how many positions lie at or before it
+        std::map<const Span *, int> groups;
+        std::vector<std::pair<const Span *, int>> of((size_t) n_decode, {nullptr, 0});
+        for (int i = 0; i < n_decode; ++i) {
+            const Ctx & c = *parts[(size_t) i].c;
+            for (const std::shared_ptr<Span> * sp = &c.tail; *sp; sp = &(*sp)->parent) {
+                if (sp->use_count() > 1) { of[(size_t) i] = {sp->get(), (*sp)->base + (int) (*sp)->toks.size()}; groups[sp->get()]++; break; }
+            }
+        }
+        for (int i = 0; i < n_decode; ++i) {
+            const Ctx & c = *parts[(size_t) i].c;
+            st_.census_decode_rows++, st_.census_decode_positions += (uint64_t) c.len;
+            if (of[(size_t) i].first && groups[of[(size_t) i].first] > 1)
+                st_.census_rows_sharing++, st_.census_shared_positions += (uint64_t) of[(size_t) i].second, st_.census_sharing_positions += (uint64_t) c.len;
+        }
+    }
     for (size_t i = (size_t) n_decode; i < parts.size(); ++i) if (parts[i].c->acct) parts[i].c->acct->prefill_tokens += (uint64_t) parts[i].n;
     // contexts may be finished inside on_logits, so walk a copy of the pointers
     std::vector<Ctx *> with_logits;
