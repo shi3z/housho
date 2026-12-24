@@ -304,11 +304,11 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         vars.push_back(tc(16, 4, 0, 0, 1, 0, 64, 1024));
         vars.push_back(tc(16, 8, 2, 0, 1, 0, 64, 1024));
         // the large tiling (rows and activations of a super-block in shared memory, asynchronous copies)
-        for (int w : {8, 16}) vars.push_back(tc(4, w, 3, 0, 1, 0, 16, 256));
+        for (int w : {8}) vars.push_back(tc(4, w, 3, 0, 1, 0, 16, 256));
         for (int w : {8, 12, 16}) vars.push_back(tc(8, w, 3, 0, 1, 0, 32, 1024));
         // (the grid order with the blocks of the same rows as neighbours: measured, no gain; TcTiling::order)
         // the large tiling with the codes converted by arithmetic
-        for (int w : {8, 16}) {
+        for (int w : {8}) {
             Variant v = tc(4, w, 3, 0, 1, 0, 16, 256);
             v.tl.var = 1, v.name += "/a";
             vars.push_back(v);
@@ -318,12 +318,30 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
             v.tl.var = 1, v.name += "/a";
             vars.push_back(v);
         }
+        // block terms and the large tiling on the tile layout (codes by arithmetic)
+        for (int w : {1, 2, 4, 6, 13, 16})
+            if (w <= cols / 256)
+                for (int nbv : {1, 2}) {
+                    Variant v = tc(nbv, w, 0, 2, 1, 0, nbv == 1 ? 1 : 8, nbv == 1 ? 64 : 128);
+                    v.tl.var = 1, v.tl.repacked = d_rp, v.name += "/a/rp";
+                    vars.push_back(v);
+                }
+        {
+            Variant v = tc(4, 8, 3, 0, 1, 0, 16, 256);
+            v.tl.var = 1, v.tl.repacked = d_rp, v.name += "/a/rp";
+            vars.push_back(v);
+        }
+        for (int w : {8, 12, 16}) {
+            Variant v = tc(8, w, 3, 0, 1, 0, 32, 1024);
+            v.tl.var = 1, v.tl.repacked = d_rp, v.name += "/a/rp";
+            vars.push_back(v);
+        }
         // the same tilings reading the repacked layout
         {
             const size_t n0 = vars.size();
             for (size_t i = 2; i < n0; ++i) {
                 const Variant & o = vars[i];
-                if (o.segs || o.tl.stage == 3 || !((o.tl.nb == 1 && o.tl.pf == 2) || (o.tl.nb == 2 && o.tl.pf == 1) || (o.tl.nb == 4 && (o.tl.stage == 2 || o.tl.pf == 2)) || (o.tl.nb >= 8 && o.tl.pf == 1 && o.tl.stage != 1)))
+                if (o.segs || o.tl.stage == 3 || o.tl.split == 2 || o.tl.repacked || !((o.tl.nb == 1 && o.tl.pf == 2) || (o.tl.nb == 2 && o.tl.pf == 1) || (o.tl.nb == 4 && (o.tl.stage == 2 || o.tl.pf == 2)) || (o.tl.nb >= 8 && o.tl.pf == 1 && o.tl.stage != 1)))
                     continue;
                 Variant v = o;
                 v.tl.repacked = d_rp, v.name += "/rp";
@@ -342,7 +360,7 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
                 v.tl.var = 1, v.name += "/a";
                 vars.push_back(v);
             }
-            for (int w : {8, 16}) {
+            for (int w : {8}) {
                 Variant v = tc(4, w, 3, 0, 1, 0, 32, 64);
                 v.tl.var = 1, v.name += "/a";
                 vars.push_back(v);
