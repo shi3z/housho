@@ -181,7 +181,7 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     // HOUSHO_STEP_LOG=<file>: one line per evaluated step (see the header line written here).
     if (const char * e = std::getenv("HOUSHO_STEP_LOG")) {
         if (*e && (step_log_ = std::fopen(e, "w")))
-            std::fprintf(step_log_, "# t_s dur_ms decode_rows prompt_rows prompt_seqs largest_chunk post_ms\n");
+            std::fprintf(step_log_, "# t_s dur_ms decode_rows prompt_rows prompt_seqs largest_chunk post_ms mean_pos_decode mean_pos_prompt\n");
     }
     // Row selection (docs/muse-scheduler.md). Unset, no line of step() behaves differently.
     //   HOUSHO_DECODE_BATCH=<n>        at most n decoding rows in a pass; the contexts served longest ago go first, so
@@ -1796,7 +1796,10 @@ bool Scheduler::step() {
             }
             if (first) n_seq++, largest = std::max(largest, rows);
         }
-        std::fprintf(step_log_, "%.4f %.2f %d %d %d %d %.2f\n", seconds_since(t0_), dur * 1e3, n_decode, n_prefill, n_seq, largest, dur_post * 1e3);
+        double pd = 0, pp = 0;                                    // lengths of the contexts after the step: where its rows were
+        for (size_t i = 0; i < parts.size(); ++i) (i < (size_t) n_decode ? pd : pp) += (double) parts[i].c->len * parts[i].n;
+        std::fprintf(step_log_, "%.4f %.2f %d %d %d %d %.2f %.0f %.0f\n", seconds_since(t0_), dur * 1e3, n_decode, n_prefill, n_seq, largest, dur_post * 1e3,
+                     n_decode ? pd / n_decode : 0.0, n_prefill ? pp / n_prefill : 0.0);
         if ((st_.steps & 255) == 0) std::fflush(step_log_);
     }
     return true;

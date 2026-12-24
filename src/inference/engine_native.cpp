@@ -309,12 +309,17 @@ std::string Engine::memory_report() const {
              "\"pages_kept\":%ld,\"pages_hit\":%ld,\"bytes_to_host\":%zu,\"bytes_to_gpu\":%zu,\"host_pages_in_use\":%d,\"host_pinned_bytes\":%zu,\"page_bytes\":%zu}",
              n.gpu->kv_tiered() ? "true" : "false", t.evictions, t.auto_evictions, t.restores, t.pages_to_host, t.pages_to_gpu, t.pages_dropped, t.pages_kept, t.pages_hit,
              t.bytes_to_host, t.bytes_to_gpu, t.host_pages_in_use, n.gpu->kv_host_bytes(), n.gpu->kv_page_bytes());
+    std::string r = b;
     if (!pools.empty()) {       // several pools: page_bytes above is one page of each together
-        std::string r = b;
         r.pop_back();
-        return r + ",\"kv_pools\":" + pools + "}";
+        r += ",\"kv_pools\":" + pools + "}";
     }
-    return b;
+    const std::string steps = n.gpu->step_stats_json();
+    if (!steps.empty()) {
+        r.pop_back();
+        r += ",\"step_stats\":" + steps + "}";
+    }
+    return r;
 }
 bool Engine::kv_tiered() const { return native_->gpu->kv_tiered(); }
 Engine::SeqTier Engine::seq_tier(int seq) const {

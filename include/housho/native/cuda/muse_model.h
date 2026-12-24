@@ -43,6 +43,10 @@
 #include "housho/native/cuda/muse_layer.h"
 #include "housho/native/muse.h"
 
+#include <map>
+#include <mutex>
+#include <string>
+
 namespace housho::native::cuda {
 
 // Page accounting, measured (not computed). Index 0: the global pool (ring off: the only pool), 1: the local pool.
@@ -126,6 +130,7 @@ class MuseGpu final : public GpuModel {
     // Bytes of the pages the slot references (a page shared with other slots counts in full), and its page counts.
     size_t kv_slot_bytes(int slot) const override;
     std::string kv_pools_json() const override;
+    std::string step_stats_json() const override;   // HOUSHO_MUSE_STEP_STATS: a JSON array, refreshed every 256 steps ("" when off)
     int kv_slot_pages(int slot, int pool) const;
     // Tests only (no host tier): a sequence's positional rows to a file and back into an empty slot of a model made
     // with the same options and ring setting (KvManager::save_slot). Lets a long evaluation continue in another process.
@@ -150,6 +155,23 @@ class MuseGpu final : public GpuModel {
     std::vector<int> plane_;            // per layer: its plane in its pool
     bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK
     long chk_steps_ = 0, chk_read_[2] = {0, 0}, chk_held_[2] = {0, 0};
+    // HOUSHO_MUSE_STEP_STATS=1: host time of the launches and of the wait for the GPU per step, by kind of step, row
+    // count and position; with HOUSHO_MUSE_PROFILE=1 also the component times. =2 (probe, measurement only): every step
+    // is captured as a CUDA graph, its nodes are counted, and the graph is instantiated and launched once in place of
+    // the direct launches. Printed when the model is destroyed (stderr, lines "MUSE_STEP_STATS {json}").
+    struct StepAcc {
+        long steps = 0, rows = 0, prompt_rows = 0, decode_rows = 0;
+        double pos_sum = 0, enq_s = 0, prep_s = 0, wait_s = 0, prof_ms[32] = {};
+        long g_kernels = 0, g_memcpys = 0, g_memsets = 0, g_other = 0;
+        double g_capture_s = 0, g_inst_s = 0, g_launch_s = 0, g_exec_s = 0;
+    };
+    int step_stats_ = 0;
+    std::map<int, StepAcc> step_acc_;
+    void step_stats_print() const;
+    std::string step_stats_build() const;
+    mutable std::mutex ss_mu_;
+    std::string ss_json_;
+    long ss_tick_ = 0;
     bool local_covers_all_ = false;     // ring: the local pool holds the window of every slot + a step's headroom
     mutable KvTierStats tier_sum_;      // both pools together (kv_tier())
     size_t embd_row_ = 0;               // bytes of a token embedding row as stored

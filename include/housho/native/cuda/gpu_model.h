@@ -146,6 +146,7 @@ class GpuModel {
     virtual size_t kv_slot_bytes(int slot) const { return ((size_t) position(slot) + 63) / 64 * kv_page_bytes(); }
     // JSON object describing the pools ("" when there is only the one kv_page_bytes() describes).
     virtual std::string kv_pools_json() const { return ""; }
+    virtual std::string step_stats_json() const { return ""; }
 
     // Logits of the row-th output of the last decode (device -> host, synchronous).
     virtual void read_logits(int row, float * dst) = 0;

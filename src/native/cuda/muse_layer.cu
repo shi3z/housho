@@ -291,7 +291,12 @@ int muse_gemm_family() {
 }
 const char * muse_gemm_name(int family) { return family == kMuseGemmTc ? "tc (Tensor Cores, float16 activations)" : "scalar (float32 products)"; }
 
-void muse_prof_enable(bool on) { g_prof.on = on; }
+void muse_prof_enable(bool on) {
+    // HOUSHO_MUSE_PROFILE=0 (explicit): no tool turns the stream events on (timing without them, the graph probe)
+    static const bool never = getenv("HOUSHO_MUSE_PROFILE") && *getenv("HOUSHO_MUSE_PROFILE") && atoi(getenv("HOUSHO_MUSE_PROFILE")) == 0;
+    g_prof.init = true;
+    g_prof.on = on && !never;
+}
 bool muse_prof_on() {
     if (!g_prof.init) {
         g_prof.init = true;

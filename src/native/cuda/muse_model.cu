@@ -89,6 +89,8 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     if (ring_env && !ring && !kv_f32_) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_RING ignored: the model has no mix of sliding and full layers\n");
     muse_attn_ws_auto(std::min(128, o.n_slots), c_.n_head, o.max_positions);    // used only with HOUSHO_MUSE_ATTN_WS_MB=auto
     kv_debug_ = getenv("HOUSHO_MUSE_KV_CHECK") && atoi(getenv("HOUSHO_MUSE_KV_CHECK")) != 0;
+    step_stats_ = getenv("HOUSHO_MUSE_STEP_STATS") ? atoi(getenv("HOUSHO_MUSE_STEP_STATS")) : 0;
+    if (step_stats_ == 2 && (kv_debug_ || muse_prof_on())) throw std::runtime_error("HOUSHO_MUSE_STEP_STATS=2 (graph probe) cannot run with HOUSHO_MUSE_KV_CHECK or HOUSHO_MUSE_PROFILE");
     const bool poison = o.kv_poison || (getenv("HOUSHO_KV_POISON") && atoi(getenv("HOUSHO_KV_POISON")));
     auto stream = [&]() -> void * {
         if (o.kv_host_pages <= 0) return nullptr;
@@ -193,6 +195,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
 MuseGpu::~MuseGpu() {
     cudaDeviceSynchronize();
     if (kv_debug_) fprintf(stderr, "muse kv check, at the end: %s\n", kv_pools_json().c_str());
+    if (step_stats_) step_stats_print();
     delete kv_;
     delete kvl_;
     if (h_embd_) cudaFreeHost(h_embd_);
@@ -252,6 +255,10 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         for (int i = 0; i < T; ++i) k->append(slots[(size_t) i]); // the rows of the new positions are writable; page tables are current
     }
     // The pinned staging buffer is not reused before the readback at the end of the step.
+    const double prep_before = io_.host_prep_s;
+    const bool probe = step_stats_ == 2;
+    const auto t_cap = std::chrono::steady_clock::now();
+    if (probe) ck(cudaStreamBeginCapture(hs(), cudaStreamCaptureModeThreadLocal), "graph probe: begin capture");
     muse_prof_mark(-1);
     ck(cudaMemcpyAsync(d_embd_raw_, h_embd_, (size_t) T * embd_row_, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_slots_, slots.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
@@ -295,6 +302,49 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         launch_argmax(d_logits_, n_out, c_.n_vocab, d_argmax_);
         muse_prof_mark(kProfArgmax);
     }
+    StepAcc * acc = nullptr;
+    if (step_stats_) {
+        // kind of step: a run of one row is a decoding row (a prompt's last single token counts as one too)
+        int n_dec = 0;
+        double ps = 0;
+        for (int i = 0; i < R; ++i) n_dec += run_len[(size_t) i] == 1;
+        for (int i = 0; i < T; ++i) ps += pos[(size_t) i];
+        const int kind = n_dec == R ? 0 : n_dec == 0 ? 2 : 1;
+        const int rb = T <= 1 ? 0 : T <= 8 ? 1 : T <= 32 ? 2 : T <= 128 ? 3 : T <= 512 ? 4 : 5;
+        const double pm = ps / T;
+        const int pb = pm < 2048 ? 0 : pm < 8192 ? 1 : pm < 16384 ? 2 : pm < 32768 ? 3 : 4;
+        acc = &step_acc_[kind * 100 + rb * 10 + pb];
+        acc->steps++, acc->rows += T, acc->decode_rows += n_dec, acc->prompt_rows += T - n_dec, acc->pos_sum += ps;
+    }
+    if (probe) {
+        // every launch of the step is in the capture; count its nodes, then run it once as a graph
+        cudaGraph_t g = nullptr;
+        ck(cudaStreamEndCapture(hs(), &g), "graph probe: end capture");
+        const auto t1 = std::chrono::steady_clock::now();
+        size_t nn = 0;
+        ck(cudaGraphGetNodes(g, nullptr, &nn), "graph probe: nodes");
+        std::vector<cudaGraphNode_t> nodes(nn);
+        if (nn) ck(cudaGraphGetNodes(g, nodes.data(), &nn), "graph probe: nodes");
+        for (size_t i = 0; i < nn; ++i) {
+            cudaGraphNodeType ty;
+            ck(cudaGraphNodeGetType(nodes[i], &ty), "graph probe: node type");
+            if (ty == cudaGraphNodeTypeKernel) acc->g_kernels++;
+            else if (ty == cudaGraphNodeTypeMemcpy) acc->g_memcpys++;
+            else if (ty == cudaGraphNodeTypeMemset) acc->g_memsets++;
+            else acc->g_other++;
+        }
+        const auto t2 = std::chrono::steady_clock::now();
+        cudaGraphExec_t ex = nullptr;
+        ck(cudaGraphInstantiate(&ex, g, 0), "graph probe: instantiate");
+        const auto t3 = std::chrono::steady_clock::now();
+        ck(cudaGraphLaunch(ex, hs()), "graph probe: launch");
+        const auto t4 = std::chrono::steady_clock::now();
+        ck(cudaStreamSynchronize(hs()), "graph probe: synchronize");
+        const auto t5 = std::chrono::steady_clock::now();
+        auto sec = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) { return std::chrono::duration<double>(b - a).count(); };
+        acc->g_capture_s += sec(t_cap, t1), acc->g_inst_s += sec(t2, t3), acc->g_launch_s += sec(t3, t4), acc->g_exec_s += sec(t3, t5);
+        cudaGraphExecDestroy(ex), cudaGraphDestroy(g);
+    }
     // Ring: every kernel of the step is enqueued. The stepped sequences drop their references to the local pages that
     // are now wholly out of their window; a page nobody else references is freed behind these kernels (kv.h).
     if (kvl_)
@@ -314,12 +364,70 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         ck(cudaStreamSynchronize(hs()), "synchronize");
     }
     io_.readback_s += since(t_read);
-    muse_prof_step_end();
+    if (acc) {
+        double before[kMuseProfN];
+        std::copy(muse_prof_ms(), muse_prof_ms() + kMuseProfN, before);
+        muse_prof_step_end();
+        for (int i = 0; i < kMuseProfN; ++i) acc->prof_ms[i] += muse_prof_ms()[i] - before[i];
+        acc->enq_s += std::chrono::duration<double>(t_read - t_begin).count(), acc->prep_s += io_.host_prep_s - prep_before, acc->wait_s += since(t_read);
+        if ((++ss_tick_ & 255) == 1) {                           // a copy other threads may read (/v1/stats)
+            std::string j = step_stats_build();
+            std::lock_guard<std::mutex> lk(ss_mu_);
+            ss_json_.swap(j);
+        }
+    } else {
+        muse_prof_step_end();
+    }
     if (logits) {
         logits->resize((size_t) n_out * c_.n_vocab);
         if (n_out) ck(cudaMemcpy(logits->data(), d_logits_, logits->size() * 4, cudaMemcpyDeviceToHost), "logits");
     }
     for (int i = 0; i < T; ++i) ++pos_[(size_t) slots[(size_t) i]];
+}
+
+std::string MuseGpu::step_stats_build() const {
+    std::string out;
+    static const char * const kinds[] = {"decode", "mixed", "prefill"};
+    static const char * const rbs[] = {"1", "2-8", "9-32", "33-128", "129-512", "513+"};
+    static const char * const pbs[] = {"<2048", "<8192", "<16384", "<32768", ">=32768"};
+    for (const auto & kv : step_acc_) {
+        const StepAcc & a = kv.second;
+        const double n = (double) a.steps;
+        std::string prof;
+        for (int i = 0; i < kMuseProfN; ++i) {
+            if (a.prof_ms[i] <= 0) continue;
+            char b[96];
+            snprintf(b, sizeof b, "%s\"%s\":%.4f", prof.empty() ? "" : ",", muse_prof_name(i), a.prof_ms[i] / n);
+            prof += b;
+        }
+        char line[4096];
+        snprintf(line, sizeof line, "{\"kind\":\"%s\",\"rows\":\"%s\",\"pos\":\"%s\",\"steps\":%ld,\"rows_total\":%ld,\"prompt_rows\":%ld,\"decode_rows\":%ld,\"rows_mean\":%.2f,"
+                "\"pos_mean\":%.0f,\"host_enqueue_ms\":%.4f,\"host_prep_ms\":%.4f,\"wait_ms\":%.4f,\"step_ms\":%.4f,\"prof_ms\":{%s},"
+                "\"graph\":{\"kernels\":%.1f,\"memcpys\":%.1f,\"memsets\":%.1f,\"other\":%.1f,\"capture_ms\":%.4f,\"instantiate_ms\":%.4f,\"launch_ms\":%.4f,\"launch_to_done_ms\":%.4f}}",
+                kinds[kv.first / 100], rbs[kv.first / 10 % 10], pbs[kv.first % 10], a.steps, a.rows, a.prompt_rows, a.decode_rows, (double) a.rows / n, a.pos_sum / (double) std::max(1L, a.rows),
+                a.enq_s * 1e3 / n, a.prep_s * 1e3 / n, a.wait_s * 1e3 / n, (a.enq_s + a.wait_s) * 1e3 / n, prof.c_str(),
+                (double) a.g_kernels / n, (double) a.g_memcpys / n, (double) a.g_memsets / n, (double) a.g_other / n, a.g_capture_s * 1e3 / n, a.g_inst_s * 1e3 / n, a.g_launch_s * 1e3 / n, a.g_exec_s * 1e3 / n);
+        out += out.empty() ? "[" : ",\n";
+        out += line;
+    }
+    return out.empty() ? "" : out + "]";
+}
+
+void MuseGpu::step_stats_print() const {
+    const std::string j = step_stats_build();
+    if (j.empty()) return;
+    size_t at = 1;                                              // one object per line
+    while (at < j.size()) {
+        size_t e = j.find(",\n", at);
+        if (e == std::string::npos) e = j.size() - 1;
+        fprintf(stderr, "MUSE_STEP_STATS %s\n", j.substr(at, e - at).c_str());
+        at = e + 2;
+    }
+}
+
+std::string MuseGpu::step_stats_json() const {
+    std::lock_guard<std::mutex> lk(ss_mu_);
+    return ss_json_;
 }
 
 void MuseGpu::fork(int src, int dst) {
