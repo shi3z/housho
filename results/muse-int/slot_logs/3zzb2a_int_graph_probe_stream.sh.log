@@ -1,0 +1,41 @@
+start 2026-12-25T08:13:26+09:00 gpu 55, 1410 MHz, 427 MiB
+9d2b7e8d3bc6d43557ffc45a002b1d9351dde7667807ea9d813abc931d11c122  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_grid.v9
+cooled: 55, 1410 MHz, 427 MiB
+=== direct_stream: decode
+exit 0 gpu 64, 1410 MHz, 427 MiB
+cooled: 64, 1410 MHz, 427 MiB
+=== direct_stream: prefill
+exit 0 gpu 67, 1410 MHz, 427 MiB
+STATS direct_stream {"kind":"decode","rows":"1","pos":"<8192","steps":31,"rows_total":31,"prompt_rows":0,"decode_rows":31,"rows_mean":1.00,"pos_mean":2063,"host_enqueue_ms":1.5482,"host_prep_ms":0.0000,"wait_ms":22.1266,"step_ms":23.6748,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"decode","rows":"1","pos":"<16384","steps":31,"rows_total":31,"prompt_rows":0,"decode_rows":31,"rows_mean":1.00,"pos_mean":8207,"host_enqueue_ms":1.7656,"host_prep_ms":0.0000,"wait_ms":24.7516,"step_ms":26.5172,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"decode","rows":"2-8","pos":"<8192","steps":31,"rows_total":248,"prompt_rows":0,"decode_rows":248,"rows_mean":8.00,"pos_mean":2067,"host_enqueue_ms":1.7648,"host_prep_ms":0.0000,"wait_ms":25.1450,"step_ms":26.9098,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"decode","rows":"2-8","pos":"<16384","steps":31,"rows_total":248,"prompt_rows":0,"decode_rows":248,"rows_mean":8.00,"pos_mean":8211,"host_enqueue_ms":2.0602,"host_prep_ms":0.0000,"wait_ms":28.7306,"step_ms":30.7908,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"decode","rows":"9-32","pos":"<8192","steps":31,"rows_total":992,"prompt_rows":0,"decode_rows":992,"rows_mean":32.00,"pos_mean":2072,"host_enqueue_ms":3.6412,"host_prep_ms":0.0000,"wait_ms":51.2712,"step_ms":54.9123,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"decode","rows":"9-32","pos":"<16384","steps":31,"rows_total":992,"prompt_rows":0,"decode_rows":992,"rows_mean":32.00,"pos_mean":8216,"host_enqueue_ms":4.3358,"host_prep_ms":0.0000,"wait_ms":59.6668,"step_ms":64.0026,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"decode","rows":"33-128","pos":"<8192","steps":31,"rows_total":3968,"prompt_rows":0,"decode_rows":3968,"rows_mean":128.00,"pos_mean":2073,"host_enqueue_ms":7.5974,"host_prep_ms":0.0000,"wait_ms":106.8384,"step_ms":114.4357,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"decode","rows":"33-128","pos":"<16384","steps":31,"rows_total":3968,"prompt_rows":0,"decode_rows":3968,"rows_mean":128.00,"pos_mean":8217,"host_enqueue_ms":9.4045,"host_prep_ms":0.0000,"wait_ms":128.9228,"step_ms":138.3272,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"prefill","rows":"513+","pos":"<2048","steps":2,"rows_total":2048,"prompt_rows":2048,"decode_rows":0,"rows_mean":1024.00,"pos_mean":1024,"host_enqueue_ms":288.7963,"host_prep_ms":0.0000,"wait_ms":298.2997,"step_ms":587.0960,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"prefill","rows":"513+","pos":"<8192","steps":6,"rows_total":6144,"prompt_rows":6144,"decode_rows":0,"rows_mean":1024.00,"pos_mean":5120,"host_enqueue_ms":40.3524,"host_prep_ms":0.0000,"wait_ms":783.7000,"step_ms":824.0524,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"prefill","rows":"513+","pos":"<2048","steps":4,"rows_total":4096,"prompt_rows":4096,"decode_rows":0,"rows_mean":1024.00,"pos_mean":1024,"host_enqueue_ms":166.2453,"host_prep_ms":0.0000,"wait_ms":431.0699,"step_ms":597.3152,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"prefill","rows":"513+","pos":"<8192","steps":6,"rows_total":6144,"prompt_rows":6144,"decode_rows":0,"rows_mean":1024.00,"pos_mean":5120,"host_enqueue_ms":40.7156,"host_prep_ms":0.0000,"wait_ms":789.7805,"step_ms":830.4961,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+STATS direct_stream {"kind":"prefill","rows":"513+","pos":"<16384","steps":2,"rows_total":2048,"prompt_rows":2048,"decode_rows":0,"rows_mean":1024.00,"pos_mean":9216,"host_enqueue_ms":39.4621,"host_prep_ms":0.0000,"wait_ms":935.5411,"step_ms":975.0031,"prof_ms":{},"graph":{"kernels":0.0,"memcpys":0.0,"memsets":0.0,"other":0.0,"capture_ms":0.0000,"instantiate_ms":0.0000,"launch_ms":0.0000,"launch_to_done_ms":0.0000}}
+cooled: 67, 1410 MHz, 427 MiB
+=== graph_stream: decode
+exit 1 gpu 66, 1410 MHz, 427 MiB
+cooled: 66, 1410 MHz, 427 MiB
+=== graph_stream: prefill
+exit 1 gpu 66, 1410 MHz, 427 MiB
+  (base sequence 0 -> 2048 positions in 1.2 s = 1715 tok/s, unprofiled; GPU 60, 1365 MHz, 22437 MiB)
+decode   1 forks x context  2048         wall     23.66 ms =     42.3 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+decode   8 forks x context  2048         wall     26.91 ms =    297.3 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+decode  32 forks x context  2048         wall     54.91 ms =    582.8 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+decode 128 forks x context  2048         wall    114.48 ms =   1118.1 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+  (base sequence 2048 -> 8192 positions in 5.0 s = 1237 tok/s, unprofiled; GPU 66, 1380 MHz, 22437 MiB)
+decode   1 forks x context  8192         wall     26.51 ms =     37.7 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+decode   8 forks x context  8192         wall     30.79 ms =    259.8 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+decode  32 forks x context  8192         wall     64.00 ms =    500.0 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+decode 128 forks x context  8192         wall    138.39 ms =    924.9 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+prefill 1024-row chunks at     0.. 2047  wall    597.69 ms =   1713.3 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+  (base sequence 0 -> 8192 positions in 6.2 s = 1322 tok/s, unprofiled; GPU 71, 1380 MHz, 22441 MiB)
+prefill 1024-row chunks at  8192..10239  wall    975.01 ms =   1050.2 tok/s | linears     0.00  attn global     0.00  attn local     0.00  Q norm(+RoPE) g   0.00 l   0.00  K norm(+RoPE)+KV write g   0
+end 2026-12-25T08:14:11+09:00 gpu 66, 1410 MHz, 427 MiB

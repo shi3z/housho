@@ -166,6 +166,7 @@ class MuseGpu final : public GpuModel {
         double g_capture_s = 0, g_inst_s = 0, g_launch_s = 0, g_exec_s = 0;
     };
     int step_stats_ = 0;
+    long probe_seen_ = 0;                // graph probe: steps seen (the first is not captured: it allocates the score workspace)
     std::map<int, StepAcc> step_acc_;
     void step_stats_print() const;
     std::string step_stats_build() const;

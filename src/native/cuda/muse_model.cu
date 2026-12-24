@@ -256,7 +256,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     }
     // The pinned staging buffer is not reused before the readback at the end of the step.
     const double prep_before = io_.host_prep_s;
-    const bool probe = step_stats_ == 2;
+    const bool probe = step_stats_ == 2 && probe_seen_++ > 0;   // not the first step: its lazy allocations cannot be captured
     const auto t_cap = std::chrono::steady_clock::now();
     if (probe) ck(cudaStreamBeginCapture(hs(), cudaStreamCaptureModeThreadLocal), "graph probe: begin capture");
     muse_prof_mark(-1);
