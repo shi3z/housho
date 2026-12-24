@@ -9,7 +9,7 @@ HOT. ONE run each unless stated. Logs `results/muse-int/`, slot scripts `scripts
   (chat_format_test 106/106, sampler_test, native_q4k_test, agent_prompt_golden muse + chatml, muse_config_check,
   Muse tokenizer check, serve_mock_test, native_chat_template_test 12/12, sched_policy_test after the last merge).
 - Old model untouched: bit identity (tokens and logits hashes, 159.4 tok/s) and engine identity (32 agent turns) pass
-  (before the `muse-sched` merge; the re-run on the merged build is queued, `3q1`, `3q2`).
+  (re-run after the `muse-sched` merge: `3q1` same hashes, 159.6 tok/s; `3q2` 32 agent turns identical).
 - Muse: fork / copy-on-write / eviction + restore, chunk and batch invariance bit-identical; 159-token greedy sample
   equal to the scalar family's. Scheduler, `housho-serve`, Harbor agent and trace replay run Muse through `GpuModel`.
 
@@ -26,7 +26,7 @@ HOT. ONE run each unless stated. Logs `results/muse-int/`, slot scripts `scripts
 | `HOUSHO_DECODE_BATCH` (alias `HOUSHO_DECODE_ROWS_MAX`) | 0 | cap on decoding rows per step; other policies: `docs/muse-scheduler.md` |
 
 tc + fast is the default because it passed section 3. The ring became the default on 2026-12-25 after every identity
-check of section 3 passed (validation re-run on that default queued: `3r0`). `HOUSHO_PREFIX_WAIT=1` (default 0): agents
+check of section 3 passed (validation re-run on that default, `3r0`: passed, logits byte-identical to ring off). `HOUSHO_PREFIX_WAIT=1` (default 0): agents
 submitted together wait for the shared-prefix snapshot. `HOUSHO_MUSE_ATTN_WS_MB=auto`: workspace from the configuration.
 Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu`; nothing was built: not verified.
 
@@ -173,28 +173,33 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
   664 rows/s; all first prompts at once, the shared prefix not yet a snapshot) and every step mixed ~900 prompt rows
   with the decoders (1.2 s per step). After the prompts the decode phase ran at ~517 tok/s (128 rows, hot).
 
-## 5. Status of the targets and open items
+## 5. Status of the targets and open items (2026-12-25 06:30; later results: `results/muse-int/slot_logs/`)
 - **Targets, by measurement only.** Pure decode 400 / 600 / 800 tok/s: met COLD at 2K-8K (909 / 767 at 64 rows,
   1,074 / 902 at 128), 468 at 32K; HOT 592-650 at 64 x 2K-6K (800 not met), 517 at 128 x 8K; 65K: 199-356 (not met).
-  Prefill 1,000 / 2,000: 1,595-1,699 cold at position 0, ~1,000 at 8K, 520-550 at 32K; HOT inside the scheduler
-  520-700 rows/s (real agents) and 660-890 (replays); 2,000 not met. Real agent load 200 / 300 / 400: NOT met (60-72
-  tok/s with 8-16 agents; 130-187 in trace replay). Re-prefill < 10 % of prompt rows: not met (17-29 % at budget
-  48,000). 256 x 8K GPU-resident: accommodated, not at a practical speed. 1,024 agents: not attempted.
-- **Prefill inside the scheduler (measured).** Real agents: 678 / 694 rows/s at budget 12,000 (8 / 16 agents), 581 /
-  524 at 48,000 (A1 / B1); fitted cost 1.06-1.21 ms per prompt row hot = 830-940 rows/s. The cold bench gives 1.0 ms
-  per row at 8K: the scheduler's rate is the bench rate at the hot clock (555-1,200 of 1,410 MHz) and at deeper
-  contexts; chunking and mixing with decode rows delay the decoders but do not explain the rate (hypothesis until
-  the step-budget replays `3w1`-`3w3` have run).
-- **Shared prefix (measured).** Real agents: 2,415 of the 2,501-2,854 tokens of a first prompt are identical and ARE
-  served from the prefix snapshot (7 of 8 and 15 of 16 sessions; 68 hits / 1 miss including rebuilds). Only agents
-  submitted in the same instant missed it (the synthetic 256-agent start); `HOUSHO_PREFIX_WAIT=1` closes that
-  (CPU check on the scripted engine: same hash, prompt rows 38,944 -> 19,576; GPU run `3s` queued).
-- **Capacity arithmetic (not measured).** 8K agent with the ring and a shared 2,415-token prefix: 91 private global
-  pages (77.5 MB) + 33 local (84.3 MB) = 162 MB. 512 agents = 83 GB (GPU pool 62 + host 21): fits. 1,024 agents =
-  166 GB: GPU 62 + host 104 does NOT fit 125 GB RAM with 16 GB free; it fits at contexts <= ~6.9K (144 MB per
-  agent, host 85 GB, no containers) or with a longer shared prefix, or with dormant agents on SSD.
-- **Not verified / queued.** Validation on the ring default (`3r0`); budget 32,000 (`3r`); 256 x 8K with prefix wait
-  (`3s`); 16 agents with budget 48,000 (`3u`); long-prompt max at the limit, K/V precision fix untested; workspace kernel equality (`3v`); scheduler replays (`3w1`-`3w3`);
-  512 x 8K with the host tier (`3z`); old-model engine identity on the merged build (`3q2`; bit identity `3q1`
-  passed: same hashes, 159.6 tok/s). Not started: `flash` attention, K/V precision switch, reasoning-strength
-  comparison, uncapped 256 agents, 24-26 real agents, `net-pool` (not merged; concurrency stays <= 26).
+  Prefill 1,000 / 2,000: 1,595-1,699 cold at position 0, ~1,000 at 8K, 520-550 at 32K; 2,000 not met. Real agent
+  load 200 / 300 / 400: NOT met (59-74 tok/s with 8-16 agents; 130-187 in trace replay, 205 in the 256 x 8K run).
+  Re-prefill < 5 % of wall: 4.1-7.8 % at budget 48,000 with 8 agents, 10.8 % with 16. 256 x 8K GPU-resident:
+  accommodated; 204.7 tok/s hot with the prefix wait (0.82 per agent). 512 / 1,024 agents: not yet run.
+- **Prompt rows per second, two different quantities.** (a) Per wall second of a whole run (table 4.5 and the
+  RESULT lines): 502-565 in the 27-108-session replays, 562-689 in the 256 x 8K runs. (b) Per second charged to
+  prompt rows (step time x prompt rows / rows of the step): real agents 678 / 694 at budget 12,000, 581 / 524 at
+  48,000; fitted 1.06-1.21 ms per prompt row hot = 830-940 rows/s. An earlier text here gave "660-890 (replays)":
+  that mixed (a) of two short pre-check runs with (b) and is withdrawn. Why (b) is half the cold bench is being
+  measured (`HOUSHO_MUSE_STEP_STATS`, slots `3zzb1`, `3zzb2`, budget sweep): not yet known.
+- **Real agents after the budget change (development measurements).** Budget 32,000, 8 agents (`3r`, ring off):
+  58.9 tok/s, 2 of 8, 35.5 % of prompt rows again (12.4 % of wall). 16 agents at 48,000 with the prefix wait (`3u`):
+  74.0 tok/s wall, 4 of 16 solved (2 at 12,000), solved per GPU-hour 9.16 (4.48), prefill 47 % of wall (61 %), but
+  11 of 16 agent time-outs (12 before): each agent gets 6.8 generated tok/s (p50), not enough for the tasks'
+  1,800 s. The time-out share has not dropped, so the 32-agent stage is not started (rule of the load series).
+- **Shared prefix (measured).** Real agents: 2,415 of the 2,501-2,854 first-prompt tokens are served from the
+  snapshot. Simultaneous starts: `HOUSHO_PREFIX_WAIT=1` (single flight) - GPU identity pair equal (hash
+  2573084d0fbef319, prompt rows 99,664 -> 67,384); 256 x 8K (`3s`): 158.7 -> 204.7 tok/s, 256 of 256 agents finished
+  (210), 255 of 256 started from the snapshot. Creator cancel / release / pause, time-out, no-snapshot and negative
+  keys: CPU test `prefix_wait_test_mock` passes; GPU cases and the 8-1,024 sweep queued (`3zza`, `3zzb`).
+- **Added since, default off, CPU-tested only:** agent tiers (`HOUSHO_AGENT_TIERS`, states in `/v1/stats`),
+  per-step statistics and a CUDA graph probe (`HOUSHO_MUSE_STEP_STATS`), context budget protocol
+  (`docs/muse-context-budget-protocol.md`). `net-pool` is merged (opt-in `HOUSHO_NET_POOL`), not yet used by a run.
+- **Not verified / queued.** Workspace kernel equality (`3v`), scheduler replays (`3w1`-`3w3`), 512 x 8K with the
+  host tier (`3z`), budget sweep 16K-61K, tiers A/B, checks on merged main (old-model identity, bare defaults).
+  Long-prompt max is at the limit, K/V precision fix untested. Not started: `flash` attention, K/V precision
+  switch, reasoning-strength comparison, uncapped 256 agents, real agents above 16.
