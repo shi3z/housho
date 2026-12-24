@@ -154,6 +154,7 @@ int main(int argc, char ** argv) {
         o.n_layers = n_layers;
         printf("kernel family of the matrix products: %s\n", muse_gemm_name(muse_gemm_family()));
         printf("attention kernel: %s\n", muse_attn_name(muse_attn_mode()));
+        printf("norms: %s\n", getenv("HOUSHO_MUSE_NORM") && *getenv("HOUSHO_MUSE_NORM") ? getenv("HOUSHO_MUSE_NORM") : "separate");
         printf("GPU before load: %s (temperature, clock, memory used)\n", smi().c_str());
         MuseGpu m(g, o);
         const MuseConfig & c = m.config();
@@ -611,6 +612,7 @@ int main(int argc, char ** argv) {
                    "feed-forward input %.4g, SwiGLU product %.4g, head input %.4g\n", st[0], st[1], st[2], st[3], st[4]);
         }
         m.kv_check();
+        printf("attention score workspace (not in the engine's table): %.3f GiB; GPU at the end: %s\n", muse_attn_ws_bytes() / 1073741824.0, smi().c_str());
     } catch (const std::exception & e) {
         printf("muse_cuda_check: EXCEPTION: %s\n", e.what());
         return 1;

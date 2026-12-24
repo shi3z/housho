@@ -62,6 +62,37 @@ __global__ void k_rms(const float * x, int n, float eps, const float * gain, flo
     }
 }
 
+// Two consecutive norms of a row in one launch (HOUSHO_MUSE_NORM=fused), the operations of
+//   k_rms(b, n, eps1, gain1, x, 1)   x += b / sqrt(mean(b^2) + eps1) * gain1
+//   k_rms(x, n, eps2, gain2, h, 0)   h  = x / sqrt(mean(x^2) + eps2) * gain2
+// in the same order: a thread owns the elements i, i + 256, ... in both, so the second sum reads what the same thread
+// has just written.
+__global__ void k_rms2(const float * b, int n, float eps1, const float * gain1, float * x, float eps2, const float * gain2, float * h) {
+    __shared__ double part[kNormThreads];
+    const float * br = b + (size_t) blockIdx.x * n;
+    float * xr = x + (size_t) blockIdx.x * n;
+    float * hr = h + (size_t) blockIdx.x * n;
+    double s = 0;
+    for (int i = threadIdx.x; i < n; i += kNormThreads) s += (double) br[i] * (double) br[i];
+    part[threadIdx.x] = s;
+    __syncthreads();
+    tree_sum(part, kNormThreads);
+    const double r1 = 1.0 / sqrt(part[0] / n + (double) eps1);
+    __syncthreads();
+    s = 0;
+    for (int i = threadIdx.x; i < n; i += kNormThreads) {
+        const float v = (float) ((double) br[i] * r1 * (double) gain1[i]);
+        const float y = __fadd_rn(xr[i], v);
+        xr[i] = y;
+        s += (double) y * (double) y;
+    }
+    part[threadIdx.x] = s;
+    __syncthreads();
+    tree_sum(part, kNormThreads);
+    const double r2 = 1.0 / sqrt(part[0] / n + (double) eps2);
+    for (int i = threadIdx.x; i < n; i += kNormThreads) hr[i] = (float) ((double) xr[i] * r2 * (double) gain2[i]);
+}
+
 // Norm and rotation of the heads of Q or K. One block per (token, head), one thread per pair (2i, 2i + 1) of the
 // head's hd = 2 * blockDim.x values:
 //   y = x / sqrt(mean(x^2) + eps) * gain          rounded to float32
@@ -175,6 +206,24 @@ __global__ void k_softcap(float * x, size_t n, double scale, double cap) {
 
 void rms(const float * x, int T, int n, float eps, const float * gain, float * out, int add) {
     k_rms<<<T, kNormThreads, 0, hs()>>>(x, n, eps, gain, out, add);
+}
+// x += norm(b) * gain1, then h = norm(x) * gain2: one launch when the norms are fused, else the two launches.
+bool norm_fused() {
+    static const bool on = [] {
+        const char * e = getenv("HOUSHO_MUSE_NORM");
+        if (!e || !*e || std::string(e) == "separate") return false;
+        if (std::string(e) == "fused") return true;
+        throw std::runtime_error("HOUSHO_MUSE_NORM: separate or fused expected");
+    }();
+    return on;
+}
+void rms2(const float * b, int T, int n, float eps1, const float * gain1, float * x, float eps2, const float * gain2, float * h) {
+    if (norm_fused()) {
+        k_rms2<<<T, kNormThreads, 0, hs()>>>(b, n, eps1, gain1, x, eps2, gain2, h);
+    } else {
+        rms(b, T, n, eps1, gain1, x, 1);
+        rms(x, T, n, eps2, gain2, h, 0);
+    }
 }
 
 // ---- step profile: events on the compute stream
@@ -335,12 +384,13 @@ void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d
     ck(cudaGetLastError(), "muse embed");
 }
 
-void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T) {
+void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T, const MuseLayerW * next) {
     const int d = c.n_embd, hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv;
     if (T > s.max_tokens) throw std::logic_error("muse layer: more tokens than the workspace holds");
     if (kv.kv_width != c.kv_dim() || w.index >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
     // ---- attention
-    rms(d_x, T, d, c.eps, w.attn_norm, s.h, 0);
+    if (!s.h_ready) rms(d_x, T, d, c.eps, w.attn_norm, s.h, 0);     // else: done with the previous layer's last norm
+    s.h_ready = false;
     muse_prof_mark(kProfNorm);
     prep(s, s.h, T, s.tc_d, d, 0);
     muse_prof_mark(kProfPrep);
@@ -377,9 +427,8 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     muse_prof_mark(kProfPrep);
     matmul(s, w.o, s.att, s.tc_q, T, s.br);
     muse_prof_mark(kProfO);
-    rms(s.br, T, d, kMusePostNormEps, w.post_attn_norm, d_x, 1);
     // ---- feed-forward
-    rms(d_x, T, d, c.eps, w.ffn_norm, s.h, 0);
+    rms2(s.br, T, d, kMusePostNormEps, w.post_attn_norm, d_x, c.eps, w.ffn_norm, s.h);
     muse_prof_mark(kProfNorm);
     prep(s, s.h, T, s.tc_d, d, 2);
     muse_prof_mark(kProfPrep);
@@ -394,7 +443,13 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     muse_prof_mark(kProfPrep);
     matmul(s, w.ffn_down, s.fg, s.tc_ff, T, s.br);
     muse_prof_mark(kProfFfnDown);
-    rms(s.br, T, d, kMusePostNormEps, w.post_ffw_norm, d_x, 1);
+    if (next && norm_fused()) {
+        // the next layer's first norm with this layer's last (s.br is free again only after the next layer's products)
+        k_rms2<<<T, kNormThreads, 0, hs()>>>(s.br, d, kMusePostNormEps, w.post_ffw_norm, d_x, c.eps, next->attn_norm, s.h);
+        s.h_ready = true;
+    } else {
+        rms(s.br, T, d, kMusePostNormEps, w.post_ffw_norm, d_x, 1);
+    }
     muse_prof_mark(kProfNorm);
     ck(cudaGetLastError(), "muse layer");
 }

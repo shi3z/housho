@@ -154,8 +154,9 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     muse_embed_norm(c_, ws_.h, T, d_x_);
     muse_prof_mark(kProfEmbed);
     if (trace_) trace_->assign(layers_.size(), {});
+    ws_.h_ready = false;
     for (size_t l = 0; l < layers_.size(); ++l) {
-        muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T);
+        muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");

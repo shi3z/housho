@@ -50,6 +50,7 @@ struct MuseWs {
     // forms of the three kinds of product inputs
     int gemm = 0;
     TcIn tc_d, tc_q, tc_ff;     // inputs of width n_embd, q_dim, n_ff
+    bool h_ready = false;       // h already holds the next layer's normalised input (fused norms; see muse_layer_forward)
     size_t bytes = 0;
 };
 
@@ -90,7 +91,11 @@ MuseWs muse_workspace(const MuseConfig & c, int max_tokens);
 void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d_x);
 // One block on T tokens: d_x [T][n_embd] is updated in place; the K/V rows of the tokens' positions are written to the
 // pool (the pages must be writable: KvManager::append) and read back from it. d_slots, d_pos: device [T].
-void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T);
+// next: the layer that will be run on the result directly after this one, or null. With HOUSHO_MUSE_NORM=fused its
+// first norm is computed here together with this layer's last one (one launch; the same operations in the same
+// order, bit-identical results), and the next call must then be for that layer on the same rows.
+void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T,
+                        const MuseLayerW * next = nullptr);
 // logits[t] = cap * tanh((output (rms(x[t]) * output_norm)) * logit_scale / cap). d_x: [T][n_embd] (not changed),
 // d_y: [T][n_embd] scratch, d_logits: [T][n_vocab].
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits);
