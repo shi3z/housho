@@ -22,7 +22,7 @@ So the logical limit and the physical commitment are already separate; the sweep
 
 Budgets 16,000 / 32,000 / 48,000 / 61,000 (`context_budget` = `context_budget_max`). The last cell is the "64K"
 cell: 61,000 keeps budget + one reply inside the 65,536 positions that were validated against the reference.
-Everything else equal: `housho-serve` of `muse-int` (sha256 per run), tensor-core linears + fast attention, KV ring
+Everything else equal: `housho-serve` of `muse-int` (sha256 per run; build v13 for all four, `HOUSHO_DUP_CENSUS=1` counters on: changed before the first run of the sweep), tensor-core linears + fast attention, KV ring
 on (default), `HOUSHO_PREFIX_WAIT=1`, pool 48 GiB, no host tier, official sampling (1.0 / 0.95 / 64), default
 reasoning effort, mode D, `token_budget` 20,000, the 8 pilot tasks, 8 concurrent, one attempt, `--prefill-chunk
 1024`, `compact_target` 0.25, `stable_prefix` true, stall rebuild (no `stall_append`). Order 16K, 32K, 48K, 61K; each

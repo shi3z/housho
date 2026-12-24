@@ -12,15 +12,15 @@ if pgrep -x housho-serve > /dev/null; then echo "a housho-serve is running: not 
 if ss -ltn | grep -q ":8191 "; then echo "port 8191 is taken by another program: not started"; exit 5; fi
 echo "start $(date -Is) gpu $($Q); docker networks $(docker network ls -q | wc -l), containers $(docker ps -q | wc -l)"
 for i in $(seq 1 60); do [ "$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader)" -le 70 ] && break; sleep 10; done
-echo "cooled: $($Q)"; sha256sum $S/int/bin_serve9/housho-serve
+echo "cooled: $($Q)"; sha256sum $S/int/bin_serve13/housho-serve
 mkdir -p $OUT
 ( while true; do echo "$(date +%s) load $(cut -d" " -f1-3 /proc/loadavg) idle $(vmstat 1 2 | tail -1 | awk '{print $15}') memfree_gb $(awk '/MemAvailable/ {printf "%.1f", $2/1048576}' /proc/meminfo)"; sleep 29; done ) > $OUT/${JOB}_hostload.txt 2>/dev/null &
 HL=$!
 ( while true; do sleep 30; curl -sf -m 5 http://127.0.0.1:8191/v1/stats 2>/dev/null | tr -d '\n'; echo; done ) > $OUT/${JOB}_stats.jsonl 2>/dev/null &
 SL=$!
-export HOUSHO_PREFIX_WAIT=1 HOUSHO_MUSE_STEP_STATS=1 HOUSHO_STEP_LOG=$W/$OUT/${JOB}_steps.txt
+export HOUSHO_PREFIX_WAIT=1 HOUSHO_DUP_CENSUS=1 HOUSHO_MUSE_STEP_STATS=1 HOUSHO_STEP_LOG=$W/$OUT/${JOB}_steps.txt
 export HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=48
-BIN=$S/int/bin_serve9 PORT=8191 OUT_LADDER=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=4 EXPERIENCE=$OUT/$JOB/experience HARBOR_MODEL=housho/muse-glimmer-1.5-30b-int4-q4_k \
+BIN=$S/int/bin_serve13 PORT=8191 OUT_LADDER=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=4 EXPERIENCE=$OUT/$JOB/experience HARBOR_MODEL=housho/muse-glimmer-1.5-30b-int4-q4_k \
   OPTIONS='{"token_budget":20000,"context_budget":16000,"context_budget_max":16000,"compact_target":0.25,"stable_prefix":true}' SERVE_ARGS="--prefill-chunk 1024" timeout -s INT 3240 scripts/run_terminal_bench.sh $M pilot D 8 1
 RC=$?
 kill $HL $SL 2>/dev/null

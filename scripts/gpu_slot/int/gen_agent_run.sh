@@ -28,7 +28,7 @@ mkdir -p \$OUT
 HL=\$!
 ( while true; do sleep 30; curl -sf -m 5 http://127.0.0.1:8191/v1/stats 2>/dev/null | tr -d '\n'; echo; done ) > \$OUT/\${JOB}_stats.jsonl 2>/dev/null &
 SL=\$!
-export HOUSHO_PREFIX_WAIT=1 HOUSHO_MUSE_STEP_STATS=1 HOUSHO_STEP_LOG=\$W/\$OUT/\${JOB}_steps.txt
+export HOUSHO_PREFIX_WAIT=1 HOUSHO_DUP_CENSUS=1 HOUSHO_MUSE_STEP_STATS=1 HOUSHO_STEP_LOG=\$W/\$OUT/\${JOB}_steps.txt
 export HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=$KV $XENV
 BIN=\$S/int/$BIN PORT=8191 OUT_LADDER=\$OUT JOB=\$JOB SEQS=$SEQS CTX=65536 SNAPSHOTS=4 EXPERIENCE=\$OUT/\$JOB/experience HARBOR_MODEL=housho/muse-glimmer-1.5-30b-int4-q4_k \\
   OPTIONS='{"token_budget":20000,"context_budget":$BUD,"context_budget_max":$BUD,"compact_target":0.25,"stable_prefix":true$XOPT}' SERVE_ARGS="--prefill-chunk 1024" timeout -s INT 3240 scripts/run_terminal_bench.sh \$M pilot D $N $K

@@ -82,7 +82,9 @@ Harbor starts trials seconds apart, so real load rarely collides; a synchronized
 | `muse_stall_B2`, 48,000 + append | 291,774 | 50,966 (17.5 %) | 0 | 0 / 4 | 4.2 |
 | `muse_p16_b48k_pfx`, 16 agents | 684,051 | 193,777 (28.3 %) | 175,574 (91 %) | 19 / 1 | 10.8 |
 
-A rebuild evaluates about 9,700 rows and reuses only the 2,415-token snapshot (`compact_reuse` = 0 in every run).
+A rebuild evaluates about 9,700 rows and reuses only the 2,415-token snapshot (`compact_reused` = 2,415 per rebuild;
+MEASURED per rebuild in `muse_stall_A2`: stall rebuilds came at context lengths 12K-36K, far below the 48,000
+budget, evaluated 5.7K-13.2K rows each and left contexts of 8K-16K; the two budget rebuilds evaluated 12.4K and 15.6K).
 At 48,000 the stall rebuild is 70-91 % of all rows evaluated again. **Eliminated:** most budget rebuilds (budget
 12,000 -> 48,000). **Remaining:** stall rebuilds (removed by `stall_append`, which the registered 48K comparison did
 not carry forward) and the remaining budget rebuilds (4 % of wall).
