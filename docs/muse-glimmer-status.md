@@ -55,7 +55,12 @@ host tier + rotation under the scheduler is unverified with it. Step-graph captu
 - Global and local pools are separate `KvManager` objects (capacity, reference counts, eviction, host pages); forks
   share pages by reference in both. `/v1/stats` -> `memory.kv_pools`: per pool bytes in use, shared / private pages,
   bytes saved by sharing, copies on write, trims freed / reused, host transfers (pages, bytes, wait times).
-- Not verified: cancel-and-resume as an identity test; ring + host tier under the scheduler.
+- Cancel / stop / pause and resume (`3p0`, `tests/sched_resume_check.cpp`): token limit, callback stop, cancel while
+  decoding, cancel during the prompt, pause: history equal to prompt + uninterrupted reference (1,900 + 400 tokens,
+  across position 2,048, 6 background contexts) in all 5 cases, ring off and ring on.
+- Ring + host tier under the scheduler (`3p1`, 40 agents x 4K, 3 GiB GPU pool + 6 GiB host, page-table check, poison):
+  same hash as the GPU-only run, with auto-eviction (222 evictions, 156 restores) and with rotation every 64
+  tokens (377 / 365); 7.1 GB to the host, 10.6-24.6 GB back; generated tok/s 64.8 -> 61.8 -> 60.4 (hot).
 
 ## 4. Measurements
 ### 4.1 One-matrix microbenchmark (from `muse-tc`, not repeated here)
@@ -153,19 +158,24 @@ generated tokens per session, context budget 12,000 = agent default, ring off, 4
   accepted its HTTP 404); stopped after 60 s; launcher fixed (`curl -f`), port changed, server identity checked.
 
 ### 4.7 Stall rebuild (A) against `stall_append` (B), real agents (`docs/muse-stall-append-protocol.md`)
-One pair so far (A1 then B1; B2, A2 queued). 8 pilot tasks, 8 concurrent, context budget 48,000. STEADY-STATE HOT.
+Two pairs (A1 B1, B2 A2). 8 pilot tasks, 8 concurrent, context budget 48,000. All STEADY-STATE HOT (84 C).
 
-| | A1 stall rebuild | B1 stall_append | (4.6: budget 12,000) |
-|---|---:|---:|---:|
-| solved of 8 | 4 | 4 (the same four tasks) | 3 |
-| generated tokens/s over wall (while busy) | 61.0 (64.0) | 59.8 (68.3) | 67.8 (71.3) |
-| prompt rows evaluated again: share of prompt rows; of wall time | 28.9 %; 7.2 % | 17.1 %; 4.1 % | 54.4 %; 25.4 % |
-| solved per GPU-hour (per GPU-busy hour) | 9.98 (7.81) | 11.05 (8.50) | 8.74 (5.90) |
-| stalls / appended notices; compactions by cause | 8 / 0; 8 stall + 2 budget | 10 / 10; 4 budget | 16 / 0; 16 stall + 45 budget |
+| | A1 | B1 | B2 | A2 | (4.6: budget 12,000) |
+|---|---:|---:|---:|---:|---:|
+| solved of 8 (the same four tasks in all four runs) | 4 | 4 | 4 | 4 | 3 |
+| generated tokens/s over wall | 61.0 | 59.8 | 63.1 | 62.9 | 67.8 |
+| prompt rows evaluated again: share of rows; of wall time | 28.9 %; 7.2 % | 17.1 %; 4.1 % | 17.5 %; 4.2 % | 25.6 %; 7.8 % | 54.4 %; 25.4 % |
+| solved per GPU-hour (per GPU-busy hour) | 9.98 (7.81) | 11.05 (8.50) | 10.64 (8.31) | 10.55 (7.81) | 8.74 (5.90) |
+| stalls / appended; compactions stall + budget | 8 / 0; 8 + 2 | 10 / 10; 0 + 4 | 12 / 12; 0 + 4 | 8 / 0; 8 + 2 | 16 / 0; 16 + 45 |
+| sessions ended by the task time limit | 2 | 2 | 2 | 3 | 2 |
 
-- By the rule fixed in advance B is NOT taken forward on this pair: repeated-prefill share 17.1 % (limit 10 %) and
-  tokens/s over wall below A, although solved per GPU-hour is not below A. One pair cannot establish superiority.
+- Rule fixed in advance, both pairs: B's repeated-prefill share is 17.1 % and 17.5 % (limit 10 %): the rule is NOT met
+  in either pair; tokens/s over wall is below A in pair 1 and above in pair 2; solved per GPU-hour is not below A in
+  both. `stall_append` is therefore NOT taken forward. Stalls per session 1.0 / 1.0 (A) against 1.2 / 1.5 (B).
+  Two pairs of 8 tasks do not establish a difference in solving ability (4 = 4 = 4 = 4).
 - The larger effect is the budget (48,000 instead of 12,000: re-prefill 25 % -> 7 % of wall; not a controlled pair).
+  The 12,000 default is `context_budget` of `AgentConfig` / `serve.cpp`, an old-model setting that mode D inherits.
+- Host load (A2, first run with the recorder): mean loadavg 2.4, max 8.0, CPU idle 92 % of 24 cores.
 
 ### 4.8 256 logical agents x 8K contexts, GPU-resident (`3j`; SYNTHETIC load of invented shape, greedy)
 Scheduler + engine, ring ON, no host tier, 58 GiB pool, at most 128 decoding rows per step, all agents started at
