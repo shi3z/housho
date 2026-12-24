@@ -190,6 +190,24 @@ const char * gdn_update_bench_name(int variant);   // null past the last variant
 void gdn_update_bench(int variant, const GdnBenchArgs & a);
 // Attention score / weighted-sum kernels: 0 = first version, 4 or 8 = register-tiled (same results), default 4.
 void set_attn_kernel(int tile);
+// Measurement of what the attention layers of a step read (off by default; when on, every attention layer waits for the
+// stream and reads the lists of attended positions back, so step times are then not to be used, and steps are not run
+// as cached graphs). Sums over the attn_forward calls since the last take. Nothing the kernels compute depends on it.
+struct AttnStats {
+    long calls = 0, rows = 0;
+    long attended = 0;        // sum over rows of the attended positions (K rows read by the scores, V rows by the weighted sum)
+    long distinct = 0;        // per call: different (sequence, position) rows among them, summed over calls
+    long distinct_pages = 0;  // per call: different (sequence, page of 64 positions), summed over calls
+    long pairs = 0;           // consecutive rows of one sequence in a call
+    long pair_common = 0;     // positions the later row of a pair shares with the earlier one
+    long pair_attended = 0;   // attended positions of the later rows of the pairs
+    long idx_rows = 0;        // rows that went through the indexer (context beyond the budget)
+    long idx_blocks = 0;      // (row, position block) scores formed
+    long idx_pooled = 0;      // position blocks whose indexer keys were read and pooled (per run, or per row on the per-token path)
+    long calls_pooled_per_run = 0, calls_per_token = 0, calls_dense = 0;   // which indexer path a call took
+};
+void attn_stats_enable(bool on);
+AttnStats attn_stats_take();
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const int * d_slots, float * d_res, int T);
 void rec_forward(const RecLayerW & w, LayerWs & ws, RecState & st, const Runs & runs, float * d_res, int T);
 

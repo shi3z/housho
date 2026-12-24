@@ -358,6 +358,7 @@ size_t graph_end() {
 void graph_launch() { ck(cudaGraphLaunch(g_exec, hs()), "launch graph"); }
 
 bool moe_measuring();
+bool attn_measuring();
 // ---- HOUSHO_GRAPH=1 (with HOUSHO_STREAM=1): the kernels of a decode step, from the embedding to the argmax, are
 // captured once per step shape and launched as one graph afterwards. Uploads, page bookkeeping, state transfers and
 // the readback stay outside, dispatched as before, so every device buffer the kernels read is current at launch.
@@ -740,7 +741,7 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
             k_argmax<<<n_out, 1024, 0, hs()>>>(d_logits_, c_.n_vocab, d_argmax_);
         }
     };
-    if (graph_mode() > 0 && hs() && !capturing() && !state_sim_ && !moe_measuring()) {
+    if (graph_mode() > 0 && hs() && !capturing() && !state_sim_ && !moe_measuring() && !attn_measuring()) {
         std::vector<long> key = {(long) (uintptr_t) this, T, R, n_out};
         for (auto & L : layers_) {
             if (L.rec) continue;

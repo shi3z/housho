@@ -1092,6 +1092,56 @@ static int idx_bucket() {
 // Everything in attn_forward's launches that depends on the longest position of the step (the rest depends on the
 // number of tokens and runs). attn_forward takes its grid sizes from here, and a captured step is reused only for
 // steps with the same values.
+// ---- measurement only (attn_stats_enable): what the attention kernels of a call are about to read
+static bool g_attn_stats_on = false;
+static AttnStats g_attn_stats;
+void attn_stats_enable(bool on) { g_attn_stats_on = on; }
+bool attn_measuring() { return g_attn_stats_on; }
+AttnStats attn_stats_take() { AttnStats r = g_attn_stats; g_attn_stats = AttnStats(); return r; }
+// path: 0 every position attended (no indexer), 1 indexer keys pooled once per run, 2 pooled per token
+static void attn_stats_collect(const AttnLayerW & w, const AttnWs & a, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, int path) {
+    cudaDeviceSynchronize();
+    std::vector<int> vis((size_t) T * a.max_vis), nvis(T), slots(T), pos(T);
+    cudaMemcpy(nvis.data(), a.nvis, (size_t) T * sizeof(int), cudaMemcpyDeviceToHost);
+    cudaMemcpy(vis.data(), a.vis, vis.size() * sizeof(int), cudaMemcpyDeviceToHost);
+    cudaMemcpy(slots.data(), d_slots, (size_t) T * sizeof(int), cudaMemcpyDeviceToHost);
+    cudaMemcpy(pos.data(), d_pos, (size_t) T * sizeof(int), cudaMemcpyDeviceToHost);
+    AttnStats & st = g_attn_stats;
+    st.calls++, st.rows += T;
+    (path == 0 ? st.calls_dense : path == 1 ? st.calls_pooled_per_run : st.calls_per_token)++;
+    const int budget = w.top_k + w.ratio - 1;
+    std::vector<char> seen, seen_page;
+    for (int t = 0; t < T; ++t) {
+        const bool first = t == 0 || slots[t] != slots[t - 1];   // the tokens of a sequence are consecutive in a step
+        const bool last = t == T - 1 || slots[t + 1] != slots[t];
+        if (first) seen.assign(seen.size(), 0), seen_page.assign(seen_page.size(), 0);
+        const int * v = &vis[(size_t) t * a.max_vis];
+        const int n = nvis[t];
+        st.attended += n;
+        if ((int) seen.size() < pos[t] + 1) seen.resize((size_t) pos[t] + 1, 0), seen_page.resize((size_t) pos[t] / kv.page_len + 1, 0);
+        for (int j = 0; j < n; ++j) {
+            if (!seen[v[j]]) seen[v[j]] = 1, st.distinct++;
+            if (!seen_page[v[j] / kv.page_len]) seen_page[v[j] / kv.page_len] = 1, st.distinct_pages++;
+        }
+        if (!first) {                                            // both lists ascend
+            const int * u = v - a.max_vis;
+            const int m = nvis[t - 1];
+            long common = 0;
+            for (int i = 0, j = 0; i < m && j < n;) {
+                if (u[i] == v[j]) ++common, ++i, ++j;
+                else if (u[i] < v[j]) ++i;
+                else ++j;
+            }
+            st.pairs++, st.pair_common += common, st.pair_attended += n;
+        }
+        if (path != 0 && pos[t] + 1 > budget) {
+            const long nb = (pos[t] + 1) / w.ratio;
+            st.idx_rows++, st.idx_blocks += nb;
+            if (path == 2 || last) st.idx_pooled += nb;          // the run's keys are pooled as far as its last token reaches
+        }
+    }
+}
+
 AttnShape attn_shape(const AttnLayerW & w, const AttnWs & a, int max_pos) {
     AttnShape sh;
     const int budget = w.top_k + w.ratio - 1;
@@ -1139,6 +1189,8 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
                                                                     w.eps, a.nb_max, a.score);
         k_idx_select<<<T, 1024, 0, hs()>>>(a.score, d_pos, w.ratio, budget, w.top_k / w.ratio, a.nb_max, a.max_vis, a.vis, a.nvis);
     }
+    if (g_attn_stats_on)
+        attn_stats_collect(w, a, kv, d_slots, d_pos, T, max_pos + 1 <= budget ? 0 : runs && a.pooled && runs->n <= a.max_runs && w.idx_dim <= 256 && attn_tile() ? 1 : 2);
     const int tile = per_kv == 12 && hd % 4 == 0 && a.part ? attn_tile() : 0;
     // blocks only as far as the longest context of this step reaches
     const int vis_now = sh.vis_now;

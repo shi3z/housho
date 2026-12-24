@@ -3,6 +3,11 @@
 //   native_cuda_profile <model.gguf> <tokens.txt> --batch B --context L [--steps S]
 // One sequence is prefilled to L positions and forked B-1 times (pages are shared, every sequence then appends
 // to pages of its own), so a long context costs one prefill and not B. Exit status 3: out of memory.
+//   --prefill 1                      profile the prompt evaluation (steps of 1,024 tokens) instead of the decode steps
+//   --prefill 1 --prefill-window W   evaluate all but the last W steps of the prompt outside the capture, then capture and
+//                                    time only the last W steps (prompt evaluation at context L, not averaged from 0 to L)
+//   --attn-stats 1                   count what the attention layers read in the measured steps (AttnStats; the engine then
+//                                    waits in every attention layer, so the times of such a run are not to be used)
 #include "housho/native/cuda/model.h"
 #include "housho/native/cuda/moe.h"
 #include "housho/native/cuda/stream.h"
@@ -33,6 +38,7 @@ int main(int argc, char ** argv) {
                     m.bytes_once / m.tokens / 1048576.0, m.bytes_per_pair / m.tokens / 1048576.0);
     };
     const bool moe = getenv("HOUSHO_MOE_STATS") != nullptr;
+    int win = 0, astats = 0;   // --prefill-window, --attn-stats
     int vary = 0;   // --vary n: each measured step decodes B - (7 i mod (n + 1)) of the B sequences, rotating (batch composition changes)
     int B = 16, L = 512, S = 40, pre = 0, graph = 0;   // graph: capture one step and launch it S times (timing of dispatch only)
     // pre: profile the prompt evaluation instead of the decode steps
@@ -44,6 +50,8 @@ int main(int argc, char ** argv) {
         else if (a == "--prefill") pre = atoi(argv[i + 1]);
         else if (a == "--graph") graph = atoi(argv[i + 1]);
         else if (a == "--vary") vary = atoi(argv[i + 1]);
+        else if (a == "--prefill-window") win = atoi(argv[i + 1]);
+        else if (a == "--attn-stats") astats = atoi(argv[i + 1]);
     }
     std::vector<int32_t> toks;
     {
@@ -54,6 +62,7 @@ int main(int argc, char ** argv) {
     if (toks.empty()) return 2;
     auto ck_sync = [] { if (cudaStreamSynchronize(hs()) != cudaSuccess) throw std::runtime_error("synchronize"); };
     auto now = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    auto unix_now = [] { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); };
     try {
         Gguf g(argv[1]);
         EngineOptions eo;
@@ -73,11 +82,40 @@ int main(int argc, char ** argv) {
             w[63] = 1;
             if (B > 1) { gpu.decode(t, sl, w, &am); gpu.release(1); }
             gpu.synchronize();
-            cudaProfilerStart();
+            if (win <= 0) cudaProfilerStart();
         }
+        // what the measured attention layers read, as bytes (K and V rows of 2 x head_dim x key heads float16, indexer keys
+        // of idx_dim float16, pooled keys of idx_dim float32); "unique" counts a row once per layer and step
+        auto attn_line = [&](const char * what, int steps) {
+            const AttnStats a = attn_stats_take();
+            if (!a.calls || steps <= 0) return;
+            const QwenConfig & c = gpu.config();
+            int ratio = 0;
+            for (int r : c.compress_ratio) if (r > 0) ratio = r;
+            const double kv_row = 2.0 * c.head_dim * c.n_head_kv, st = steps;
+            std::printf("ATTN %s batch %d context %d steps %d layer_calls_per_step %.1f rows_per_step %.1f attended_per_row %.2f distinct_rows_per_layer_step %.1f "
+                        "distinct_pages_per_layer_step %.1f overlap_with_previous_row %.4f K_bytes_per_step %.0f V_bytes_per_step %.0f K_unique_bytes_per_step %.0f "
+                        "idx_blocks_per_row %.1f idx_key_bytes_per_step %.0f idx_pooled_read_bytes_per_step %.0f score_buffer_bytes_per_step %.0f "
+                        "calls_dense %ld calls_pooled_per_run %ld calls_per_token %ld\n",
+                        what, B, L, steps, a.calls / st, (double) a.rows / a.calls, (double) a.attended / a.rows, (double) a.distinct / a.calls,
+                        (double) a.distinct_pages / a.calls, a.pair_attended ? (double) a.pair_common / a.pair_attended : 0.0, a.attended * kv_row / st, a.attended * kv_row / st,
+                        a.distinct * kv_row / st, a.idx_rows ? (double) a.idx_blocks / a.idx_rows : 0.0, a.idx_pooled * (double) ratio * c.idx_dim * 2 / st,
+                        a.idx_blocks * (double) c.idx_dim * 4 / st, a.attended * (double) c.n_head * 4 / st, a.calls_dense, a.calls_pooled_per_run, a.calls_per_token);
+        };
         moe_stats_enable(moe);
         double t0 = now();
+        const int n_steps = (L + chunk - 1) / chunk;
+        const int win_from = pre && win > 0 ? std::max(0, n_steps - win) * chunk : -1;   // first position of the captured steps
+        double tw = 0, uw = 0;
         for (int at = 0; at < L;) {
+            if (at == win_from) {
+                gpu.synchronize();
+                moe_stats_take();
+                attn_stats_enable(astats != 0);
+                uw = unix_now();
+                cudaProfilerStart();
+                tw = now();
+            }
             const int n = std::min(chunk, L - at);
             std::vector<int32_t> t(n);
             std::vector<int> s(n, 0);
@@ -89,6 +127,15 @@ int main(int argc, char ** argv) {
         }
         gpu.synchronize();
         std::printf("prefill of %d tokens: %.1f s (%.0f tok/s)\n", L, now() - t0, L / (now() - t0));
+        if (win_from >= 0) {                                     // gpu.synchronize() above has ended the last step
+            const double dw = now() - tw;
+            const int ws = n_steps - win_from / chunk, wt = L - win_from;
+            std::printf("WINDOW unix_start %.3f unix_end %.3f\n", uw, unix_now());
+            std::printf("RESULT prefill_window context %d first_position %d steps %d tokens %d seconds %.4f ms_per_step %.3f ms_per_token %.4f tok_s %.1f attn_stats %d\n", L,
+                        win_from, ws, wt, dw, dw / ws * 1e3, dw / wt * 1e3, wt / dw, astats);
+            attn_line("prefill_window", ws);
+            attn_stats_enable(false);
+        }
         moe_line("prefill", 1, L);
         if (pre) {
             cudaProfilerStop();
@@ -105,6 +152,7 @@ int main(int argc, char ** argv) {
         }
         gpu.synchronize();
         moe_stats_take();
+        attn_stats_enable(astats != 0 && !graph);                // (a readback cannot be captured into a graph)
         const size_t h2d0 = gpu.h2d_input_bytes;
         // FNV-1a over the logits of row 0 after the first measured step: equal between a normal run and a graph run
         // when the launched graph computes what the dispatched step computes
@@ -182,6 +230,8 @@ int main(int argc, char ** argv) {
         std::printf("SPLIT mode %s stream %d batch %d context %d steps %d ms_per_step %.3f host_enqueue_ms %.3f wait_ms %.3f graph_nodes %zu logits_hash %016llx\n",
                     graph ? "graph" : "dispatch", hs() ? 1 : 0, B, L, S, dt / S * 1e3, enq / S * 1e3, rb / S * 1e3, nodes, (unsigned long long) h0);
         moe_line("decode", B, L);
+        attn_line("decode", S + 1);                              // the step before the measured ones is counted too
+        attn_stats_enable(false);
         std::printf("RESULT batch %d context %d steps %d ms_per_step %.3f tok_s %.1f h2d_bytes_per_step %.0f kv_pages_free %d\n", B, L, S, dt / S * 1e3, B * S / dt,
                     (double) (gpu.h2d_input_bytes - h2d0) / S, gpu.kv_pages_free());
     } catch (const std::exception & e) {
