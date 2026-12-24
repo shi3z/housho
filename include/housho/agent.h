@@ -186,7 +186,14 @@ struct AgentConfig {
                                          // read the same unchanged files again (thrashing); 0 = fixed budget
     int   max_turns      = 80;           // per request; a safety stop, the real limits are the runtime's budgets
     int   max_tokens     = 3000;         // per turn
-    float temperature    = 0.0f;
+    // Sampling of the agent's turns. Negative temperature, top_p <= 0 or top_k <= 0: the model family's default
+    // (Engine::default_sampling: the old model greedy with top_p 1 and top_k 64, as always; Muse Glimmer the values of
+    // its file, 1.0 / 0.95 / 64). temperature 0 is greedy for any model.
+    float temperature    = -1.0f;
+    float top_p          = -1.0f;
+    int   top_k          = -1;
+    uint64_t seed        = 0;            // 0: the turn's seed is derived from the agent's number and the turn (as before);
+                                         // otherwise seed + turn, so that a run can be repeated whatever number the agent got
     std::string reasoning = "low";       // "off", "low", "medium", "xhigh" (the model's reasoning effort)
     bool  memory_tools   = true;         // mem_* tools and archive hints
     bool  engramer       = false;        // address prediction from access history
@@ -223,6 +230,10 @@ struct AgentResult {
     std::vector<long> exp_reads;                                 // experience records this agent opened, in order
     int think_checkpoints = 0, think_extends = 0, think_loops = 0, answer_extends = 0;
     long think_tokens = 0;
+    // From the parsed stream of every turn (ParsedTurn): text for the user and tool calls. Muse Glimmer: exact, with
+    // think_tokens (its reasoning messages) they add up to the generated tokens. Old model: think_tokens is counted
+    // only while a thinking budget is on (as before), and these two split the rest of a turn by characters.
+    long visible_tokens = 0, call_tokens = 0;
     long think_discarded = 0;                                    // of think_tokens: in turns that were then discarded whole (also in tok_discard)
     double tok_answer = 0;                                       // of tok_plan: prose outside the thinking block, in turns that were kept
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content

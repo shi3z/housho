@@ -173,6 +173,9 @@ ChatCall chat_call_from_json(const std::string & name, const std::string & argum
 // JSON text the way Python's json.dumps(x, ensure_ascii=False) prints it (the template's `tojson`): ", " and ": "
 // separators, key order kept.
 std::string chat_json_dumps(const std::string & json_text);
+// Today's date as the Muse template prints it (YYYY-MM-DD, local time). HOUSHO_CHAT_DATE overrides it (tests;
+// "none": no date line).
+std::string chat_today();
 // The tool's parameter schema as JSON text (from `params` when `parameters_json` is empty).
 std::string chat_tool_schema(const ChatTool & t);
 

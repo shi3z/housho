@@ -78,7 +78,8 @@ static std::string lines(const std::string & what, int n) {
 
 static std::vector<Scenario> scenarios(bool muse) {
     std::vector<Scenario> v;
-    const std::string A = muse ? "<|start|>assistant" : "<|im_start|>assistant";
+    // where a generation starts (a Muse turn has one header per message; only the first follows an end of turn)
+    const std::string A = muse ? "<|eot|><|start|>assistant" : "<|im_start|>assistant";
     const std::string U = muse ? "<|start|>user" : "<|im_start|>user";
     const std::string E = muse ? "<|eot|>" : "<|im_end|>";
     // a reply: deliberation, then prose and calls. `calls` are (name, args) lists already in the family's syntax.
@@ -131,7 +132,8 @@ static std::vector<Scenario> scenarios(bool muse) {
             mock::Reply r;
             r.end = E;
             const std::string pre = muse ? " to=user<|message|>" : "";
-            if (u.find("For the experience archive") != std::string::npos) { r.text = pre + "Kind: listing. Approach: list_dir. Check: output."; return r; }
+            // the lesson turn is started with the direct generation prompt: the reply is the body alone in both families
+            if (u.find("For the experience archive") != std::string::npos) { r.text = "Kind: listing. Approach: list_dir. Check: output."; return r; }
             switch (count(p, A)) {
                 case 1: r.text = pre + lines("This is a long plan that never acts", 20); r.end.clear(); return r;      // cut off, no call
                 case 2: r.text = (muse ? " to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">big.txt</atem:parameter>\n<atem:parameter name=\"content\">"
@@ -239,7 +241,7 @@ static std::vector<Scenario> scenarios(bool muse) {
             mock::Reply r;
             r.end = E;
             if (u.find("materially different ways") != std::string::npos) {
-                r.text = std::string(muse ? " to=user<|message|>" : "") + "1. Write the file directly with write_file and stop.\n2. List the directory first, then write the file with write_file.";
+                r.text = "1. Write the file directly with write_file and stop.\n2. List the directory first, then write the file with write_file.";
                 return r;
             }
             if (u.find("your attempt was the one kept") != std::string::npos) return say("Adopted.", "The file exists.");
@@ -283,6 +285,7 @@ int main(int argc, char ** argv) {
         else if (!strcmp(argv[i], "--only") && i + 1 < argc) only = argv[++i];
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump = argv[++i];
     }
+    setenv("HOUSHO_CHAT_DATE", "2026-12-24", 1);               // the Muse system turn prints the date
     char tmpl[] = "/tmp/housho_golden_XXXXXX";
     const char * base_env = getenv("TMPDIR");
     std::string base = mkdtemp(tmpl) ? std::string(tmpl) : std::string(base_env ? base_env : ".") + "/housho_golden";

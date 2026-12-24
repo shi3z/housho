@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <ctime>
 #include <stdexcept>
 
 namespace housho {
@@ -809,6 +810,16 @@ std::string chat_json_dumps(const std::string & json_text) {
 }
 
 std::string chat_tool_schema(const ChatTool & t) { return py_dumps(schema_of(t)); }
+
+std::string chat_today() {
+    if (const char * e = getenv("HOUSHO_CHAT_DATE")) return strcmp(e, "none") == 0 ? std::string() : std::string(e);
+    const time_t now = time(nullptr);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    char b[16];
+    strftime(b, sizeof b, "%Y-%m-%d", &tmv);
+    return b;
+}
 
 // schema.py `coerce`, without full JSON-schema validation: the declared types decide.
 std::string chat_arguments_json(const ChatCall & call, const std::string & parameters_json) {
