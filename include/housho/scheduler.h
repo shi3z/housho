@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
 #include <functional>
 #include <future>
@@ -351,6 +352,19 @@ private:
 
     std::mutex trace_mu_;
     std::vector<StepRecord> trace_;
+
+    // Experiments, off unless the environment asks (read once in the constructor; see the top of scheduler.cpp):
+    // HOUSHO_PREFILL_POLICY chooses how many prompt rows a step with decoding contexts carries, HOUSHO_STEP_LOG
+    // writes one line per step. Unset, no line of step() behaves differently.
+    enum PolKind { PolFixed = 0, PolDecodeFirst, PolPrefillFirst, PolSplit, PolStepTarget, PolAdaptive };
+    struct PrefillPol { int kind = PolFixed; double p1 = 0, p2 = 0, p3 = 0; };
+    PrefillPol pol_;
+    double pol_c_ms_ = 1.3;          // smoothed cost of one prompt row (ms), from steps with at least 64 of them
+    double pol_gen_ = 300;           // smoothed tokens generated per finished job
+    int    pol_since_prefill_ = 1 << 20;   // steps since the last one that carried prompt rows
+    int    pol_prefill_only_run_ = 0;      // consecutive steps in which decoding contexts sat out
+    void   pol_cost(double & a_ms, double & b_ms, double & c_ms) const;   // step ms = a + b * decoding rows + c * prompt rows
+    std::FILE * step_log_ = nullptr;
 };
 
 }  // namespace housho

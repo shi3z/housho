@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <stdexcept>
 
@@ -120,7 +122,65 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     }
     t0_ = Clock::now();
     st_.kv_free = eng_.kv_free_positions();
+    // HOUSHO_PREFILL_POLICY (unset or "fixed": the rule of SchedConfig, nothing changes). All of them only decide how
+    // many prompt rows a step carries and in which order prompts get them; what a context evaluates does not change.
+    //   decode_first:<rows>                       with contexts decoding, at most <rows> prompt rows per step (128)
+    //   prefill_first:<min_rows>:<max_run>        while at least <min_rows> prompt rows wait (512), decoding contexts sit
+    //                                             out of the step, for at most <max_run> steps in a row (2)
+    //   split:<min_rows>:<decode_steps>:<wait_ms> prompt rows never share a step with decoding rows: a prompt-only step
+    //                                             runs when <min_rows> rows wait (256) or a prompt has waited <wait_ms>
+    //                                             (500), and not before <decode_steps> decode steps since the last (4)
+    //   step_target:<ms>:<max_wait_s>             prompt rows that keep the step near <ms> (250) by the fitted cost
+    //                                             a + b * decoding rows + c * prompt rows; a prompt that has waited
+    //                                             <max_wait_s> (15) lifts the limit for the step
+    //   adaptive:<stall_ms>:<max_wait_s>          prompts in order of value density (expected generated tokens per
+    //                                             remaining row, raised with waiting time); those that raise
+    //                                             (generated + unlocked tokens) per second of the step go in whole, the
+    //                                             others fill the step up to <stall_ms> (250) beyond its decode time;
+    //                                             <max_wait_s> (15) as above
+    if (const char * e = std::getenv("HOUSHO_PREFILL_POLICY")) {
+        std::string name = e;
+        std::vector<double> arg;
+        const size_t colon = name.find(':');
+        if (colon != std::string::npos) {
+            const char * q = e + colon + 1;
+            while (*q) {
+                char * end = nullptr;
+                arg.push_back(std::strtod(q, &end));
+                if (end == q) break;
+                q = *end == ':' ? end + 1 : end;
+                if (*end && *end != ':') break;
+            }
+            name.resize(colon);
+        }
+        auto a = [&](size_t i, double def) { return i < arg.size() && arg[i] > 0 ? arg[i] : def; };
+        if (name == "decode_first")       pol_ = {PolDecodeFirst, a(0, 128), 0, 0};
+        else if (name == "prefill_first") pol_ = {PolPrefillFirst, a(0, 512), a(1, 2), 0};
+        else if (name == "split")         pol_ = {PolSplit, a(0, 256), a(1, 4), a(2, 500)};
+        else if (name == "step_target")   pol_ = {PolStepTarget, a(0, 250), a(1, 15), 0};
+        else if (name == "adaptive")      pol_ = {PolAdaptive, a(0, 250), a(1, 15), 0};
+        else if (name != "fixed" && !name.empty()) std::fprintf(stderr, "HOUSHO_PREFILL_POLICY=%s: unknown, using fixed\n", e);
+        if (pol_.kind != PolFixed) std::fprintf(stderr, "scheduler: HOUSHO_PREFILL_POLICY=%s (kind %d, %g %g %g)\n", e, pol_.kind, pol_.p1, pol_.p2, pol_.p3);
+    }
+    // HOUSHO_STEP_LOG=<file>: one line per evaluated step (see the header line written here).
+    if (const char * e = std::getenv("HOUSHO_STEP_LOG")) {
+        if (*e && (step_log_ = std::fopen(e, "w")))
+            std::fprintf(step_log_, "# t_s dur_ms decode_rows prompt_rows prompt_seqs largest_chunk post_ms\n");
+    }
     thread_ = std::thread([this] { loop(); });
+}
+
+// Cost of a step for the policies: a and b from the fit over pure decode steps when it has data, c smoothed from the
+// steps that carried prompt rows. Before that: 38 ms + 1.7 ms per decoding row + 1.3 ms per prompt row (A100, measured
+// without throttling at 8,192 positions; scripts/turn_timing.py prints the per-job value of c).
+void Scheduler::pol_cost(double & a_ms, double & b_ms, double & c_ms) const {
+    a_ms = 38, b_ms = 1.7, c_ms = pol_c_ms_;
+    const double den = fit_n_ * fit_sxx_ - fit_sx_ * fit_sx_;
+    if (fit_n_ > 20 && den > 1e-6) {
+        const double b = (fit_n_ * fit_sxy_ - fit_sx_ * fit_sy_) / den;
+        const double a = (fit_sy_ - b * fit_sx_) / fit_n_;
+        if (a > 5 && a < 400 && b > 0.1 && b < 20) a_ms = a, b_ms = b;
+    }
 }
 
 Scheduler::~Scheduler() {
@@ -130,6 +190,7 @@ Scheduler::~Scheduler() {
     }
     cv_.notify_all();
     thread_.join();
+    if (step_log_) std::fclose(step_log_);
     for (auto & kv : ctxs_) {
         if (kv.second->job) finish(*kv.second, StopReason::Cancelled);
     }
@@ -502,6 +563,7 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     j.r.reason = why;
     j.r.error = err;
     j.r.t_total = seconds_since(j.t_submit);
+    if (pol_.kind == PolAdaptive && !j.prefill_only && why != StopReason::Error && why != StopReason::Cancelled) pol_gen_ = 0.95 * pol_gen_ + 0.05 * (double) j.r.tokens.size();
     c.decoding = false;
     c.snapshot_at = -1;
     c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
@@ -956,7 +1018,22 @@ bool Scheduler::step() {
     int n_prefill = 0;
     if (pre.empty()) st_.mem_deferred = 0;
     if (!pre.empty()) {
-        if (cfg_.prefill_policy == 1) {
+        if (pol_.kind == PolAdaptive && !cfg_.deterministic) {
+            // value density: tokens a prompt unlocks per row still to evaluate, raised with the time it has waited; a
+            // prompt past the waiting bound goes first, oldest first
+            const auto now = Clock::now();
+            const double gen = pol_gen_, bound = pol_.p2;
+            auto key = [now, gen, bound](const Ctx * c) {
+                const double w = std::chrono::duration<double>(now - c->job->t_submit).count();
+                return w >= bound ? 1e12 + w : gen / (double) std::max<size_t>(1, c->n_pending()) * (1.0 + w / bound);
+            };
+            std::sort(pre.begin(), pre.end(), [&key](const Ctx * a, const Ctx * b) {
+                if (a->job->p.priority != b->job->p.priority) return a->job->p.priority > b->job->p.priority;
+                const double ka = key(a), kb = key(b);
+                if (ka != kb) return ka > kb;
+                return a->id < b->id;
+            });
+        } else if (cfg_.prefill_policy == 1) {
             const auto now = Clock::now();
             const double age = cfg_.prefill_age_s;
             std::sort(pre.begin(), pre.end(), [now, age](const Ctx * a, const Ctx * b) {
@@ -1037,8 +1114,60 @@ bool Scheduler::step() {
                 return true;
             }
         }
+        bool pol_in_order = false;
+        if (pol_.kind != PolFixed && !cfg_.deterministic && n_decode > 0 && budget > 0) {
+            // HOUSHO_PREFILL_POLICY: the budget may only shrink here (or, where decoding contexts sit out, take their rows)
+            const auto now = Clock::now();
+            long backlog = 0;
+            double oldest = 0;
+            for (const Ctx * c : pre) {
+                backlog += (long) c->n_pending();
+                oldest = std::max(oldest, std::chrono::duration<double>(now - c->job->t_submit).count());
+            }
+            double a_ms, b_ms, c_ms;
+            pol_cost(a_ms, b_ms, c_ms);
+            auto sit_out = [&] {                                 // this step carries prompt rows only
+                for (const Part & p : parts) p.c->logits_item = -1;
+                items.clear();
+                parts.clear();
+                budget = std::min(n_batch, budget + n_decode);
+                if (cfg_.prefill_max > 0) budget = std::min(budget, cfg_.prefill_max);
+                n_decode = 0;
+            };
+            if (pol_.kind == PolDecodeFirst) {
+                budget = std::min(budget, std::max(1, (int) pol_.p1));
+            } else if (pol_.kind == PolPrefillFirst) {
+                if (backlog >= (long) pol_.p1 && pol_prefill_only_run_ < (int) pol_.p2) sit_out();
+            } else if (pol_.kind == PolSplit) {
+                if (pol_since_prefill_ >= (int) pol_.p2 && (backlog >= (long) pol_.p1 || oldest * 1e3 >= pol_.p3)) sit_out();
+                else budget = 0;
+            } else if (pol_.kind == PolStepTarget) {
+                if (oldest < pol_.p2) {
+                    const int fit = (int) ((pol_.p1 - a_ms - b_ms * n_decode) / c_ms);
+                    budget = std::min(budget, std::max(cfg_.prefill_min, fit));
+                }
+            } else if (pol_.kind == PolAdaptive) {
+                // pre is in order of value density. A prompt goes in whole while its density is above what the step
+                // already earns per millisecond times the cost of a row; the rest of the step is filled up to the stall.
+                double value = n_decode, t_ms = a_ms + b_ms * n_decode;
+                int dense = 0;
+                for (const Ctx * c : pre) {
+                    const double w = std::chrono::duration<double>(now - c->job->t_submit).count();
+                    const int n = (int) std::min<size_t>(c->n_pending(), (size_t) (budget - dense));
+                    if (n <= 0) break;
+                    const double density = pol_gen_ / (double) std::max<size_t>(1, c->n_pending()) * (1.0 + w / pol_.p2);
+                    if (w < pol_.p2 && density < c_ms * value / t_ms) break;
+                    dense += n;
+                    value += density * n;
+                    t_ms += c_ms * n;
+                }
+                const int filler = (int) (pol_.p1 / c_ms);
+                budget = std::min(budget, std::max(cfg_.prefill_min, std::max(dense, filler)));
+                pol_in_order = true;
+            }
+        }
         // equal shares first, then hand the remainder out in order
-        int share = cfg_.prefill_policy == 1 ? budget : std::max(1, budget / (int) pre.size());
+        int share = cfg_.prefill_policy == 1 || pol_in_order ? budget : std::max(1, budget / (int) pre.size());
         for (int pass = 0; pass < 2 && budget > 0; ++pass) {
             for (Ctx * c : pre) {
                 if (budget <= 0) break;
@@ -1265,6 +1394,32 @@ bool Scheduler::step() {
     if (cfg_.trace) {
         std::lock_guard<std::mutex> lk(trace_mu_);
         trace_.push_back({seconds_since(t0_), (float) (dur * 1e3), n_decode, n_prefill, (float) (dur_post * 1e3), n_runs});
+    }
+    if (pol_.kind != PolFixed) {                                 // what the policies keep between steps
+        pol_since_prefill_ = n_prefill > 0 ? 0 : std::min(pol_since_prefill_ + 1, 1 << 20);
+        pol_prefill_only_run_ = n_decode == 0 && n_prefill > 0 ? pol_prefill_only_run_ + 1 : 0;
+        if (n_prefill >= 64) {
+            double a_ms, b_ms, c_ms;
+            pol_cost(a_ms, b_ms, c_ms);
+            const double c_obs = std::min(6.0, std::max(0.2, (dur * 1e3 - a_ms - b_ms * n_decode) / n_prefill));
+            pol_c_ms_ = 0.9 * pol_c_ms_ + 0.1 * c_obs;
+        }
+    }
+    if (step_log_) {
+        // sequences with prompt rows and the longest run of one sequence (a context may have two parts in a step)
+        int n_seq = 0, largest = 0;
+        for (size_t i = (size_t) n_decode; i < parts.size(); ++i) {
+            int rows = 0;
+            bool first = true;
+            for (size_t k = (size_t) n_decode; k < parts.size(); ++k) {
+                if (parts[k].c != parts[i].c) continue;
+                if (k < i) first = false;
+                rows += parts[k].n;
+            }
+            if (first) n_seq++, largest = std::max(largest, rows);
+        }
+        std::fprintf(step_log_, "%.4f %.2f %d %d %d %d %.2f\n", seconds_since(t0_), dur * 1e3, n_decode, n_prefill, n_seq, largest, dur_post * 1e3);
+        if ((st_.steps & 255) == 0) std::fflush(step_log_);
     }
     return true;
 }
