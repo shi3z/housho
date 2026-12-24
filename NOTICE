@@ -1,0 +1,8 @@
+HOUSHO
+Copyright 2026 shi3z
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It bundles third-party software that keeps its own licence:
+  - cpp-httplib (third_party/cpp-httplib, see its LICENSE file)
+  - nlohmann/json (third_party/nlohmann, licence in the file headers)

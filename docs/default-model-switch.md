@@ -11,8 +11,8 @@ hybrid", `qwen4exp`) is kept as a backend and is frozen at tag `qwen-freeze-2026
 | | |
 |---|---|
 | `main` before | `778e87d` (Qwen-hybrid backend, agent runtime, documents) |
-| merged | `origin/muse-int` at `216e2f04ca1ef2a20ea2dd2889a8d5f2b73191f3`, normal merge commit, no conflicts |
-| contained in it | `muse`, `muse-tc`, `muse-attn`, `muse-diag`, `muse-kv`, `muse-sched`, `sched-dev`, and `net-pool` (`40e280d`, merged into `muse-int` by `c6508a2`; opt-in, default off) |
+| merged | `origin/muse-int` at `5ad0dc8ee4f6587a16cb76e192bd381f0d1171cc`, normal merge commit, no conflicts |
+| contained in it | `muse`, `muse-tc`, `muse-attn`, `muse-diag`, `muse-kv`, `muse-sched`, `sched-dev`, and `net-pool` (`40e280d`, merged into `muse-int` by `99dc287`; opt-in, default off) |
 | not taken into `main`'s tree | 191 files under Harbor `verifier/` directories that `muse-int` had committed (`results/muse-int/{agents,stall}/*/harbor/*/verifier/`, `results/muse_glimmer/tb_pilot/*/verifier/`). Verifier output is never committed on `main`; `.gitignore` now excludes it. The summaries and session records of those runs are kept. The files are still in `muse-int`'s history |
 
 ## 2. What the switch changed
@@ -76,7 +76,7 @@ GPU), then, both on the merge commit alone and with the default switch applied:
 Not run: `scripts/check_tokenizer.sh` (old model; needs the llama.cpp reference build), tests that need Docker and
 Harbor (`sandbox_*`, `ledger_test.py`, `btf_test.py`), every GPU test.
 
-**Inherited from `muse-int` at `216e2f0`, not repeated on the merged tree.** All GPU verification: the numerical
+**Inherited from `muse-int` at `5ad0dc8`, not repeated on the merged tree.** All GPU verification: the numerical
 status against the reference, ring identity, fork / copy-on-write / eviction, cancel and resume, the old model's bit
 and engine identity (`results/muse-int/slot_logs/3q1_*`, `3q2_*`), and every measurement in the README. The source
 files of the merged tree under `src/`, `include/`, `tests/`, `benchmarks/`, `examples/` and `CMakeLists.txt` are
