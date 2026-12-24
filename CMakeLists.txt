@@ -177,6 +177,11 @@ add_library(housho_rt_mock STATIC
 )
 target_include_directories(housho_rt_mock PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
 target_link_libraries(housho_rt_mock PUBLIC housho_native ${NVML_LIB} pthread)
+# The server on the scripted engine: its HTTP paths (chat completions, streaming, sessions, fork, cancel) on the CPU.
+# Replies come from HOUSHO_MOCK_REPLIES (engine_mock.cpp). Tests only (scripts/serve_mock_test.sh).
+add_executable(housho-serve-mock src/server/serve.cpp third_party/cpp-httplib/httplib.cpp)
+target_include_directories(housho-serve-mock PRIVATE third_party third_party/cpp-httplib)
+target_link_libraries(housho-serve-mock housho_rt_mock)
 # Chat formats: rendering against the model's own template run by jinja2 (cases from scripts/gen_chat_format_cases.py),
 # the stream parser, argument typing. Needs the model file for its tokenizer only.
 add_executable(chat_format_test tests/chat_format_test.cpp)

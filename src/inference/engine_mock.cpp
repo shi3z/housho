@@ -1,5 +1,12 @@
 // housho::Engine without a model: the real tokenizer of the GGUF file and scripted generation (housho/engine_mock.h).
 // For CPU tests only; never linked into a program that serves.
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <thread>
 #include "housho/engine.h"
 #include "housho/chat_format.h"
 #include "housho/engine_mock.h"
@@ -97,8 +104,36 @@ std::vector<Token> Engine::tokenize(const std::string & text, bool add_special, 
 std::string Engine::piece(Token t, bool special) const { return native_->tok.piece(t, special); }
 std::string Engine::detokenize(const std::vector<Token> & toks, bool special) const { return native_->tok.decode(toks, special); }
 
+// Without a script (a server started on this engine, see housho-serve-mock): replies from the file named by
+// HOUSHO_MOCK_REPLIES, a JSON array of {"match": text, "text": reply, "end": end token}. The rule whose `match` occurs
+// last in the evaluated text answers. HOUSHO_MOCK_STEP_MS: a pause per decode step (a generation that takes time).
+static mock::Reply file_reply(const std::string & prompt) {
+    static std::vector<std::array<std::string, 3>> rules;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        const char * path = getenv("HOUSHO_MOCK_REPLIES");
+        if (!path) return;
+        std::ifstream f(path);
+        const nlohmann::json j = nlohmann::json::parse(f, nullptr, false);
+        if (!j.is_array()) return;
+        for (const auto & r : j) rules.push_back({r.value("match", std::string()), r.value("text", std::string()), r.value("end", std::string())});
+    });
+    mock::Reply out;
+    size_t best = std::string::npos;
+    for (const auto & r : rules) {
+        const size_t at = prompt.rfind(r[0]);
+        if (at == std::string::npos || (best != std::string::npos && at < best)) continue;
+        best = at;
+        out.text = r[1];
+        out.end = r[2];
+    }
+    return out;
+}
+
 int Engine::decode(const std::vector<Item> & items) {
     Native & n = *native_;
+    static const int step_ms = getenv("HOUSHO_MOCK_STEP_MS") ? atoi(getenv("HOUSHO_MOCK_STEP_MS")) : 0;
+    if (step_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(step_ms));
     n.next.assign(items.size(), -1);
     n.logits.assign(items.size(), {});
     for (size_t i = 0; i < items.size(); ++i) {
@@ -125,6 +160,7 @@ int Engine::decode(const std::vector<Item> & items) {
             }
             mock::Reply r;
             if (fn) r = fn(n.tok.decode(q.hist, true));
+            else r = file_reply(n.tok.decode(q.hist, true));
             q.reply = n.tok.encode(r.text, true);
             if (!r.end.empty()) {
                 const int32_t e = n.tok.id_of(r.end);

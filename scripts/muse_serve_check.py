@@ -342,9 +342,9 @@ def check_tools(a):
     print(f"--- tools: agent session in {work} ({time.time() - t0:.0f} s)")
     for t in trace:
         print(f"  t={t['t']:.1f}s exit {t['exit_code']}: {t['command'][:160]!r}\n      -> {t['output_head'][:120]!r}")
-    keep = {k: res.get(k) for k in ("status", "turns", "tool_calls", "generated_tokens", "thinking_tokens", "prompt_tokens", "prompt_cached_tokens", "cutoffs") if k in res}
+    keep = {k: res.get(k) for k in ("status", "turns", "tool_calls", "generated_tokens", "think_tokens", "visible_tokens", "call_tokens", "lead_prompt_tokens", "lead_cached_tokens", "cutoffs") if k in res}
     print(f"  result: {json.dumps(keep)}")
-    print(f"  final text: {str(res.get('text', ''))[:400]!r}")
+    print(f"  final text: {str(res.get('final_text', res.get('text', '')))[:400]!r}")
     got = None
     try:
         got = open(os.path.join(work, "sum.txt")).read().strip()

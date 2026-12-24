@@ -1,0 +1,82 @@
+[
+ {
+  "match": "17 + 25",
+  "text": " to=self<|message|>17 + 25 = 42.<|eom|><|start|>assistant to=user<|message|>42. That is the sum of 17 and 25.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "The code word is zebra-41",
+  "text": " to=user<|message|>OK",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "What is the code word?",
+  "text": " to=self<|message|>The user said zebra-41.<|eom|><|start|>assistant to=user<|message|>zebra-41",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "largest planet",
+  "text": " to=user<|message|>Jupiter is the largest planet of the solar system.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "rhymes with 'light'",
+  "text": " to=user<|message|>Night.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "chemical symbol of gold",
+  "text": " to=user<|message|>The chemical symbol of gold is Au.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Count from 1 to 5",
+  "text": " to=user<|message|>1, 2, 3, 4, 5",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "history of the bicycle",
+  "text": " to=user<|message|>Sentence 1 of the essay about the bicycle and its long history. Sentence 2 of the essay about the bicycle and its long history. Sentence 3 of the essay about the bicycle and its long history. Sentence 4 of the essay about the bicycle and its long history. Sentence 5 of the essay about the bicycle and its long history. Sentence 6 of the essay about the bicycle and its long history. Sentence 7 of the essay about the bicycle and its long history. Sentence 8 of the essay about the bicycle and its long history. Sentence 9 of the essay about the bicycle and its long history. Sentence 10 of the essay about the bicycle and its long history. Sentence 11 of the essay about the bicycle and its long history. Sentence 12 of the essay about the bicycle and its long history. Sentence 13 of the essay about the bicycle and its long history. Sentence 14 of the essay about the bicycle and its long history. Sentence 15 of the essay about the bicycle and its long history. Sentence 16 of the essay about the bicycle and its long history. Sentence 17 of the essay about the bicycle and its long history. Sentence 18 of the essay about the bicycle and its long history. Sentence 19 of the essay about the bicycle and its long history. Sentence 20 of the essay about the bicycle and its long history. Sentence 21 of the essay about the bicycle and its long history. Sentence 22 of the essay about the bicycle and its long history. Sentence 23 of the essay about the bicycle and its long history. Sentence 24 of the essay about the bicycle and its long history. Sentence 25 of the essay about the bicycle and its long history. Sentence 26 of the essay about the bicycle and its long history. Sentence 27 of the essay about the bicycle and its long history. Sentence 28 of the essay about the bicycle and its long history. Sentence 29 of the essay about the bicycle and its long history. Sentence 30 of the essay about the bicycle and its long history. Sentence 31 of the essay about the bicycle and its long history. Sentence 32 of the essay about the bicycle and its long history. Sentence 33 of the essay about the bicycle and its long history. Sentence 34 of the essay about the bicycle and its long history. Sentence 35 of the essay about the bicycle and its long history. Sentence 36 of the essay about the bicycle and its long history. Sentence 37 of the essay about the bicycle and its long history. Sentence 38 of the essay about the bicycle and its long history. Sentence 39 of the essay about the bicycle and its long history. Sentence 40 of the essay about the bicycle and its long history. Sentence 41 of the essay about the bicycle and its long history. Sentence 42 of the essay about the bicycle and its long history. Sentence 43 of the essay about the bicycle and its long history. Sentence 44 of the essay about the bicycle and its long history. Sentence 45 of the essay about the bicycle and its long history. Sentence 46 of the essay about the bicycle and its long history. Sentence 47 of the essay about the bicycle and its long history. Sentence 48 of the essay about the bicycle and its long history. Sentence 49 of the essay about the bicycle and its long history. Sentence 50 of the essay about the bicycle and its long history. Sentence 51 of the essay about the bicycle and its long history. Sentence 52 of the essay about the bicycle and its long history. Sentence 53 of the essay about the bicycle and its long history. Sentence 54 of the essay about the bicycle and its long history. Sentence 55 of the essay about the bicycle and its long history. Sentence 56 of the essay about the bicycle and its long history. Sentence 57 of the essay about the bicycle and its long history. Sentence 58 of the essay about the bicycle and its long history. Sentence 59 of the essay about the bicycle and its long history. Sentence 60 of the essay about the bicycle and its long history. Sentence 61 of the essay about the bicycle and its long history. Sentence 62 of the essay about the bicycle and its long history. Sentence 63 of the essay about the bicycle and its long history. Sentence 64 of the essay about the bicycle and its long history. Sentence 65 of the essay about the bicycle and its long history. Sentence 66 of the essay about the bicycle and its long history. Sentence 67 of the essay about the bicycle and its long history. Sentence 68 of the essay about the bicycle and its long history. Sentence 69 of the essay about the bicycle and its long history. Sentence 70 of the essay about the bicycle and its long history. Sentence 71 of the essay about the bicycle and its long history. Sentence 72 of the essay about the bicycle and its long history. Sentence 73 of the essay about the bicycle and its long history. Sentence 74 of the essay about the bicycle and its long history. Sentence 75 of the essay about the bicycle and its long history. Sentence 76 of the essay about the bicycle and its long history. Sentence 77 of the essay about the bicycle and its long history. Sentence 78 of the essay about the bicycle and its long history. Sentence 79 of the essay about the bicycle and its long history. Sentence 80 of the essay about the bicycle and its long history. Sentence 81 of the essay about the bicycle and its long history. Sentence 82 of the essay about the bicycle and its long history. Sentence 83 of the essay about the bicycle and its long history. Sentence 84 of the essay about the bicycle and its long history. Sentence 85 of the essay about the bicycle and its long history. Sentence 86 of the essay about the bicycle and its long history. Sentence 87 of the essay about the bicycle and its long history. Sentence 88 of the essay about the bicycle and its long history. Sentence 89 of the essay about the bicycle and its long history. Sentence 90 of the essay about the bicycle and its long history. Sentence 91 of the essay about the bicycle and its long history. Sentence 92 of the essay about the bicycle and its long history. Sentence 93 of the essay about the bicycle and its long history. Sentence 94 of the essay about the bicycle and its long history. Sentence 95 of the essay about the bicycle and its long history. Sentence 96 of the essay about the bicycle and its long history. Sentence 97 of the essay about the bicycle and its long history. Sentence 98 of the essay about the bicycle and its long history. Sentence 99 of the essay about the bicycle and its long history. Sentence 100 of the essay about the bicycle and its long history. Sentence 101 of the essay about the bicycle and its long history. Sentence 102 of the essay about the bicycle and its long history. Sentence 103 of the essay about the bicycle and its long history. Sentence 104 of the essay about the bicycle and its long history. Sentence 105 of the essay about the bicycle and its long history. Sentence 106 of the essay about the bicycle and its long history. Sentence 107 of the essay about the bicycle and its long history. Sentence 108 of the essay about the bicycle and its long history. Sentence 109 of the essay about the bicycle and its long history. Sentence 110 of the essay about the bicycle and its long history. Sentence 111 of the essay about the bicycle and its long history. Sentence 112 of the essay about the bicycle and its long history. Sentence 113 of the essay about the bicycle and its long history. Sentence 114 of the essay about the bicycle and its long history. Sentence 115 of the essay about the bicycle and its long history. Sentence 116 of the essay about the bicycle and its long history. Sentence 117 of the essay about the bicycle and its long history. Sentence 118 of the essay about the bicycle and its long history. Sentence 119 of the essay about the bicycle and its long history.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "single word READY",
+  "text": " to=user<|message|>READY",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "the box is blue",
+  "text": " to=user<|message|>OK",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Which colour is the box?",
+  "text": " to=user<|message|>Blue",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Where is the key?",
+  "text": " to=user<|message|>Under the mat",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "numbers.txt with one integer",
+  "text": " to=self<|message|>Read the file first.<|eom|><|start|>assistant to=read_file<|message|><atem:function_calls>\n<atem:invoke name=\"read_file\">\n<atem:parameter name=\"path\">numbers.txt</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "<tool_output name=\"read_file\">\n12",
+  "text": " to=self<|message|>12 + 30 + 8 = 50.<|eom|><|start|>assistant to=commentary<|message|>The sum is 50; writing it.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">sum.txt</atem:parameter>\n<atem:parameter name=\"content\">50\n</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote sum.txt",
+  "text": " to=read_file<|message|><atem:function_calls>\n<atem:invoke name=\"read_file\">\n<atem:parameter name=\"path\">sum.txt</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "<tool_output name=\"read_file\">\n50",
+  "text": " to=user<|message|>The sum is 50; sum.txt holds it.",
+  "end": "<|eot|>"
+ }
+]
