@@ -369,6 +369,14 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
                 v.tl.var = 1, v.name += "/a";
                 vars.push_back(v);
             }
+            // tile layout: 16 warps, the same with two barriers, 20 warps
+            for (int k = 0; k < 6; ++k) {
+                static const int ws[6] = {16, 16, 18, 20, 20, 21};
+                Variant v = tc(8, ws[k], 3, 0, 1, 0, 64, 1024);
+                const bool two = k == 1 || k == 4;
+                v.tl.var = two ? 17 : 1, v.tl.repacked = d_rp, v.name += two ? "/a/rp/2bar" : "/a/rp";
+                vars.push_back(v);
+            }
             // two row tiles per warp; more warps
             for (int k = 0; k < 4; ++k) {
                 Variant v = tc(8, k == 2 ? 10 : k == 3 ? 20 : 8, 3, 0, 1, 0, 64, 1024);

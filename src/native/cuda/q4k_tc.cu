@@ -377,7 +377,10 @@ template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t
         unsigned char * base = dyn + (size_t) buf * (kXs + kWs + kSs);
         if (!dbg) {
             if (kTile) {
-                for (int j = threadIdx.x; j < NR / 16 * 136; j += WB * 32) {
+#pragma unroll 1
+                for (int k = 0; k < (NR / 16 * 136 + WB * 32 - 1) / (WB * 32); ++k) {
+                    const int j = threadIdx.x + k * (WB * 32);
+                    if (j >= NR / 16 * 136) break;
                     const int tl = j / 136, u = j - tl * 136, tile = rowb / 16 + tl;
                     cp_async16(base + kXs + tl * 2176 + u * 16, W + ((size_t) (tile * 16 < rows ? tile : 0) * nb + b) * 2176 + u * 16);
                 }
@@ -386,7 +389,10 @@ template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t
                 const int r = j / 9, u = j - r * 9, row = rowb + r;
                 cp_async16(base + kXs + r * 144 + u * 16, W + ((size_t) (row < rows ? row : 0) * nb + b) * 144 + u * 16);
             }
-            for (int it = threadIdx.x; it < NT * 32; it += WB * 32) {
+#pragma unroll 1
+            for (int k = 0; k < (NT * 32 + WB * 32 - 1) / (WB * 32); ++k) {
+                const int it = threadIdx.x + k * (WB * 32);
+                if (it >= NT * 32) break;
                 const int tk = it >> 5, u = it & 31, t = tok0 + tk;
                 cp_async16(base + tk * (kStageStride * 8) + u * 16, (const unsigned char *) (xh + (size_t) (t < T ? t : tok0) * cols) + (size_t) b * 512 + u * 16);
             }
@@ -702,17 +708,16 @@ TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
             return tl;
         }
     }
-    if (terms && S == 1 && T <= 128) {
+    if (terms && S == 1 && (T <= 128 || tiles <= 64)) {
         // Few tokens, or too few rows for the large tiling: P warps per (row tile, token group), each a range of
-        // super-blocks (block terms, added in ascending order by one warp). Measured best: about 5,000 warps for up
-        // to 8 tokens, 6 warps per row tile for more.
+        // super-blocks (block terms, added in ascending order by one warp). P as measured on the five shapes of a
+        // layer: about 2,400 warps in all, at least 4 (up to 8 tokens) or 6 (up to 16) per row tile; about 1,200
+        // warps beyond.
         const int nt = T <= 8 ? 1 : 2;
-        const long groups = (T + nt * 8 - 1) / (nt * 8);
-        const int P = (int) std::max(1L, std::min((long) std::min(nb, 16), T <= 8 ? (5000 + tiles / 2) / tiles : std::max(6L / groups, (2400 + tiles * groups - 1) / (tiles * groups))));
-        if (P >= 2 || m.tiles) {
-            tl.nb = nt, tl.split = 2, tl.wpb = P, tl.var = arith || m.tiles;
-            return tl;
-        }
+        const long units = (long) tiles * ((T + nt * 8 - 1) / (nt * 8));
+        const long want = T <= 16 ? std::max(T <= 8 ? 4L : 6L, (2400 + units - 1) / units) : (1200 + units - 1) / units;
+        tl.nb = nt, tl.split = 2, tl.wpb = (int) std::max(1L, std::min((long) std::min(nb, 13), want)), tl.var = arith || m.tiles;
+        return tl;
     }
     if (T <= 8) tl.nb = 1, tl.pf = 2, tl.split = few_rows, tl.wpb = few_rows ? 8 : 4;
     else if (T <= 16) tl.nb = 2, tl.pf = 1, tl.split = few_rows, tl.wpb = few_rows ? 8 : 4;
@@ -749,8 +754,13 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
     if (tl.stage == 3) {            // the large tiling: wpb = 8, 12 or 16
         if (tl.split) throw std::logic_error("q4k_tc_matmul: tiling");
         if (tl.repacked) {      // the tile layout, codes by arithmetic
-            if (tl.rt != 1 || tl.var != 1) throw std::logic_error("q4k_tc_matmul: tiling not built");
-            switch (tl.nb * 100 + tl.wpb) {
+            if (tl.rt != 1 || (tl.var != 1 && tl.var != 17)) throw std::logic_error("q4k_tc_matmul: tiling not built");
+            switch (tl.nb * 100 + tl.wpb + (tl.var == 17 ? 10000 : 0)) {
+                case 10816: launch_big<8, 16, 49>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
+                case 10820: launch_big<8, 20, 49>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
+                case 820: launch_big<8, 20, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
+                case 818: launch_big<8, 18, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
+                case 821: launch_big<8, 21, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 408: launch_big<4, 8, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 808: launch_big<8, 8, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 812: launch_big<8, 12, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
