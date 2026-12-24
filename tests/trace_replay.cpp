@@ -149,6 +149,17 @@ json stats_json(const Stats & st) {
         out[std::string("park_wait_") + k] = p[k];
         out[std::string("ttft_") + k] = t[k];
     }
+    // parts of post_step_s and of step_plan_s (Stats, scheduler.h), the same keys as /v1/stats
+    const json parts = json::parse(time_parts_json(st), nullptr, false);
+    if (parts.is_object()) out.update(parts);
+    return out;
+}
+
+// stats_json plus the engine's host/GPU boundary counters (Engine::io_report), as /v1/stats has them
+json stats_json(const Stats & st, const Engine & eng) {
+    json out = stats_json(st);
+    const json io = json::parse(eng.io_report(), nullptr, false);
+    if (io.is_object()) out.update(io);
     return out;
 }
 
@@ -419,7 +430,7 @@ int main(int argc, char ** argv) {
         {"completion_s", dist(done_s)}, {"hash", all_hx},
         {"gpu", {{"at_start", gpu_json(g_start)}, {"model_loaded", gpu_json(g_before)}, {"after", gpu_json(g_after)}, {"max_temp_c", gpu.max_temperature()},
                  {"min_sm_clock_mhz", gpu.min_sm_clock()}, {"throttled_fraction", gpu.throttled_fraction()}}},
-        {"stats", stats_json(st)}, {"engine_memory", json::parse(eng.memory_report(), nullptr, false)}, {"per_session", per}};
+        {"stats", stats_json(st, eng)}, {"engine_memory", json::parse(eng.memory_report(), nullptr, false)}, {"per_session", per}};
     if (!out_path.empty()) std::ofstream(out_path) << res.dump(1) << "\n";
 
     std::printf("STATS %s\n", res["stats"].dump().c_str());

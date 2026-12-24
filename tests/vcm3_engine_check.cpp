@@ -183,6 +183,9 @@ int main(int argc, char ** argv) {
                 (unsigned long) s.rows_hist_steps[0], (unsigned long) s.rows_hist_steps[1], (unsigned long) s.rows_hist_steps[2], (unsigned long) s.rows_hist_steps[3],
                 (unsigned long) s.rows_hist_steps[4], (unsigned long) s.rows_hist_steps[5], (unsigned long) s.rows_hist_steps[6],
                 s.rows_hist_s[0], s.rows_hist_s[1], s.rows_hist_s[2], s.rows_hist_s[3], s.rows_hist_s[4], s.rows_hist_s[5], s.rows_hist_s[6]);
+    // parts of post_step_s and step_plan_s (Stats, scheduler.h) and the engine's host/GPU boundary counters (engine.h); keys as in /v1/stats
+    std::printf("VCM3ENGINE_TIME_PARTS %s\n", time_parts_json(s).c_str());
+    std::printf("VCM3ENGINE_IO %s\n", eng.io_report().c_str());
     std::printf("VCM3ENGINE_SCHED {\"relocations\":%lu}\n", (unsigned long) s.relocations);   // sequences moved to another id: a copy that shares the state buffer for one pass
     { const native::cuda::GraphStats & g = native::cuda::graph_stats();
       std::printf("VCM3ENGINE_GRAPH {\"captures\":%ld,\"reuses\":%ld,\"launches\":%ld,\"evictions\":%ld,\"cached_max\":%ld,\"capture_s\":%.3f,\"vram_mib\":%.1f}\n",

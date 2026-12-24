@@ -53,6 +53,18 @@ they are in both stats files the split is built from them and the model above is
   decode_rows_hist_steps, decode_rows_hist_s   MEASURED histogram of decoding rows per step.
   queue_wait / park_wait / ttft histograms     MEASURED waits per job (log-scale buckets, wait_hist_edges_s).
 Without them (older servers) everything falls back to the estimates above.
+
+Parts of the host and host/GPU boundary time (servers that export post_account_s in /v1/stats; Stats in
+include/housho/scheduler.h, Engine::io_report in include/housho/engine.h). All MEASURED, counters only:
+  post_step_s = post_account_s + post_history_s + token_choice_s + token_deliver_s + post_rest_s      (partition)
+  token_deliver_s = deliver_logits_s + capture_s + deliver_sample_s + callback_s + finish_s + token_process_s  (partition)
+  inside token_choice_s: choice_candidates_s (scheduler thread), and choice_argmax_s, choice_logits_s, host_sample_s
+                 summed over the sampling threads (they can exceed token_choice_s when several threads ran)
+  inside busy_s: engine_enqueue_s (of it graph_capture_s, graph_launch_s), engine_readback_s (the wait for the GPU to
+                 finish the step and the copy of the argmax row), kv_host_wait_s, kv_compute_stall_s, state_sync_wait_s
+  inside post_step_s: candidates_readback_s (in choice_candidates_s), logits_readback_s (in choice_logits_s + deliver_logits_s)
+When present, the row "after the decode call" of the split is replaced by its parts, and a "per step" table is added.
+Without them the single post_step_s row stays.
 """
 import csv, glob, json, os, sys
 from datetime import datetime
@@ -277,6 +289,8 @@ def analyse(job, pure):
     err_txt = (" +-%.0f s" % err) if err is not None else " (error unknown: one estimate only)"
     host_keys = ("step_plan_s", "post_step_s", "cmd_s", "idle_s", "idle_no_job_s", "idle_blocked_s")
     host = measured and all(k in s0 and k in s1 for k in host_keys)
+    PARTS = ("post_account_s", "post_history_s", "token_choice_s", "token_deliver_s", "post_rest_s", "token_process_s", "callback_s", "finish_s")
+    parts = host and all(k in s0 and k in s1 for k in PARTS)
     if measured:
         row("decode_pure", "decode: steps with decoding rows only", pure_s, M, "pure_decode_step_s (%s steps)" % d("pure_decode_steps"))
         row("decode_mixed", "decode: decoding rows of mixed steps", mixed_dec_s, D, "decode_row_share_s: mixed step time x decoding rows / rows (attribution by rows; mixed_step_s = %.1f s MEASURED, %s steps)" % (d("mixed_step_s"), d("mixed_steps")))
@@ -286,7 +300,22 @@ def analyse(job, pure):
         blocked_how = "idle_blocked_s: scheduler asleep while jobs exist that cannot run (no seat %.1f s, KV memory %.1f s, paused or not admitted %.1f s)" % tuple(
             (d(k) or 0.0) for k in ("idle_blocked_seat_s", "idle_blocked_kv_s", "idle_blocked_other_s"))
         row("host_plan", "scheduler: planning a step", d("step_plan_s"), M, "step_plan_s (of it rotate_s %s, defrag_s %s)" % (fmt(d("rotate_s"), 2), fmt(d("defrag_s"), 2)))
-        row("host_post", "scheduler: after the decode call (sampling, readback, callbacks)", d("post_step_s"), M, "post_step_s (of it snapshot_copy_s %s)" % fmt(d("snapshot_copy_s"), 2))
+        if parts:                                                 # post_step_s by its parts (a partition: see the docstring)
+            z = lambda k: d(k) or 0.0
+            row("post_choice", "after decode: token choice (GPU calls, their readbacks, host sampling)", d("token_choice_s"), M,
+                "token_choice_s; inside it: Engine::argmax %s s, Engine::candidates %s s, whole-vocabulary reads %s s, host sampling %s s (the last three summed over sampling threads)" % (
+                    fmt(d("choice_argmax_s"), 3), fmt(d("choice_candidates_s"), 3), fmt(d("choice_logits_s"), 3), fmt(d("host_sample_s"), 3)))
+            row("post_logits", "after decode: whole-vocabulary readback and capture at delivery", z("deliver_logits_s") + z("capture_s") + z("deliver_sample_s"), M,
+                "deliver_logits_s %s + capture_s %s + deliver_sample_s %s (capture_topk and unchosen tokens: tests and probes, not greedy production rows)" % (
+                    fmt(d("deliver_logits_s"), 3), fmt(d("capture_s"), 3), fmt(d("deliver_sample_s"), 3)))
+            row("post_callback", "after decode: on_token callbacks (agent code)", d("callback_s"), M, "callback_s (%s calls)" % d("callback_calls"))
+            row("post_token", "after decode: scheduler's per-token work and finishing jobs", z("token_process_s") + z("finish_s"), M,
+                "token_process_s %s (stop conditions, latency records) + finish_s %s (%s jobs ended)" % (fmt(d("token_process_s"), 3), fmt(d("finish_s"), 3), d("finishes")))
+            row("post_books", "after decode: accounts, histories, snapshots", z("post_account_s") + z("post_history_s") + z("post_rest_s"), M,
+                "post_account_s %s + post_history_s %s (of it snapshot_copy_s %s) + post_rest_s %s; the five rows sum to post_step_s = %s" % (
+                    fmt(d("post_account_s"), 3), fmt(d("post_history_s"), 3), fmt(d("snapshot_copy_s"), 3), fmt(d("post_rest_s"), 3), fmt(d("post_step_s"), 3)))
+        else:
+            row("host_post", "scheduler: after the decode call (sampling, readback, callbacks)", d("post_step_s"), M, "post_step_s (of it snapshot_copy_s %s)" % fmt(d("snapshot_copy_s"), 2))
         row("host_cmd", "scheduler: queued commands", d("cmd_s"), M, "cmd_s")
         row("idle_blocked", "GPU idle: jobs exist but none can run", d("idle_blocked_s"), M, blocked_how)
         # the scheduler's idle with no job, divided by the timeline where the files allow it
@@ -371,6 +400,7 @@ def analyse(job, pure):
         "xfer_stream_s": val(d("xfer_stream_s"), M, "time the transfer stream spent copying (overlaps computation)", 3),
         "bytes_moved_or_zero": xfer_how}
     out["waits"] = waits(s0, s1)
+    out["per_step"] = per_step(d, steps, busy, parts)
     out["attribution"] = {
         "split_source": "scheduler counters" if measured else "model",
         "model_decode_s": None if est_model["decode_s"] is None else round(est_model["decode_s"], 1), "model_rule": est_model["rule"],
@@ -469,6 +499,58 @@ def analyse(job, pure):
     return out
 
 
+def per_step(d, steps, busy, parts):
+    """Host and GPU time of a scheduler step by part, as totals and per step. Counters are not kept per step kind, so the
+    divisor is all steps (prefill-only steps included). Rows marked 'of' are inside the row named, not beside it."""
+    if not steps:
+        return None
+    z = lambda *ks: None if any(d(k) is None for k in ks) else sum(d(k) for k in ks)
+    step_host = None if d("step_plan_s") is None or d("post_step_s") is None else busy + d("step_plan_s") + d("post_step_s")
+    rows = []
+    def r(key, label, v, of, how, n=None, nbytes=None):
+        rows.append({"key": key, "label": label, "s": None if v is None else round(v, 4), "ms_per_step": None if v is None else round(1e3 * v / steps, 4),
+                     "pct_of_step": None if v is None or not step_host else round(100 * v / step_host, 2), "inside": of, "count": n, "bytes": nbytes,
+                     "bytes_per_step": None if nbytes is None else round(nbytes / steps, 1), "kind": M if v is not None or n is not None or nbytes is not None else "MISSING", "how": how})
+    r("gpu_compute", "GPU compute (decode call)", busy, None, "busy_s: host time inside Engine::decode, which ends with the step's one blocking readback")
+    r("gpu_enqueue", "host launching the step", d("engine_enqueue_s"), "gpu_compute", "engine_enqueue_s (of it preparing uploads %s s)" % fmt(d("engine_host_prep_s"), 3), nbytes=d("h2d_input_bytes"))
+    r("gpu_wait", "host waiting for the GPU to finish the step", d("engine_readback_s"), "gpu_compute", "engine_readback_s: the wait in the argmax readback (4 bytes per output row)",
+      n=d("argmax_readbacks"), nbytes=d("argmax_readback_bytes"))
+    r("xfer_waits", "state / KV transfer waits", z("kv_host_wait_s", "kv_compute_stall_s", "state_sync_wait_s"), "gpu_compute",
+      "kv_host_wait_s %s + kv_compute_stall_s %s + state_sync_wait_s %s (state: timed only with HOUSHO_STATE_XFER_SYNC=1; asynchronous waits happen on the GPU, untimed). Bytes: state and KV, both directions; count: states moved" % (
+          fmt(d("kv_host_wait_s"), 3), fmt(d("kv_compute_stall_s"), 3), fmt(d("state_sync_wait_s"), 3)),
+      n=z("state_to_host_count", "state_to_gpu_count"), nbytes=z("state_to_host_bytes", "state_to_gpu_bytes", "kv_to_host_bytes", "kv_to_gpu_bytes"))
+    r("graph_capture", "graph capture", d("graph_capture_s"), "gpu_compute", "graph_capture_s (%s captures, %s reuses, %s evictions, %s cached); launches take graph_launch_s %s s" % (
+        d("graph_captures"), d("graph_reuses"), d("graph_evictions"), d("graph_cached"), fmt(d("graph_launch_s"), 3)), n=d("graph_captures"))
+    r("choice_gpu", "token choice on GPU (host view)", z("choice_argmax_s", "choice_candidates_s"), None,
+      "choice_argmax_s %s (%s calls, host array reads) + choice_candidates_s %s (%s calls); rows: greedy %s, candidates %s, whole vocabulary %s, forced %s" % (
+          fmt(d("choice_argmax_s"), 4), d("choice_argmax_calls"), fmt(d("choice_candidates_s"), 4), d("choice_candidates_calls"),
+          d("choice_greedy_rows"), d("choice_candidate_rows"), d("choice_full_scan_rows"), d("choice_forced_rows")))
+    r("readback_cand", "GPU->host: candidates (one copy per sampling step)", d("candidates_readback_s"), "choice_gpu", "candidates_readback_s", n=d("candidates_readbacks"), nbytes=d("candidates_readback_bytes"))
+    r("readback_logits", "GPU->host: whole-vocabulary rows (one copy per row)", z("choice_logits_s", "deliver_logits_s"), None,
+      "choice_logits_s %s + deliver_logits_s %s as the caller saw them; the copies alone: logits_readback_s %s" % (fmt(d("choice_logits_s"), 4), fmt(d("deliver_logits_s"), 4), fmt(d("logits_readback_s"), 4)),
+      n=d("logits_readbacks"), nbytes=d("logits_readback_bytes"))
+    r("host_sampling", "host sampling", z("host_sample_s", "deliver_sample_s", "capture_s"), None,
+      "host_sample_s %s (candidates or whole vocabulary) + deliver_sample_s %s + capture_s %s (capture_topk: %s rows)" % (
+          fmt(d("host_sample_s"), 4), fmt(d("deliver_sample_s"), 4), fmt(d("capture_s"), 4), d("capture_rows")))
+    r("cpu_token", "CPU token processing", z("callback_s", "token_process_s", "finish_s"), None,
+      "callback_s %s (%s on_token calls: agent budgets) + token_process_s %s (stop conditions, records) + finish_s %s (%s jobs)" % (
+          fmt(d("callback_s"), 4), d("callback_calls"), fmt(d("token_process_s"), 4), fmt(d("finish_s"), 4), d("finishes")))
+    if parts:
+        thr = (d("token_choice_s") or 0.0) - sum(d(k) or 0.0 for k in ("choice_candidates_s", "choice_argmax_s", "choice_logits_s", "host_sample_s"))
+        books = sum(d(k) or 0.0 for k in ("post_account_s", "post_history_s", "post_rest_s"))
+        r("scheduler", "scheduler (planning, accounts, histories)", d("step_plan_s") + books + max(0.0, thr), None,
+          "step_plan_s %s (rotate_s %s, defrag_s %s, of it relocation_s %s) + post_account_s %s + post_history_s %s + post_rest_s %s + rest of token_choice_s %s (thread start and join; 0 when the thread sums exceed the wall time)" % (
+              fmt(d("step_plan_s"), 3), fmt(d("rotate_s"), 3), fmt(d("defrag_s"), 3), fmt(d("relocation_s"), 3), fmt(d("post_account_s"), 3), fmt(d("post_history_s"), 3),
+              fmt(d("post_rest_s"), 3), fmt(thr, 3)))
+    else:                                                         # older server: the two measured host rows, undivided
+        r("scheduler", "scheduler: planning a step", d("step_plan_s"), None, "step_plan_s")
+        r("post_step", "after the decode call, undivided (token choice, readbacks, callbacks, accounts)", d("post_step_s"), None, "post_step_s (the server exports no parts)")
+    return {"steps": steps, "step_host_s": None if step_host is None else round(step_host, 3), "parts_exported": bool(parts), "rows": rows,
+            "how": "per step = total / steps (all steps: the counters are not kept per step kind). pct_of_step: of busy_s + step_plan_s + post_step_s. "
+                   "Rows with 'inside' are parts of that row. Top-level rows sum to that total when one sampling thread ran; with several, the "
+                   "thread-summed parts (whole-vocabulary reads, host sampling) can exceed their wall time."}
+
+
 def waits(s0, s1):
     """Per-job waits from the scheduler's log-scale histograms (differences of counts; max is of the whole server life)."""
     edges = s1.get("wait_hist_edges_s")
@@ -536,6 +618,15 @@ def markdown(o):
     if x and x["kv_xfer_wait_s"]["value"] is not None:
         L += ["", "Transfer waits inside busy_s (MEASURED, engine timers): KV %s s, state %s s (state: only with HOUSHO_STATE_XFER_SYNC=1); transfer stream busy %s s." % (
             fmt(x["kv_xfer_wait_s"]["value"], 2), fmt(x["state_xfer_wait_s"]["value"], 2), fmt(x["xfer_stream_s"]["value"], 2))]
+    ps = o.get("per_step")
+    if ps:
+        L += ["", "Per step (MEASURED, %s steps; %s). %s" % (ps["steps"], "parts exported" if ps["parts_exported"] else "this server exports no parts of post_step_s: fallback rows", ps["how"]), "",
+              "| part of a step | total s | ms per step | % of step | count | bytes per step | how |", "|---|---:|---:|---:|---:|---:|---|"]
+        for q in ps["rows"]:
+            if q["kind"] == "MISSING" and not ps["parts_exported"]:
+                continue                                          # older server: only the rows it has counters for
+            L.append("| %s%s | %s | %s | %s | %s | %s | %s |" % ("- of it: " if q["inside"] else "", q["label"], fmt(q["s"], 3), fmt(q["ms_per_step"], 4), fmt(q["pct_of_step"], 2),
+                                                               "" if q["count"] is None else "%d" % q["count"], "" if q["bytes_per_step"] is None else fmt(q["bytes_per_step"], 0), q["how"]))
     if r.get("buckets"):
         L += ["", "| agents outside a tool call (ESTIMATED, upper bound of rows) | share of time | share of steps |", "|---|---:|---:|"]
         L += ["| %s | %s | %s |" % (b["rows"], fmt(100 * b["time_share"]), fmt(100 * b["step_share"])) for b in r["buckets"]]

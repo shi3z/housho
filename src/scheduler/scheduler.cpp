@@ -639,12 +639,37 @@ static Token sample_candidates(const std::vector<Token> & ids, const std::vector
     return sample_pool(pool, p, rng);
 }
 
+std::string time_parts_json(const Stats & s) {
+    const double post_rest = s.post_step_s - s.post_account_s - s.post_history_s - s.token_choice_s - s.token_deliver_s;
+    const double process = s.token_deliver_s - s.deliver_logits_s - s.capture_s - s.deliver_sample_s - s.callback_s - s.finish_s;
+    char b[2048];
+    std::snprintf(b, sizeof b,
+                  "{\"post_account_s\":%.6f,\"post_history_s\":%.6f,\"token_choice_s\":%.6f,\"token_deliver_s\":%.6f,\"post_rest_s\":%.6f,"
+                  "\"choice_candidates_s\":%.6f,\"choice_candidates_calls\":%llu,\"choice_argmax_s\":%.6f,\"choice_argmax_calls\":%llu,"
+                  "\"choice_logits_s\":%.6f,\"choice_logits_calls\":%llu,\"host_sample_s\":%.6f,\"choice_thread_s\":%.6f,"
+                  "\"choice_greedy_rows\":%llu,\"choice_candidate_rows\":%llu,\"choice_full_scan_rows\":%llu,\"choice_forced_rows\":%llu,"
+                  "\"deliver_logits_s\":%.6f,\"deliver_logits_calls\":%llu,\"capture_s\":%.6f,\"capture_rows\":%llu,"
+                  "\"deliver_sample_s\":%.6f,\"deliver_full_scan_rows\":%llu,\"callback_s\":%.6f,\"callback_calls\":%llu,"
+                  "\"finish_s\":%.6f,\"finishes\":%llu,\"token_process_s\":%.6f,\"plan_rest_s\":%.6f}",
+                  s.post_account_s, s.post_history_s, s.token_choice_s, s.token_deliver_s, post_rest,
+                  s.choice_candidates_s, (unsigned long long) s.choice_candidates_calls, s.choice_argmax_s, (unsigned long long) s.choice_argmax_calls,
+                  s.choice_logits_s, (unsigned long long) s.choice_logits_calls, s.host_sample_s, s.choice_thread_s,
+                  (unsigned long long) s.choice_greedy_rows, (unsigned long long) s.choice_candidate_rows, (unsigned long long) s.choice_full_scan_rows,
+                  (unsigned long long) s.choice_forced_rows,
+                  s.deliver_logits_s, (unsigned long long) s.deliver_logits_calls, s.capture_s, (unsigned long long) s.capture_rows,
+                  s.deliver_sample_s, (unsigned long long) s.deliver_full_scan_rows, s.callback_s, (unsigned long long) s.callback_calls,
+                  s.finish_s, (unsigned long long) s.finishes, process, s.step_plan_s - s.rotate_s - s.defrag_s);
+    return b;
+}
+
 // A context that asked for logits got them: pick its next token and decide whether the job goes on.
+// Called from step() only, after the decode call: the timers here are parts of Stats::token_deliver_s.
 void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     Job & j = *c.job;
     const int n_vocab = eng_.n_vocab();
     const auto now = Clock::now();
 
+    if (j.p.capture_topk != 0) st_.capture_rows++;
     if (j.p.capture_topk < 0) {
         StepCapture cap;
         cap.logits.assign(logits, logits + n_vocab);
@@ -661,6 +686,7 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
         }
         j.r.capture.push_back(std::move(cap));
     }
+    if (j.p.capture_topk != 0) st_.capture_s += seconds_since(now);
 
     Token t;
     const bool forced = !j.p.forced.empty();
@@ -669,7 +695,10 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     } else if (presampled >= 0) {
         t = presampled;
     } else {
+        const auto t_s = Clock::now();
         t = sample(logits, n_vocab, j.p, j.rng, {});
+        st_.deliver_sample_s += seconds_since(t_s);
+        st_.deliver_full_scan_rows++;
     }
 
     if (j.r.tokens.empty()) {
@@ -700,11 +729,18 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     } else if ((int) j.r.tokens.size() >= j.p.max_tokens) {
         why = StopReason::MaxTokens;
     }
-    if (j.p.on_token && !j.p.on_token(t) && why == StopReason::None) {
-        why = StopReason::Callback;
+    if (j.p.on_token) {
+        const auto t_cb = Clock::now();
+        const bool go_on = j.p.on_token(t);
+        st_.callback_s += seconds_since(t_cb);
+        st_.callback_calls++;
+        if (!go_on && why == StopReason::None) why = StopReason::Callback;
     }
     if (why != StopReason::None) {
+        const auto t_fin = Clock::now();
         finish(c, why);
+        st_.finish_s += seconds_since(t_fin);
+        st_.finishes++;
     } else {
         c.decoding = true;
     }
@@ -1225,6 +1261,7 @@ bool Scheduler::step() {
     st_.batch_time_s += dur * n_decode;
     st_.prefill_rows += n_prefill;
     if (n_decode > 0) { st_.decode_steps++; st_.decode_step_s += dur; }
+    const auto t_post = Clock::now();                            // parts of post_step_s (Stats): section marks, counters only
     {   // time split: the kind of the step (measured), and its time divided by rows (an attribution rule, see Stats)
         if (n_prefill == 0) { st_.pure_decode_steps++; st_.pure_decode_step_s += dur; }
         else if (n_decode > 0) { st_.mixed_steps++; st_.mixed_step_s += dur; st_.mixed_decode_rows += (uint64_t) n_decode; }
@@ -1309,6 +1346,7 @@ bool Scheduler::step() {
         return true;
     }
 
+    const auto t_hist = Clock::now();
     for (const Part & p : parts) {
         Ctx & c = *p.c;
         for (int i = 0; i < p.n; ++i) {
@@ -1333,9 +1371,12 @@ bool Scheduler::step() {
     // Sampling scans the whole vocabulary (248k logits for this model) once per agent. Done one after the other
     // that was 8-10% of the step at 32-64 agents, so the scans run on a few threads; each job has its own RNG.
     std::vector<Token> picked(with_logits.size(), -1);
+    const auto t_choice = Clock::now();
     {
         const int n = (int) with_logits.size();
         const int n_vocab = eng_.n_vocab();
+        // counters of one sampling thread (summed into Stats after the threads have ended; see Stats::token_choice_s)
+        struct ChoiceAcc { double argmax_s = 0, logits_s = 0, sample_s = 0, thread_s = 0; uint64_t argmax_calls = 0, logits_calls = 0, greedy = 0, cand = 0, full = 0, forced = 0; };
         // sampled jobs: fetch the GPU's candidates (one small readback for the whole step) before the threads start
         std::vector<std::vector<Token>> cand_ids(n);
         std::vector<std::vector<float>> cand_vals(n);
@@ -1343,42 +1384,89 @@ bool Scheduler::step() {
         for (int i = 0; i < n; ++i) {
             const Job & j = *with_logits[i]->job;
             if (!j.p.forced.empty() || j.p.temperature <= 0.0f || j.p.capture_topk != 0) continue;
+            const auto t_c = Clock::now();
             use_cand[i] = eng_.candidates(with_logits[i]->logits_item, j.p.top_k, &cand_ids[i], &cand_vals[i]);
+            st_.choice_candidates_s += seconds_since(t_c);
+            st_.choice_candidates_calls++;
         }
-        auto work = [&](int a, int b) {
+        auto work = [&](int a, int b, ChoiceAcc * acc) {
+            ChoiceAcc & A = *acc;
+            const auto t_w = Clock::now();
             for (int i = a; i < b; ++i) {
                 Job & j = *with_logits[i]->job;
-                if (!j.p.forced.empty()) continue;
+                if (!j.p.forced.empty()) { A.forced++; continue; }
                 // greedy: a backend that chose the token itself saves reading the logits back
-                if (j.p.temperature <= 0.0f) picked[i] = eng_.argmax(with_logits[i]->logits_item);
-                if (picked[i] >= 0) continue;
+                if (j.p.temperature <= 0.0f) {
+                    const auto t_a = Clock::now();
+                    picked[i] = eng_.argmax(with_logits[i]->logits_item);
+                    A.argmax_s += seconds_since(t_a);
+                    A.argmax_calls++;
+                }
+                if (picked[i] >= 0) { A.greedy++; continue; }
+                const auto t_s = Clock::now();
+                double read_s = 0;
                 std::vector<Token> recent;
                 if (j.p.repeat_penalty != 1.0f && j.p.repeat_last_n > 0) {
                     recent = collect(*with_logits[i]);
                     if ((int) recent.size() > j.p.repeat_last_n) recent.erase(recent.begin(), recent.end() - j.p.repeat_last_n);
                 }
                 if (use_cand[i]) picked[i] = sample_candidates(cand_ids[i], cand_vals[i], j.p, j.rng, recent);
-                if (picked[i] < 0) picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng, recent);
+                if (picked[i] >= 0) {
+                    A.cand++;
+                } else {
+                    const auto t_l = Clock::now();
+                    const float * lg = eng_.logits(with_logits[i]->logits_item);
+                    read_s = seconds_since(t_l);
+                    A.logits_calls++;
+                    picked[i] = sample(lg, n_vocab, j.p, j.rng, recent);
+                    A.full++;
+                }
+                A.logits_s += read_s;
+                A.sample_s += seconds_since(t_s) - read_s;
             }
+            A.thread_s += seconds_since(t_w);
         };
         const int n_thr = std::min(cfg_.sample_threads, n / 2);
+        std::vector<ChoiceAcc> accs((size_t) std::max(1, n_thr));
         if (n_thr <= 1) {
-            work(0, n);
+            work(0, n, &accs[0]);
         } else {
             std::vector<std::thread> th;
-            for (int t = 1; t < n_thr; ++t) th.emplace_back(work, n * t / n_thr, n * (t + 1) / n_thr);
-            work(0, n / n_thr);
+            for (int t = 1; t < n_thr; ++t) th.emplace_back(work, n * t / n_thr, n * (t + 1) / n_thr, &accs[(size_t) t]);
+            work(0, n / n_thr, &accs[0]);
             for (auto & x : th) x.join();
         }
+        for (const ChoiceAcc & A : accs) {
+            st_.choice_argmax_s += A.argmax_s; st_.choice_argmax_calls += A.argmax_calls;
+            st_.choice_logits_s += A.logits_s; st_.choice_logits_calls += A.logits_calls;
+            st_.host_sample_s += A.sample_s;   st_.choice_thread_s += A.thread_s;
+            st_.choice_greedy_rows += A.greedy; st_.choice_candidate_rows += A.cand; st_.choice_full_scan_rows += A.full; st_.choice_forced_rows += A.forced;
+        }
     }
+    const auto t_deliver = Clock::now();
     for (size_t i = 0; i < with_logits.size(); ++i) {
         const Job & j = *with_logits[i]->job;
         // the logits themselves are needed only when they are captured or the token is still to be sampled
         const bool need = j.p.capture_topk != 0 || (j.p.forced.empty() && picked[i] < 0);
-        on_logits(*with_logits[i], need ? eng_.logits(with_logits[i]->logits_item) : nullptr, picked[i]);
+        const float * lg = nullptr;
+        if (need) {
+            const auto t_l = Clock::now();
+            lg = eng_.logits(with_logits[i]->logits_item);
+            st_.deliver_logits_s += seconds_since(t_l);
+            st_.deliver_logits_calls++;
+        }
+        on_logits(*with_logits[i], lg, picked[i]);
     }
+    const auto t_post_end = Clock::now();
     const double dur_post = seconds_since(t_start) - dur;
     st_.post_step_s += dur_post;
+    {   // the four sections of post_step_s (see Stats); a pass that returned above adds to none of them, as for post_step_s
+        const auto sec = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); };
+        st_.post_account_s += sec(t_post, t_hist);
+        st_.post_history_s += sec(t_hist, t_choice);
+        st_.token_choice_s += sec(t_choice, t_deliver);
+        st_.token_deliver_s += sec(t_deliver, t_post_end);
+    }
     if (n_prefill == 0 && n_decode > 0 && n_runs == 1) {         // pure decode steps feed the step-time fit
         const double decay = 0.995, x = n_decode, y = (dur + dur_post) * 1e3;
         fit_n_ = fit_n_ * decay + 1;

@@ -226,6 +226,37 @@ struct Stats {
     double   post_step_s = 0;        // step(): after the decode call (accounts, history, sampling, logit readback, on_token callbacks, snapshots)
     double   snapshot_copy_s = 0;    //   of it: park_snapshot() (host side; the backend applies the copy lazily in the next pass)
     double   cmd_s = 0;              // loop(): executing queued commands (create, generate with prefix reuse, release, stats, ...)
+    // ---- parts of post_step_s (counters only; committed together with post_step_s, so a refused pass adds to none) ----
+    // PARTITION of post_step_s: four consecutive sections of the scheduler thread, wall time:
+    //   post_step_s = post_account_s + post_history_s + token_choice_s + token_deliver_s + rest
+    // (rest: the clock reads between the sections; time_parts_json() gives it as post_rest_s).
+    double   post_account_s = 0;     // accounts of the owners, host tier flush, smoothed row cost
+    double   post_history_s = 0;     // tokens of the pass appended to the histories, prefix snapshots (snapshot_copy_s is inside)
+    double   token_choice_s = 0;     // choosing the next token of every row that asked for one (below)
+    double   token_deliver_s = 0;    // on_logits() per row: captures, stop conditions, on_token callbacks, finishing jobs (below)
+    // Inside token_choice_s. choice_candidates_s is on the scheduler thread. The others are SUMS OVER THE SAMPLING
+    // THREADS (SchedConfig::sample_threads; one thread when fewer than 4 rows ask): they are parts of
+    // choice_thread_s, the summed time of the threads' loops, and are below token_choice_s only when one thread ran.
+    //   choice_thread_s = choice_argmax_s + choice_logits_s + host_sample_s + loop overhead
+    double   choice_candidates_s = 0; uint64_t choice_candidates_calls = 0;  // Engine::candidates (the first call of a step blocks on the one readback of all rows)
+    double   choice_argmax_s = 0;     uint64_t choice_argmax_calls = 0;      // Engine::argmax (native engine: a host array read; the readback was inside decode, in busy_s)
+    double   choice_logits_s = 0;     uint64_t choice_logits_calls = 0;      // Engine::logits for a whole-vocabulary scan (blocks on one readback per row)
+    double   host_sample_s = 0;      // sampling on the host once the data is there: recent tokens, penalty, top-k, top-p, draw (candidates or whole vocabulary)
+    double   choice_thread_s = 0;
+    // Rows by the path their token came from; the four sum to the rows that asked for logits:
+    uint64_t choice_greedy_rows = 0;     // Engine::argmax gave it (no logits on the host)
+    uint64_t choice_candidate_rows = 0;  // sampled from the GPU's candidates
+    uint64_t choice_full_scan_rows = 0;  // whole vocabulary on the host (capture_topk, top_k above the candidates, penalty fallback, no GPU choice)
+    uint64_t choice_forced_rows = 0;     // forced token: nothing chosen
+    // Inside token_deliver_s (scheduler thread only, so these PARTITION it with token_process_s as the remainder):
+    //   token_deliver_s = deliver_logits_s + capture_s + deliver_sample_s + callback_s + finish_s + token_process_s
+    double   deliver_logits_s = 0;   uint64_t deliver_logits_calls = 0;   // Engine::logits for captures (a readback unless the choice already read the row)
+    double   capture_s = 0;          uint64_t capture_rows = 0;           // capture_topk: copy or partial sort of the whole vocabulary (tests, probes)
+    double   deliver_sample_s = 0;   uint64_t deliver_full_scan_rows = 0; // token still unchosen at delivery: whole-vocabulary scan
+    double   callback_s = 0;         uint64_t callback_calls = 0;         // inside GenParams::on_token (agent code: think and answer budgets, runtime budget)
+    double   finish_s = 0;           uint64_t finishes = 0;               // finish() of jobs that ended on this token (result handed to the waiting thread)
+    // token_process_s (derived in time_parts_json): the scheduler's own per-token work: forced tokens, end-of-generation
+    // and stop-token checks, max_tokens, latency records. Detokenisation is not here: callers do it on their own threads.
     // Idle: the scheduler thread asleep on its condition variable because step() had nothing to run.
     // idle_s = idle_no_job_s + idle_blocked_s; idle_blocked_s = the three reasons below. The reason is taken when the
     // wait starts (first that applies, in this order): a job is parked without a seat; a job waits for KV memory
@@ -262,6 +293,11 @@ struct Account {
     // however many of its parts were in it; everything else of the whole is the sum of its parts.
     std::shared_ptr<Account> group;
 };
+
+// The parts of post_step_s above and the step planning parts as flat JSON, with the derived remainders
+// (post_rest_s, token_process_s, plan_rest_s = step_plan_s - rotate_s - defrag_s). One place for the key names:
+// /v1/stats of housho-serve and the test outputs print this.
+std::string time_parts_json(const Stats & s);
 
 class Scheduler {
 public:

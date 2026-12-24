@@ -1056,6 +1056,18 @@ int main(int argc, char ** argv) {
                 out["xfer_stream_s"] = x.value("xfer_s", 0.0);       // time the transfer stream spent copying (overlaps computation)
             }
         }
+        {   // Parts of the host and host/GPU boundary time (counters only; flat keys, so differences of two reads work).
+            //   time_parts_json (Stats, scheduler.h): post_step_s = post_account_s + post_history_s + token_choice_s +
+            //     token_deliver_s + post_rest_s; token_deliver_s = deliver_logits_s + capture_s + deliver_sample_s +
+            //     callback_s + finish_s + token_process_s; step_plan_s = rotate_s + defrag_s + plan_rest_s.
+            //   io_report (engine.h): engine_enqueue_s, engine_readback_s, the kv/state waits and the graph times are
+            //     SUBSETS of busy_s; candidates_readback_s and logits_readback_s are inside post_step_s (inside
+            //     choice_candidates_s, and choice_logits_s + deliver_logits_s).
+            for (const std::string & rep : {time_parts_json(st), eng.io_report()}) {
+                const json x = json::parse(rep, nullptr, false);
+                if (x.is_object()) out.update(x);
+            }
+        }
         res.set_content(out.dump(), "application/json");
     });
     http.Get("/v1/models", [&](const httplib::Request &, httplib::Response & res) {

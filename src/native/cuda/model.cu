@@ -820,6 +820,7 @@ void QwenGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     } else if (argmax) {
         argmax->resize(n_out);
         if (n_out) ck(cudaMemcpy(argmax->data(), d_argmax_, (size_t) n_out * 4, cudaMemcpyDeviceToHost), "argmax");
+        if (n_out) { ++argmax_readbacks; argmax_readback_bytes += (size_t) n_out * 4; }
     } else {
         ck(cudaStreamSynchronize(hs()), "synchronize"); // the pinned staging buffers are reused by the next step
     }
@@ -867,10 +868,14 @@ void QwenGpu::release(int slot) {
 const int32_t * QwenGpu::candidates(int row, int k) {
     if (row < 0 || row >= last_n_out_ || k > kCandK) return nullptr;
     if (!cand_ready_) {
+        const double t_c = now();
         k_candidates<<<last_n_out_, 1024, 0, hs()>>>(d_logits_, c_.n_vocab, d_argmax_, kCandK, kCandCap, d_cand_);
         cand_host_.resize((size_t) last_n_out_ * (1 + 2 * kCandCap));
         ck(cudaMemcpy(cand_host_.data(), d_cand_, cand_host_.size() * 4, cudaMemcpyDeviceToHost), "candidates");
         cand_ready_ = true;
+        ++cand_readbacks;
+        cand_readback_bytes += cand_host_.size() * 4;
+        cand_readback_seconds += now() - t_c;
     }
     const int32_t * r = cand_host_.data() + (size_t) row * (1 + 2 * kCandCap);
     return r[0] < 0 ? nullptr : r;

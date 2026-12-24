@@ -118,6 +118,7 @@ int Engine::state_free() const { return 0; }
 void Engine::evict_state(int) {}
 void Engine::privatize(int) {}
 std::string Engine::transfer_report() const { return "{}"; }
+std::string Engine::io_report() const { return "{}"; }
 bool Engine::kv_tiered() const { return false; }
 Engine::SeqTier Engine::seq_tier(int) const { return {}; }
 void Engine::tier_unit_bytes(size_t * a, size_t * b) const { *a = 0; *b = 0; }

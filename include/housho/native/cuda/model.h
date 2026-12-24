@@ -121,6 +121,12 @@ class QwenGpu {
     double host_prep_seconds = 0; // host time of step() spent preparing those uploads
     double enqueue_seconds = 0;   // host time of step() up to the last launch (preparation included)
     double readback_seconds = 0;  // host time of step() waiting in the readback for the GPU to finish
+    // Readbacks of the token choice (counters only). The argmax of every output row comes back in the one readback
+    // of step() (its time is readback_seconds: mostly the wait for the GPU to finish the step, not the copy). The
+    // candidates of every output row come back in one copy on the first candidates() call after a step.
+    long argmax_readbacks = 0, cand_readbacks = 0;
+    size_t argmax_readback_bytes = 0, cand_readback_bytes = 0;
+    double cand_readback_seconds = 0;   // launch of the candidate kernel + the blocking copy, as the host sees it
     long ple_refs = 0, ple_cache_hits = 0, ple_rows_uploaded = 0;
     void set_emb_mode(int m);
     int emb_mode() const { return emb_mode_; }
