@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 
 namespace housho::native::cuda {
@@ -189,6 +190,12 @@ class KvManager {
     const KvSlotStats & slot_stats(int slot) const { return slot_stats_[(size_t) slot]; }
     int pages_reclaimable(const std::vector<int> * keep = nullptr) const;   // GPU pages that eviction of other sequences could free
     int room_for(const std::vector<int> & slots) const;   // pages a step with these sequences can allocate
+
+    // Tests only, without the host tier, synchronous: the rows of the pages a slot holds, as stored, to a file and back
+    // into an empty slot of a pool of the same shape (a long evaluation can then continue in another process). Bytes
+    // are copied; nothing is computed.
+    void save_slot(int slot, FILE * f) const;
+    void load_slot(int slot, FILE * f);
 
     // Invariants of the page bookkeeping; throws std::logic_error naming the first one that does not hold. For tests.
     void check() const;

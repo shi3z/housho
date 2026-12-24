@@ -31,6 +31,8 @@
 //   ctx      one sequence to --ctx positions in 1,024-row chunks, ring off and ring on (--ring 2: both in this process;
 //            0 / 1: one, through files): hash of the last row of every chunk; at 2,048 / 8,192 / 32,768 / 65,536
 //            positions a fork decodes 8 rows greedily. Bytes held per sequence at each length. --budget S: stop early
+//            --state DIR: a run from position 0 saves the sequence's rows there at its end; --from N continues from
+//            that file in another process (bytes copied, nothing recomputed), with another --tag for its hashes
 //   gen      greedy generation, one row per step, --steps steps from a 600-token prompt, ring off and on: tokens and
 //            logits hashes of every step equal
 //   cap      (g) one sequence evaluated to --ctx positions, then private copies of it (KvManager::privatize: a GPU
@@ -695,7 +697,8 @@ static int compare_traces(const char * what, const Trace & a, const Trace & b) {
 
 // One sequence in 1,024-row chunks to `ctx` positions (the last row of every chunk is hashed); at 2,048, 8,192, 32,768
 // and 65,536 positions a fork of it decodes 8 rows greedily, one per step, and is released. Stops before `budget` s.
-static void run_ctx_one(const Gguf & g, int n_layers, int ring, int ctx, double budget, Trace & tr) {
+// from > 0: the sequence starts from the state saved by a run that ended at `from` positions (kv_save: bytes copied).
+static void run_ctx_one(const Gguf & g, int n_layers, int ring, int ctx, double budget, Trace & tr, int from, const std::string & state) {
     EngineOptions o;
     o.max_tokens = 1024, o.max_outputs = 1, o.n_slots = 2, o.max_positions = ctx + 1024, o.kv_pages = ctx / 64 + 80, o.n_layers = n_layers;
     setenv("HOUSHO_MUSE_KV_VERBOSE", "1", 1);
@@ -710,7 +713,13 @@ static void run_ctx_one(const Gguf & g, int n_layers, int ring, int ctx, double 
     want.back() = 1;
     double last_dt = 0;
     long bad = 0;
-    for (int at = 0; at < ctx; at += 1024) {
+    if (from > 0) {
+        m.kv_load(0, state);
+        m.kv_check();
+        if (m.position(0) != from) throw std::runtime_error("the saved state is at " + std::to_string(m.position(0)) + " positions, not " + std::to_string(from));
+        printf("  continuing from %d positions (state read from %s)\n", from, state.c_str());
+    }
+    for (int at = from; at < ctx; at += 1024) {
         if (now() - t0 + last_dt * 1.15 + 5 > budget) {
             printf("  STOPPED at %d positions: the time budget of %.0f s would be exceeded\n", at, budget);
             break;
@@ -745,6 +754,10 @@ static void run_ctx_one(const Gguf & g, int n_layers, int ring, int ctx, double 
         }
     }
     print_usage("  usage", m);
+    if (!state.empty() && from == 0) {
+        m.kv_save(0, state);
+        printf("  state at %d positions written to %s\n", m.position(0), state.c_str());
+    }
     printf("  ring %s: %zu entries, rows with NaN/Inf %ld, %.0f s\n", ring ? "ON" : "off", tr.rows.size(), bad, now() - t0);
     if (bad) tr.add("NAN", 0, -1);      // makes the comparison fail
 }
@@ -788,7 +801,8 @@ int main(int argc, char ** argv) {
     std::string ids_path, out, mode;
     int n_layers = -1, ring = 1, window = 0, many = 4, ops = 2000, ctx = 8192, pages = 0, steps = 6000;
     double budget = 1e9;
-    std::string tag = "run";
+    std::string tag = "run", state_dir;
+    int from = 0;
     unsigned seed = 1;
     for (int a = 2; a < argc; ++a) {
         const std::string s = argv[a];
@@ -807,6 +821,8 @@ int main(int argc, char ** argv) {
         else if (s == "--steps") steps = atoi(val());
         else if (s == "--budget") budget = atof(val());
         else if (s == "--tag") tag = val();
+        else if (s == "--from") from = atoi(val());
+        else if (s == "--state") state_dir = val();
         else if (s == "--fault") g_fault = val(), g_no_counts = g_fault != "counts";
         else return 2;
     }
@@ -909,7 +925,7 @@ int main(int argc, char ** argv) {
                 const std::string path = out + "/" + mode + "_" + tag + "_ring" + std::to_string(rg) + ".txt";
                 if (ring == 2 || ring == rg) {
                     tr[rg].open(path);
-                    if (mode == "ctx") run_ctx_one(g, n_layers, rg, ctx, budget, tr[rg]);
+                    if (mode == "ctx") run_ctx_one(g, n_layers, rg, ctx, budget, tr[rg], from, state_dir.empty() ? "" : state_dir + "/ctx_state_ring" + std::to_string(rg) + ".bin");
                     else run_gen_one(g, n_layers, rg, steps, tr[rg]);
                 } else {
                     tr[rg] = Trace::read(path);

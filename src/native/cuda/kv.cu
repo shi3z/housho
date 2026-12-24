@@ -862,6 +862,45 @@ void KvManager::use(int slot) {
     awaited_ = need;                                             // RESTORING -> GPU_RESIDENT for every page up to here
 }
 
+void KvManager::save_slot(int slot, FILE * f) const {
+    if (host_pages_ > 0) throw std::logic_error("kv save_slot: not with the host tier");
+    ck(cudaDeviceSynchronize(), "synchronize");
+    const size_t kvp = (size_t) dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ip = (size_t) dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
+    const int head[8] = {0x4b565331, len_[(size_t) slot], base_[(size_t) slot], (int) pages_[(size_t) slot].size(), dev_.n_attn, dev_.page_len, dev_.kv_width, dev_.idx_width};
+    if (fwrite(head, sizeof(head), 1, f) != 1) throw std::runtime_error("kv save_slot: write failed");
+    std::vector<char> buf(2 * kvp + ip);
+    for (int h : pages_[(size_t) slot]) {
+        const size_t g = (size_t) gpu_[(size_t) h];
+        ck(cudaMemcpy(buf.data(), (char *) dev_.k + g * kvp, kvp, cudaMemcpyDeviceToHost), "save");
+        ck(cudaMemcpy(buf.data() + kvp, (char *) dev_.v + g * kvp, kvp, cudaMemcpyDeviceToHost), "save");
+        if (ip) ck(cudaMemcpy(buf.data() + 2 * kvp, (char *) dev_.idx + g * ip, ip, cudaMemcpyDeviceToHost), "save");
+        if (fwrite(buf.data(), buf.size(), 1, f) != 1) throw std::runtime_error("kv save_slot: write failed");
+    }
+}
+
+void KvManager::load_slot(int slot, FILE * f) {
+    if (host_pages_ > 0) throw std::logic_error("kv load_slot: not with the host tier");
+    if (len_[(size_t) slot] != 0 || !pages_[(size_t) slot].empty()) throw std::logic_error("kv load_slot: the slot is in use");
+    int head[8];
+    if (fread(head, sizeof(head), 1, f) != 1 || head[0] != 0x4b565331 || head[4] != dev_.n_attn || head[5] != dev_.page_len || head[6] != dev_.kv_width || head[7] != dev_.idx_width)
+        throw std::runtime_error("kv load_slot: not a saved slot of a pool of this shape");
+    const size_t kvp = (size_t) dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ip = (size_t) dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
+    std::vector<char> buf(2 * kvp + ip);
+    cur_slot_ = slot;
+    for (int i = 0; i < head[3]; ++i) {
+        if (fread(buf.data(), buf.size(), 1, f) != 1) throw std::runtime_error("kv load_slot: short file");
+        const int h = alloc();
+        ck(cudaDeviceSynchronize(), "synchronize");            // behind the poison of a fresh page, if that is on
+        const size_t g = (size_t) gpu_[(size_t) h];
+        ck(cudaMemcpy((char *) dev_.k + g * kvp, buf.data(), kvp, cudaMemcpyHostToDevice), "load");
+        ck(cudaMemcpy((char *) dev_.v + g * kvp, buf.data() + kvp, kvp, cudaMemcpyHostToDevice), "load");
+        if (ip) ck(cudaMemcpy((char *) dev_.idx + g * ip, buf.data() + 2 * kvp, ip, cudaMemcpyHostToDevice), "load");
+        pages_[(size_t) slot].push_back(h);
+        set_table(slot, head[2] + i, gpu_[(size_t) h]);
+    }
+    len_[(size_t) slot] = head[1], base_[(size_t) slot] = head[2];
+}
+
 void KvManager::check() const {
     auto fail = [](const std::string & m) { throw std::logic_error("kv check: " + m); };
     const size_t nh = ref_.size();

@@ -352,6 +352,38 @@ const KvTierStats & MuseGpu::kv_tier() const {
 size_t MuseGpu::kv_host_bytes() const { return kv_->host_bytes() + (kvl_ ? kvl_->host_bytes() : 0); }
 size_t MuseGpu::kv_page_bytes() const { return kv_->page_bytes() + (kvl_ ? kvl_->page_bytes() : 0); }      // 64 positions, all layers
 
+void MuseGpu::kv_save(int slot, const std::string & path) const {
+    FILE * f = fopen(path.c_str(), "wb");
+    if (!f) throw std::runtime_error("kv_save: cannot write " + path);
+    const int head[2] = {kvl_ ? 2 : 1, pos_[(size_t) slot]};
+    fwrite(head, sizeof(head), 1, f);
+    try {
+        kv_->save_slot(slot, f);
+        if (kvl_) kvl_->save_slot(slot, f);
+    } catch (...) {
+        fclose(f);
+        throw;
+    }
+    if (fclose(f) != 0) throw std::runtime_error("kv_save: write failed");
+}
+
+void MuseGpu::kv_load(int slot, const std::string & path) {
+    FILE * f = fopen(path.c_str(), "rb");
+    if (!f) throw std::runtime_error("kv_load: cannot read " + path);
+    int head[2] = {0, 0};
+    try {
+        if (fread(head, sizeof(head), 1, f) != 1 || head[0] != (kvl_ ? 2 : 1)) throw std::runtime_error("kv_load: the file was saved with another ring setting");
+        if (pos_[(size_t) slot] != 0) throw std::logic_error("kv_load: the slot is in use");
+        kv_->load_slot(slot, f);
+        if (kvl_) kvl_->load_slot(slot, f);
+    } catch (...) {
+        fclose(f);
+        throw;
+    }
+    fclose(f);
+    pos_[(size_t) slot] = head[1];
+}
+
 MuseKvUsage MuseGpu::kv_usage() const {
     MuseKvUsage u;
     u.ring = kvl_ != nullptr, u.window = c_.sliding_window;

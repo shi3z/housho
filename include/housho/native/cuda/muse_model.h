@@ -113,6 +113,10 @@ class MuseGpu final : public GpuModel {
     // Bytes of the pages the slot references (a page shared with other slots counts in full), and its page counts.
     size_t kv_slot_bytes(int slot) const;
     int kv_slot_pages(int slot, int pool) const;
+    // Tests only (no host tier): a sequence's positional rows to a file and back into an empty slot of a model made
+    // with the same options and ring setting (KvManager::save_slot). Lets a long evaluation continue in another process.
+    void kv_save(int slot, const std::string & path) const;
+    void kv_load(int slot, const std::string & path);
     int kv_idx_width() const { return idx_width_; }     // 0, or 1 when the runtime refused zero-size buffers (see the constructor)
     double load_seconds = 0;
 
