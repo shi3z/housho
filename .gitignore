@@ -37,3 +37,4 @@ results/muse-int/**/serve/s*/session.json
 results/muse-int/**/memory/segments.log
 results/coop/**/serve/s*/session.json
 results/coop/**/memory/segments.log
+results/coop/raw/

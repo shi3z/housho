@@ -1,5 +1,5 @@
 #!/bin/bash
-# Old model (qwen4exp) on muse-int with origin/main (Muse default, c598c06) merged: native_cuda_profile against the untouched binary of housho-fast,
+# Old model (qwen4exp) on muse-int with origin/main (Muse default, cb319cb (c598c06 before the history rewrite)) merged: native_cuda_profile against the untouched binary of housho-fast,
 # same arguments and token file; tokens_hash and logits_hash must be equal. Needs ~70 GiB of VRAM.
 S=/tmp/claude-1000/s/361883821474/scratchpad; O=$S/int/qwen12
 M=/home/shi3z/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf

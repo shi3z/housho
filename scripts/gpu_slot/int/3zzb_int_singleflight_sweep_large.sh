@@ -5,7 +5,7 @@
 # 136 GB, which does not fit: the base above 128 is arithmetic (submitted tokens), not a run.
 # One process per size, so that a failure at one size does not hide the others. About 12 minutes.
 S=/tmp/claude-1000/s/361883821474/scratchpad
-BIN=$S/int/bin/prefix_wait_test.v8
+BIN=$S/int/bin/prefix_wait_test.v14
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
 cool() { for i in $(seq 60); do t=$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "$t" -le 68 ] && break; sleep 10; done; echo "cooled: $($Q)"; }

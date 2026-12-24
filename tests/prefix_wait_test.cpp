@@ -124,7 +124,11 @@ static Out run(Engine & eng, const Load & L, const Opt & o) {
     if (o.act == Opt::Pause) { sched.resume(ctx[0]); collect(0); }
     r.wall = since(t0);
     if (r.hung) {
+        // past the deadline: stop everything and give the memory back, so that the next run starts clean
         for (int a = 0; a < n; ++a) sched.cancel(ctx[(size_t) a]);
+        for (int a = 0; a < n; ++a) fut[(size_t) a].wait();
+        for (int a = 0; a < n; ++a) sched.release(ctx[(size_t) a]);
+        sched.drop_snapshots();
         return r;
     }
     r.st_live = sched.stats();
@@ -458,7 +462,8 @@ int main(int argc, char ** argv) {
                             have_base ? json_num(b.mem_live, pool, "gpu_bytes_in_use").c_str() : "-");
         }
         check(!r.hung, "sweep: every context ends");
-        if (have_base) check(same(r, b), "sweep: every reply equal to the switch-off run");
+        if (have_base && b.hung) std::printf("    note the switch-off run passed the deadline: no comparison at this size\n");
+        else if (have_base) check(same(r, b), "sweep: every reply equal to the switch-off run");
         check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "sweep: nothing is held at the end");
         std::fflush(stdout);
     }

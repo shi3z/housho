@@ -1,0 +1,114 @@
+start 2026-12-25T07:35:44+09:00 gpu 83, 1410 MHz, 427 MiB
+f47e26e4de7658b4bb403461c973bc90170b52af3366c8fc6a894a008623b737  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/prefix_wait_test.v8
+cooled: 68, 1410 MHz, 427 MiB
+=== cases, 16 contexts
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+prefix_wait_test: muse-glimmer, 16 contexts, prefix 2415 tokens, suffix 64..68, 16 generated, 1024 prompt rows per pass
+  reference (switch off): prompt tokens evaluated 39694 of 39694 submitted, wall 24.973 s
+    ok   reference ends
+  share
+    evaluated 3469 (once: 3469), waits 15, from the snapshot 15, takeovers 0, wait mean 0.9531 s max 0.9536 s, wall 2.909 s
+    ok   every context ends
+    ok   every reply equal to the reference
+    ok   the prefix was evaluated exactly once
+    ok   n-1 started from the snapshot; every one that waited is among them
+    ok   n_prompt_cached = prefix for each of them
+    live: cells unique 3709, logical 42349; after release and eviction: unique 0, logical 0, snapshots dropped 1
+    ok   the prefix is held n+1 times and stored once
+    ok   nothing is held after the last sharer and the snapshot are gone
+    KV positions free: start 99840, live 94976, end 99840
+    ok   the backend's pool is back to where it started
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+muse kv check, at the end: {"ring":true,"window":2048,"check_steps":825,"global":{"layers":13,"page_bytes":851968,"pages_total":1560,"pages_free":1560,"pages_pending":0,"gpu_pages_in_use":0,"gpu_bytes_in_use":0,"pages_referenced":0,"pages_shared":0,"pages_private":0,"references":0,"bytes_saved_by_sharing":0,"copies_on_write":153,"evictions":0,"restores":0,"auto_evictions":0,"pages_to_host":0,"page
+d_pages_per_row_layer":33,"trim_pages_freed":97,"trim_pages_reused":92,"trim_pages_reused_by_other":88}}}
+  cancel (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.1891 s, creator: cancelled, 0 tokens
+    ok   every context ends
+    ok   every other reply equal to the reference
+    ok   the creator ended as cancelled
+    ok   a waiter took over
+    ok   the others started from the second creator's snapshot
+    ok   the prefix was evaluated at most twice (once in part)
+    ok   nothing is held at the end
+  release (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.7711 s, creator: cancelled, 0 tokens
+    ok   every context ends
+    ok   every other reply equal to the reference
+    ok   the creator ended as cancelled
+    ok   a waiter took over
+    ok   the others started from the second creator's snapshot
+    ok   the prefix was evaluated at most twice (once in part)
+    ok   nothing is held at the end
+  pause (the creator, inside the prefix)
+    evaluated 5884, waits 15, from the snapshot 14, takeovers 1, wait max 2.9264 s, creator: max_tokens, 16 tokens
+    ok   every context ends
+    ok   every reply equal to the reference (the creator's too, after resume)
+    ok   a waiter took over
+    ok   the others started from the second creator's snapshot
+    ok   the prefix was evaluated at most twice (once in part)
+    ok   nothing is held at the end
+  timeout (HOUSHO_PREFIX_WAIT_MAX_S shorter than the prefix takes)
+    evaluated 39694, waits 15, timeouts 15, from the snapshot 0, wait max 0.7894 s
+    ok   every context ends
+    ok   every reply equal to the reference
+    ok   waiters went on alone
+    ok   every wait ended as a timeout, a hit or a takeover
+    ok   nothing is held at the end
+  nopark (no snapshot can be parked)
+    evaluated 39694, waits 15, park failed 16, went on unshared 14, takeovers 0, wall 37.043 s (switch off 34.107 s)
+    ok   every context ends
+    ok   every reply equal to the reference
+    ok   the prefix was not evaluated one context after another (wall as with the switch off)
+    ok   the waiters went on together
+    ok   nothing is held at the end
+  tokens (same length, one token different)
+    evaluated 5880 (each prefix once: 5880), from the snapshot 14
+    ok   every reply equal to the same load with the switch off
+    ok   two creators: each prefix evaluated once, none shared across
+    ok   the first context of each group evaluated its own prefix
+  offset (the same tokens, not at position 0)
+    evaluated 20053 (switch off 20053), waits 0
+    ok   every reply equal to the same load with the switch off
+    ok   nobody waited, every context evaluated its tokens itself
+  nested (one group snapshots the prefix, the other its first half)
+    evaluated 5880 of 39690 submitted (switch off 39690), waits 14, from a snapshot 14, takeovers 0
+    ok   every reply equal to the same load with the switch off
+    ok   not more evaluated than with the switch off
+    ok   nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 2026-12-25T07:42:26+09:00 gpu 83, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== sweep 8, 32, 128 with measured base
+prefix_wait_test: muse-glimmer, 64 contexts, prefix 2415 tokens, suffix 64..68, 16 generated, 1024 prompt rows per pass
+SWEEP n 8 submitted 19845 | wait: evaluated 2940 (85.2 % fewer than measured base 19845) waits 7 hits 7 takeovers 0 timeouts 0 wait_mean_s 1.263 wait_max_s 1.502 ttft_p50 1.911 p95 1.911 max 1.911 wall 2.326 kv_positions_used_live 3584 | base: ttft_p50 12.132 p95 12.132 max 12.132 wall 12.548 kv_positions_used_live 20352 equal_replies yes
+SWEEP n 8 pool global: gpu_bytes_in_use 47710208 pages_shared 37 references 352 bytes_saved_by_sharing 252182528 (base gpu_bytes_in_use 270925824)
+SWEEP n 8 pool local: gpu_bytes_in_use 130351104 pages_shared 31 references 293 bytes_saved_by_sharing 618528768 (base gpu_bytes_in_use 692649984)
+    ok   sweep: every context ends
+    ok   sweep: every reply equal to the switch-off run
+    ok   sweep: nothing is held at the end
+SWEEP n 32 submitted 79389 | wait: evaluated 4524 (94.3 % fewer than measured base 79389) waits 31 hits 31 takeovers 0 timeouts 0 wait_mean_s 1.595 wait_max_s 2.172 ttft_p50 4.400 p95 4.400 max 4.400 wall 5.421 kv_positions_used_live 7296 | base: ttft_p50 54.897 p95 54.897 max 54.897 wall 55.851 kv_positions_used_live 80896 equal_replies yes
+SWEEP n 32 pool global: gpu_bytes_in_use 97124352 pages_shared 37 references 1298 bytes_saved_by_sharing 1008730112 (base gpu_bytes_in_use 1076887552)
+SWEEP n 32 pool local: gpu_bytes_in_use 278593536 pages_shared 31 references 1076 bytes_saved_by_sharing 2471559168 (base gpu_bytes_in_use 2693922816)
+    ok   sweep: every context ends
+    ok   sweep: every reply equal to the switch-off run
+    ok   sweep: nothing is held at the end
+SWEEP n 128 submitted 317565 | wait: evaluated 3141 (-inf % fewer than measured base 0) waits 127 hits 10 takeovers 117 timeouts 0 wait_mean_s 0.166 wait_max_s 2.076 ttft_p50 0.000 p95 2.798 max 2.798 wall 3.380 kv_positions_used_live 4032 | base: ttft_p50 0.000 p95 0.000 max 60.691 wall 120.000 kv_positions_used_live 565760 equal_replies NO
+SWEEP n 128 pool global: gpu_bytes_in_use 2124808192 pages_shared 148 references 3012 bytes_saved_by_sharing 441319424 (base gpu_bytes_in_use -)
+SWEEP n 128 pool local: gpu_bytes_in_use 6307971072 pages_shared 121 references 2890 bytes_saved_by_sharing 1078591488 (base gpu_bytes_in_use -)
+    ok   sweep: every context ends
+    FAIL sweep: every reply equal to the switch-off run
+    FAIL sweep: nothing is held at the end
+PREFIX_WAIT_TEST FAILED (2)
+exit 1 2026-12-25T07:47:29+09:00 gpu 82, 1410 MHz, 427 MiB
+end 2026-12-25T07:47:29+09:00 gpu 82, 1410 MHz, 427 MiB

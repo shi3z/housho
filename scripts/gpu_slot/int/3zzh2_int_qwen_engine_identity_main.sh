@@ -1,5 +1,5 @@
 #!/bin/bash
-# Old model through housho::Engine + Scheduler on muse-int with origin/main (Muse default, c598c06) merged (scheduler / server / engine files of
+# Old model through housho::Engine + Scheduler on muse-int with origin/main (Muse default, cb319cb (c598c06 before the history rewrite)) merged (scheduler / server / engine files of
 # sched-dev merged with the chat layer): vcm3_engine_check against the untouched binary of housho-fast. 16 agents on 8
 # state seats: tokens and the 8 largest logits of every generated position must be identical. ~70 GiB of VRAM.
 S=/tmp/claude-1000/s/361883821474/scratchpad; O=$S/int/qwen12
