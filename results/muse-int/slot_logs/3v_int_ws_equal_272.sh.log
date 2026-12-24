@@ -1,0 +1,38 @@
+start 2026-12-25T06:17:06+09:00 gpu 69, 1410 MHz, 427 MiB
+4fe21e128c85b5c8586f0bdaafcfed56efce2acb4955e4b38cce0998b42c8020  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_grid.v6
+muse_grid: mode decode, sequences are forks; products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic), norms separate
+K/V: 53248 B per position and distinct sequence; page pool 2520 pages = 8.00 GiB
+KV ring: off (one pool, every position of every layer kept)
+cells excluded before running (K/V beyond the pool): none
+GPU before load: 68, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 1.9 s; GPU after load: 68, 1410 MHz, 24205 MiB
+  compute workspace                               1.505 GiB
+  positional pages (K, V float16) + tables        7.999 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  22.664 GiB
+attention score workspace 0.000 GiB
+  (base sequence 0 -> 32768 positions in 40.2 s = 814 tok/s, unprofiled; GPU 84, 1290 MHz, 24485 MiB)
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 100 s for <= 68 C)
+decode  64 forks x context 32768         wall    136.68 ms =    468.2 tok/s | linears    39.53  attn global    71.33  attn local    14.90  Q norm(+RoPE) g   0.10 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.85  f16 prep   2.37  SiLU   0.79  embed  0.05  head+argmax   1.69  host/launch/sync   1.30 | 68, 1410 MHz, 24485 MiB -> 72, 1410 MHz, 24485 MiB | full clock
+HASH decode  64 forks x context 32768 logits b1e40cbf99389856 (12931072 values, 0 not finite) tokens-in 9c25b9f6a4099ae5
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode 128 forks x context 32768         wall    293.39 ms =    436.3 tok/s | linears    69.46  attn global   185.56  attn local    24.24  Q norm(+RoPE) g   0.13 l   0.44  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   4.02  f16 prep   3.41  SiLU   1.31  embed  0.07  head+argmax   3.06  host/launch/sync   1.28 | 68, 1410 MHz, 24485 MiB -> 72, 1410 MHz, 24485 MiB | full clock
+HASH decode 128 forks x context 32768 logits d3d61e9cc405f603 (25862144 values, 0 not finite) tokens-in f63774a9bf29f71c
+  (base sequence 32768 -> 65536 positions in 86.3 s = 380 tok/s, unprofiled; GPU 84, 1200 MHz, 24485 MiB)
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 120 s for <= 68 C)
+decode  64 forks x context 65536         wall    321.27 ms =    199.2 tok/s | linears    39.45  attn global   256.06  attn local    14.88  Q norm(+RoPE) g   0.10 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.86  f16 prep   2.37  SiLU   0.79  embed  0.05  head+argmax   1.69  host/launch/sync   1.27 | 68, 1410 MHz, 24485 MiB -> 72, 1410 MHz, 24485 MiB | full clock
+HASH decode  64 forks x context 65536 logits ac72cc66d3c9b796 (12931072 values, 0 not finite) tokens-in 276cdcb5a628b31b
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode 128 forks x context 65536         wall    480.31 ms =    266.5 tok/s | linears    69.44  attn global   372.48  attn local    24.24  Q norm(+RoPE) g   0.13 l   0.44  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   4.02  f16 prep   3.41  SiLU   1.31  embed  0.07  head+argmax   3.06  host/launch/sync   1.30 | 68, 1410 MHz, 24485 MiB -> 73, 1410 MHz, 24485 MiB | full clock
+HASH decode 128 forks x context 65536 logits 7714cf5c53d1d692 (25862144 values, 0 not finite) tokens-in 6baddcc3af1a8e0c
+GPU at the end: 70, 1410 MHz, 24485 MiB
+EXIT 0
+VRAM peak (memory.used, whole GPU): 24485 MiB
+end 2026-12-25T06:23:21+09:00 gpu 69, 1410 MHz, 427 MiB
+HASH decode  64 forks x context 32768 logits b1e40cbf99389856 (12931072 values, 0 not finite) tokens-in 9c25b9f6a4099ae5
+HASH decode 128 forks x context 32768 logits d3d61e9cc405f603 (25862144 values, 0 not finite) tokens-in f63774a9bf29f71c
+HASH decode  64 forks x context 65536 logits ac72cc66d3c9b796 (12931072 values, 0 not finite) tokens-in 276cdcb5a628b31b
+HASH decode 128 forks x context 65536 logits 7714cf5c53d1d692 (25862144 values, 0 not finite) tokens-in 6baddcc3af1a8e0c

@@ -1,0 +1,35 @@
+start s54a_default 2026-12-25T06:23:21+09:00 gpu 69, 1410 MHz, 427 MiB
+193ef9e0ce99e13df0c6916cb646b05fcdd6096a86311a0c65c62df7d62e79cc  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v6
+ade18e2 docs: status document, 200 lines
+after cooling: 2026-12-25T06:23:31+09:00 gpu 68, 1410 MHz, 427 MiB
+HOUSHO_MUSE_KV_RING=1 HOUSHO_MUSE_KV_VERBOSE=1 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=56 HOUSHO_STEP_LOG=/tmp/claude-1000/s/361883821474/scratchpad/int/sched/s54a_default.steps.txt 
+trace_replay exit 0 2026-12-25T06:31:43+09:00 gpu 83, 1410 MHz, 427 MiB
+muse-glimmer: KV ring on: global pool 30780 pages x 13 planes, local pool 2056 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+trace_replay: load_default_p32, 54 sessions (2 copies), system prefix 2152, seqs 60, n_batch 1024, state seats 0, prefill_chunk 1024, tool scale 1
+     60 s: 54 sessions running, 4 turns done, 2743 generated, 84 C, 1095 MHz
+    120 s: 54 sessions running, 44 turns done, 9224 generated, 84 C, 825 MHz
+    180 s: 54 sessions running, 89 turns done, 17145 generated, 84 C, 915 MHz
+    240 s: 54 sessions running, 109 turns done, 21337 generated, 84 C, 840 MHz
+    300 s: 49 sessions running, 150 turns done, 31537 generated, 84 C, 1110 MHz
+    360 s: 38 sessions running, 201 turns done, 50887 generated, 84 C, 900 MHz
+    420 s: 24 sessions running, 239 turns done, 65886 generated, 84 C, 1035 MHz
+    480 s: 7 sessions running, 263 turns done, 76660 generated, 84 C, 1095 MHz
+RESULT policy fixed sessions 54 turns 270/270 errors 0 wall_s 489.2 generated_tok_s 159.19 prompt_tok_s 570.24 total_tok_s 729.43 gpu_busy_share 0.999 mean_decode_rows 37.08 ms_per_step 162.4 steps 3008 pure_decode/mixed/prefill_only 2660/329/19 ttft_s p50 3.22 p95 47.15 p99 48.39 tpot_ms p50 332.5 p95 581.5 p99 640.2 itl_ms p50 89.0 p95 1256.8 p99 1323.3 max 1768 completion_s p50 387 max 488 hash 8cfa12a2ced2487e temp_c 67->84 max 85 clock_mhz 1410->1125 min 585 throttled 1.000
+errors: 0
+s54a_default: 54 sessions (replicate 2), turns 270 of 270 in the trace (time limit 840 s), errors 0, compactions 0
+  wall 489 s; generated 77872 = 159.2 tok/s wall (159.4 while busy); prompt rows evaluated 278952 = 570.2 tok/s wall; prompt rows per generated token 3.58; GPU busy share 0.999
+  steps 3008, 162.4 ms per step; decoding rows per step, time-weighted 37.08
+  decoding rows histogram (rows: steps, share of step time): 0: 19, 2.2 %; 1: 20, 0.4 %; 2-4: 220, 1.6 %; 5-8: 585, 6.7 %; 9-16: 406, 4.7 %; 17-32: 482, 16.1 %; 33+: 1276, 68.4 %
+  step kinds (share of busy time): pure decode 34.6 % (2660 steps), mixed 63.2 % (329), prefill only 2.2 % (19)
+  row shares of busy time: decode rows 185 s, new prompt rows 303 s, rebuild prompt rows 0 s
+  wall split: busy 489 s, plan 0.0 s, post-step 0.6 s, idle no job 0 s, idle blocked 0.0 s (kv 0.0); mem_waits 0
+  ttft_s: p50 3.22 p95 47.15 p99 48.39 max 48.4 s (n 270)
+  tpot_ms: p50 332.47 p95 581.52 p99 640.18 max 640.2 ms (n 270)
+  itl_ms: p50 89.05 p95 1256.82 p99 1323.33 max 1767.6 ms (n 77602)
+  GPU: 67 -> 84 C (max 85), clock 1410 -> 1125 MHz (min 585), throttled fraction 1.000, process memory 44742 MiB
+  engine memory: {"auto_evictions": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "evictions": 0, "host_pages_in_use": 0, "host_pinned_bytes": 0, "kv_pools": {"check_steps": 0, "global": {"auto_evictions": 0, "bytes_saved_by_sharing": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "check_held_pages_max_per_sequence": 0, "check_read_bytes_max_per_row_layer": 0, "check_read_pages_max_per_row_layer": 0, "copies_on_write": 124, "evictions": 0, "gpu_bytes_in_use": 86900736, "gpu_pages_in_use": 102, "host_pages_in_use": 0, "ho
+all 3008 steps: t = 12.91 + 2.152 * D + 1.0134 * P ms  (R2 0.922, rmse 85.2 ms)
+pure decode steps (2660): t = 32.94 + 1.271 * D ms  (R2 0.885, rmse 7.9 ms)
+time by step kind: pure decode 34.6 % (2660 steps), mixed 63.2 % (329 steps), prefill only 2.2 % (19 steps)
+decoding rows per step, time-weighted mean 37.08 (per step 25.80); histogram (rows: steps, time share): 0: 19, 2.2 %; 1: 20, 0.4 %; 2-4: 220, 1.6 %; 5-8: 585, 6.7 %; 9-16: 406, 4.7 %; 17-32: 482, 16.1 %; 33-64: 1276, 68.4 %
+end s54a_default 2026-12-25T06:31:43+09:00 gpu 83, 1410 MHz, 427 MiB

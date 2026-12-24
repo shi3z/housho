@@ -1,0 +1,35 @@
+start s54b_srpt 2026-12-25T06:31:43+09:00 gpu 83, 1410 MHz, 427 MiB
+193ef9e0ce99e13df0c6916cb646b05fcdd6096a86311a0c65c62df7d62e79cc  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v6
+ade18e2 docs: status document, 200 lines
+after cooling: 2026-12-25T06:33:53+09:00 gpu 68, 1410 MHz, 427 MiB
+HOUSHO_MUSE_KV_RING=1 HOUSHO_MUSE_KV_VERBOSE=1 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=56 HOUSHO_STEP_LOG=/tmp/claude-1000/s/361883821474/scratchpad/int/sched/s54b_srpt.steps.txt 
+trace_replay exit 0 2026-12-25T06:42:08+09:00 gpu 84, 1410 MHz, 427 MiB
+muse-glimmer: KV ring on: global pool 30780 pages x 13 planes, local pool 2056 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+trace_replay: load_default_p32, 54 sessions (2 copies), system prefix 2152, seqs 60, n_batch 1024, state seats 0, prefill_chunk 1024, tool scale 1
+     60 s: 54 sessions running, 6 turns done, 2926 generated, 84 C, 1020 MHz
+    120 s: 54 sessions running, 46 turns done, 9379 generated, 84 C, 915 MHz
+    180 s: 54 sessions running, 88 turns done, 16702 generated, 84 C, 990 MHz
+    240 s: 54 sessions running, 107 turns done, 21711 generated, 84 C, 795 MHz
+    300 s: 54 sessions running, 142 turns done, 29746 generated, 84 C, 990 MHz
+    360 s: 38 sessions running, 200 turns done, 49586 generated, 84 C, 1050 MHz
+    420 s: 24 sessions running, 238 turns done, 65371 generated, 84 C, 1125 MHz
+    480 s: 8 sessions running, 262 turns done, 76042 generated, 84 C, 1095 MHz
+RESULT policy fixed sessions 54 turns 270/270 errors 0 wall_s 492.2 generated_tok_s 158.22 prompt_tok_s 566.77 total_tok_s 724.99 gpu_busy_share 0.998 mean_decode_rows 39.37 ms_per_step 164.2 steps 2993 pure_decode/mixed/prefill_only 2632/357/4 ttft_s p50 2.21 p95 29.11 p99 46.49 tpot_ms p50 350.5 p95 695.7 p99 759.3 itl_ms p50 88.7 p95 1265.6 p99 1400.4 max 1583 completion_s p50 391 max 491 hash 8cfa12a2ced2487e temp_c 68->84 max 85 clock_mhz 1410->1395 min 645 throttled 1.000
+errors: 0
+s54b_srpt: 54 sessions (replicate 2), turns 270 of 270 in the trace (time limit 840 s), errors 0, compactions 0
+  wall 492 s; generated 77872 = 158.2 tok/s wall (158.5 while busy); prompt rows evaluated 278952 = 566.8 tok/s wall; prompt rows per generated token 3.58; GPU busy share 0.998
+  steps 2993, 164.2 ms per step; decoding rows per step, time-weighted 39.37
+  decoding rows histogram (rows: steps, share of step time): 0: 4, 0.5 %; 1: 23, 0.4 %; 2-4: 286, 2.9 %; 5-8: 561, 6.0 %; 9-16: 363, 3.9 %; 17-32: 465, 11.5 %; 33+: 1291, 74.9 %
+  step kinds (share of busy time): pure decode 33.9 % (2632 steps), mixed 65.6 % (357), prefill only 0.5 % (4)
+  row shares of busy time: decode rows 185 s, new prompt rows 306 s, rebuild prompt rows 0 s
+  wall split: busy 491 s, plan 0.0 s, post-step 0.6 s, idle no job 0 s, idle blocked 0.0 s (kv 0.0); mem_waits 0
+  ttft_s: p50 2.21 p95 29.11 p99 46.49 max 50.8 s (n 270)
+  tpot_ms: p50 350.45 p95 695.72 p99 759.31 max 769.9 ms (n 270)
+  itl_ms: p50 88.66 p95 1265.60 p99 1400.37 max 1583.0 ms (n 77602)
+  GPU: 68 -> 84 C (max 85), clock 1410 -> 1395 MHz (min 645), throttled fraction 1.000, process memory 44742 MiB
+  engine memory: {"auto_evictions": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "evictions": 0, "host_pages_in_use": 0, "host_pinned_bytes": 0, "kv_pools": {"check_steps": 0, "global": {"auto_evictions": 0, "bytes_saved_by_sharing": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "check_held_pages_max_per_sequence": 0, "check_read_bytes_max_per_row_layer": 0, "check_read_pages_max_per_row_layer": 0, "copies_on_write": 152, "evictions": 0, "gpu_bytes_in_use": 115867648, "gpu_pages_in_use": 136, "host_pages_in_use": 0, "h
+all 2993 steps: t = 22.40 + 1.797 * D + 1.0213 * P ms  (R2 0.922, rmse 85.6 ms)
+pure decode steps (2632): t = 31.55 + 1.346 * D ms  (R2 0.916, rmse 6.9 ms)
+time by step kind: pure decode 33.9 % (2632 steps), mixed 65.6 % (357 steps), prefill only 0.5 % (4 steps)
+decoding rows per step, time-weighted mean 39.37 (per step 25.93); histogram (rows: steps, time share): 0: 4, 0.5 %; 1: 23, 0.4 %; 2-4: 286, 2.9 %; 5-8: 561, 6.0 %; 9-16: 363, 3.9 %; 17-32: 465, 11.5 %; 33-64: 1291, 74.9 %
+end s54b_srpt 2026-12-25T06:42:08+09:00 gpu 84, 1410 MHz, 427 MiB

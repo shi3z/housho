@@ -60,6 +60,12 @@ Harbor starts trials seconds apart, so real load rarely collides; a synchronized
   246 x 3.4 MB = 0.84 GB per 35-minute run, device to device. Time not measured separately; THEORETICAL well under 1 s.
 * Host round trips: 0 pages in every real run (no host tier configured). Synthetic host-tier check `3p1`: 222-377
   evictions, 7.1 GB to the host, throughput 64.8 -> 60.4 tok/s (MEASURED there).
+* MEASURED, `3z` (512 synthetic agents x 8K, 48 GiB pool + host tier, residency rotation, throttled GPU 97 % of the
+  run): 512 / 512 agents finished, 183.5 tok/s wall, but 68,017 evictions, 41.9 GB written to the host once and
+  **3,082 GB read back to the device** (1.38 GB/s over 2,233 s): a context that returns is restored whole each time
+  although its host copy is still valid and most of its pages did not change. The largest transfer item found.
+  Time share not separated in that log; the tier A/B (`3zzg`) and a restore-time counter are needed before ranking
+  it by GPU time.
 * Aligning the declared prefix to a page boundary would remove the copy and cost 47 more prompt rows per fork:
   not worth doing.
 
@@ -104,6 +110,7 @@ pass in the 8- and 16-agent runs, 86 in the 256-agent replay. Exact counters now
 | 2 | budget rebuilds | 25 % at 12,000 -> 2-4 % at 48,000 MEASURED | 17 % of prompt rows at 48,000 | none | none | mostly eliminated by the budget; rest: steps C, D |
 | 3 | common prefix at a synchronized start | 33 % of prompt rows synthetic; 0-1.9 % real MEASURED | 548,760 of 1.67 M | 28.7 GB at 256 x 8K THEORETICAL | none | eliminated with `HOUSHO_PREFIX_WAIT` (default off) |
 | 4 | same task text in several agents (longest prefix beyond the declared one) | <= 0.7 % of prompt rows THEORETICAL | 562 per extra attempt | < 0.1 GB | none | remaining; small with 2 attempts per task, grows with attempts per task |
+| 4b | host-tier restores under rotation (more agents than fit) | not separated yet | none | none | 3,082 GB to the device per 37-minute run MEASURED (`3z`) | remaining; `HOUSHO_AGENT_TIERS` reduces evictions (CPU model: 106 -> 53), GPU A/B queued |
 | 5 | partial-page copy at fork | < 1 s per run THEORETICAL | none | none | <= 0.84 GB device copies per run | leave |
 | 6 | identical requests | none found beyond #4 | - | - | - | to be counted (`HOUSHO_DUP_CENSUS`) |
 
@@ -119,3 +126,18 @@ is the same text; K/V cannot be shared (different preceding context), tool execu
 4. Longest-prefix matching against live contexts: only the same-task case exists in the logs (<= 0.7 %); measure
    `fresh_lcp - fresh_reused` with the census switch in the next runs before building anything.
 5. Nothing for copy-on-write, host round trips or identical requests until a counter shows a cost.
+
+## 5. What identifies a reusable prefix (the key of snapshot reuse and of the single flight)
+
+K/V of a position is a function of: the model weights, the token sequence from position 0 up to it, the positions,
+and the numerical configuration of the engine. In the code:
+
+| item | how it enters the key |
+|---|---|
+| token sequence from position 0 | hash to find a candidate, then every token compared (`try_reuse`; the waiter against the creator's `pfx_toks`) |
+| start position | only contexts that are EMPTY take part: the prefix always starts at position 0 |
+| model | one scheduler serves one engine with one model: by construction, not a key field |
+| engine numerical switches (`HOUSHO_MUSE_KV_RING`, `HOUSHO_MUSE_GEMM`, `HOUSHO_MUSE_NORM`, `HOUSHO_MUSE_TC_LAYOUT`, workspace size, `HOUSHO_NATIVE_BATCH`) | process-wide, read once at start: the same for every context of the scheduler |
+| sampling (temperature, top_p, top_k, seed, repeat penalty), `max_tokens`, stop tokens, reasoning strength | do NOT change K/V of the prompt: sampling acts on logits after the pass; reasoning strength is text inside the system prompt and therefore part of the token sequence |
+| batch composition, prefill chunk boundaries | not in the key; that results do not depend on them is what the identity checks measure (replies equal to the uncached run) |
+| API client / tenant | NOT in the key today: every session of a server shares snapshots. A scope field is required before a multi-tenant deployment (programme item 3) |

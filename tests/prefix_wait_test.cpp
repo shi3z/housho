@@ -21,7 +21,9 @@
 //   offset     the same tokens after a first turn (not at position 0): not shared, nobody waits
 //   nested     one group snapshots the prefix, another only its first half: both keys evaluated, replies equal
 //   sweep      (--sweep) per n: prompt tokens evaluated, waits, time to first token, memory
+#include "housho/agent.h"
 #include "housho/engine.h"
+#include "housho/memory.h"
 #include "housho/scheduler.h"
 #ifdef HOUSHO_PWT_MOCK
 #include "housho/engine_mock.h"
@@ -32,6 +34,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <unistd.h>
 #include <future>
 #include <string>
 #include <thread>
@@ -180,9 +184,10 @@ static std::string json_num(const std::string & j, const char * pool, const char
 
 int main(int argc, char ** argv) {
     if (argc < 2) { std::fprintf(stderr, "usage: %s <model.gguf> [--n N] [--prefix N] [--suffix N] [--gen N] [--chunk N] [--seqs N] [--ctx-per-seq N] [--sweep a,b,c] [--sweep-base-max N] [--only-sweep]\n", argv[0]); return 2; }
-    int n = 64, n_prefix = 1024, n_suffix = 48, gen = 12, chunk = 64, seqs = 0, ctx_per_seq = 8192, base_max = 256;
+    int n = 64, n_prefix = 1024, n_suffix = 48, gen = 12, chunk = 64, seqs = 0, ctx_per_seq = 8192, base_max = 256, base_n = 0;
+    double deadline = 120;
     std::vector<int> sweep;
-    bool only_sweep = false;
+    bool only_sweep = false, harness_prefix = false;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         auto val = [&] { return i + 1 < argc ? argv[++i] : "0"; };
@@ -195,6 +200,9 @@ int main(int argc, char ** argv) {
         else if (a == "--ctx-per-seq") ctx_per_seq = atoi(val());
         else if (a == "--sweep-base-max") base_max = atoi(val());
         else if (a == "--only-sweep") only_sweep = true;
+        else if (a == "--base-n") base_n = atoi(val());          // sweep: above --sweep-base-max the switch-off run takes the first N contexts only
+        else if (a == "--deadline") deadline = atof(val());      // seconds a run may take before it counts as hung
+        else if (a == "--harness-prefix") harness_prefix = true; // the common prefix is the agent runtime's own system prompt (tools of a remote workspace)
         else if (a == "--sweep") { for (char * t = std::strtok(argv[++i], ","); t; t = std::strtok(nullptr, ",")) sweep.push_back(atoi(t)); }
     }
     int n_max = n;
@@ -250,7 +258,26 @@ int main(int argc, char ** argv) {
         a.prompt.insert(a.prompt.end(), b.prompt.begin(), b.prompt.end());
         a.cache_prefix.insert(a.cache_prefix.end(), b.cache_prefix.begin(), b.cache_prefix.end());
     };
-    const std::vector<Token> P = prefix(3, n_prefix);
+    std::vector<Token> P = prefix(3, n_prefix);
+    if (harness_prefix) {
+        // what every agent of a real run starts with: system turn, tool declarations, the runtime's instructions
+        const std::string dir = (std::filesystem::temp_directory_path() / ("pwt_" + std::to_string((long) getpid()))).string();
+        std::filesystem::create_directories(dir + "/memory");
+        {
+            Scheduler sched(eng, SchedConfig{});
+            MemoryStore mem(dir + "/memory");
+            RuntimeConfig rc;
+            rc.workspace = dir;
+            rc.remote_exec = [](const std::string &, int) { return std::make_pair(0, std::string()); };
+            Runtime rt(sched, mem, rc);
+            AgentConfig ac;
+            ac.reasoning = "xhigh";
+            P = eng.tokenize(rt.system_prompt(ac), true);
+        }
+        std::filesystem::remove_all(dir);
+        n_prefix = (int) P.size();
+        std::printf("  harness prefix: the runtime's system prompt, %d tokens\n", n_prefix);
+    }
     std::printf("prefix_wait_test: %s, %d contexts, prefix %d tokens, suffix %d..%d, %d generated, %d prompt rows per pass\n",
                 eng.architecture().c_str(), n, n_prefix, n_suffix, n_suffix + 4, gen, chunk);
     const char * timeout_s =
@@ -261,6 +288,7 @@ int main(int argc, char ** argv) {
 #endif
     Opt off, on;
     off.chunk = on.chunk = chunk, off.gen = on.gen = gen;
+    off.deadline_s = on.deadline_s = deadline;
     on.wait = true;
 
     if (!only_sweep) {
@@ -394,6 +422,16 @@ int main(int argc, char ** argv) {
         Out b;
         const bool have_base = m <= base_max;
         if (have_base) b = run(eng, L, off);
+        // above the limit: the switch-off run of the first base_n contexts of the same load (a reply depends on the
+        // context's own tokens only), to compare those replies; evaluated tokens of the full base stay arithmetic
+        const int part = !have_base && base_n > 0 ? std::min(base_n, m) : 0;
+        Out bp;
+        if (part) {
+            Load Lp;
+            Lp.prompt.assign(L.prompt.begin(), L.prompt.begin() + part);
+            Lp.cache_prefix.assign(L.cache_prefix.begin(), L.cache_prefix.begin() + part);
+            bp = run(eng, Lp, off);
+        }
         const Out r = run(eng, L, on);
         const Stats & s = r.st;
         const uint64_t ev = s.prefill_tokens, ev_b = have_base ? b.st.prefill_tokens : sum;
@@ -405,7 +443,14 @@ int main(int argc, char ** argv) {
                     (long long) (r.kv_free_start - r.kv_free_live));
         if (have_base) std::printf(" | base: ttft_p50 %.3f p95 %.3f max %.3f wall %.3f kv_positions_used_live %lld equal_replies %s", pct(b.ttft, 0.5), pct(b.ttft, 0.95), pct(b.ttft, 1.0), b.wall,
                                    (long long) (b.kv_free_start - b.kv_free_live), same(r, b) ? "yes" : "NO");
+        bool part_equal = part > 0 && !bp.hung;
+        for (int i = 0; i < part && part_equal; ++i) part_equal = !bp.toks[(size_t) i].empty() && bp.toks[(size_t) i] == r.toks[(size_t) i];
+        if (part) std::printf(" | base of the first %d: evaluated %llu ttft_p50 %.3f max %.3f wall %.3f equal_replies %s", part, (unsigned long long) bp.st.prefill_tokens, pct(bp.ttft, 0.5),
+                              pct(bp.ttft, 1.0), bp.wall, part_equal ? "yes" : "NO");
         std::printf("\n");
+        std::printf("SWEEP n %d prefix %d: evaluations of the common prefix %.2f (switch off: %d), prompt tokens not evaluated %lld, all started after %.3f s\n", m, n_prefix,
+                    ((double) ev - (double) (sum - (uint64_t) m * (uint64_t) n_prefix)) / (double) n_prefix, m, (long long) sum - (long long) ev, pct(r.ttft, 1.0));
+        if (part) check(part_equal, "sweep: replies equal to the switch-off run of the first contexts");
         if (r.mem_live.size() > 4) {
             for (const char * pool : {"global", "local"})
                 std::printf("SWEEP n %d pool %s: gpu_bytes_in_use %s pages_shared %s references %s bytes_saved_by_sharing %s (base gpu_bytes_in_use %s)\n", m, pool, json_num(r.mem_live, pool, "gpu_bytes_in_use").c_str(),

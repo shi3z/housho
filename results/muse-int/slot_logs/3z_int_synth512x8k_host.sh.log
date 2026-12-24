@@ -1,0 +1,72 @@
+start 2026-12-25T06:52:35+09:00 gpu 83, 1410 MHz, 427 MiB
+193ef9e0ce99e13df0c6916cb646b05fcdd6096a86311a0c65c62df7d62e79cc  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v6
+Mem:             125           5          19           0         102         120
+pre-check exit 0 2026-12-25T06:56:28+09:00 gpu 83, 1410 MHz, 427 MiB
+RESULT policy fixed sessions 32 turns 64/64 errors 0 wall_s 100.5 generated_tok_s 127.32 prompt_tok_s 722.20 total_tok_s 849.51 gpu_busy_share 0.992 mean_decode_rows 10.02 ms_per_step 211.8 steps 471 pure_decode/mixed/prefill_only 398/2/71 ttft_s p50 66.57 p95 66.57 p99 66.57 tpot_ms p50 81.7 p95 81.7 p99 90.9 itl_ms p50 79.9 p95 82.6 p99 83.7 max 1311 completion_s p50 100 max 100 hash 8ae16d698b40f711 temp_c 68->83 max 85 clock_mhz 1410->1335 min 750 throttled 0.994
+/tmp/claude-1000/s/361883821474/scratchpad/int/scale/3z_int_synth512x8k_host.pre.err:muse kv check, at the end: {"ring":true,"window":2048,"check_steps":471,"global":{"layers":13,"page_bytes":851968,"pages_total":27522,"pages_free":26162,"pages_pending":1280,"gpu_pages_in_use":80,"gpu_bytes_in_use":68157440,"pages_referenced":80,"pages_shared":0,"pages_private":80,"references":80,"bytes_saved_by_sharing":0,"copies_on_write":0,"evictions":0,"restores":0,"auto_evictions":0,"pages_to_host":0,"pages_to_gpu":0,"bytes_to_host":0,"bytes_to_gpu":0,"host_pages_in_use":0,"xfer_s":0.000000,"stall_s":0.000000,"host_wait_s":0.000000,"check_read_pages_max_per_row_layer":120,"check_read_bytes_max_per_row_layer":7864320,"check_held_pages_max_per_sequence":120},"local":{"layers":39,"page_bytes":2555904,"pages_total":7630,"pages_free":6270,"pages_pending":1328,"gpu_pages_in_use":32,"gpu_bytes_in_use":81788928,"pages_referenced":32,"pages_shared":0,"pages_private":32,"references":32,"bytes_saved_by_sharing":0,"copies_on_write":0,"evictions":0,"restores":0,"auto_evictions":0,"pages_to_host":0,"pages_to_gpu":0,"bytes_to_host":0,"bytes_to_gpu":0,"host_pages_in_use":0,"xfer_s":0.000000,"stall_s":0.000000,"host_wait_s":0.000000,"check_read_pages_max_per_row_layer":33,"check_read_bytes_max_per_row_layer":2162688,"check_held_pages_max_per_sequence":48,"read_bound_pages_per_row_layer":33,"trim_pages_freed":272,"trim_pages_reused":0,"trim_pages_reused_by_other":0}}
+/tmp/claude-1000/s/361883821474/scratchpad/int/scale/3z_int_synth512x8k_host.pre.txt:RESULT policy fixed sessions 32 turns 64/64 errors 0 wall_s 100.5 generated_tok_s 127.32 prompt_tok_s 722.20 total_tok_s 849.51 gpu_busy_share 0.992 mean_decode_rows 10.02 ms_per_step 211.8 steps 471 pure_decode/mixed/prefill_only 398/2/71 ttft_s p50 66.57 p95 66.57 p99 66.57 tpot_ms p50 81.7 p95 81.7 p99 90.9 itl_ms p50 79.9 p95 82.6 p99 83.7 max 1311 completion_s p50 100 max 100 hash 8ae16d698b40f711 temp_c 68->83 max 85 clock_mhz 1410->1335 min 750 throttled 0.994
+after cooling: 2026-12-25T06:58:28+09:00 gpu 68, 1410 MHz, 427 MiB
+trace_replay exit 0 2026-12-25T07:35:44+09:00 gpu 83, 1410 MHz, 427 MiB
+Mem:             125           5          21           0         100         120
+muse-glimmer: KV ring on: global pool 27522 pages x 13 planes, local pool 7630 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 19265 / 5340
+trace_replay: synthetic_512x8192, 512 sessions (1 copies), system prefix 5120, seqs 520, n_batch 1024, state seats 0, prefill_chunk 1024, tool scale 1
+     60 s: 512 sessions running, 0 turns done, 143 generated, 85 C, 1095 MHz
+    120 s: 512 sessions running, 0 turns done, 506 generated, 84 C, 960 MHz
+    180 s: 512 sessions running, 0 turns done, 882 generated, 84 C, 810 MHz
+    240 s: 512 sessions running, 0 turns done, 1250 generated, 84 C, 840 MHz
+    300 s: 512 sessions running, 4 turns done, 1599 generated, 85 C, 945 MHz
+    360 s: 512 sessions running, 8 turns done, 1942 generated, 84 C, 945 MHz
+    420 s: 512 sessions running, 8 turns done, 2286 generated, 84 C, 870 MHz
+    480 s: 512 sessions running, 8 turns done, 2646 generated, 84 C, 855 MHz
+    540 s: 512 sessions running, 9 turns done, 3043 generated, 84 C, 945 MHz
+    600 s: 512 sessions running, 14 turns done, 7675 generated, 84 C, 945 MHz
+    660 s: 512 sessions running, 16 turns done, 13567 generated, 84 C, 720 MHz
+    720 s: 512 sessions running, 16 turns done, 18945 generated, 84 C, 810 MHz
+    780 s: 512 sessions running, 17 turns done, 24196 generated, 84 C, 615 MHz
+    840 s: 512 sessions running, 64 turns done, 31111 generated, 84 C, 945 MHz
+    900 s: 512 sessions running, 185 turns done, 44670 generated, 84 C, 870 MHz
+    960 s: 512 sessions running, 192 turns done, 50319 generated, 84 C, 1065 MHz
+   1020 s: 512 sessions running, 221 turns done, 55994 generated, 84 C, 735 MHz
+   1080 s: 512 sessions running, 225 turns done, 62172 generated, 84 C, 915 MHz
+   1140 s: 512 sessions running, 383 turns done, 95025 generated, 84 C, 930 MHz
+   1200 s: 511 sessions running, 524 turns done, 120897 generated, 84 C, 945 MHz
+   1260 s: 484 sessions running, 577 turns done, 138107 generated, 84 C, 690 MHz
+   1320 s: 472 sessions running, 669 turns done, 159195 generated, 84 C, 975 MHz
+   1380 s: 460 sessions running, 772 turns done, 174913 generated, 84 C, 720 MHz
+   1440 s: 453 sessions running, 855 turns done, 193686 generated, 84 C, 825 MHz
+   1500 s: 448 sessions running, 923 turns done, 210909 generated, 84 C, 855 MHz
+   1560 s: 431 sessions running, 1037 turns done, 227406 generated, 84 C, 945 MHz
+   1620 s: 415 sessions running, 1082 turns done, 240006 generated, 84 C, 855 MHz
+   1680 s: 388 sessions running, 1136 turns done, 251564 generated, 84 C, 720 MHz
+   1740 s: 379 sessions running, 1165 turns done, 259782 generated, 84 C, 1020 MHz
+   1800 s: 329 sessions running, 1240 turns done, 266473 generated, 84 C, 960 MHz
+   1860 s: 316 sessions running, 1273 turns done, 272228 generated, 84 C, 720 MHz
+   1920 s: 300 sessions running, 1314 turns done, 287141 generated, 85 C, 1260 MHz
+   1980 s: 299 sessions running, 1347 turns done, 303943 generated, 83 C, 1410 MHz
+   2040 s: 293 sessions running, 1410 turns done, 320641 generated, 83 C, 1335 MHz
+   2100 s: 246 sessions running, 1604 turns done, 342032 generated, 84 C, 1095 MHz
+   2160 s: 116 sessions running, 1814 turns done, 375072 generated, 84 C, 915 MHz
+   2220 s: 67 sessions running, 1981 turns done, 403636 generated, 84 C, 1035 MHz
+RESULT policy fixed sessions 512 turns 2048/2048 errors 0 wall_s 2232.6 generated_tok_s 183.46 prompt_tok_s 509.33 total_tok_s 692.80 gpu_busy_share 0.982 mean_decode_rows 96.35 ms_per_step 539.4 steps 4064 pure_decode/mixed/prefill_only 2192/1855/17 ttft_s p50 17.68 p95 1435.42 p99 1841.52 tpot_ms p50 849.9 p95 1677.6 p99 2215.1 itl_ms p50 542.8 p95 2651.2 p99 3039.4 max 289799 completion_s p50 2066 max 2233 hash 0dbd0ced6319f9e3 temp_c 68->84 max 87 clock_mhz 1410->1230 min 210 throttled 0.971
+0
+3z_int_synth512x8k_host: 512 sessions (replicate 1), turns 2048 of 2048 in the trace (time limit 2300 s), errors 0, compactions 0
+  wall 2233 s; generated 409600 = 183.5 tok/s wall (186.8 while busy); prompt rows evaluated 1137152 = 509.3 tok/s wall; prompt rows per generated token 2.78; GPU busy share 0.982
+  steps 4064, 539.4 ms per step; decoding rows per step, time-weighted 96.35
+  decoding rows histogram (rows: steps, share of step time): 0: 17, 0.6 %; 1: 10, 0.4 %; 2-4: 31, 1.3 %; 5-8: 337, 19.4 %; 9-16: 54, 3.3 %; 17-32: 32, 0.2 %; 33+: 3583, 74.9 %
+  step kinds (share of busy time): pure decode 19.9 % (2192 steps), mixed 79.5 % (1855), prefill only 0.6 % (17)
+  row shares of busy time: decode rows 712 s, new prompt rows 1480 s, rebuild prompt rows 0 s
+  wall split: busy 2192 s, plan 39.2 s, post-step 1.1 s, idle no job 0 s, idle blocked 0.0 s (kv 0.0); mem_waits 282
+  ttft_s: p50 17.68 p95 1435.42 p99 1841.52 max 1864.7 s (n 2048)
+  tpot_ms: p50 849.94 p95 1677.56 p99 2215.12 max 2327.1 ms (n 2048)
+  itl_ms: p50 542.84 p95 2651.22 p99 3039.37 max 289798.7 ms (n 407552)
+  GPU: 68 -> 84 C (max 87), clock 1410 -> 1230 MHz (min 210), throttled fraction 0.971, process memory 56064 MiB
+  engine memory: {"auto_evictions": 68017, "bytes_to_gpu": 3081712238592, "bytes_to_host": 41906601984, "evictions": 68017, "host_pages_in_use": 0, "host_pinned_bytes": 13740539904, "kv_pools": {"check_steps": 0, "global": {"auto_evictions": 0, "bytes_saved_by_sharing": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "check_held_pages_max_per_sequence": 0, "check_read_bytes_max_per_row_layer": 0, "check_read_pages_max_per_row_layer": 0, "copies_on_write": 363, "evictions": 0, "gpu_bytes_in_use": 0, "gpu_pages_in_use":
+all 3782 steps: t = -27.80 + 2.186 * D + 1.2366 * P ms  (R2 0.951, rmse 110.1 ms)
+pure decode steps (1910): t = 4.77 + 1.907 * D ms  (R2 0.205, rmse 92.0 ms)
+time by step kind: pure decode 19.9 % (1910 steps), mixed 79.5 % (1855 steps), prefill only 0.6 % (17 steps)
+decoding rows per step, time-weighted mean 96.35 (per step 107.76); histogram (rows: steps, time share): 0: 17, 0.6 %; 1: 10, 0.4 %; 2-4: 31, 1.3 %; 5-8: 337, 19.4 %; 9-16: 54, 3.3 %; 17-32: 32, 0.2 %; 33-64: 91, 0.4 %; 65-128: 3210, 74.5 %
+prefix {'prefill_tokens': 1137152, 'cached_tokens': 2616320, 'snapshot_hits': 511, 'snapshot_misses': 1, 'prefix_waits': 511, 'prefix_wait_hits': 511}
+kv_pools {"check_steps": 0, "global": {"auto_evictions": 0, "bytes_saved_by_sharing": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "check_held_pages_max_per_sequence": 0, "check_read_bytes_max_per_row_layer": 0, "check_read_pages_max_per_row_layer": 0, "copies_on_write": 363, "evictions": 0, "gpu_bytes_in_use": 0, "gpu_pages_in_use": 0, "host_pages_in_use": 0, "host_wait_s": 0.0, "layers": 13, "page_bytes": 851968, "pages_free": 3015, "pages_pending": 24507, "pages_private": 0, "pages_referenced": 0, "pages_shared": 0, "pages_to_gpu": 0, "pages_to_host": 0, "pages_total": 27522, "references": 0, "restores": 0, "stall_s": 0.0, "xfer_s": 0.0}, "local": {"auto_evictions": 68017, "bytes_saved_by_sharing": 0, "bytes_to_gpu": 3081712238592, "bytes_to_host": 41906601984, "check_held_pages_max_per_sequence": 0, "check_read_bytes_max_per_row_layer": 0, "check_read_pages_max_per_row_layer": 0, "copies_on_write": 363, "evictions": 68017, "gpu_bytes_in_use": 0, "gpu_pages_in_use": 0, "host_pages_in_use": 0, "host_wait_s": 155.681781, "layers": 39, "page_bytes": 2555904, "pages_free": 3408, "pages_pending": 4222, "pages_private": 0, "pages_referenced": 0, "pages_shared": 0, "pages_to_gpu": 1205723, "pages_to_host": 16396, "pages_total": 7630, "read_bound_pages_per_row_layer": 33, "references": 0, "restores": 67841, "stall_s": 153.640807, "trim_pages_freed": 7722, "trim_pages_reused": 6743, "trim_pages_reused_by_other": 6547, "xfer_s": 171.351705}, "ring": true, "window": 2048}
+agent completion s: p50 2066 p95 2231 max 2233; agents that finished all turns: 512 of 512
+per-agent generated tok/s: p50 0.39 min 0.36 max 0.68
+end 2026-12-25T07:35:44+09:00 gpu 83, 1410 MHz, 427 MiB

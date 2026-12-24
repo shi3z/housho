@@ -1,0 +1,36 @@
+start s54c_budget250_srpt 2026-12-25T06:42:08+09:00 gpu 83, 1410 MHz, 427 MiB
+193ef9e0ce99e13df0c6916cb646b05fcdd6096a86311a0c65c62df7d62e79cc  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v6
+ade18e2 docs: status document, 200 lines
+after cooling: 2026-12-25T06:44:19+09:00 gpu 68, 1410 MHz, 427 MiB
+HOUSHO_MUSE_KV_RING=1 HOUSHO_MUSE_KV_VERBOSE=1 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=56 HOUSHO_STEP_BUDGET_MS=250 HOUSHO_STEP_LOG=/tmp/claude-1000/s/361883821474/scratchpad/int/sched/s54c_budget250_srpt.steps.txt 
+trace_replay exit 0 2026-12-25T06:52:35+09:00 gpu 83, 1410 MHz, 427 MiB
+muse-glimmer: KV ring on: global pool 30780 pages x 13 planes, local pool 2056 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+scheduler: row selection: decode batch 0, step budget 250 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+trace_replay: load_default_p32, 54 sessions (2 copies), system prefix 2152, seqs 60, n_batch 1024, state seats 0, prefill_chunk 1024, tool scale 1
+     60 s: 54 sessions running, 5 turns done, 2874 generated, 84 C, 900 MHz
+    120 s: 54 sessions running, 45 turns done, 8884 generated, 84 C, 915 MHz
+    180 s: 54 sessions running, 99 turns done, 17919 generated, 84 C, 900 MHz
+    240 s: 54 sessions running, 110 turns done, 21352 generated, 84 C, 735 MHz
+    300 s: 53 sessions running, 136 turns done, 28217 generated, 84 C, 930 MHz
+    360 s: 38 sessions running, 201 turns done, 49201 generated, 84 C, 945 MHz
+    420 s: 24 sessions running, 237 turns done, 64827 generated, 84 C, 930 MHz
+    480 s: 8 sessions running, 262 turns done, 76023 generated, 84 C, 825 MHz
+RESULT policy fixed sessions 54 turns 270/270 errors 0 wall_s 493.7 generated_tok_s 157.74 prompt_tok_s 565.05 total_tok_s 722.78 gpu_busy_share 0.999 mean_decode_rows 36.99 ms_per_step 165.4 steps 2980 pure_decode/mixed/prefill_only 2062/910/8 ttft_s p50 2.99 p95 54.68 p99 69.74 tpot_ms p50 310.2 p95 645.8 p99 769.8 itl_ms p50 90.6 p95 1166.6 p99 1361.5 max 1454 completion_s p50 405 max 493 hash 8cfa12a2ced2487e temp_c 68->84 max 85 clock_mhz 1410->1125 min 690 throttled 1.000
+errors: 0
+s54c_budget250_srpt: 54 sessions (replicate 2), turns 270 of 270 in the trace (time limit 840 s), errors 0, compactions 0
+  wall 494 s; generated 77872 = 157.7 tok/s wall (158.0 while busy); prompt rows evaluated 278952 = 565.0 tok/s wall; prompt rows per generated token 3.58; GPU busy share 0.999
+  steps 2980, 165.4 ms per step; decoding rows per step, time-weighted 36.99
+  decoding rows histogram (rows: steps, share of step time): 0: 8, 0.4 %; 1: 22, 0.4 %; 2-4: 119, 1.4 %; 5-8: 514, 5.6 %; 9-16: 555, 6.0 %; 17-32: 420, 11.3 %; 33+: 1342, 74.8 %
+  step kinds (share of busy time): pure decode 25.2 % (2062 steps), mixed 74.4 % (910), prefill only 0.4 % (8)
+  row shares of busy time: decode rows 171 s, new prompt rows 322 s, rebuild prompt rows 0 s
+  wall split: busy 493 s, plan 0.1 s, post-step 0.6 s, idle no job 0 s, idle blocked 0.0 s (kv 0.0); mem_waits 0
+  ttft_s: p50 2.99 p95 54.68 p99 69.74 max 78.5 s (n 270)
+  tpot_ms: p50 310.16 p95 645.78 p99 769.84 max 790.4 ms (n 270)
+  itl_ms: p50 90.63 p95 1166.63 p99 1361.46 max 1453.8 ms (n 77602)
+  GPU: 68 -> 84 C (max 85), clock 1410 -> 1125 MHz (min 690), throttled fraction 1.000, process memory 44742 MiB
+  engine memory: {"auto_evictions": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "evictions": 0, "host_pages_in_use": 0, "host_pinned_bytes": 0, "kv_pools": {"check_steps": 0, "global": {"auto_evictions": 0, "bytes_saved_by_sharing": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "check_held_pages_max_per_sequence": 0, "check_read_bytes_max_per_row_layer": 0, "check_read_pages_max_per_row_layer": 0, "copies_on_write": 147, "evictions": 0, "gpu_bytes_in_use": 115867648, "gpu_pages_in_use": 136, "host_pages_in_use": 0, "h
+all 2980 steps: t = 24.37 + 1.891 * D + 0.9810 * P ms  (R2 0.923, rmse 69.3 ms)
+pure decode steps (2062): t = 29.39 + 1.512 * D ms  (R2 0.948, rmse 5.0 ms)
+time by step kind: pure decode 25.2 % (2062 steps), mixed 74.4 % (910 steps), prefill only 0.4 % (8 steps)
+decoding rows per step, time-weighted mean 36.99 (per step 26.04); histogram (rows: steps, time share): 0: 8, 0.4 %; 1: 22, 0.4 %; 2-4: 119, 1.4 %; 5-8: 514, 5.6 %; 9-16: 555, 6.0 %; 17-32: 420, 11.3 %; 33-64: 1342, 74.8 %
+end s54c_budget250_srpt 2026-12-25T06:52:35+09:00 gpu 83, 1410 MHz, 427 MiB
