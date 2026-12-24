@@ -1,5 +1,6 @@
 // Muse Glimmer on the GPU: load, step driver, sequences (see cuda/muse_model.h).
 #include "housho/native/cuda/muse_model.h"
+#include "housho/native/cuda/muse_attn.h"
 #include "housho/native/cuda/step_kernels.h"
 #include "housho/native/cuda/stream.h"
 
@@ -148,12 +149,14 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     ck(cudaMemcpyAsync(d_slots_, slots.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_pos_, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     if (n_out > 0 && n_out != T) ck(cudaMemcpyAsync(d_want_, out_rows.data(), (size_t) n_out * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    muse_attn_step(*std::max_element(pos.begin(), pos.end()));      // lets the fast attention size its use of the score workspace
     q4k_decode_rows(d_embd_raw_, T, d, ws_.h);
     muse_embed_norm(c_, ws_.h, T, d_x_);
     muse_prof_mark(kProfEmbed);
     if (trace_) trace_->assign(layers_.size(), {});
+    ws_.h_ready = false;
     for (size_t l = 0; l < layers_.size(); ++l) {
-        muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T);
+        muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");

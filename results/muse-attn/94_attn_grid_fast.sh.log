@@ -1,0 +1,83 @@
+start 2026-12-24T17:56:05+09:00 gpu 70, 1410 MHz, 427 MiB
+00c85b21df92f3179cf12038d0577b3fb0997a0580904ba2b9d1da510369d7b2  /tmp/claude-1000/s/361883821474/scratchpad/attn/bin/muse_cuda_check.v3
+after waiting: 2026-12-24T17:56:15+09:00 gpu 68, 1410 MHz, 427 MiB
+kernel family of the matrix products: tc (Tensor Cores, float16 activations)
+attention kernel: fast (a page of K/V in shared memory per block of query heads; the ref arithmetic)
+norms: fused
+GPU before load: 68, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 1.5 s; layers 52 of 52; page pool 1324 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 68, 1410 MHz, 20907 MiB
+  compute workspace                               1.165 GiB
+  positional pages (K, V float16) + tables        4.203 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  19.260 GiB
+
+==== grid: whole model; products tc (Tensor Cores, float16 activations); attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic); norms fused
+decode cells use forks of one sequence (they share its K/V pages: every row reads the same physical pages, which is kinder to the caches than distinct sequences);
+a cell is excluded when its sequences, if distinct, would need more than 60 GiB of K/V at 53248 B per position
+GPU 68, 1410 MHz, 20907 MiB after waiting 0 s for <= 70 C
+prompt 0..2047, 256-row chunks     wall    228.60 ms =   1119.9 tok/s | linears   181.12  attn global     7.76  attn local    23.29  Q norm(+RoPE) g   0.17 l   0.63  K norm(+RoPE)+KV write g   0.11 l   0.34  RMSNorm   4.26  f16 prep   5.80  SiLU   2.60  embed  0.15  head+argmax   0.91  host/launch/sync   1.47 | 73, 1395 MHz, 21187 MiB
+prompt 2048..4095, 256-row chunks  wall    262.48 ms =    975.3 tok/s | linears   181.76  attn global    21.33  attn local    42.99  Q norm(+RoPE) g   0.17 l   0.63  K norm(+RoPE)+KV write g   0.11 l   0.34  RMSNorm   4.27  f16 prep   5.83  SiLU   2.60  embed  0.11  head+argmax   0.91  host/launch/sync   1.43 | 75, 1395 MHz, 21187 MiB
+  logits of position 4,095 with 256-row chunks: bit-identical to the first chunk size's
+prompt 0..2047, 512-row chunks     wall    413.95 ms =   1236.9 tok/s | linears   329.77  attn global    14.66  attn local    43.98  Q norm(+RoPE) g   0.26 l   1.01  K norm(+RoPE)+KV write g   0.12 l   0.38  RMSNorm   6.07  f16 prep  10.11  SiLU   5.00  embed  0.19  head+argmax   0.92  host/launch/sync   1.47 | 76, 1365 MHz, 21187 MiB
+prompt 2048..4095, 512-row chunks  wall    480.93 ms =   1064.6 tok/s | linears   330.18  attn global    41.41  attn local    83.64  Q norm(+RoPE) g   0.27 l   1.01  K norm(+RoPE)+KV write g   0.12 l   0.38  RMSNorm   6.07  f16 prep  10.14  SiLU   5.00  embed  0.19  head+argmax   0.93  host/launch/sync   1.60 | 76, 1380 MHz, 21187 MiB
+  logits of position 4,095 with 512-row chunks: bit-identical to the first chunk size's
+prompt 0..2047, 1024-row chunks    wall    786.65 ms =   1301.7 tok/s | linears   624.96  attn global    28.73  attn local    86.12  Q norm(+RoPE) g   0.44 l   1.75  K norm(+RoPE)+KV write g   0.13 l   0.45  RMSNorm  12.14  f16 prep  19.12  SiLU   9.71  embed  0.36  head+argmax   0.94  host/launch/sync   1.81 | 77, 1380 MHz, 21187 MiB
+prompt 2048..4095, 1024-row chunks wall    947.12 ms =   1081.2 tok/s | linears   622.98  attn global   113.99  attn local   163.51  Q norm(+RoPE) g   0.44 l   1.74  K norm(+RoPE)+KV write g   0.14 l   0.45  RMSNorm  12.13  f16 prep  19.03  SiLU   9.69  embed  0.35  head+argmax   0.93  host/launch/sync   1.72 | 77, 1380 MHz, 21187 MiB
+  logits of position 4,095 with 1024-row chunks: bit-identical to the first chunk size's
+prompt chunks of 2048 rows: not run, the engine was built for 1024 rows per step (--max-tokens)
+  (each line above: per chunk, averaged over the chunks of the 2,048 positions; the last chunk's logits readback of one row is included)
+prompt chunk 1024..2047 (1,024 rows) wall    842.47 ms =   1215.5 tok/s | linears   627.79  attn global    41.96  attn local   125.88  Q norm(+RoPE) g   0.45 l   1.75  K norm(+RoPE)+KV write g   0.13 l   0.45  RMSNorm  12.18  f16 prep  19.19  SiLU   9.75  embed  0.35  head+argmax   0.94  host/launch/sync   1.65 | 78, 1380 MHz, 21187 MiB
+context 2048: 128 forks in one step: 128 / 128 rows with identical logits; one fork alone against them: bit-identical
+decode   1 x context  2048         wall     41.41 ms =     24.1 tok/s | linears    28.36  attn global     1.14  attn local     3.40  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   4.15  f16 prep   1.30  SiLU   0.32  embed  0.03  head+argmax   0.89  host/launch/sync   1.09 | 76, 1410 MHz, 21187 MiB -> 76, 1410 MHz, 21187 MiB
+decode   8 x context  2048         wall     47.84 ms =    167.2 tok/s | linears    33.17  attn global     1.50  attn local     4.51  Q norm(+RoPE) g   0.08 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.29  RMSNorm   3.77  f16 prep   1.37  SiLU   0.37  embed  0.03  head+argmax   1.10  host/launch/sync   1.27 | 76, 1410 MHz, 21187 MiB -> 76, 1410 MHz, 21187 MiB
+decode  16 x context  2048         wall     57.46 ms =    278.4 tok/s | linears    40.15  attn global     2.05  attn local     6.15  Q norm(+RoPE) g   0.08 l   0.29  K norm(+RoPE)+KV write g   0.10 l   0.29  RMSNorm   3.79  f16 prep   1.45  SiLU   0.45  embed  0.03  head+argmax   1.43  host/launch/sync   1.21 | 76, 1410 MHz, 21187 MiB -> 77, 1410 MHz, 21187 MiB
+decode  32 x context  2048         wall     91.81 ms =    348.5 tok/s | linears    66.22  attn global     3.89  attn local    11.63  Q norm(+RoPE) g   0.09 l   0.31  K norm(+RoPE)+KV write g   0.10 l   0.29  RMSNorm   3.85  f16 prep   1.73  SiLU   0.59  embed  0.03  head+argmax   1.86  host/launch/sync   1.21 | 76, 1410 MHz, 21187 MiB -> 76, 1410 MHz, 21187 MiB
+decode  64 x context  2048         wall    115.27 ms =    555.2 tok/s | linears    83.57  attn global     4.98  attn local    14.92  Q norm(+RoPE) g   0.10 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.88  f16 prep   2.39  SiLU   0.86  embed  0.05  head+argmax   2.51  host/launch/sync   1.27 | 77, 1410 MHz, 21187 MiB -> 77, 1410 MHz, 21187 MiB
+decode 128 x context  2048         wall    177.96 ms =    719.3 tok/s | linears   130.27  attn global     8.13  attn local    24.32  Q norm(+RoPE) g   0.13 l   0.45  K norm(+RoPE)+KV write g   0.11 l   0.31  RMSNorm   3.88  f16 prep   3.49  SiLU   1.39  embed  0.06  head+argmax   4.19  host/launch/sync   1.24 | 78, 1410 MHz, 21187 MiB -> 78, 1410 MHz, 21187 MiB
+prompt chunk 7168..8191 (1,024 rows) wall   1123.52 ms =    911.4 tok/s | linears   627.65  attn global   284.36  attn local   164.66  Q norm(+RoPE) g   0.44 l   1.76  K norm(+RoPE)+KV write g   0.14 l   0.45  RMSNorm  12.19  f16 prep  19.20  SiLU   9.73  embed  0.34  head+argmax   0.94  host/launch/sync   1.67 | 81, 1365 MHz, 21187 MiB
+context 8192: 128 forks in one step: 128 / 128 rows with identical logits; one fork alone against them: bit-identical
+decode   1 x context  8192         wall     44.26 ms =     22.6 tok/s | linears    28.36  attn global     3.95  attn local     3.40  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.10 l   0.29  RMSNorm   4.17  f16 prep   1.30  SiLU   0.32  embed  0.03  head+argmax   0.89  host/launch/sync   1.11 | 78, 1410 MHz, 21187 MiB -> 79, 1410 MHz, 21187 MiB
+GPU 72, 1410 MHz, 21187 MiB after waiting 30 s for <= 72 C
+decode   8 x context  8192         wall     51.79 ms =    154.5 tok/s | linears    33.24  attn global     5.30  attn local     4.51  Q norm(+RoPE) g   0.08 l   0.28  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.78  f16 prep   1.37  SiLU   0.38  embed  0.03  head+argmax   1.10  host/launch/sync   1.33 | 74, 1410 MHz, 21187 MiB -> 74, 1410 MHz, 21187 MiB
+decode  16 x context  8192         wall     63.05 ms =    253.8 tok/s | linears    40.19  attn global     7.51  attn local     6.14  Q norm(+RoPE) g   0.09 l   0.29  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.80  f16 prep   1.44  SiLU   0.44  embed  0.03  head+argmax   1.42  host/launch/sync   1.32 | 74, 1410 MHz, 21187 MiB -> 75, 1410 MHz, 21187 MiB
+decode  32 x context  8192         wall    100.85 ms =    317.3 tok/s | linears    66.19  attn global    12.95  attn local    11.62  Q norm(+RoPE) g   0.09 l   0.31  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.82  f16 prep   1.74  SiLU   0.59  embed  0.03  head+argmax   1.86  host/launch/sync   1.27 | 75, 1410 MHz, 21187 MiB -> 75, 1410 MHz, 21187 MiB
+decode  64 x context  8192         wall    128.42 ms =    498.4 tok/s | linears    83.52  attn global    18.14  attn local    14.92  Q norm(+RoPE) g   0.10 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.86  f16 prep   2.40  SiLU   0.86  embed  0.04  head+argmax   2.51  host/launch/sync   1.32 | 76, 1410 MHz, 21187 MiB -> 76, 1410 MHz, 21187 MiB
+decode 128 x context  8192         wall    200.97 ms =    636.9 tok/s | linears   130.22  attn global    31.13  attn local    24.31  Q norm(+RoPE) g   0.13 l   0.45  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.87  f16 prep   3.50  SiLU   1.39  embed  0.06  head+argmax   4.19  host/launch/sync   1.29 | 77, 1410 MHz, 21187 MiB -> 77, 1410 MHz, 21187 MiB
+prompt chunk 15360..16383 (1,024 rows) wall   1421.69 ms =    720.3 tok/s | linears   625.77  attn global   584.88  attn local   164.24  Q norm(+RoPE) g   0.45 l   1.74  K norm(+RoPE)+KV write g   0.13 l   0.45  RMSNorm  12.16  f16 prep  19.12  SiLU   9.72  embed  0.34  head+argmax   0.93  host/launch/sync   1.77 | 82, 1380 MHz, 21187 MiB
+prompt chunk 31744..32767 (1,024 rows) wall   2467.35 ms =    415.0 tok/s | linears   764.25  attn global  1446.52  attn local   201.85  Q norm(+RoPE) g   0.55 l   2.13  K norm(+RoPE)+KV write g   0.16 l   0.52  RMSNorm  13.65  f16 prep  23.34  SiLU  11.13  embed  0.35  head+argmax   1.09  host/launch/sync   1.81 | 84, 1185 MHz, 21187 MiB
+context 32768: 128 forks in one step: 128 / 128 rows with identical logits; one fork alone against them: bit-identical
+GPU 77, 1410 MHz, 21187 MiB after waiting 40 s for <= 72 C
+decode   1 x context 32768         wall     55.52 ms =     18.0 tok/s | linears    28.45  attn global    15.13  attn local     3.41  Q norm(+RoPE) g   0.09 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   4.17  f16 prep   1.31  SiLU   0.33  embed  0.03  head+argmax   0.89  host/launch/sync   1.08 | 78, 1410 MHz, 21187 MiB -> 79, 1410 MHz, 21187 MiB
+decode   8 x context 32768         wall     66.29 ms =    120.7 tok/s | linears    33.17  attn global    19.96  attn local     4.51  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.78  f16 prep   1.37  SiLU   0.37  embed  0.03  head+argmax   1.10  host/launch/sync   1.25 | 78, 1410 MHz, 21187 MiB -> 79, 1410 MHz, 21187 MiB
+decode  16 x context 32768         wall     83.73 ms =    191.1 tok/s | linears    40.14  attn global    28.38  attn local     6.14  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.78  f16 prep   1.45  SiLU   0.44  embed  0.03  head+argmax   1.42  host/launch/sync   1.20 | 80, 1410 MHz, 21187 MiB -> 80, 1410 MHz, 21187 MiB
+GPU 72, 1410 MHz, 21187 MiB after waiting 40 s for <= 72 C
+decode  32 x context 32768         wall    138.59 ms =    230.9 tok/s | linears    66.18  attn global    50.75  attn local    11.63  Q norm(+RoPE) g   0.09 l   0.31  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.83  f16 prep   1.73  SiLU   0.59  embed  0.03  head+argmax   1.85  host/launch/sync   1.21 | 75, 1410 MHz, 21187 MiB -> 75, 1410 MHz, 21187 MiB
+decode  64 x context 32768         excluded: 104.0 GiB of K/V for distinct sequences
+decode 128 x context 32768         excluded: 208.0 GiB of K/V for distinct sequences
+prompt chunk 64512..65535 (1,024 rows) wall   4086.68 ms =    250.6 tok/s | linears   797.13  attn global  3022.79  attn local   210.15  Q norm(+RoPE) g   0.58 l   2.20  K norm(+RoPE)+KV write g   0.17 l   0.54  RMSNorm  14.00  f16 prep  24.29  SiLU  11.49  embed  0.37  head+argmax   1.12  host/launch/sync   1.84 | 83, 1170 MHz, 21187 MiB
+context 65536: 128 forks in one step: 128 / 128 rows with identical logits; one fork alone against them: bit-identical
+GPU 77, 1410 MHz, 21187 MiB after waiting 40 s for <= 72 C
+decode   1 x context 65536         wall     70.53 ms =     14.2 tok/s | linears    28.41  attn global    30.17  attn local     3.41  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   4.16  f16 prep   1.30  SiLU   0.32  embed  0.03  head+argmax   0.89  host/launch/sync   1.12 | 79, 1410 MHz, 21187 MiB -> 79, 1410 MHz, 21187 MiB
+GPU 73, 1410 MHz, 21187 MiB after waiting 40 s for <= 72 C
+decode   8 x context 65536         wall     85.95 ms =     93.1 tok/s | linears    33.18  attn global    39.67  attn local     4.52  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.10 l   0.29  RMSNorm   3.77  f16 prep   1.36  SiLU   0.37  embed  0.03  head+argmax   1.10  host/launch/sync   1.19 | 75, 1410 MHz, 21187 MiB -> 76, 1410 MHz, 21187 MiB
+decode  16 x context 65536         wall    111.86 ms =    143.0 tok/s | linears    40.12  attn global    56.50  attn local     6.15  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.28  RMSNorm   3.77  f16 prep   1.45  SiLU   0.44  embed  0.03  head+argmax   1.41  host/launch/sync   1.22 | 76, 1410 MHz, 21187 MiB -> 76, 1410 MHz, 21187 MiB
+decode  32 x context 65536         excluded: 104.0 GiB of K/V for distinct sequences
+decode  64 x context 65536         excluded: 208.0 GiB of K/V for distinct sequences
+decode 128 x context 65536         excluded: 416.0 GiB of K/V for distinct sequences
+  compute workspace                               1.165 GiB
+  positional pages (K, V float16) + tables        4.203 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  19.260 GiB
+attention score workspace 0.270 GiB; GPU after: 75, 1410 MHz, 21187 MiB
+attention score workspace (not in the engine's table): 0.270 GiB; GPU at the end: 75, 1410 MHz, 21187 MiB
+
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+end 2026-12-24T18:02:19+09:00 gpu 74, 1410 MHz, 427 MiB
