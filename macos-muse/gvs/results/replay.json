@@ -1,0 +1,34 @@
+{
+ "off": {
+  "calls": 116,
+  "wall_s": 626.9,
+  "ttft_s": 626.7,
+  "close_s": 0.15,
+  "prompt_tok": 208989,
+  "cached_tok": 0
+ },
+ "on": {
+  "calls": 116,
+  "wall_s": 341.9,
+  "ttft_s": 341.7,
+  "close_s": 0.15,
+  "prompt_tok": 208989,
+  "cached_tok": 102674
+ },
+ "off2": {
+  "calls": 116,
+  "wall_s": 631.3,
+  "ttft_s": 631.1,
+  "close_s": 0.15,
+  "prompt_tok": 208989,
+  "cached_tok": 0
+ },
+ "on2": {
+  "calls": 116,
+  "wall_s": 334.1,
+  "ttft_s": 333.9,
+  "close_s": 0.14,
+  "prompt_tok": 208989,
+  "cached_tok": 102674
+ }
+}

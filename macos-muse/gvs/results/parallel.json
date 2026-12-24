@@ -1,0 +1,78 @@
+[
+ {
+  "dflash": true,
+  "prompt_tok": 175,
+  "parallel": 1,
+  "each_tps": [
+   77.1
+  ],
+  "total_tps": 77.1
+ },
+ {
+  "dflash": true,
+  "prompt_tok": 175,
+  "parallel": 2,
+  "each_tps": [
+   62.6,
+   54.3
+  ],
+  "total_tps": 107.2
+ },
+ {
+  "dflash": true,
+  "prompt_tok": 47138,
+  "parallel": 1,
+  "each_tps": [
+   56.7
+  ],
+  "total_tps": 56.7
+ },
+ {
+  "dflash": true,
+  "prompt_tok": 47138,
+  "parallel": 2,
+  "each_tps": [
+   4.9,
+   50.5
+  ],
+  "total_tps": 9.3
+ },
+ {
+  "dflash": false,
+  "prompt_tok": 175,
+  "parallel": 1,
+  "each_tps": [
+   31.5
+  ],
+  "total_tps": 31.5
+ },
+ {
+  "dflash": false,
+  "prompt_tok": 175,
+  "parallel": 2,
+  "each_tps": [
+   28.9,
+   29.0
+  ],
+  "total_tps": 57.7
+ },
+ {
+  "dflash": false,
+  "prompt_tok": 47138,
+  "parallel": 1,
+  "each_tps": [
+   28.3
+  ],
+  "total_tps": 28.3
+ },
+ {
+  "dflash": false,
+  "prompt_tok": 47138,
+  "parallel": 2,
+  "each_tps": [
+   4.8,
+   24.4
+  ],
+  "total_tps": 9.3
+ }
+]
