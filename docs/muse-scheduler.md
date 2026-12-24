@@ -1,5 +1,5 @@
 # Scheduling Muse Glimmer: what the scheduler no longer needs, and what it needs instead
-Branch `muse-sched` (from `muse-int` dce30b1). CPU-side study: nothing here ran on the GPU. Measurements quoted are
+Branch `muse-sched` (from `muse-int` 0f368ac). CPU-side study: nothing here ran on the GPU. Measurements quoted are
 the integration branch's (`results/muse-int/`, `docs/muse-glimmer-status.md`); **every number marked SIMULATED comes
 from `scripts/muse_sched_sim.py`** and is a prediction, not a result. Targets (200 / 300 / 400 tok/s under real
 agent load, 256 agents x 8K resident, 1,024 logical agents, re-prefill below 10 %) are targets.

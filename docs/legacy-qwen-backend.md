@@ -23,7 +23,7 @@ automatically when the model file's `general.architecture` is `qwen4exp`.
   (`agent_prompt_golden <qwen gguf> tests/data/agent_prompts_chatml.golden`) is byte-identical after the switch.
 * **Regression checks kept for every change to shared code**: bit identity (`scripts/gpu_slot/int/3q1_*`: tokens hash
   `663b014ac1196298`, logits hash `fb06326a9d1b8416`) and engine identity (`3q2_*`: 32 agent-turns); last passed on
-  `muse-int` at `216e2f0` (logs in `results/muse-int/slot_logs/`), not repeated on the merged `main`.
+  `muse-int` at `5ad0dc8` (logs in `results/muse-int/slot_logs/`), not repeated on the merged `main`.
 * **Where its material is**: results `results/native_cuda/`, `results/official_benchmarks/` (summaries only),
   `results/moe_routing/`, `results/swe_history/`; documents: [native-cuda-engine.md](native-cuda-engine.md),
   [native-memory-and-agents.md](native-memory-and-agents.md), [native-prefill.md](native-prefill.md),

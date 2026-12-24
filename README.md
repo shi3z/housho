@@ -268,10 +268,10 @@ validation re-run *on that default* as queued; a log committed afterwards
 three prompts. All real-agent measurements above ran with the ring **off**; no real-agent run on the ring default
 is reported in the status document.
 
-**Not verified on the merged `main`.** `main` at this state is `muse-int` at `216e2f0` merged with the earlier
+**Not verified on the merged `main`.** `main` at this state is `muse-int` at `5ad0dc8` merged with the earlier
 `main`, plus the default switch. After the merge only CPU builds and CPU tests were run (list and results in
 [docs/default-model-switch.md](docs/default-model-switch.md)). **No GPU test was run on the merged tree**: GPU
-verification is inherited from `muse-int` at `216e2f0`. In particular not run on the GPU: `housho-serve` started
+verification is inherited from `muse-int` at `5ad0dc8`. In particular not run on the GPU: `housho-serve` started
 without `--model`; a session on the 48,000 default budget without the other options of the measured runs;
 the old model's bit and engine identity on the merged build.
 
