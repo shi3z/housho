@@ -27,3 +27,13 @@ results/muse-int/**/harbor/
 results/muse-int/**/serve/s*/
 results/muse-int/**/experience/
 results/**/agent/housho_session.json
+
+# Benchmark trial output and session traces are never committed (scripts/check_tracked_results.sh)
+results/**/harbor/*__*/
+results/**/agent/housho_session.json
+results/**/test-stdout.txt
+results/**/ctrf.json
+results/muse-int/**/serve/s*/session.json
+results/muse-int/**/memory/segments.log
+results/coop/**/serve/s*/session.json
+results/coop/**/memory/segments.log

@@ -49,7 +49,7 @@ Sources: `README.md`, `docs/virtual-context-memory.md` (`main`); `include/housho
 
 ### 1.4 Where things are
 
-Since 2026-12-25 `main` contains `muse-int` (merged at `216e2f0`, with `net-pool`) and Muse Glimmer 1.5 30B is the
+Since 2026-12-25 `main` contains `muse-int` (merged at `5ad0dc8`, with `net-pool`) and Muse Glimmer 1.5 30B is the
 default model ([default-model-switch.md](default-model-switch.md)). The table and the branch names beside every
 source below describe where each file was when this document was written; on `main` the same paths now exist.
 
@@ -682,7 +682,7 @@ unless marked MEASURED.
   at contexts <= about 6.9K or with a longer shared prefix.
 * **Queued or not started:** 16 agents at budget 48,000; scheduler policy replays on the GPU; 512 x 8K with the host
   tier; `flash` attention validation; reasoning-strength comparison; 24-26 real agents; merging `net-pool`.
-* **Completed after the status document was written** (logs on `muse-int`, commit `fdac583`): validation on the ring
+* **Completed after the status document was written** (logs on `muse-int`, commit `97cefb8`): validation on the ring
   default (byte-identical to ring off), old-model engine identity on the merged build, and the budget-32,000 run
   (section 3.16). The status document still lists them as queued.
 * **Thermal:** the card spends sustained runs at 83-85 C; cold numbers are ceilings of the kernels, hot numbers are
