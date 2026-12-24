@@ -20,3 +20,10 @@ build-native3/
 
 # Harbor verifier output is never committed
 results/**/verifier/
+# Real-agent job directories under results/muse-int: only summaries, counters and telemetry are committed.
+# Never the Harbor trial directories (verifier output, agent session traces) nor the server's per-session
+# traces (session.json, memory segments) or the experience store.
+results/muse-int/**/harbor/
+results/muse-int/**/serve/s*/
+results/muse-int/**/experience/
+results/**/agent/housho_session.json
