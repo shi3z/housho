@@ -163,6 +163,22 @@ target_link_libraries(muse_q4k_blocks housho_native)
 add_executable(muse_ref_check tests/muse_ref_check.cpp)
 target_link_libraries(muse_ref_check housho_native)
 
+# ---- Scripted engine (housho/engine_mock.h): the scheduler and the agent runtime on the CPU, with the model's own
+# tokenizer and scripted replies. Tests only.
+add_library(housho_rt_mock STATIC
+  src/inference/engine_mock.cpp
+  src/scheduler/scheduler.cpp
+  src/telemetry/telemetry.cpp
+  src/memory/memory.cpp
+  src/memory/experience.cpp
+  src/agent/agent.cpp
+)
+target_include_directories(housho_rt_mock PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
+target_link_libraries(housho_rt_mock PUBLIC housho_native ${NVML_LIB} pthread)
+# The prompts the agent runtime builds, byte for byte, against a golden record (see the file's head).
+add_executable(agent_prompt_golden tests/agent_prompt_golden.cpp)
+target_link_libraries(agent_prompt_golden housho_rt_mock)
+
 # ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
 include(CheckLanguage)
 check_language(CUDA)
