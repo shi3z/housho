@@ -17,6 +17,7 @@
 //   trace_replay <model.gguf> <trace.json> [--replicate N] [--stagger S] [--tool-scale F] [--no-tool-wait]
 //       [--start-scale F] [--max-turns N] [--max-sessions N] [--time-limit S] [--seqs N] [--ctx-per-seq N]
 //       [--snapshots N] [--prefill-chunk N] [--prefill-policy 0|1] [--target-step-ms MS] [--tokens FILE]
+//       [--agents N] [--max-active N] [--rotate-quantum-tokens N] [--rotate-max-wait S]
 //       [--out result.json] [--label TEXT]
 // Environment as for housho-serve: HOUSHO_NATIVE_BATCH (set it to 1024 to match the measured jobs),
 // HOUSHO_NATIVE_KV_GIB, HOUSHO_STATE_SEATS, HOUSHO_PREFILL_POLICY, HOUSHO_STEP_LOG, ...
@@ -125,6 +126,8 @@ json stats_json(const Stats & st) {
         {"batch_time_s", st.batch_time_s}, {"snapshot_hits", st.snapshot_hits}, {"snapshot_misses", st.snapshot_misses},
         {"snapshot_evictions", st.snapshot_evictions}, {"live_contexts", st.live_contexts}, {"cells_unique", st.cells_unique},
         {"cells_logical", st.cells_logical}, {"kv_free_positions", st.kv_free}, {"mem_waits", st.mem_waits}, {"mem_waiting", st.mem_waiting},
+        {"rows_sat_out", st.rows_sat_out}, {"rows_forced", st.rows_forced}, {"service_gap_max_steps", st.service_gap_max_steps},
+        {"service_gap_max_s", st.service_gap_max_s}, {"step_cost_scale", st.step_cost_scale},
         {"mem_defers", st.mem_defers}, {"mem_deferred", st.mem_deferred}, {"runs", st.runs}, {"relocations", st.relocations},
         {"fit_a_ms", st.fit_a_ms}, {"fit_b_ms", st.fit_b_ms},
         {"prefill_rows", st.prefill_rows}, {"pure_decode_steps", st.pure_decode_steps}, {"pure_decode_step_s", st.pure_decode_step_s},
@@ -177,7 +180,7 @@ int main(int argc, char ** argv) {
                              "       [--prefill-chunk N] [--prefill-policy 0|1] [--target-step-ms MS] [--tokens FILE] [--out result.json] [--label TEXT]\n", argv[0]);
         return 2;
     }
-    int replicate = 1, max_turns = 0, max_sessions = 0, seqs = 0, ctx_per_seq = 65536, snapshots = 4;
+    int replicate = 1, max_turns = 0, max_sessions = 0, seqs = 0, ctx_per_seq = 65536, snapshots = 4, agents = 0;
     double stagger = 7.0, tool_scale = 1.0, start_scale = 1.0, time_limit = 0;
     std::string out_path, tokens_path, label;
     SchedConfig sc;
@@ -202,6 +205,10 @@ int main(int argc, char ** argv) {
         else if (a == "--prefill-chunk") sc.prefill_chunk = atoi(val());
         else if (a == "--prefill-policy") sc.prefill_policy = atoi(val());
         else if (a == "--target-step-ms") sc.target_step_ms = (float) atof(val());
+        else if (a == "--agents") agents = atoi(val());                                    // keep the first N sessions after replication
+        else if (a == "--max-active") sc.max_active = atoi(val());                         // jobs admitted at once, first come first served
+        else if (a == "--rotate-quantum-tokens") sc.rotate_quantum_tokens = atoi(val());   // residency rotation (engines with a host tier)
+        else if (a == "--rotate-max-wait") sc.rotate_max_wait_s = (float) atof(val());
         else if (a == "--tokens") tokens_path = val();           // token ids to read the synthetic text from, instead of the built-in text
         else if (a == "--out") out_path = val();
         else if (a == "--label") label = val();
@@ -251,6 +258,7 @@ int main(int argc, char ** argv) {
                 sessions.push_back(std::move(c));
             }
         }
+        if (agents > 0 && (size_t) agents < sessions.size()) sessions.resize((size_t) agents);   // --agents: exactly this many logical agents
         for (size_t k = 0; k < sessions.size(); ++k) sessions[k].index = (int) k;
     }
     if (sessions.empty()) { std::fprintf(stderr, "no sessions in the trace\n"); return 2; }

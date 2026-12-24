@@ -193,6 +193,10 @@ target_link_libraries(sampler_test housho_rt_mock)
 # The prompts the agent runtime builds, byte for byte, against a golden record (see the file's head).
 add_executable(agent_prompt_golden tests/agent_prompt_golden.cpp)
 target_link_libraries(agent_prompt_golden housho_rt_mock)
+# Row selection of the scheduler (HOUSHO_DECODE_BATCH, HOUSHO_STEP_BUDGET_MS, HOUSHO_SCHED_AGING) on the scripted engine:
+# the same output under every policy, the waiting bound, no starvation. CPU only; the model file for its tokenizer.
+add_executable(sched_policy_test tests/sched_policy_test.cpp)
+target_link_libraries(sched_policy_test housho_rt_mock)
 
 # ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
 include(CheckLanguage)
