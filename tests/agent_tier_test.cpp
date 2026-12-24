@@ -34,17 +34,18 @@ static uint64_t mix64(uint64_t x) { x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x 
 
 struct Out {
     std::vector<std::vector<Token>> toks;
-    int errors = 0, bad_sum = 0, samples = 0;
+    int errors = 0, bad_sum = 0, samples = 0, other_errors = 0;
+    std::vector<int> first_error;            // per agent: its first turn that ended as an error (-1: none)
     Stats st;
     mock::TierCounters tc;
     double wall = 0, ttft_max = 0;
     int max_dormant = 0, max_running = 0, max_ready = 0;
 };
 
-static Out run(const char * model, int agents, int turns, bool tiers, int64_t cap) {
+static Out run(const char * model, int agents, int turns, bool tiers, int64_t cap, bool host = true) {
     setenv("HOUSHO_MOCK_STEP_MS", "1", 1);
     setenv("HOUSHO_MOCK_KV_POSITIONS", std::to_string(cap).c_str(), 1);
-    setenv("HOUSHO_MOCK_KV_HOST", "1", 1);
+    setenv("HOUSHO_MOCK_KV_HOST", host ? "1" : "0", 1);
     setenv("HOUSHO_MOCK_RESTORE_MS", "3", 1);
     setenv("HOUSHO_MOCK_SOON_MS", "20", 1);
     setenv("HOUSHO_AGENT_TIERS", tiers ? "1" : "0", 1);
@@ -75,6 +76,8 @@ static Out run(const char * model, int agents, int turns, bool tiers, int64_t ca
         "static int heap_push(struct heap * h, int key) { if (h->n == h->cap) return -1; h->v[h->n++] = key; return 0; }\n");
     Out o;
     o.toks.resize((size_t) agents * turns);
+    o.first_error.assign((size_t) agents, -1);
+    std::atomic<int> other_errors{0};
     SchedConfig sc;
     sc.prefill_chunk = 256;
     sc.max_snapshots = 0;
@@ -98,7 +101,12 @@ static Out run(const char * model, int agents, int turns, bool tiers, int64_t ca
                     gp.max_tokens = 30;
                     gp.temperature = 0;
                     const GenResult r = sched.generate(ctx, std::move(p), gp).get();
-                    if (r.reason == StopReason::Error) errors++;
+                    if (r.reason == StopReason::Error) {
+                        errors++;
+                        if (r.error != "KV cache is full") other_errors++;
+                        if (o.first_error[(size_t) a] < 0) o.first_error[(size_t) a] = k;
+                        break;                                  // the agent gives up: its context is released
+                    }
                     o.toks[(size_t) a * turns + k] = r.tokens;
                     ttft[(size_t) a] = std::max(ttft[(size_t) a], r.ttft);
                     const int wait_ms = a % 3 != 0 ? 200 + (int) (h % 301) : 2 + (int) (h % 9);   // the tool
@@ -123,6 +131,7 @@ static Out run(const char * model, int agents, int turns, bool tiers, int64_t ca
         sampler.join();
         o.st = sched.stats();
         o.errors = errors;
+        o.other_errors = other_errors;
         for (double x : ttft) o.ttft_max = std::max(o.ttft_max, x);
     }
     o.wall = std::chrono::duration<double>(Clock::now() - t0).count();
@@ -189,6 +198,22 @@ int main(int argc, char ** argv) {
     check(d.st.tier_mem_wait_max_s <= 0.5 + 0.3, "pressure: no job was held back for memory longer than the bound (0.5 s) + 0.3 s");
     check(d.tc.restores_soon <= c.tc.restores_soon + c.tc.restores_soon / 10 + 2, "pressure: not more contexts brought back within 20 ms of leaving than with least recently used (+10 %)");
     check(d.st.tier_finished == (uint64_t) agents && d.bad_sum == 0, "pressure: states add up, every agent FINISHED");
+    // No host tier, the GPU at 40 %: contexts between turns hold their pages and nothing can leave. Defined behaviour:
+    // a job waits while others may still free memory, and ends with the explicit error "KV cache is full" when
+    // nothing can; no reply is ever wrong and nothing hangs.
+    const Out e = run(argv[1], agents, turns, false, cap, false);
+    show("E (no host tier, GPU at 40 %)", e);
+    int ended_by_error = 0;
+    same = true;
+    for (int g = 0; g < agents; ++g) {
+        const int stop = e.first_error[(size_t) g] < 0 ? turns : e.first_error[(size_t) g];
+        ended_by_error += e.first_error[(size_t) g] >= 0;
+        for (int k = 0; k < stop; ++k) same = same && e.toks[(size_t) g * turns + k] == a.toks[(size_t) g * turns + k];
+    }
+    std::printf("  agents that ended with \"KV cache is full\": %d of %d; other errors %d\n", ended_by_error, agents, e.other_errors);
+    check(same, "no host tier: every reply before an agent's error equals A (nothing was corrupted)");
+    check(e.other_errors == 0, "no host tier: the only error is the explicit \"KV cache is full\"");
+    check(e.st.tier_finished == (uint64_t) agents, "no host tier: every agent ended (nothing hangs)");
     std::printf(g_fail ? "AGENT_TIER_TEST FAILED (%d)\n" : "AGENT_TIER_TEST ALL PASS\n", g_fail);
     return g_fail ? 1 : 0;
 }
