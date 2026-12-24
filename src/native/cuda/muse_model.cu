@@ -134,6 +134,18 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         kvl_ = new KvManager(n_local, c_.kv_dim(), idx_width_, (int) L, n_slots_, o.max_positions, page_len, (int) hL, xfer_l_);
         kv_->set_strict_table(true);
         kvl_->set_window(c_.sliding_window);
+        if (const char * fault = getenv("HOUSHO_MUSE_KV_FAULT")) {
+            // Negative controls of the validation (tests only; the engine is then WRONG on purpose): the local pool
+            // trims two pages too early while the kernels keep the model's window.
+            //   early   the trimmed page-table entries are -1: HOUSHO_MUSE_KV_CHECK must refuse the step
+            //   stale   the trimmed entries keep pointing at the freed pages: poison (NaN) or the comparison must show it
+            const std::string f = fault;
+            if (f == "early" || f == "stale") {
+                fprintf(stderr, "muse-glimmer: FAULT INJECTION '%s': local pages are freed while still in the window\n", fault);
+                kvl_->set_window(std::max(1, c_.sliding_window - 2 * page_len));
+                if (f == "stale") kvl_->set_strict_table(false);
+            }
+        }
         if (dG > 0) kv_->enable_disk(o.kv_disk_path.c_str(), (int) dG);
         if (dL > 0) kvl_->enable_disk((o.kv_disk_path + ".local").c_str(), (int) dL);
         if (getenv("HOUSHO_LOAD_VERBOSE") || getenv("HOUSHO_MUSE_KV_VERBOSE"))

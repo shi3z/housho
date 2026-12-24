@@ -546,7 +546,7 @@ void KvManager::trim(int slot) {
         else unref(h);
     }
     if (host_pages_ > 0) finish_out(o);
-    clear_table(slot, base_[(size_t) slot], n);                         // the device can no longer reach them through this slot
+    if (strict_) clear_table(slot, base_[(size_t) slot], n);            // the device can no longer reach them through this slot
     pg.erase(pg.begin(), pg.begin() + n);
     base_[(size_t) slot] += n;
 }

@@ -6,6 +6,9 @@
 //   --ids     token ids of a long real prompt (long2675.hf_ids.txt); every token stream is derived from it
 //   --out     directory of the clean reference hashes (<name>.hash: one "position hash" line per position)
 //   --layers  a model truncated to its first N layers (values are not the model's; layers 0..3 = 3 sliding + 1 full)
+//   --fault   negative controls: the engine frees local pages two pages too early (HOUSHO_MUSE_KV_FAULT). The run
+//             must FAIL: "counts" by the page accounting, "early" by the page-table check of the step, "stale" (table
+//             check off, stale table entries) by NaN from the poisoned pages or by the comparison with the clean run
 //   --window  HOUSHO_MUSE_TEST_WINDOW for every model of the run (stress only; 0: the model's 2,048)
 //
 // A "clean" execution is: a model with the ring OFF and no host tier, one sequence fed from position 0 into an empty
@@ -127,9 +130,12 @@ static std::map<int, uint64_t> read_hashes(const std::string & path) {
     return h;
 }
 
+static std::string g_fault;          // --fault early|stale|counts: negative controls (see MuseGpu, HOUSHO_MUSE_KV_FAULT)
 static std::unique_ptr<MuseGpu> make(const Gguf & g, EngineOptions o, int ring, int window, bool check) {
     setenv("HOUSHO_MUSE_KV_RING", ring ? "1" : "0", 1);
-    setenv("HOUSHO_MUSE_KV_CHECK", check ? "1" : "0", 1);
+    setenv("HOUSHO_MUSE_KV_CHECK", check && g_fault != "stale" ? "1" : "0", 1);
+    if (!g_fault.empty() && ring) setenv("HOUSHO_MUSE_KV_FAULT", g_fault == "counts" ? "early" : g_fault.c_str(), 1);
+    else unsetenv("HOUSHO_MUSE_KV_FAULT");
     if (window > 0) setenv("HOUSHO_MUSE_TEST_WINDOW", std::to_string(window).c_str(), 1);
     else unsetenv("HOUSHO_MUSE_TEST_WINDOW");
     o.kv_poison = true;
@@ -150,6 +156,7 @@ static void print_usage(const char * label, const MuseGpu & m) {
 // Bookkeeping invariants, from outside: KvManager::check() of both pools (no page free and referenced, reference
 // counts = owners, users = resident owners, no GPU page lost: free + pending + held = pool; window pool: every slot
 // holds exactly the pages that reach into its window), then the page count of every slot against its length.
+static bool g_no_counts = false;     // --fault: the page counts are wrong on purpose; let the other detectors show it
 struct Inv {
     long checks = 0;
     void operator()(const MuseGpu & m, int n_slots, const char * after) {
@@ -159,6 +166,7 @@ struct Inv {
         } catch (const std::exception & e) {
             throw std::runtime_error(std::string("after ") + after + ": " + e.what());
         }
+        if (g_no_counts) return;
         const MuseKvUsage u = m.kv_usage();
         const int W = u.window;
         long sum[2] = {0, 0};
@@ -574,6 +582,7 @@ int main(int argc, char ** argv) {
         else if (s == "--seed") seed = (unsigned) atoi(val());
         else if (s == "--ctx") ctx = atoi(val());
         else if (s == "--pages") pages = atoi(val());
+        else if (s == "--fault") g_fault = val(), g_no_counts = g_fault != "counts";
         else return 2;
     }
     int rc = 1;
