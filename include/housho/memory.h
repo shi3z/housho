@@ -85,6 +85,9 @@ private:
         double time;
     };
     void index(Addr addr, const std::string & text);
+    std::vector<std::string> tokens(const std::string & text) const;   // terms(), or n-grams when enabled
+
+    int ngram_ = 0;                          // HOUSHO_MEMORY_NGRAM, read when the store is opened
 
     std::string path_;
     int fd_ = -1;

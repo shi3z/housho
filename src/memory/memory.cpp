@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <stdexcept>
@@ -95,7 +96,90 @@ std::vector<std::string> MemoryStore::terms(const std::string & text) {
     return out;
 }
 
+// Character n-grams (experimental, HOUSHO_MEMORY_NGRAM; unset leaves the tokenisation above untouched).
+//   h2 h3 h23  words and identifiers exactly as terms(), plus n-grams of Japanese/Chinese/Korean runs
+//   2 3 23     n-grams of every run between spaces (ASCII punctuation included), no words
+static uint32_t next_cp(const std::string & s, size_t & i) {           // invalid bytes come out as a space
+    const unsigned char c = (unsigned char) s[i++];
+    if (c < 0x80) return c;
+    const int n = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    if (n == 0) return ' ';
+    uint32_t cp = c & (0x3F >> n);
+    for (int k = 0; k < n; ++k) {
+        if (i >= s.size() || ((unsigned char) s[i] & 0xC0) != 0x80) return ' ';
+        cp = (cp << 6) | ((unsigned char) s[i++] & 0x3F);
+    }
+    return cp;
+}
+
+static void put_cp(std::string & out, uint32_t cp) {
+    if (cp < 0x80) out += (char) cp;
+    else if (cp < 0x800) { out += (char) (0xC0 | cp >> 6); out += (char) (0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { out += (char) (0xE0 | cp >> 12); out += (char) (0x80 | ((cp >> 6) & 0x3F)); out += (char) (0x80 | (cp & 0x3F)); }
+    else { out += (char) (0xF0 | cp >> 18); out += (char) (0x80 | ((cp >> 12) & 0x3F)); out += (char) (0x80 | ((cp >> 6) & 0x3F)); out += (char) (0x80 | (cp & 0x3F)); }
+}
+
+static bool is_cjk(uint32_t c) {
+    return (c >= 0x3041 && c <= 0x30FF && c != 0x30A0 && c != 0x30FB) || (c >= 0x3400 && c <= 0x9FFF) || c == 0x3005 ||
+           (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF66 && c <= 0xFF9F) ||
+           (c >= 0x20000 && c <= 0x3FFFF);
+}
+
+static bool is_break(uint32_t c) {          // spaces, controls and non-ASCII punctuation or symbols
+    return c <= ' ' || c == 0x7F || (c >= 0x80 && c <= 0xBF) || (c >= 0x2000 && c <= 0x2BFF) ||
+           (c >= 0x3000 && c <= 0x3040 && c != 0x3005) || c == 0x30A0 || c == 0x30FB || (c >= 0xFE30 && c <= 0xFE6F) ||
+           (c >= 0xFF5F && c <= 0xFF65) || (c >= 0x1F000 && c <= 0x1FAFF);
+}
+
+static void grams(const std::vector<uint32_t> & run, size_t n, std::vector<std::string> & out) {
+    if (run.empty() || (run.size() == 1 && run[0] < 0x80 && !isalnum((int) run[0]))) return;
+    const size_t len = std::min(n, run.size());
+    for (size_t i = 0; i + len <= run.size(); ++i) {
+        std::string g;
+        for (size_t k = 0; k < len; ++k) put_cp(g, run[i + k]);
+        out.push_back(std::move(g));
+    }
+}
+
+std::vector<std::string> MemoryStore::tokens(const std::string & text) const {
+    if (ngram_ == 0) return terms(text);
+    std::vector<std::string> out;
+    std::vector<uint32_t> run;
+    std::string words;
+    auto flush = [&] {
+        if (ngram_ & 2) grams(run, 2, out);
+        if ((ngram_ & 3) == 1 || ((ngram_ & 1) && run.size() > 2)) grams(run, 3, out);
+        run.clear();
+    };
+    for (size_t i = 0; i < text.size();) {
+        uint32_t c = next_cp(text, i);
+        if (c >= 0xFF01 && c <= 0xFF5E) c -= 0xFEE0;                  // full-width forms of ASCII
+        if (c < 0x80 && !(ngram_ & 4)) c = (uint32_t) tolower((int) c);
+        if (ngram_ & 4) {                                             // hybrid: only CJK runs are cut into grams
+            if (is_cjk(c)) { run.push_back(c); words += ' '; }
+            else { flush(); if (is_break(c) && c >= 0x80) words += ' '; else put_cp(words, c); }
+        } else if (is_break(c)) {
+            flush();
+        } else {
+            run.push_back(c);
+        }
+    }
+    flush();
+    if (ngram_ & 4) {
+        for (auto & w : terms(words)) out.push_back(std::move(w));
+    }
+    return out;
+}
+
 MemoryStore::MemoryStore(const std::string & dir) {
+    if (const char * e = getenv("HOUSHO_MEMORY_NGRAM")) {             // bits: 1 = trigram, 2 = bigram, 4 = hybrid
+        const std::string v = e;
+        const bool hybrid = !v.empty() && v[0] == 'h';
+        const std::string n = hybrid ? v.substr(1) : v;
+        ngram_ = n == "2" ? 2 : n == "3" ? 1 : n == "23" ? 3 : 0;
+        if (ngram_ && hybrid) ngram_ |= 4;
+        if (!ngram_ && !v.empty() && v != "off") throw std::runtime_error("housho: unknown HOUSHO_MEMORY_NGRAM " + v);
+    }
     mkdir(dir.c_str(), 0755);
     path_ = dir + "/segments.log";
     fd_ = open(path_.c_str(), O_RDWR | O_CREAT, 0644);
@@ -141,7 +225,7 @@ void MemoryStore::index(Addr addr, const std::string & text) {
     if (meta_[addr - 1].kind == Kind::MemView) return;           // a view of the archive is not part of the archive
     std::unordered_map<std::string, uint32_t> tf;
     uint32_t n = 0;
-    for (auto & t : terms(text)) {
+    for (auto & t : tokens(text)) {
         tf[t]++;
         n++;
     }
@@ -199,7 +283,7 @@ std::vector<Hit> MemoryStore::search(const std::string & query, int k, int kind_
     const auto t = std::chrono::steady_clock::now();
     std::vector<Hit> hits;
     std::vector<std::pair<float, uint32_t>> top;
-    std::vector<std::string> q = terms(query);
+    std::vector<std::string> q = tokens(query);
     std::sort(q.begin(), q.end());
     q.erase(std::unique(q.begin(), q.end()), q.end());
     {
@@ -241,10 +325,13 @@ std::vector<Hit> MemoryStore::search(const std::string & query, int k, int kind_
             if (f != std::string::npos && f < at) at = f;
         }
         if (at == std::string::npos) at = 0;
-        const size_t b = at > 80 ? at - 80 : 0;
-        std::string snip = s.text.substr(b, 240);
+        size_t b = at > 80 ? at - 80 : 0, e = std::min(b + 240, s.text.size());
+        auto inside = [&](size_t i) { return i < s.text.size() && ((unsigned char) s.text[i] & 0xC0) == 0x80; };
+        while (inside(b)) ++b;                        // never cut a UTF-8 character in half
+        while (e > b && inside(e)) --e;
+        std::string snip = s.text.substr(b, e - b);
         for (char & c : snip) if (c == '\n') c = ' ';
-        hits.push_back({p.second, s.kind, s.agent, p.first, (b ? "..." : "") + snip + (b + 240 < s.text.size() ? "..." : "")});
+        hits.push_back({p.second, s.kind, s.agent, p.first, (b ? "..." : "") + snip + (e < s.text.size() ? "..." : "")});
     }
     {
         std::unique_lock<std::shared_mutex> lk(mu_);

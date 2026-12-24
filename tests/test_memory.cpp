@@ -63,6 +63,26 @@ int main() {
         const double per = std::chrono::duration<double>(std::chrono::steady_clock::now() - t2).count() / 200;
         std::printf("  search over %llu segments: %.1f us per query (top 8, with snippets)\n", (unsigned long long) m.stats().segments, per * 1e6);
     }
+    for (const char * mode : {"off", "2", "3", "23", "h2", "h3", "h23"}) {
+        setenv("HOUSHO_MEMORY_NGRAM", mode, 1);
+        char t[] = "/tmp/housho_ng_XXXXXX";
+        MemoryStore m(mkdtemp(t));
+        const std::string v = mode;
+        const Addr ja = m.write(Kind::Note, 1, 1, 0, "サーバーの起動時にプロセスIDを記録した。色は白。");
+        const Addr code = m.write(Kind::ToolResult, 1, 1, 0, "src/auth/reset.py: E1042 parseDate failed, pid 52540");
+        m.write(Kind::Note, 1, 1, 0, "画面の大きさを変更した");
+        auto top = [&](const char * q) { auto h = m.search(q, 1); return h.empty() ? (Addr) 0 : h[0].addr; };
+        check(top("src/auth/reset.py") == code && top("E1042") == code && top("52540") == code, v + ": path, error code, number");
+        if (v != "off") {
+            check(top("起動したプロセス") == ja, v + ": Japanese without spaces");
+            // a trigram-only index cannot match a two-character word such as 記録 on its own
+            check(m.search("記録", 1).empty() == (v == "3" || v == "h3"), v + ": two-character query");
+            auto h = m.search("プロセス", 1);
+            check(!h.empty() && h[0].snippet.find("プロセス") != std::string::npos, v + ": snippet");
+        }
+        if (v == "off" || v[0] == 'h') check(top("parse date") == code, v + ": identifier parts");
+    }
+    unsetenv("HOUSHO_MEMORY_NGRAM");
     std::printf("%s (%d failed)\n", g_fail ? "FAILED" : "ALL PASSED", g_fail);
     return g_fail ? 1 : 0;
 }
