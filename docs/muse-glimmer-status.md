@@ -38,8 +38,8 @@ Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu`; nothing was buil
 | chat, 957 tokens | 0.00354 | 0.176 (0.5) | 99.8955 % (1 flip, margin 0.0005) | pass |
 | long, 2,675 tokens | 0.00583 | **0.488 at position 2,078 (0.5)** | 99.9626 % (1 flip, margin 0.0005) | **at the limit: treated as failing** |
 
-- tc + fast is byte-identical to tc + reference attention on all three prompts: the fast attention adds no error.
-- The long-prompt maximum counts as failing until a K/V precision fix is tested. Diagnosis (`muse-diag`,
+- tc + fast is byte-identical to tc + reference attention on all three prompts. The long-prompt maximum counts as
+  failing until a K/V precision fix is tested. Diagnosis (`muse-diag`,
   `results/muse_glimmer/diag_long2675_report*.txt`): FP16 storage of K and V is the cause (CPU emulation: max 0.75
   with FP16 K/V, 0.06..0.15 with the candidate storages). **The fix is proposed, not implemented, untested.**
 - Ring with tc + fast, page-table check and poison on (`33`-`35c`, `3i`): 7,270 / 7,270 positions bit-identical ring
@@ -63,7 +63,6 @@ Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu`; nothing was buil
 
 ## 4. Measurements
 ### 4.1 One-matrix microbenchmark (`muse-tc`, not repeated): `ffn_up` 138 TFLOPS at 1,024 tokens, 0.062 ms at 1
-
 ### 4.2 Synthetic whole-model decode grid, COLD (`36a`, `37a`-`37f`; 8 steps per cell, each started at <= 68 C)
 Aggregate tok/s (ms per step); `*` = the clock dropped during the cell. FORKS of one sequence:
 
@@ -90,7 +89,6 @@ linears, 1.1 + 3.4 attention, 4.0 RMSNorm.
 Anomaly and cause: 128 x 32,768 and 64 / 128 x 65,536 are slow because their scores exceed the 272 MiB workspace
 and the step falls back to the streaming kernel. With `HOUSHO_MUSE_ATTN_WS_MB=1100` (`37f`): 433 -> 545, 199 -> 308,
 266 -> 356 tok/s. Default unchanged: logits equality of the two kernels at these sizes was not checked.
-
 ### 4.3 Synthetic prefill, one sequence (`36b`; slightly throttled, 1,290..1,395 MHz), tok/s
 
 | chunk rows | at position 0 | at 8,192 | at 32,768 |
