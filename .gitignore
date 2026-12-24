@@ -17,3 +17,6 @@ results/official_benchmarks/**/serve/*/memory/
 build-next/
 build-native2/
 build-native3/
+
+# Harbor verifier output is never committed
+results/**/verifier/
