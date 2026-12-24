@@ -1,0 +1,4 @@
+muse_ref_check: 34 tokens, 1 per call, K/V rows float32, 8 threads
+forward: 48.9 s
+MuseRef vs reference B                                     positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.000011 (pos 18) mean 0.0000025
+MuseRef vs reference B                                     all 202048 logits of the last position: max |d| 0.000012  mean |d| 0.0000018  argmax 13884 / 13884

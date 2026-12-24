@@ -1,0 +1,45 @@
+start 2026-12-24T15:07:23+09:00 gpu 83, 1410 MHz, 427 MiB
+02daa95965aa04e2d53466cc4141a40a08560b9d7b632eda9814424bc2affc66  /tmp/claude-1000/s/361883821474/scratchpad/muse2/bin/muse_cuda_check.v2
+GPU before load: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 0.6 s; layers 4 of 52; page pool 1700 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 83, 1410 MHz, 9301 MiB
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        5.396 GiB
+  weights: attention matrices (Q4_K)              0.179 GiB
+  weights: feed-forward matrices (Q4_K)           0.836 GiB
+  weights: norm gains (float32)                   0.000 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                   8.221 GiB
+
+==== long: 98 chunks of 1,024 rows, then 1-row steps on top (TRUNCATED MODEL: only the first layers; values are not the model's)
+GPU before: 83, 1410 MHz, 9301 MiB
+  chunk at positions 0..1023: 1.36 s
+  chunk at positions 1024..2047: 1.59 s
+  chunk at positions 8192..9215: 2.41 s
+  chunk at positions 16384..17407: 2.83 s
+  chunk at positions 24576..25599: 3.42 s
+  chunk at positions 32768..33791: 4.01 s
+  chunk at positions 40960..41983: 4.49 s
+  chunk at positions 49152..50175: 5.01 s
+  chunk at positions 57344..58367: 5.73 s
+  chunk at positions 65536..66559: 6.18 s
+  chunk at positions 73728..74751: 6.72 s
+  chunk at positions 81920..82943: 7.28 s
+  chunk at positions 90112..91135: 8.00 s
+  chunk at positions 98304..99327: 8.49 s
+  chunk at positions 99328..100351: 8.54 s
+position 100351 as a 1-row step over 100351 positions (63.9 ms) against the same position as the last row of a 1,024-row chunk: bit-identical
+1-row steps at context 100353: 55.4 ms per step (logits read back); logits finite: yes
+compute workspace before 1187959296 B, after 1187959296 B (fixed); pages in use 1569 of 1700
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        5.396 GiB
+  weights: attention matrices (Q4_K)              0.179 GiB
+  weights: feed-forward matrices (Q4_K)           0.836 GiB
+  weights: norm gains (float32)                   0.000 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                   8.221 GiB
+GPU after: 84, 1410 MHz, 9303 MiB
+
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+end 2026-12-24T15:15:52+09:00 gpu 83, 1410 MHz, 427 MiB
