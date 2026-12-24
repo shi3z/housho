@@ -150,8 +150,7 @@ struct GpuModelTraits {
 // Throws std::runtime_error naming the architecture when no native model exists for it.
 GpuModelTraits gpu_model_traits(const Gguf & g);
 
-// The model for the file's `general.architecture`. Throws std::runtime_error for an unknown architecture, and
-// "not implemented yet" for one whose GPU forward pass does not exist yet (muse-glimmer at present).
+// The model for the file's `general.architecture`. Throws std::runtime_error for an unknown architecture.
 std::unique_ptr<GpuModel> make_gpu_model(const Gguf & g, const EngineOptions & o);
 
 } // namespace housho::native::cuda

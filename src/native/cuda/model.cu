@@ -1,5 +1,6 @@
 #include "housho/native/cuda/model.h"
 #include "housho/native/cuda/stream.h"
+#include "housho/native/cuda/step_kernels.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -913,6 +914,16 @@ VramReport QwenGpu::vram() const {
     r.bytes["positional pages (K, V, indexer keys) + tables"] = kv_->bytes();
     r.bytes["compute workspace"] = ws_.bytes + aws_.bytes + io_bytes_;
     return r;
+}
+
+// ---- the model-independent kernels of this file for other models (cuda/step_kernels.h). Additions only: QwenGpu
+// launches the kernels itself, as before.
+void launch_take_rows(const float * d_src, const int * d_rows, int n_rows, int width, float * d_out) {
+    k_take_rows<<<dim3((width + 255) / 256, n_rows), 256, 0, hs()>>>(d_src, d_rows, width, d_out);
+}
+void launch_argmax(const float * d_logits, int n_rows, int n_vocab, int * d_out) { k_argmax<<<n_rows, 1024, 0, hs()>>>(d_logits, n_vocab, d_out); }
+void launch_candidates(const float * d_logits, int n_rows, int n_vocab, const int * d_argmax, int k, int cap, int * d_out) {
+    k_candidates<<<n_rows, 1024, 0, hs()>>>(d_logits, n_vocab, d_argmax, k, cap, d_out);
 }
 
 } // namespace housho::native::cuda

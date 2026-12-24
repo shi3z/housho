@@ -21,7 +21,7 @@ GpuModelTraits gpu_model_traits(const Gguf & g) {
     if (t.architecture == "muse-glimmer") {
         const MuseConfig c = MuseConfig::from(g);
         t.has_state = false;
-        t.implemented = false;                   // set with the forward pass
+        t.implemented = true;
         t.kv_bytes_per_position = c.kv_bytes_per_position();
         if (c.eos >= 0) t.eog_ids.push_back(c.eos);
         if (c.eot >= 0) t.eog_ids.push_back(c.eot);
@@ -33,7 +33,7 @@ GpuModelTraits gpu_model_traits(const Gguf & g) {
 std::unique_ptr<GpuModel> make_gpu_model(const Gguf & g, const EngineOptions & o) {
     const std::string arch = g.str("general.architecture");
     if (arch == "qwen4exp") return std::unique_ptr<GpuModel>(new QwenGpu(g, o));
-    if (arch == "muse-glimmer") return std::unique_ptr<GpuModel>(new MuseGpu(g, o));   // throws "not implemented yet" for now
+    if (arch == "muse-glimmer") return std::unique_ptr<GpuModel>(new MuseGpu(g, o));
     throw std::runtime_error("housho: no native GPU model for architecture '" + arch + "' (known: qwen4exp, muse-glimmer)");
 }
 
