@@ -1,18 +1,16 @@
 # Docker networks for 128 / 256 concurrent trials
 
-Status 2026-12-25. Host: 24 cores, 125.6 GiB RAM, 157 GB free disk, Docker 29.0.2 (Compose 2.40.3, iptables
-backend, cgroup v2), Harbor 0.30.0. The daemon was not changed; every experiment used objects labelled
-`housho-nettest=1`, all removed afterwards. Marks: MEASURED (here, today), READ (source or configuration),
-INFERRED, UNVERIFIED.
+Status 2026-12-25. Host: 24 cores, 125.6 GiB RAM, 157 GB free disk, Docker 29.0.2 (Compose 2.40.3, iptables,
+cgroup v2), Harbor 0.30.0. The daemon was not changed; test objects carried the label `housho-nettest=1` and were
+all removed. Marks: MEASURED (here, today), READ (source or configuration), INFERRED, UNVERIFIED.
 
 ## 1. Facts
 
 * READ `docker info`: `DefaultAddressPools` is null and `/etc/docker/daemon.json` holds only the nvidia runtime, so
   the built-in pools apply: 172.17 - 172.31.0.0/16 (15 networks) and 192.168.0.0/16 in /20 (16 networks) = 31.
   `Live Restore Enabled: false`.
-* READ existing networks: `bridge` 172.17.0.0/16, `styletts2-network` 172.18.0.0/16,
-  `learndock-v2_learndock_network` 172.19.0.0/16, plus `host` and `none` (no subnet). The host's LAN
-  192.168.120.0/24 lies inside the pool entry 192.168.112.0/20.
+* READ existing networks: `bridge` 172.17.0.0/16, `styletts2-network` 172.18.0.0/16, `learndock-v2_learndock_network`
+  172.19.0.0/16, `host`, `none`. The host's LAN 192.168.120.0/24 lies inside the pool entry 192.168.112.0/20.
 * INFERRED 31 - 3 used - 1 overlapping the LAN = 27 free. Consistent with the record: 5 of 32 trials in
   `load_default_p32` and 5 of 32 in `load_switches_p32` ended with "all predefined address pools have been fully
   subnetted" (32 - 27 = 5). The pools were not exhausted again on purpose (other jobs were running).
@@ -22,13 +20,12 @@ INFERRED, UNVERIFIED.
   `environment/docker-compose.yaml` if any, `--extra-docker-compose` files, env and mounts overrides. None of
   Harbor's files declares a network: Compose creates `<project>_default` with a subnet chosen by the daemon.
 * READ hooks in Harbor 0.30.0: `--extra-docker-compose <file>` (documented, but one static file per job, and it
-  makes Harbor treat a Dockerfile task as a Compose task: other capabilities, other handling of
-  `[environment].env`); `-e module:Class` (documented: custom environment class); no option or environment
-  variable for networks.
-* READ tasks. Terminal-Bench 4.1.0 (66 tasks): 11 have a `docker-compose.yaml` (2 to 7 services talking to each
-  other by service name; two put `main` into another service's network namespace); none declares top-level
-  `networks`, a subnet or a fixed IP; 6 have a separate verifier environment. Development pool (Terminal-Bench
-  2.0, 89 tasks, the 8 pilot tasks among them): Dockerfile or prebuilt image only.
+  makes Harbor treat a Dockerfile task as a Compose task: other capabilities and `[environment].env` handling);
+  `-e module:Class` (documented: custom environment class); no option or environment variable for networks.
+* READ tasks. Terminal-Bench 4.1.0 (66 tasks): 11 have a `docker-compose.yaml` (2 to 7 services talking by service
+  name; two put `main` into another service's network namespace); none declares top-level `networks`, a subnet or
+  a fixed IP; 6 have a separate verifier environment. Development pool (Terminal-Bench 2.0, 89 tasks, with the 8
+  pilot tasks): Dockerfile or prebuilt image only.
 
 ## 2. Options without a daemon change
 
@@ -49,32 +46,28 @@ INFERRED, UNVERIFIED.
 
 Linear, about +0.15 ms per existing network; the first 300 took 11.5 s. A container started on network no. 600
 in 0.32 s including an HTTP request. Removing 600 networks and 4 containers: 77 s. No kernel limit at 600 bridges.
-Ceiling: the allocator's default pool (10.213.0.0/16 in /27) holds 2,048 networks; 256 trials with a separate
-verifier environment each need 512. UNVERIFIED above 600 (extrapolated: about 0.33 s per creation at 2,048).
+The allocator's default pool (10.213.0.0/16 in /27) holds 2,048 networks; 256 trials with a separate verifier
+environment each need 512. UNVERIFIED above 600 (extrapolated: about 0.33 s per creation at 2,048).
 Connectivity and isolation (python:3.12-slim containers, 0.5 CPU / 256 MB):
 
 * DNS + HTTP / HTTPS to example.com from networks no. 0 and no. 299: status 200. Same network, by IP and by
   container name: 200.
 * Network A to a listening container of network B (no. 0 to no. 1, no. 0 to no. 299 and back): timeout in all
   three; B's container name does not resolve from A. Repeated with 600 networks: timeout.
-* The host is reachable through any bridge gateway (port 22 open on 10.213.0.1, on the other network's gateway
-  10.213.0.17 and on 172.17.0.1): Docker's stock behaviour for every bridge network, default pools included; the
-  subnet choice neither adds nor removes it.
+* The host is reachable through any bridge gateway (port 22 open on 10.213.0.1, on another network's gateway and
+  on 172.17.0.1): Docker's stock behaviour for every bridge network; the subnet choice neither adds nor removes it.
 
-**c. Evidence.** Two containers on one user-defined bridge reached each other by IP and by name (200, same test).
-The default `bridge` allows it too (READ: `icc` is not disabled). Blocking it per trial needs iptables rules (root)
-or `icc=false` (daemon change, which would also cut the services of one multi-service task from each other).
-
-**d. Report.** No task of either set declares no network. Two 4.1.0 tasks (`batched-eval-parity`, `lake-temp-glm`)
-set `allow_internet = false` for their separate verifier environment only. Network commands in `tests/` (apt-get,
-curl, wget, pip, uv, uvx, npm, git clone): all 8 pilot tasks, all 89 of the development pool, 59 of 66 in 4.1.0.
-The 7 without: `ctr-optimization`, `fin-saccr-rwa`, `heat-pump-warranty`, `hof-topology-interpenetration`,
-`kv-live-surgery`, `mp-checkpoint-consolidation`, `photonic-waveguide-routing` (three are multi-service and need
-their network). The agent phase's need cannot be read from a task (agents install packages).
-
-**e.** A trial's container holds the agent's files, processes and installed packages and the verifier's outputs.
-Reuse breaks the independence of trials and can show one trial's files, or a verifier's tests, to another;
-resetting it means recreating it from the image, which is a new trial container.
+* **c. Evidence.** Two containers on one user-defined bridge reached each other by IP and by name (200, same test).
+  Blocking that per trial needs iptables rules (root) or `icc=false` (daemon change; it would also cut the services
+  of one multi-service task from each other).
+* **d. Report.** No task of either set declares no network. Two 4.1.0 tasks (`batched-eval-parity`, `lake-temp-glm`)
+  set `allow_internet = false` for their separate verifier environment only. Network commands in `tests/` (apt-get,
+  curl, wget, pip, uv, uvx, npm, git clone): all 8 pilot tasks, all 89 of the development pool, 59 of 66 in 4.1.0.
+  The 7 without: `ctr-optimization`, `fin-saccr-rwa`, `heat-pump-warranty`, `hof-topology-interpenetration`,
+  `kv-live-surgery`, `mp-checkpoint-consolidation`, `photonic-waveguide-routing` (three are multi-service and need
+  their network). The agent phase's need cannot be read from a task (agents install packages).
+* **e.** A trial's container holds the agent's files, processes and packages and the verifier's outputs: reuse breaks
+  the independence of trials; resetting it means recreating it from the image, which is a new trial container.
 
 ## 3. What is implemented (opt-in, default off)
 
@@ -108,25 +101,21 @@ Enable:
     PYTHONPATH=benchmarks/harness harbor run ... -e housho_netpool:PooledDockerEnvironment      # directly
 
 `scripts/run_terminal_bench.sh` and `scripts/load_seats.sh` pass `-e docker` as before unless `HOUSHO_NET_POOL` is
-set. Also `HOUSHO_NET_PREFIX` (default 27), `HOUSHO_NET_STATE`, `HOUSHO_NET_LABELS` (labels on the trial
-networks). Test, CPU only, no Docker: `python3 tests/netpool_test.py` (320 leases from 8 concurrent processes:
-unique, no overlap; expiry; exhaustion).
+set. Also `HOUSHO_NET_PREFIX` (default 27), `HOUSHO_NET_STATE`, `HOUSHO_NET_LABELS`. Test, CPU only, no Docker:
+`python3 tests/netpool_test.py` (320 leases from 8 concurrent processes: unique, no overlap; expiry; exhaustion).
 
 ## 4. End to end (MEASURED, no GPU, no model)
 
-Harbor's `nop` agent (does nothing; nothing of it is a score), to exercise environment start and stop:
-
-* 42 trials (`dna-assembly`, `large-scale-text-editing`, `mailman`, 14 attempts each), `-n 40`, verification
-  disabled: 26 s, 0 exceptions, no "address pools" error; 40 pooled networks at once (45 in the daemon, above the
-  31 of the default pools); afterwards 0 pooled networks, 0 leases, the 5 original networks. Load average below 2.
+* Harbor's `nop` agent (does nothing; nothing of it is a score): 42 trials (`dna-assembly`, `mailman`,
+  `large-scale-text-editing`, 14 attempts each), `-n 40`, verification disabled: 26 s, 0 exceptions, no "address
+  pools" error; 40 pooled networks at once (45 in the daemon, above the 31 of the default pools); afterwards 0
+  pooled networks, 0 leases, the 5 original networks.
 * 2 trials of `dna-assembly` with the verifier: its downloads worked on 10.213.0.0/27 and 10.213.0.32/27 (pytest
   ran; reward 0, as expected of an agent that does nothing).
 * 1 trial of `freight-dispatch-shift` (4.1.0: two services, separate verifier environment): both projects
   (`..__env`, `..__verifier__trial`) got a pooled subnet, `main` started after `event-feed` was healthy, the
   verifier ran, everything was removed.
-
-UNVERIFIED: 128 and 256 simultaneous `docker compose up` (40 was the test size allowed), and a run with the real
-agent on the pool.
+* UNVERIFIED: 128 / 256 simultaneous `docker compose up` (40 was the test size allowed); a real-agent run on the pool.
 
 ## 5. Harness limit fixed: executor threads
 
@@ -142,8 +131,7 @@ per session, stub poll wait 2 s):
 | 256 | 18.5 - 18.6 s | 0.57 - 0.65 s |
 
 With the real server's 20 s poll the stall would be up to 20 s per round trip from the 28th session on. Not
-changed: `housho_harbor.py` runs branch-sandbox operations with `asyncio.to_thread` (default executor); in
-`branch_isolation` modes more than 28 sandbox commands at once would queue the same way.
+changed: branch-sandbox operations in `housho_harbor.py` still use `asyncio.to_thread` (default executor).
 
 ## 6. Other limits before 128 / 256 trials
 
@@ -165,32 +153,29 @@ Declared limits (task.toml; Docker enforces them as ceilings per container and r
   commands take longer while the official time limits stay fixed; when resident memory nears 125 GiB the host
   swaps (7 GiB) or its OOM killer acts instead of a container's limit. Scores of such runs are not scores under
   the official resource conditions and must be labelled so.
-* Why it may still work as a load experiment: agents wait for the GPU most of the time. MEASURED earlier
+* Why it may still work as a load experiment: agents mostly wait for the GPU. MEASURED earlier
   (`docs/tool-wait-analysis.md`): a command took 1.00 to 1.07 times as long with 27 containers as with 1 or 8.
-  UNVERIFIED at 128 / 256; `load_seats.sh` logs load, available memory, disk and containers every 10 s and stops
-  below 8 GB memory or 40 GB disk.
+  UNVERIFIED at 128 / 256; `load_seats.sh` logs the host every 10 s and stops below 8 GB memory or 40 GB disk.
 * READ kernel values: `fs.inotify.max_user_instances` = 128 and `max_user_watches` = 65,536 per user id, and root
   of every container is the same user id: processes using inotify (`tail -f`, file watchers, systemd) can fail
   once many containers run. UNVERIFIED whether the light tasks reach it; raising it needs root (`sysctl
-  fs.inotify.max_user_instances=8192`, no restart). Not limiting: `pid_max` 4,194,304, `threads-max` 1,027,456,
-  `nf_conntrack_max` 262,144, dockerd `TasksMax` infinity, `LimitNOFILE` 524,288, `ulimit -n` 1,048,576.
-* Disk: images are shared between trials of a task (8 pilot images: 9.6 GB); writable layers are not limited by
-  overlay2 here, so the declared 10 GB is neither enforced nor guaranteed. Build cache 80 GB (26.6 GB reclaimable).
+  fs.inotify.max_user_instances=8192`, no restart). Not limiting: `pid_max`, `threads-max`, `nf_conntrack_max`,
+  dockerd `TasksMax` and `LimitNOFILE`, `ulimit -n`.
+* Disk: images are shared between trials of a task (8 pilot images: 9.6 GB); overlay2 here neither enforces nor
+  guarantees the declared 10 GB. Build cache 80 GB (26.6 GB reclaimable).
 
 Recommendation: enable the pool for every run above 24 trials; run 128 / 256 only with the light mix, as a load
-experiment whose report states the oversubscription factor, the host log and the tool-time ratio against the
-8-agent run; keep runs reported under official conditions at or below about 20 declared CPUs.
+experiment reporting the oversubscription factor, the host log and the tool-time ratio against the 8-agent run;
+keep runs reported under official conditions at or below about 20 declared CPUs.
 
 ## 7. Daemon change: not needed
 
 For the record. `"default-address-pools": [{"base": "172.16.0.0/12", "size": 24}]` in `/etc/docker/daemon.json`
-would give 4,096 /24 networks to every Compose project of the host (new networks only; existing ones keep their
-subnets). It is not reloadable: dockerd must be restarted, and with `live-restore` off, as here, that stops every
-running container (`docker-model-runner`, running trials). Section 3 gives the same capacity without it.
+gives 4,096 /24 networks (new networks only). Not reloadable: dockerd must be restarted, and with `live-restore`
+off, as here, that stops every running container (`docker-model-runner`, running trials).
 
 ## 8. Owner's decisions
 
-1. Accept 128 / 256-agent runs with 5 to 11 times CPU oversubscription as load experiments (not official-condition
-   scores), or keep the ceiling of about 20 declared CPUs.
-2. Raise `fs.inotify.max_user_instances` (root, no restart) before such runs, or not.
-3. Make the pool the default of the launch scripts after one real-agent run has confirmed it, or keep it opt-in.
+(1) Accept 128 / 256-agent runs with 5 to 11 times CPU oversubscription as load experiments (not official-condition
+scores), or keep about 20 declared CPUs. (2) Raise `fs.inotify.max_user_instances` (root, no restart) before such
+runs. (3) Make the pool the launch scripts' default once a real-agent run has confirmed it, or keep it opt-in.
