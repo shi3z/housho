@@ -1,0 +1,147 @@
+start 2026-12-24T18:52:23+09:00 gpu 70, 1410 MHz, 427 MiB
+00c85b21df92f3179cf12038d0577b3fb0997a0580904ba2b9d1da510369d7b2  /tmp/claude-1000/s/361883821474/scratchpad/attn/bin/muse_cuda_check.v3
+kernel family of the matrix products: scalar (float32 products)
+attention kernel: ref (one block per row and query head)
+norms: separate
+GPU before load: 70, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 1.4 s; layers 52 of 52; page pool 700 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 70, 1410 MHz, 18815 MiB
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        2.222 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.220 GiB
+
+==== pf: the prompt chunk 0..1023 three times; products scalar (float32 products); attention ref (one block per row and query head)
+GPU 68, 1410 MHz, 18815 MiB after waiting 10 s for <= 68 C
+chunk 0..1023, not profiled: 16.149 s  [gpu before 68, 1410 MHz, 18815 MiB, after 79, 1380 MHz, 18817 MiB]
+chunk 0..1023, profiled: 16.292 s  [gpu before 77, 1395 MHz, 18817 MiB, after 84, 1365 MHz, 18817 MiB]
+  1,024 prompt rows                wall  16291.57 ms =     62.9 tok/s | linears 14597.31  attn global   415.82  attn local  1248.19  Q norm(+RoPE) g   0.44 l   1.72  K norm(+RoPE)+KV write g   0.13 l   0.44  RMSNorm  13.20  f16 prep   0.50  SiLU   9.58  embed  0.34  head+argmax   1.80  host/launch/sync   2.10 | 83, 1380 MHz, 18817 MiB
+chunk 0..1023, profiled: 17.692 s  [gpu before 83, 1395 MHz, 18817 MiB, after 84, 1185 MHz, 18817 MiB]
+  1,024 prompt rows                wall  17691.55 ms =     57.9 tok/s | linears 15820.85  attn global   462.51  attn local  1375.88  Q norm(+RoPE) g   0.49 l   1.96  K norm(+RoPE)+KV write g   0.15 l   0.47  RMSNorm  13.66  f16 prep   0.54  SiLU  10.28  embed  0.35  head+argmax   2.22  host/launch/sync   2.20 | 83, 1290 MHz, 18817 MiB
+  breakdown of a step, 1,024 prompt rows, one output (1 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.351 ms    0.0 %
+    norms (4 per layer)                   13.659 ms    0.1 %
+    tc input preparation                   0.537 ms    0.0 %
+    attn q product                       934.714 ms    5.3 %
+    attn k, v products                   121.198 ms    0.7 %
+    attn gate product                    930.028 ms    5.3 %
+    Q norm, global layers                  0.495 ms    0.0 %
+    attention, global layers             462.508 ms    2.6 %
+    attn o product                       634.262 ms    3.6 %
+    ffn gate product                    4384.315 ms   24.8 %
+    ffn up product                      4439.125 ms   25.1 %
+    SiLU x up                             10.281 ms    0.1 %
+    ffn down product                    4377.206 ms   24.7 %
+    head (rows, norm, product, cap)        2.135 ms    0.0 %
+    argmax                                 0.089 ms    0.0 %
+    attention, local layers             1375.875 ms    7.8 %
+    Q norm + RoPE, local layers            1.956 ms    0.0 %
+    K norm, K/V write, global layers       0.145 ms    0.0 %
+    K norm + RoPE, K/V write, local        0.474 ms    0.0 %
+    host and transfers (wall - events)     2.197 ms    0.0 %
+    wall per step                      17691.549 ms
+    (products of the 52 layers together 15820.847 ms = 89.4 %)
+attention score workspace (not in the engine's table): 0.000 GiB; GPU at the end: 83, 1350 MHz, 18817 MiB
+
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+kernel family of the matrix products: tc (Tensor Cores, float16 activations)
+attention kernel: ref (one block per row and query head)
+norms: separate
+GPU before load: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 1.5 s; layers 52 of 52; page pool 700 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 83, 1410 MHz, 18879 MiB
+  compute workspace                               1.165 GiB
+  positional pages (K, V float16) + tables        2.222 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.279 GiB
+
+==== pf: the prompt chunk 0..1023 three times; products tc (Tensor Cores, float16 activations); attention ref (one block per row and query head)
+GPU 68, 1410 MHz, 18879 MiB after waiting 120 s for <= 68 C
+chunk 0..1023, not profiled: 2.252 s  [gpu before 68, 1410 MHz, 18879 MiB, after 73, 1410 MHz, 18881 MiB]
+chunk 0..1023, profiled: 2.255 s  [gpu before 71, 1410 MHz, 18881 MiB, after 73, 1410 MHz, 18881 MiB]
+  1,024 prompt rows                wall   2254.52 ms =    454.2 tok/s | linears   602.68  attn global   401.21  attn local  1203.83  Q norm(+RoPE) g   0.43 l   1.69  K norm(+RoPE)+KV write g   0.13 l   0.43  RMSNorm  13.39  f16 prep  18.22  SiLU   9.51  embed  0.35  head+argmax   0.90  host/launch/sync   1.75 | 72, 1410 MHz, 18881 MiB
+chunk 0..1023, profiled: 2.255 s  [gpu before 71, 1410 MHz, 18881 MiB, after 74, 1410 MHz, 18881 MiB]
+  1,024 prompt rows                wall   2254.67 ms =    454.2 tok/s | linears   602.70  attn global   401.23  attn local  1203.97  Q norm(+RoPE) g   0.43 l   1.69  K norm(+RoPE)+KV write g   0.13 l   0.43  RMSNorm  13.38  f16 prep  18.19  SiLU   9.51  embed  0.35  head+argmax   0.90  host/launch/sync   1.76 | 73, 1410 MHz, 18881 MiB
+  breakdown of a step, 1,024 prompt rows, one output (1 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.346 ms    0.0 %
+    norms (4 per layer)                   13.384 ms    0.6 %
+    tc input preparation                  18.191 ms    0.8 %
+    attn q product                        39.858 ms    1.8 %
+    attn k, v products                    13.773 ms    0.6 %
+    attn gate product                     39.727 ms    1.8 %
+    Q norm, global layers                  0.427 ms    0.0 %
+    attention, global layers             401.230 ms   17.8 %
+    attn o product                        34.889 ms    1.5 %
+    ffn gate product                     158.217 ms    7.0 %
+    ffn up product                       158.168 ms    7.0 %
+    SiLU x up                              9.508 ms    0.4 %
+    ffn down product                     158.064 ms    7.0 %
+    head (rows, norm, product, cap)        0.834 ms    0.0 %
+    argmax                                 0.068 ms    0.0 %
+    attention, local layers             1203.969 ms   53.4 %
+    Q norm + RoPE, local layers            1.695 ms    0.1 %
+    K norm, K/V write, global layers       0.130 ms    0.0 %
+    K norm + RoPE, K/V write, local        0.430 ms    0.0 %
+    host and transfers (wall - events)     1.764 ms    0.1 %
+    wall per step                       2254.671 ms
+    (products of the 52 layers together   602.696 ms = 26.7 %)
+attention score workspace (not in the engine's table): 0.000 GiB; GPU at the end: 72, 1410 MHz, 18881 MiB
+
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+kernel family of the matrix products: tc (Tensor Cores, float16 activations)
+attention kernel: fast (a page of K/V in shared memory per block of query heads; the ref arithmetic)
+norms: fused
+GPU before load: 71, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 1.5 s; layers 52 of 52; page pool 700 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 70, 1410 MHz, 18879 MiB
+  compute workspace                               1.165 GiB
+  positional pages (K, V float16) + tables        2.222 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.279 GiB
+
+==== pf: the prompt chunk 0..1023 three times; products tc (Tensor Cores, float16 activations); attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic)
+GPU 68, 1410 MHz, 18879 MiB after waiting 15 s for <= 68 C
+chunk 0..1023, not profiled: 0.726 s  [gpu before 68, 1410 MHz, 18879 MiB, after 73, 1380 MHz, 19159 MiB]
+chunk 0..1023, profiled: 0.729 s  [gpu before 71, 1395 MHz, 19159 MiB, after 73, 1380 MHz, 19159 MiB]
+  1,024 prompt rows                wall    729.13 ms =   1404.4 tok/s | linears   620.54  attn global    15.52  attn local    46.57  Q norm(+RoPE) g   0.43 l   1.74  K norm(+RoPE)+KV write g   0.13 l   0.44  RMSNorm  12.08  f16 prep  18.99  SiLU   9.69  embed  0.36  head+argmax   0.93  host/launch/sync   1.71 | 73, 1395 MHz, 19159 MiB
+chunk 0..1023, profiled: 0.729 s  [gpu before 71, 1395 MHz, 19159 MiB, after 74, 1380 MHz, 19159 MiB]
+  1,024 prompt rows                wall    729.31 ms =   1404.1 tok/s | linears   620.74  attn global    15.52  attn local    46.53  Q norm(+RoPE) g   0.43 l   1.73  K norm(+RoPE)+KV write g   0.14 l   0.44  RMSNorm  12.08  f16 prep  19.00  SiLU   9.68  embed  0.34  head+argmax   0.93  host/launch/sync   1.73 | 72, 1395 MHz, 19159 MiB
+  breakdown of a step, 1,024 prompt rows, one output (1 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.344 ms    0.0 %
+    norms (4 per layer)                   12.079 ms    1.7 %
+    tc input preparation                  18.999 ms    2.6 %
+    attn q product                        41.050 ms    5.6 %
+    attn k, v products                    14.154 ms    1.9 %
+    attn gate product                     40.880 ms    5.6 %
+    Q norm, global layers                  0.431 ms    0.1 %
+    attention, global layers              15.523 ms    2.1 %
+    attn o product                        35.905 ms    4.9 %
+    ffn gate product                     162.942 ms   22.3 %
+    ffn up product                       162.935 ms   22.3 %
+    SiLU x up                              9.681 ms    1.3 %
+    ffn down product                     162.874 ms   22.3 %
+    head (rows, norm, product, cap)        0.862 ms    0.1 %
+    argmax                                 0.070 ms    0.0 %
+    attention, local layers               46.535 ms    6.4 %
+    Q norm + RoPE, local layers            1.735 ms    0.2 %
+    K norm, K/V write, global layers       0.142 ms    0.0 %
+    K norm + RoPE, K/V write, local        0.441 ms    0.1 %
+    host and transfers (wall - events)     1.728 ms    0.2 %
+    wall per step                        729.309 ms
+    (products of the 52 layers together   620.740 ms = 85.1 %)
+attention score workspace (not in the engine's table): 0.270 GiB; GPU at the end: 72, 1395 MHz, 19159 MiB
+
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+end 2026-12-24T18:55:54+09:00 gpu 70, 1410 MHz, 427 MiB
