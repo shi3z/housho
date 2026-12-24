@@ -83,6 +83,22 @@ struct AgentConfig {
     bool  experience_tools = false;      // exp_search / exp_read over the runtime's experience store
     bool  experience_lesson = false;     // after the last request: one short turn in which the model states what it
                                          // learned (kept in the result; its tokens are counted separately)
+    // ---- Thinking controls and the model family. The options below were made for a model whose reasoning is a
+    // <think> block the runtime can count and close (ChatFormat::has_think_block()). With a format that has none
+    // (Muse Glimmer: reasoning is messages addressed to `self`, its amount set by the template's Reasoning strength):
+    //   reasoning             low | medium | high | xhigh -> Reasoning strength 8 | 32 | 256 | 512 in the system turn;
+    //                         "off" has no equivalent in the template and is rendered as low
+    //   think_budget, think_adaptive, think_budget_max, answer_budget_max, think_dynamic, think_loop_detect,
+    //   think_raise, think_answer_reserve, think_probe*, think_action_long, btf_think_budget
+    //                         no effect: the runtime never counts, closes or probes the reasoning inside a turn; a turn
+    //                         is bounded by max_tokens alone
+    //   think_action          its paragraph of the system prompt (work in small checkable steps) stays; its budgets do not apply
+    //   adaptive_runtime      its escalation steps other than thinking tiers stay (experience archive, thought fork)
+    //   strip_thinking        no effect: reasoning messages stay in the context as generated
+    //   branch_temperature    no effect: every branch is sampled with the model's own settings (seeds differ)
+    //   the runtime's own short questions (fork plans, evaluations, reports, the lesson), which the old model answers
+    //   with an empty think block: the reply is started as a message to the user (generation_prompt_direct())
+    // Counters: think_tokens is the parsed reasoning of each turn; think_closes, think_strips and probes stay 0.
     int   think_budget = 0;              // > 0: a turn's thinking is ended by the runtime after this many tokens. The
                                          // closing of the think block is appended to the context (not generated), and
                                          // the same turn goes on to its action with the thinking so far intact. Without

@@ -1,0 +1,27 @@
+reference: 16 ids
+  [PASS] two contexts generated ()
+  [PASS] context A continues ()
+  [PASS] fork C continues ()
+  [PASS] context B continues ()
+  [PASS] new context D generates ()
+  [PASS] reference run: no shortage, snapshot parked
+exhaustion: 4 ids, 2 snapshots
+  [PASS] two contexts generated ()
+state: 3 contexts, 1 parked snapshot(s), 4 ids, fork just issued
+about to create with ids exhausted
+scheduler answered: 4 contexts, 0 parked snapshot(s), 1 eviction(s)
+housho: create failed: housho: out of sequences (n_seq_max)
+create beyond every id: refused (unknown context)
+  [PASS] context A continues ()
+  [PASS] fork C continues ()
+  [PASS] context B continues ()
+  [PASS] new context D generates ()
+  [PASS] state reached: all ids in use, one snapshot parked, a fork pending
+  [PASS] create succeeded by evicting the snapshot
+  [PASS] one more create fails cleanly and the scheduler goes on
+  [PASS] no context lost
+  [PASS] context A: same tokens as without the shortage
+  [PASS] fork C: same tokens as without the shortage
+  [PASS] context B: same tokens as without the shortage
+  [PASS] new context D: same tokens as without the shortage
+ALL PASSED
