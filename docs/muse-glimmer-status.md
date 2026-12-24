@@ -197,5 +197,4 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
   statistics and a CUDA graph probe (`HOUSHO_MUSE_STEP_STATS`). `net-pool` is merged (opt-in), not yet used by a run.
 - **Not verified / queued.** Workspace kernel equality (`3v`), scheduler replays (`3w1`-`3w3`), 512 x 8K with the
   host tier (`3z`), budget sweep 16K-61K, tiers A/B, checks on merged main (old-model identity, bare defaults).
-  Long-prompt max is at the limit, K/V precision fix untested. Not started: `flash` attention, K/V precision
-  switch, reasoning-strength comparison, uncapped 256 agents, real agents above 16.
+  Long-prompt max at the limit, K/V precision fix untested. Not started: `flash`, reasoning strength, agents above 16.
