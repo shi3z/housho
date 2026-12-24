@@ -348,4 +348,8 @@ if(CMAKE_CUDA_COMPILER)
   add_executable(muse_attn_bench tests/muse_attn_bench.cu)
   set_target_properties(muse_attn_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_link_libraries(muse_attn_bench housho_native_cuda)
+  # Shared-prefix attention (experimental kernels, compiled into this benchmark only): docs/muse-shared-prefix-attention.md
+  add_executable(muse_attn_spa_bench tests/muse_attn_spa_bench.cu src/native/cuda/muse_attn_spa.cu)
+  set_target_properties(muse_attn_spa_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_link_libraries(muse_attn_spa_bench housho_native_cuda)
 endif()
