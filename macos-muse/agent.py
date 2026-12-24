@@ -416,6 +416,14 @@ class Tools:
             return (out.read().strip() or "(出力なし)") + note
 
     def read_file(self, path, offset=1, limit=400):
+        ext = os.path.splitext(path)[1].lower()
+        if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".mp4", ".mov", ".webm", ".mkv"):
+            return toolkit.view_media(self, path)
+        with open(self._local(path), "rb") as f:
+            head = f.read(4096)
+        if b"\0" in head:  # 画像や動画を文字として読むと、意味のない出力が入力を埋める
+            return ("エラー: バイナリファイルはテキストとして読めません。"
+                    "画像・動画は view_media で見てください。それ以外は bash で必要な情報だけ取り出してください。")
         with open(self._local(path), encoding="utf-8", errors="replace") as f:
             lines = f.readlines()
         offset = max(1, int(offset))
