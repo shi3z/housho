@@ -110,8 +110,7 @@ set. Also `HOUSHO_NET_PREFIX` (default 27), `HOUSHO_NET_STATE`, `HOUSHO_NET_LABE
   `large-scale-text-editing`, 14 attempts each), `-n 40`, verification disabled: 26 s, 0 exceptions, no "address
   pools" error; 40 pooled networks at once (45 in the daemon, above the 31 of the default pools); afterwards 0
   pooled networks, 0 leases, the 5 original networks.
-* 2 trials of `dna-assembly` with the verifier: its downloads worked on 10.213.0.0/27 and 10.213.0.32/27 (pytest
-  ran; reward 0, as expected of an agent that does nothing).
+* 2 trials of `dna-assembly` with the verifier: its downloads worked on 10.213.0.0/27 and 10.213.0.32/27.
 * 1 trial of `freight-dispatch-shift` (4.1.0: two services, separate verifier environment): both projects
   (`..__env`, `..__verifier__trial`) got a pooled subnet, `main` started after `event-feed` was healthy, the
   verifier ran, everything was removed.
