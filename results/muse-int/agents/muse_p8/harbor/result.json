@@ -2,20 +2,53 @@
     "schema_version": 1,
     "id": "399f52f4-4501-4836-acd6-901a82e55584",
     "started_at": "2026-12-24T22:34:20.777107",
-    "updated_at": "2026-12-24T13:34:20.868055Z",
-    "finished_at": null,
+    "updated_at": "2026-12-24T23:06:23.082698",
+    "finished_at": "2026-12-24T23:06:23.082698",
     "n_total_trials": 8,
     "stats": {
-        "n_completed_trials": 0,
-        "n_errored_trials": 0,
-        "n_running_trials": 8,
+        "n_completed_trials": 8,
+        "n_errored_trials": 2,
+        "n_running_trials": 0,
         "n_pending_trials": 0,
         "n_cancelled_trials": 0,
         "n_retries": 0,
-        "evals": {},
-        "n_input_tokens": null,
-        "n_cache_tokens": null,
-        "n_output_tokens": null,
-        "cost_usd": null
+        "evals": {
+            "housho__housho/muse-glimmer-1.5-30b-int4-q4_k__terminal-bench": {
+                "n_trials": 8,
+                "n_errors": 2,
+                "metrics": [
+                    {
+                        "mean": 0.375
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "custom-memory-heap-crash__yMgNcNs",
+                            "large-scale-text-editing__mTrQkPE",
+                            "rstan-to-pystan__KtFjWSs"
+                        ],
+                        "0.0": [
+                            "dna-assembly__vHPe5CN",
+                            "fix-ocaml-gc__7YdPYL9",
+                            "install-windows-3.11__FJPzLXf",
+                            "mailman__onRdxMv",
+                            "qemu-startup__jTJzwKC"
+                        ]
+                    }
+                },
+                "exception_stats": {
+                    "AgentTimeoutError": [
+                        "qemu-startup__jTJzwKC",
+                        "rstan-to-pystan__KtFjWSs"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": 616563,
+        "n_cache_tokens": 118335,
+        "n_output_tokens": 130364,
+        "cost_usd": 0.0
     }
 }
