@@ -3,3 +3,9 @@
 {"unix_ms":1798144831601,"t":694.638,"agent":1,"turn":16,"event":"progress","kind":"test_outcome","turns_since_progress":3}
 {"unix_ms":1798144963198,"t":826.234,"agent":1,"turn":20,"event":"progress","kind":"test_outcome","turns_since_progress":4}
 {"unix_ms":1798145125374,"t":988.411,"agent":1,"turn":24,"event":"progress","kind":"test_outcome","turns_since_progress":4}
+{"unix_ms":1798145315164,"t":1178.200,"agent":1,"turn":27,"event":"progress","kind":"file_change","turns_since_progress":3}
+{"unix_ms":1798145554095,"t":1417.131,"agent":1,"turn":32,"event":"progress","kind":"test_outcome","turns_since_progress":5}
+{"unix_ms":1798145632203,"t":1495.240,"agent":1,"turn":36,"event":"progress","kind":"file_change","turns_since_progress":4}
+{"unix_ms":1798145894907,"t":1757.944,"agent":1,"turn":42,"event":"progress","kind":"file_change","turns_since_progress":6}
+{"unix_ms":1798145924669,"t":1787.706,"agent":1,"turn":43,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798145936782,"t":1799.818,"agent":1,"turn":44,"event":"end","context_len_max":44403,"turns_since_progress":1}

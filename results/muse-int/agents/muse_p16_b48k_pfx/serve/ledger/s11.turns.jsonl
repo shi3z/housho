@@ -6,3 +6,5 @@
 {"unix_ms":1798145035605,"t_s":898.641,"branch_id":"a1","turn":6,"generated":1810,"thinking":1514,"prompt":83,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798145124420,"t_s":987.456,"branch_id":"a1","turn":7,"generated":383,"thinking":104,"prompt":176,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798145216850,"t_s":1079.886,"branch_id":"a1","turn":8,"generated":461,"thinking":205,"prompt":64,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145283998,"t_s":1147.034,"branch_id":"a1","turn":9,"generated":622,"thinking":355,"prompt":159,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145336726,"t_s":1199.762,"branch_id":"a1","turn":10,"generated":320,"thinking":161,"prompt":64,"prompt_cached":0,"stop":"cancelled"}

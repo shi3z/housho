@@ -1,0 +1,23 @@
+start 2026-12-25T06:11:38+09:00 gpu 64, 1410 MHz, 427 MiB
+4fe21e128c85b5c8586f0bdaafcfed56efce2acb4955e4b38cce0998b42c8020  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_grid.v6
+muse_grid: mode decode, sequences are forks; products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic), norms separate
+K/V: 53248 B per position and distinct sequence; page pool 2520 pages = 8.00 GiB
+KV ring: off (one pool, every position of every layer kept)
+cells excluded before running (K/V beyond the pool): none
+GPU before load: 64, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 1.9 s; GPU after load: 64, 1410 MHz, 24205 MiB
+  compute workspace                               1.505 GiB
+  positional pages (K, V float16) + tables        7.999 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  22.664 GiB
+attention score workspace 0.000 GiB
+  (base sequence 0 -> 32768 positions in 39.4 s = 831 tok/s, unprofiled; GPU 83, 1380 MHz, 25325 MiB)
+  (GPU 68, 1410 MHz, 25325 MiB after waiting 75 s for <= 68 C)
+decode  64 forks x context 32768         wall    136.74 ms =    468.0 tok/s | linears    39.61  attn global    71.34  attn local    14.91  Q norm(+RoPE) g   0.11 l   0.34  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.86  f16 prep   2.37  SiLU   0.79  embed  0.05  head+argmax   1.70  host/launch/sync   1.26 | 68, 1410 MHz, 25325 MiB -> 72, 1410 MHz, 25325 MiB | full clock
+HASH decode  64 forks x context 32768 logits b1e40cbf99389856 (12931072 values, 0 not finite) tokens-in 9c25b9f6a4099ae5
+  (GPU 68, 1410 MHz, 25325 MiB after waiting 5 s for <= 68 C)
+decode 128 forks x context 32768         wall    233.80 ms =    547.5 tok/s | linears    70.49  attn global   124.41  attn local    24.59  Q norm(+RoPE) g   0.13 l   0.44  K norm(+RoPE)+KV write g   0.11 l   0.32  RMSNorm   4.04  f16 prep   3.47  SiLU   1.33  embed  0.07  head+argmax   3.07  host/launch/sync   1.33 | 68, 1410 MHz, 25325 MiB -> 72, 1395 MHz, 25325 MiB | THROTTLED
+HASH decode 128 forks x context 32768 logits d3d61e9cc405f603 (25862144 values, 0 not finite) tokens-in f63774a9bf29f71c
