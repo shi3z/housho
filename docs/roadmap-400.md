@@ -23,26 +23,47 @@ Pure prompt evaluation, one sequence: 708–811 tok/s (1.2–1.4 ms per token).
 Split of the wall time (decode / new prefill / repeated prefill / idle; the split between decode and prefill is a
 model estimate, ±5 points): 8 agents default 56 / 12 / 12 / 21 %; 16 agents default 41 / 24 / 24 / 11 %; 32 agents default 22 / 38 / 30 / 10 %, with switches 26 / 35 / 29 / 10 %.
 
-## Why 400 is far (arithmetic)
+## One model for all stages (arithmetic on measured values, rebuilt 2026-12-24)
 
-400 tok/s is a budget of 2.5 ms of GPU time per generated token.
+Baseline: **81.3 tok/s wall, default engine, 32 agents (27 ran), measured.** While the GPU is busy it produced
+90.9 tok/s, i.e. 11.0 ms of GPU time per generated token.
 
-* Decode alone, at 32 rows per step, costs 2.9 ms per token today (94 ms / 32; 2.7 ms with switches and graph).
-* Every generated token brings 2.8–3.3 prompt tokens with it; at 1.3 ms each that is about 4 ms. With decode free
-  the ceiling would be about 235 tok/s.
-* Without any repeated prefill (about half of all prefill): about 1.6 prompt tokens, 2.1 ms, per generated token;
-  with decode at 32 rows: about 5 ms per token, 200 tok/s.
-* Thermal throttling takes about 9 % of the clock during 83–92 % of the working time (passively cooled A100;
-  limits are not touched).
+Step time fits `a + b·D + c·P` (D decoding rows, P prompt rows): pure decode gives a = 37.3 ms per step and
+b = 1.79 ms per decoding row (three measured points, ±1 ms). GPU time per generated token is therefore
 
-## Stages
+    a / D̄  +  b  +  c · r        (D̄: decoding rows per step, r: prompt tokens evaluated per generated token)
 
-| stage | what has to be true | state |
-|---|---|---|
-| 100 tok/s | more rows decoding per step, or less prefill | 88.4 measured with 32 agents and the kernel switches (27 ran: Docker's address pools hold about 30 trial networks). Only 15 rows decode per step and prefill is 64–68 % of the wall time, of which repeated prefill 29 %; the arithmetic of the first draft (106 tok/s at 32 rows) assumed 32 decoding rows, which 32 agents do not give. Next: `stall_append` (repeated prefill), 32 seats with more logical agents (needs the Docker pool setting above 32) |
-| 200 tok/s | 32 rows per step and repeated prefill near zero (stall notice appended, snapshot-branch compaction) | `stall_append` implemented, comparison registered and queued; snapshot branch not started |
-| 300 tok/s | in addition prompt evaluation about twice as fast, or half the new prefill per generated token | earlier profile (`docs/native-prefill.md`): prompt evaluation is spread over attention (25–43 %), dense projections (18–25 %), MoE (20–28 %) and the delta-net update (11–15 %); the chunked delta rule gave no speed-up and is not bit-identical. No single kernel offers 2x; a new profile with the kernel switches is queued. Fewer prompt tokens (shorter tool output shown to the model, no repeated evaluation) is the larger lever |
-| 400 tok/s | in addition decode at 32 rows well below 2.9 ms per token (or more rows per step than 32) and no thermal loss | GDN update microbenchmark and q8 split measurement queued; not known to be reachable |
+At the baseline D̄ = 15.6 and r = 3.54, so a/D̄ = 2.39 ms, b = 1.79 ms, and the rest, c·r = 6.8 ms, is prompt
+evaluation (c ≈ 1.9 ms per prompt row at the run's clock of 1,247 MHz; from the logs c is only known within 0.8–2.0).
+Wall-clock tok/s = busy tok/s × (1 − idle share); idle was 10.6 %, nearly all of it the verifier phase after the
+last step. Each lever below changes one term of this sum, so effects are not counted twice. Every row is arithmetic
+until a real-agent-load measurement replaces it.
+
+| step | term changed | ms per generated token | tok/s busy | tok/s wall (10 % idle) | evidence so far |
+|---|---|---|---|---|---|
+| baseline | – | 11.0 | 90.9 | 81.3 | measured |
+| no repeated prefill | r 3.54 → 1.8 | 7.6 | 131 | 117 | `stall_append` implemented; comparison queued. Log replay: rebuild share 6–11 % at 48k |
+| 32 rows decoding per step | a/D̄ 2.39 → 1.17 | 6.4 | 156 | 140 | needs more logical agents than seats; synthetic check queued (trace replay on 32 seats), real check needs the Docker pool setting |
+| kernel switches | a, b, c × 0.84 | 5.4 | 186 | 166 | measured in the pair at 32 agents: step time −16 %, wall +8.7 % |
+| no thermal loss | all × 0.885 (1,247 → 1,410 MHz) | 4.8 | 210 | 188 | not available on this passively cooled card under sustained load; limits are not touched. Kept as a separate line so it is not mistaken for an engine gain |
+| half the new prefill | r 1.8 → 0.9 | 3.5 | 286 | 257 | tool-output virtualization replay: at most 19 % of prompt tokens at a 1,024-token threshold, so half is NOT in sight with that alone |
+| prompt rows at half the cost | c × 0.5 | 2.85 | 351 | 316 | attention score kernel candidate (4.6x slower than the weighted sum for the same bytes); microbenchmark queued |
+| decoding row 25 % cheaper | b × 0.75 | 2.5 | 400 | 360 | GDN update and q8 dense at large batch; microbenchmarks queued |
+
+Stages:
+
+* **100 tok/s** – one lever away: repeated prefill removed (117, arithmetic) or the kernel switches plus a fuller
+  step. Measured today: 88.4 with the switches at 32 agents.
+* **200 tok/s** – needs repeated prefill removed, 32 rows per step, and the switches, and still the thermal loss
+  back (188) or part of the next lever. Without thermal headroom the three levers give 166.
+* **300 tok/s** – needs in addition both halving the new prefill and halving the cost of a prompt row; neither has a
+  measured path yet.
+* **400 tok/s wall** – not reached by this table even with every lever (360 with 10 % idle; 400 only while the GPU
+  is busy). It would need in addition more than 32 rows per step, an idle share near zero, or a further cut of `a`.
+
+Assumptions that can break this: the three terms are taken as independent and linear (the step log of the new
+binary will show whether c depends on how prompt rows are spread over sequences); the kernel factor 0.84 is taken
+from one pair of runs with different prefill volume; r and D̄ interact through agent behaviour.
 
 Each stage is confirmed only by a real-agent-load measurement. A measure that shows no effect there is dropped.
 This draft is rewritten when the 32-agent runs, the seat series and the prefill profile are in.
