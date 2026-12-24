@@ -69,7 +69,10 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         ck(cudaStreamCreateWithFlags(&xs, cudaStreamNonBlocking), "stream");
         xfer_ = xs;
     }
-    kv_ = new KvManager(c_.n_layer, c_.kv_dim(), idx_width_, o.kv_pages, n_slots_, o.max_positions, 64, o.kv_host_pages, xfer_);
+    // Diagnosis only (default off): float32 K/V rows, as a pool of rows twice as wide (see muse_layer_forward).
+    kv_f32_ = getenv("HOUSHO_MUSE_KV_F32") && atoi(getenv("HOUSHO_MUSE_KV_F32"));
+    if (kv_f32_) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size)\n");
+    kv_ = new KvManager(c_.n_layer, c_.kv_dim() * (kv_f32_ ? 2 : 1), idx_width_, o.kv_pages, n_slots_, o.max_positions, 64, o.kv_host_pages, xfer_);
     if (o.kv_poison || (getenv("HOUSHO_KV_POISON") && atoi(getenv("HOUSHO_KV_POISON")))) kv_->set_poison(true);
     if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);
 
@@ -156,7 +159,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     if (trace_) trace_->assign(layers_.size(), {});
     ws_.h_ready = false;
     for (size_t l = 0; l < layers_.size(); ++l) {
-        muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr);
+        muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr, diag_);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");
@@ -250,7 +253,7 @@ VramReport MuseGpu::vram() const {
     r.bytes["weights: feed-forward matrices (Q4_K)"] = ffn;
     r.bytes["weights: norm gains (float32)"] = other + (head_.bytes - head_.out.bytes);
     r.bytes["weights: output projection (Q4_K)"] = head_.out.bytes;
-    r.bytes["positional pages (K, V float16) + tables"] = kv_->bytes();
+    r.bytes[kv_f32_ ? "positional pages (K, V float32: DIAGNOSIS) + tables" : "positional pages (K, V float16) + tables"] = kv_->bytes();
     r.bytes["compute workspace"] = ws_.bytes + io_bytes_;
     return r;
 }

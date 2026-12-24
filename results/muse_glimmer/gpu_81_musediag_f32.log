@@ -1,0 +1,19 @@
+start 2026-12-24T16:52:22+09:00 gpu 72, 1410 MHz, 427 MiB
+b2cd29c196d7a1850147bebf30d7965bb6b54b3d84cc630163cde00a4d74a50b  /tmp/claude-1000/s/361883821474/scratchpad/musediag/bin/muse_diag_dump.v1
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size)
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float32 (DIAGNOSIS), page 6815744 B, loaded in 1.9 s
+  compute workspace                               1.106 GiB
+  positional pages (K, V float32: DIAGNOSIS) + tables    0.559 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  15.557 GiB
+  1024 / 2675 positions, 19.0 s
+  2048 / 2675 positions, 41.2 s
+  2675 / 2675 positions, 55.0 s
+float16 cast of the float32 K rows, all layers: 35609600 elements, 0 beyond 65,504, 2989 subnormal, 0 to zero, 0 not finite, largest |K| 9.06811
+float16 cast of the float32 V rows, all layers: 35609600 elements, 0 beyond 65,504, 2913 subnormal, 2 to zero, 0 not finite, largest |V| 33.9358
+MUSE_DIAG_DUMP DONE
+EXIT 0
+end 2026-12-24T16:53:19+09:00 gpu 83, 1410 MHz, 427 MiB

@@ -16,6 +16,9 @@
 #include "housho/native/cuda/q4k_tc.h"
 #include "housho/native/muse.h"
 
+#include <string>
+#include <vector>
+
 namespace housho::native::cuda {
 
 struct MuseLayerW {
@@ -85,6 +88,27 @@ const char * muse_prof_name(int component);
 // SwiGLU product, head input. Costs a synchronisation per product input.
 const float * muse_tc_stats();
 
+// Diagnosis only (precision studies; never set by the engine's own paths). With a MuseDiag, muse_layer_forward
+// reads intermediate rows back to the host after the kernels that made them (synchronous: slow) and
+//   * counts, per layer, what the float16 cast of the K rows (after norm and rotation) and of the V rows does to
+//     their float32 values: elements beyond the float16 range, in its subnormal range, rounded to zero;
+//   * with dump: appends the rows of the step, in step order, to <dir>/L<layer>.<name>.f32:
+//       k, v  [T][kv_dim]   float32 K (after norm and rotation) and V as formed, before any cast
+//       att   [T][q_dim]    gated attention output (the input of attn_output)
+//       xa    [T][n_embd]   residual after the attention branch
+//       xf    [T][n_embd]   residual after the feed-forward branch (the layer's output)
+// The values the engine computes are not changed by it.
+struct MuseDiagCount {
+    long elements = 0, overflow = 0, subnormal = 0, to_zero = 0, not_finite = 0;
+    float max_abs = 0;
+};
+struct MuseDiag {
+    bool dump = false;
+    std::string dir;
+    std::vector<MuseDiagCount> k, v;    // [layer]
+    std::vector<float> host;            // scratch
+};
+
 MuseLayerW muse_layer_upload(const Gguf & g, const MuseConfig & c, int layer);
 MuseHeadW muse_head_upload(const Gguf & g, const MuseConfig & c);
 MuseWs muse_workspace(const MuseConfig & c, int max_tokens);
@@ -96,8 +120,11 @@ void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d
 // next: the layer that will be run on the result directly after this one, or null. With HOUSHO_MUSE_NORM=fused its
 // first norm is computed here together with this layer's last one (one launch; the same operations in the same
 // order, bit-identical results), and the next call must then be for that layer on the same rows.
+// The pool's rows are float16 (kv.kv_width == kv_dim). Diagnosis only: a pool made with kv_width == 2 * kv_dim holds
+// float32 rows in the same layout (twice the bytes per row); K and V are then stored and read without a cast
+// (reference attention kernel only: HOUSHO_MUSE_ATTN=ref). diag: see MuseDiag (disables the fused norm).
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T,
-                        const MuseLayerW * next = nullptr);
+                        const MuseLayerW * next = nullptr, MuseDiag * diag = nullptr);
 // logits[t] = cap * tanh((output (rms(x[t]) * output_norm)) * logit_scale / cap). d_x: [T][n_embd] (not changed),
 // d_y: [T][n_embd] scratch, d_logits: [T][n_vocab].
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits);

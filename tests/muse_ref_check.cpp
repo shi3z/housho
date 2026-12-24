@@ -8,6 +8,11 @@
 //   --hidden    directory with hidden_L<k>.f32: the reference's residual after layer k, last position
 //   --out       writes this run in the same format (out.json, out.json.last.f32, and out.json.gen.txt with --gen)
 //   --kvf16     K and V rows rounded to float16 as the GPU engine stores them
+//   diagnosis (one precision factor at a time; see MuseRefOptions):
+//   --kf16 / --vf16      only K / only V rounded to float16;  --f16-layers 1|2  in the global / sliding layers only
+//   --actf16             activations rounded to float16 before every weight matrix
+//   --dump DIR           per-layer rows of every position appended to DIR/L<k>.{k,v,att,xa,xf}.f32 (10 GB for 2,675
+//                        tokens; DIR must exist and hold no such files)
 //   --chunk C   tokens per forward call (default: all at once); C = 1 is token-by-token decoding with the K/V rows
 //   --gen N     then N greedy tokens, one per call (argmax; the first maximum)
 #include "housho/native/muse_ref.h"
@@ -32,6 +37,11 @@ int main(int argc, char ** argv) {
         else if (s == "--hidden" && a + 1 < argc) hidden_dir = argv[++a];
         else if (s == "--out" && a + 1 < argc) out_path = argv[++a];
         else if (s == "--kvf16") opt.kv_f16 = true;
+        else if (s == "--kf16") opt.k_f16 = true;
+        else if (s == "--vf16") opt.v_f16 = true;
+        else if (s == "--f16-layers" && a + 1 < argc) opt.f16_layers = atoi(argv[++a]);
+        else if (s == "--actf16") opt.act_f16 = true;
+        else if (s == "--dump" && a + 1 < argc) opt.dump_dir = argv[++a];
         else if (s == "--threads" && a + 1 < argc) opt.threads = atoi(argv[++a]);
         else if (s == "--chunk" && a + 1 < argc) chunk = atoi(argv[++a]);
         else if (s == "--gen" && a + 1 < argc) gen = atoi(argv[++a]);
