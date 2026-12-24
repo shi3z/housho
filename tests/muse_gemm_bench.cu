@@ -277,8 +277,6 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         // block terms by several warps per row tile (default arithmetic)
         for (int w : {2, 4, 6, 13, 16})
             if (w <= cols / 256) vars.push_back(tc(1, w, 0, 2, 1, 0, 1, 16)), vars.push_back(tc(2, w, 0, 2, 1, 0, 8, 32));
-        if (cols / 256 <= 32)
-            for (int w : {4, 13}) vars.push_back(tc(4, w, 0, 2, 1, 0, 16, 64));
         // experimental arithmetic with column segments (other bits; each compared with its own T = 1024 result)
         const int SX = q4k_tc_segments_split(cols);
         if (SX > 1) {
@@ -327,14 +325,30 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         // after the first super-block (x), of the code words (w), of both
         if (g_probe) {
             vars.resize(2);
-            for (int order : {0, 1})
-                for (int w : {8, 16})
-                    for (int dbg : {0, 1, 2, 3}) {
-                        Variant v = tc(8, w, 3, 0, 1, 0, 256, 1024);
-                        v.tl.dbg = dbg, v.tl.order = order;
-                        v.name += std::string(order ? "/tf" : "") + (dbg == 0 ? "" : dbg == 1 ? " -x" : dbg == 2 ? " -w" : " -xw");
-                        vars.push_back(v);
-                    }
+            // large tiling: codes by arithmetic (/a: correct, checked), then experiments: no conversion of the codes
+            // (-dec), one activation load per 8 mma (-xl), no copies (-cp), all three (only mma and the frame)
+            for (int w : {8, 12, 16}) {
+                Variant v = tc(8, w, 3, 0, 1, 0, 64, 1024);
+                if (w == 16) vars.push_back(v);
+                v.tl.var = 1, v.name += "/a";
+                vars.push_back(v);
+            }
+            for (int w : {8, 16}) {
+                Variant v = tc(4, w, 3, 0, 1, 0, 32, 64);
+                v.tl.var = 1, v.name += "/a";
+                vars.push_back(v);
+            }
+            for (int var : {2, 4, 8, 9, 14}) {
+                Variant v = tc(8, 16, 3, 0, 1, 0, 256, 1024);
+                v.tl.var = var, v.tl.dbg = 4;
+                v.name += var == 2 ? " -dec" : var == 4 ? " -xl" : var == 8 ? " -cp" : var == 9 ? "/a -cp" : " -dec-xl-cp";
+                vars.push_back(v);
+            }
+            {
+                Variant v = tc(8, 8, 3, 0, 1, 0, 256, 1024);
+                v.tl.var = 14, v.tl.dbg = 4, v.name += " -dec-xl-cp";
+                vars.push_back(v);
+            }
         }
     } else {
         Variant v;

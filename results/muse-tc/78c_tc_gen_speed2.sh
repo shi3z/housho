@@ -9,7 +9,7 @@ Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=cs
 cool() { for i in $(seq 1 60); do t=$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "$t" -le 68 ] && break; sleep 10; done; echo "after waiting: $(date -Is) gpu $($Q)"; }
 BIN=$S/tc/bin/muse_cuda_check.tc4
 echo "start $(date -Is) gpu $($Q)"; sha256sum $BIN
-if [ ! -f $S/tc/gpu2/core.ok ]; then echo "SKIPPED: the core check (79b) did not pass"; exit 4; fi
+if [ ! -f $S/tc/gpu2/core.ok ]; then echo "SKIPPED: the core check (78b) did not pass"; exit 4; fi
 cool
 HOUSHO_MUSE_GEMM=tc nice -n 10 timeout 870 $BIN $M --ref $R --cpu $S/muse2 --out $S/tc/gpu2 --gen-ref $S/tc/scalar_gen_ids.txt --sections gen,fork,speed --gen 200 2>&1 | tee $S/tc/gpu2/gen_speed.log
 echo "EXIT ${PIPESTATUS[0]}"
