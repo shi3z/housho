@@ -1,215 +1,371 @@
 # HOUSHO (鳳翔)
 
-A single-process, native runtime for LLM agents: one model instance on one GPU, one inference scheduler, an agent
-runtime that owns the agents' state, and no external inference server. The goal is not tokens per second for
-their own sake: it is to get more solved tasks out of the *same* model weights through the system around them
-(context that does not thrash, cheap forks of a reasoning state, search guided by verification, memory of past
-work). Speed is the means.
+HOUSHO is an inference runtime for LLM agents: one process, one model instance on one GPU, one scheduler, and an
+agent runtime that owns the agents' state (contexts, forks, prefix snapshots, compaction, tools, memory). The
+inference path is HOUSHO's own CUDA engine, written from scratch for the NVIDIA A100: own GGUF reader, own kernels,
+own tokenizer and chat format. There is no llama.cpp, GGML, vLLM or PyTorch in the production path; llama.cpp and
+PyTorch appear only as numerical references in tests and study notes.
 
-Model: Qwen3.8 Flash Next, GGUF UD-IQ4_XS, unmodified weights. Hardware: one NVIDIA A100 80GB.
-Inference path: HOUSHO's own CUDA engine. No llama.cpp, GGML, PyTorch or vLLM in it; llama.cpp appears only as a
-numerical reference in tests. The earlier llama.cpp-based backend is [history](docs/history-llamacpp-backend.md).
+The aim is more solved tasks from the *same* weights through the system around them (contexts that do not thrash,
+cheap forks, shared prefixes, many agents on one GPU). Speed is the means, and this README reports what was
+measured, including what was not reached.
 
-## Status (2026-12-23)
+**Default model since 2026-12-25: Muse Glimmer 1.5 30B** (official INT4 weights as Q4_K GGUF). The earlier model,
+Qwen3.8 Flash Next ("Qwen hybrid"), remains a selectable backend; see [Legacy backend](#legacy-backend-qwen-hybrid).
+The switch was made by the project owner's decision before every planned verification was complete; what was
+outstanding is listed under [Status and known limitations](#status-and-known-limitations) and in
+[docs/default-model-switch.md](docs/default-model-switch.md).
 
-**No official benchmark score exists yet.** What is measured, what is only implemented, and what is missing:
+How to read the numbers: **MEASURED** = a run on the GPU of the test machine (one run unless a count is given);
+**SIMULATED** = a CPU model fed with recorded traces; **ARITHMETIC** = computed from measured sizes. Generated
+tokens per second never include prompt (prefill) tokens. Runs on benchmark tasks are **development measurements,
+not official scores**. No official benchmark score exists for either model.
 
-| Part | State |
+## Default model
+
+| | |
 |---|---|
-| Native CUDA engine (48 layers, 512 experts, delta-net state) | validated against the CPU reference; **416.8 generated tok/s sustained for six minutes** with 128 synthetic agents (contexts below 768 positions, greedy, GPU thermally throttled at 84 °C). 800 and 1,000 tok/s are not reached |
-| GPU sampling (temperature, top-k, top-p, repetition penalty, per-agent seeds) | token sequences identical to the host path; reproducible per seed |
-| Agent runtime on the native engine | regression test passes (30 checks, run 7, exit code 0 recorded separately) |
-| Session server `housho-serve` + Harbor adapter | runs official Terminal-Bench 4.1 tasks end to end, graded by the official verifier |
-| Terminal-Bench 4.1 | smoke run 1 (5 tasks): reward 0/5, **invalid as a measurement** (runtime defect, see below). Smoke run 2 and baseline attempt 1 (modes B and D) were **interrupted on request before any trial finished** and count as neither failure nor completion ([record](results/official_benchmarks/terminal_bench/interrupted_20261220/README.md)). No official score exists. A development comparison on eight fixed tasks is running. |
-| Virtual context (runtime-kept working memory, file pages, adaptive budget, stall detection) | implemented; effect on a benchmark not measured |
-| Thinking budget (runtime closes an over-long deliberation instead of discarding the turn) | in the baseline configuration; effect not measured yet |
-| Adaptive reasoning (thinking paused at checkpoints and resumed in place, or closed when it repeats itself; separate answer budget) | implemented; never run on the model |
-| Thought fork (branches continue from copied attention cache and recurrent state) | implemented; never run on the model |
-| Verifier-guided search (prune stalled or error-repeating branches, restart with what failed) | implemented; never run on the model |
-| Experience memory (episodes and strategies distilled from them, searched by the agent, no embeddings; store frozen before evaluation) | implemented; never run on the model |
-| Chunk-wise delta rule for prefill | run on the GPU: **no speed-up** (0.90x to 1.01x), outputs differ from the sequential rule within float16-state rounding; not enabled ([report](docs/native-prefill.md)) |
-| Adaptive thought fork (branch count from free capacity, distinct lines of attack, continue in the winner's state) | implemented; never run on the model |
-| Lean compaction (deliberation not kept in context, low-water mark, append-only prefix) | functional check on a throw-away task passes after two fixes; the path right after a compaction has a regression test that has not been run yet; effect on real tasks not measured ([analysis](docs/prefill-amplification.md)) |
-| Useful throughput | measured for smoke run 1: mean batch 2.43, half of the tokens discarded ([analysis](docs/useful-throughput.md)) |
-| Attention kernels (register-tiled scores and weighted sum, indexer keys pooled per run) | **bitwise identical logits**; 8,192-token prompt 570 -> 817 tok/s, generation at 16 sequences 224 -> 259 tok/s; no measurable effect in the 17-agent mixed load ([report](docs/attention-kernels.md)) |
-| MoE expert groups of 16 tokens | bitwise identical logits; +4 % on an 8,192-token prompt ([report](docs/native-prefill.md)) |
-| Virtual context memory: attention pages on GPU and pinned host memory, eviction under pressure, prefetch | single context: logits bitwise identical after evict/restore at 4K to 64K; restoring 65,536 positions takes 102 ms against 112 s of prompt evaluation. Through the scheduler under memory pressure it failed on 2026-12-20 (illegal memory access with the host tier, an endless wait without it); the causes were a restore that stopped half way and prompts that deadlocked in a full pool, both fixed the same day. Now tested: randomized eviction, restore, fork and aborted transfers against an engine that never evicts (24,000 operations, logits bitwise identical, memory checker clean), and nine staged pressure cases through the scheduler in which every job finishes or ends with an explicit error. **Not shown: any effect on task success or throughput in agent runs**; on the development tasks the tier was enabled but never triggered ([report](docs/virtual-context-memory.md), [failure and fix](docs/vcm-memory-pressure-p0.md)) |
-| Server-side ledger: per task, session and branch counters (thinking, answer, tool call, prefill by kind, discarded, thought-fork branches, probes, KV eviction and restore, GPU pass time), written every 2 s and at SIGTERM | sums equal the scheduler's totals exactly; records survive a harness deadline, an abandoned harness, SIGTERM and SIGKILL (at most one period old); same greedy output as the binary before it ([docs/token-ledger.md](docs/token-ledger.md)) | Checked in runs of minutes with up to six sessions. Answer and tool-call tokens are a division by characters; per-session GPU time is either overlapping (measured) or an attribution |
-| Pilot sweep of thinking budgets and thought forks on 8 development tasks (tuning data, one run per condition) | no condition is distinguishable: the unchanged baseline alone solved 1 of 8 and 4 of 8 in two runs; state inheritance cut prompt tokens evaluated per branch by 40 %, with no fork ending in an adopted branch ([report](docs/sweep-pilot-comparison.md)) |
-| Thought fork of AIR: why it did not help (71 branches of the pilot run) and the next design, Budgeted Thought Fork | branches overlap, are stopped at a fixed 8 to 9 turns, get no verification target, and their partial results are discarded ([analysis](docs/thought-fork-failure-analysis.md)); BTF is implemented behind a flag and **not yet run** ([design](docs/budgeted-thought-fork.md)) |
-| Branch isolation for forks: a sandbox per branch (mount, PID, IPC and network namespace, OverlayFS root, the task container's cgroup and capabilities), no parallel fork on running state; Budgeted Thought Fork, second version | isolation: 36 of 36 checks on each of 10 images including all 8 development task images, 16 of 16 on the harness relay, no GPU needed ([branch-isolation.md](docs/branch-isolation.md)). The fork itself ([design](docs/budgeted-thought-fork.md)) is implemented behind options and **not yet run on the GPU**; its comparison is registered and not started ([protocol](docs/btf-experiment-protocol.md)) |
-| 17-agent mixed load test | 86 to 87 % of prompt tokens are rebuilds after compaction; halving the rebuild doubles generation (39.6 -> 85.5 tok/s); 1,024-token steps give 70.8 tok/s; bounding steps for decode latency gives 16.0 and is not adopted ([report](docs/mixed-load.md)) |
-| Development comparison A/B/C (context 12,000 / 28,000 / 60,000 + host tier; 8 tasks, 45 minutes each) | **0 of 8 solved in all three**: a runtime-efficiency measurement only. Prompt tokens recomputed after compaction 378,914 -> 254,565 -> 114,621 (67 % -> 60 % -> 40 %); generated tok/s 90.3 -> 97.7 -> 102.0; the host tier was never triggered. No effect on solving shown ([report](docs/dev-abc-comparison.md), [what the agents did](docs/failure-analysis.md)) |
-| Dynamic thinking budget, adaptive intelligence runtime, productivity probe, experience comparison | implemented; **not yet run on the model**; protocol and stopping rules registered before any run ([protocol](docs/think-budget-protocol.md)) |
-| SWE-bench Verified, SWE-Atlas-QnA, Terminal-Bench-Science | not run |
-| FrontierCode-AA, Vals Code Migration | not evaluated: tasks or tests are not public |
+| Model | Muse Glimmer 1.5 30B, text model only (the vision encoder and `mmproj` file are not used) |
+| File | `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf`, 15,686,273,440 bytes; `general.architecture = muse-glimmer` |
+| Source | repository `Muse-Glimmer-1.5-30B-GGUF` of the Muse Glimmer 1.5 collection under `meta-models` on Hugging Face, as recorded by the model card shipped with the file |
+| Licence of the model | Apache 2.0 with the publisher's usage policy (model card) |
+| Structure | 52 dense layers, width 6,656, 32 query heads over 2 K/V heads, SwiGLU; 39 sliding-window layers (window 2,048, RoPE) and 13 full-attention layers; 27,853,389,824 text parameters; every linear layer is Q4_K |
+| Default location | `~/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` |
 
-Method and conditions: [docs/benchmark-methodology.md](docs/benchmark-methodology.md).
-Results as they come: [docs/benchmark-results.md](docs/benchmark-results.md).
+The study notes that these facts come from (`muse-study/official-model.md`) are kept outside the repository; the
+facts used by the engine are checked at load time by `muse_config_check`.
 
-### What the first official smoke run found
+What a Muse session gets when it names nothing ([include/housho/default_model.h](include/housho/default_model.h),
+`/v1/stats` reports the values of a running server):
 
-All five sessions failed for a reason that had nothing to do with the tasks: a turn's thinking ran into the
-4,000-token output limit, the runtime discarded the whole turn, and the model started the same deliberation
-again. 63–97 % of the generated tokens were thrown away. Like the file re-read loop found in the in-house
-benchmark, this is state the model had built being dropped by the runtime. The fix keeps the thinking in the
-context and lets the same turn continue
-([run record](results/official_benchmarks/terminal_bench/tb41_smoke_D_n5_k1/README.md)).
+| Default | Value | Where it comes from |
+|---|---|---|
+| Model file | `--model`, else `$HOUSHO_MODEL`, else the default location above | `default_model.h` |
+| Backend, chat format, stop tokens | `MuseGpu`, Muse message format, `<\|eot\|>` / `<\|end_of_text\|>` | the file's `general.architecture` |
+| Sampling | temperature 1.0, top_p 0.95, top_k 64 (official) | the file's `general.sampling.*` |
+| Reasoning | `xhigh` = "Reasoning strength: 512", the official template's default | chat template |
+| Kernels | Tensor-Core linears (`tc`, `tile` layout), `fast` attention, ring K/V on | as `muse-int` defines them, [switches](#switches) |
+| Positions per sequence | 65,536 (`--ctx-per-seq`) | `default_model.h` |
+| Agent context budget | 48,000 tokens (12,000 when a sequence has fewer than 65,536 positions) | `default_model.h`; **from development measurements**, see below |
 
-### Reproducibility
+The 48,000-token budget replaces the 12,000 that the agent runtime inherited from the earlier model. MEASURED with
+8 concurrent agents, one run at 12,000 and four at 48,000: evaluating prompt rows again after a compaction took
+25.4 % of the wall time at 12,000 and 4.1–7.8 % at 48,000 (7.2 % and 7.8 % in the two runs without `stall_append`).
+It is not a controlled pair: the 48,000 runs also set `compact_target` 0.25 and `stable_prefix`, which are not
+defaults ([status document](docs/muse-glimmer-status.md), section 4.7).
 
-Text the runtime shows the model carries no wall-clock time, process number or device detail. Two sessions with
-the same input and seed, batched together on the GPU, were identical in all 26 commands and 3,150 tokens
-([record](results/official_benchmarks/dev_smoke/repro/README.md)). Runs started minutes apart differ because the
-task container's own clock is visible in tool output.
+## Requirements
 
-## Measurements, 2026-12-23
-
-![Kernel switches end to end and the first run of the thinking-budget sweep](docs/figures/measurements_1223.png)
-
-Everything below is measured on the A100 unless a line says otherwise. None of it is an official benchmark score.
-
-### Engine: kernel switches, end to end (pure decode)
-
-Branch `speed`; every switch is off by default. Step time at 8,192 positions, 60 steps, against the default engine
-(mean of a run before and after; the two differ by at most 0.3 %). The logits hash is the same in all 54 runs of a
-batch size. Clock 1,410 MHz in every run, 57-71 °C: no thermal throttling.
-
-| Sequences | Default, ms per step | Router fused | Group scan | Dense surplus removed + direct state update | All switches | Indexer grid in buckets of 64 | All + graph replay |
-|---|---|---|---|---|---|---|---|
-| 1 | 41.18 | -3.9 % | -2.1 % | -13.5 % | -19.6 % | +0.1 % | -25.1 % |
-| 2 | 42.82 | -3.7 % | -1.9 % | -13.0 % | -18.7 % | -0.1 % | -24.9 % |
-| 4 | 45.42 | -1.4 % | -1.8 % | -13.5 % | -16.7 % | 0.0 % | -23.3 % |
-| 8 | 51.60 | 0.0 % | -1.7 % | -13.3 % | -14.9 % | +0.1 % | -23.0 % |
-| 16 | 64.96 | 0.0 % | -1.2 % | -2.4 % | -3.7 % | +0.1 % | -12.5 % |
-| 32 | 94.46 | 0.0 % | -0.7 % | -2.8 % | -3.7 % | +0.1 % | -13.6 % |
-
-At 32 sequences this is 339 -> 352 tok/s with all switches and 392 tok/s with graph replay. Capturing and
-instantiating the graph (1,994 nodes) takes 2.5 to 4.2 ms. The graph figure is a replay in the profiler with a
-fixed set of sequences, together with a separate compute stream and the bucketed grid; its own share is not
-separated, and the engine has no graph path yet. **None of the switches has been measured under agent load.**
-
-### Recurrent state on fewer GPU buffers than agents (VCM3)
-
-Branch `vcm2`. The delta-net state of a sequence is 58.6 MiB, so 256 agents do not fit beside the weights.
-
-| Check | Result |
-|---|---|
-| State swap alone, 32 GPU buffers, 64 / 128 / 256 logical states, 3,000 swaps each | every restored state bit-identical; GPU to pinned host 3.26 ms (17.5 GiB/s), host to GPU 3.15 ms (18.2 GiB/s), swap p50 6.4 ms, max 6.7 to 10.7 ms |
-| The same with a file for the states beyond 32 (600 swaps) | bit-identical; swap p50 15.6 / 33.8 / 37.3 ms, max 47 / 42 / 206 ms at 64 / 128 / 256; write 2.9 -> 1.2 GiB/s, read 6.3 GiB/s |
-| In the engine and scheduler: 64 agents on 32 seats, four turns each | **failed**: 255 of 256 agent-turns bit-identical to the reference (tokens and top-8 logits), one decode ended with "no recurrent state buffer can be freed". Cause not found yet; 128 and 256 agents were not run. 179.3 tok/s against 180.4 for the reference, 221 state evictions, no prompt token evaluated again because of an eviction |
-
-The file is kept for contexts that sleep for a long time, not for seat rotation
-([model and policy](docs/scaling-next-steps.md)); that policy is not implemented.
-
-### Thinking budget per turn: first run on the eight development tasks
-
-Mode D, 20,000 generated tokens per task, official verifier, one run per condition. These are the tuning tasks:
-**development data, not a score**. The GPU was thermally limited for 79 to 98 % of every run.
-
-| Condition | Solved of 8 | Thinking tokens | Tool calls | Prompt tokens evaluated again | Solved per GPU-hour | Solved per million generated tokens | Solved per kWh |
-|---|---|---|---|---|---|---|---|
-| T128 | 4 | 45,294 | 516 | 220,208 (48 %) | 6.47 | 31.3 | 37.7 |
-| T256 | 3 | 63,306 | 460 | 256,673 (57 %) | 5.00 | 22.6 | 27.6 |
-| T512 | 4 | 70,452 | 378 | 193,793 (51 %) | 6.07 | 32.1 | 36.6 |
-| T1024 | 1 | 96,578 | 358 | 199,811 (55 %) | 1.74 | 7.1 | 10.5 |
-| T2048 | 1 | 110,138 | 287 | 169,296 (54 %) | 1.85 | 6.9 | 11.2 |
-| T3000 | 1 | 109,724 | 281 | 170,796 (56 %) | 2.15 | 6.9 | 11.3 |
-| AG512 (adaptive, from 512) | 4 | 98,584 | 295 | 165,304 (58 %) | 8.08 | 29.2 | 45.3 |
-
-One run per condition decides nothing here. The second run of every condition (same binary, tasks and options)
-solved 1, 2, 2, 4, 1, 1 and 1 of 8 in the order of the table: T128, T1024 and AG512 each differ by three tasks
-between their two runs. Over both runs: T128 5 of 16, T256 5, T512 6, T1024 5, T2048 2, T3000 2, AG512 5. The rule
-written down before the second run (T128 and T512 each at least three ahead of T1024, T2048 and T3000) **is not
-met**, so the advantage of short budgets is not reproduced and nothing goes on to unused tasks
-([protocol and result](docs/think-budget-protocol.md)). Several sessions end
-at the task's official time limit before 20,000 tokens, so this is not a pure equal-token comparison.
-
-All of the prompt tokens evaluated again come from rebuilding the context at its limit (12,000 tokens): no KV
-eviction, fork or rebuild after a tool call contributed. The only prefix shared before and after a rebuild is the
-system prompt (2,152 tokens), which is reused every time.
-
-### Budgeted thought fork: gate
-
-The five checks of the evaluation binary pass (same output, engine correctness 28 of 28, agent runtime 34 of 34,
-ledger test twice in a row after its prompt was made time-independent, fork test). The registered comparison has
-not started. One earlier run of the agent test gave a different output for the same input; three repeats did not
-show it again, and it is **not resolved**. A first uninitialised-memory pass over the KV stress test reported
-1,920,528 reads; the 100 that were printed are all the whole-page copy made at copy-on-write, which includes rows
-not yet written; the rest are not classified yet.
-
-## Native engine
-
-The engine in `src/native` is written from scratch: own GGUF
-reader, CPU reference of the model, CUDA kernels for the A100, tokenizer and chat template; no llama.cpp or GGML code
-in the library or in the binaries built on it. The agent runtime (scheduler, agent control, memory, tools) now also
-builds on it (`housho_rt_native`) and passes its own tests with the real model. Results of the old backend and of this engine are kept separate.
-
-- [Memory layout, recurrent state, prefill, many agents](docs/native-memory-and-agents.md) (2026-12-19/20):
-  - IQ3_S expert matrices are read as stored (3.4375 bits/weight) inside the Tensor Core kernel, bitwise equal to
-    the 4-bit expansion: engine allocation 68.27 -> **60.21 GiB**.
-  - Recurrent state per sequence 112.5 -> **58.6 MiB** (float16 delta-net matrices, float32 update). Against a
-    one-bit perturbation of the float32 state, float16 storage differs by 1.2-4x in KL and less than 0.4% in
-    perplexity over 6,144 tokens of code, English and Japanese; retrieval and two-hop questions at 3,700 tokens
-    score 60/96 with either format. bfloat16 and int8 were measured and rejected. The default is provisional until
-    the software benchmark has been compared.
-  - States leave the GPU for pinned host memory only when a buffer is needed; fork shares K/V pages and the state
-    snapshot (fork call 23-32 us, 58.6 MiB copied at the child's first step).
-  - Prompt evaluation in runs of one sequence: 25.7 -> 626 tok/s (runs of 128) and 746 tok/s (runs of 1,024),
-    bitwise equal to token-by-token evaluation.
-  - Generated tokens/s, prompt tokens never counted: 313 / 416 / 476 / 508 / 494 for 64 / 96 / 128 / 192 / 256
-    logical agents that generate bursts and wait for tools (128 states on the GPU), and **416.8 tok/s over six
-    minutes** with 128 logical agents, GPU thermally throttled at 84 C. Limits of this result: synthetic agents,
-    contexts below 768 positions, greedy decoding. 800 and 1,000 tok/s are not reached.
-  - Runtime scheduler on the native engine, agents forked from a 1,047-token prefix, 256 tokens each: 25.9 tok/s for
-    1 agent, 252 for 16, 338 for 32, 454 for 64 (inter-token latency p50 39 / 65 / 95 / 141 ms).
-- [Native CUDA engine: first whole-model version](docs/native-cuda-engine.md): validation against the native CPU
-  reference (top-1 equal at 96/96, 93/96, 93/96 positions on code, English, Japanese; batch invariance and fork
-  bitwise exact), kernels, the first throughput numbers (277 tok/s sustained for 32 sequences x 4,096 tokens with
-  contexts past 2,051 positions).
-- [Precision sensitivity](docs/precision-sensitivity.md): one operand at FP16/BF16/INT8, everything else FP32.
-- [Engine optimisations: measured results and engineering ideas of both backends](docs/engine-optimizations.md) (2026-12-25).
-- [Native engine correctness](docs/native-engine-correctness.md) (CPU reference against the old backend),
-  [measurement files](results/native_cuda/README.md), [expert routing of real text](results/moe_routing/README.md).
-
-![Native engine: memory, agents, prefill](docs/figures/native_scaling.png)
-
-![Stored-state precision](docs/figures/native_state_precision.png)
-
-![Native CUDA throughput, first version](docs/figures/native_cuda_throughput.png)
-
-![Precision sensitivity](docs/figures/precision_sensitivity.png)
+- Linux, CMake 3.20 or newer, a C++17 compiler with OpenMP (tested: g++ 13.3), a CPU with AVX2, FMA and F16C
+- CUDA 12 toolkit with NVML (tested: CUDA 12.9, driver 580.95.05)
+- One NVIDIA A100 80GB (the kernels target SM80; nothing else has been tested)
+- For agent runs: Docker; for benchmark tasks: Harbor 0.30.0 and the task repositories
+- No llama.cpp. (`-DHOUSHO_REFERENCE_BACKEND=ON` builds the historical llama.cpp-based comparison tools when a
+  llama.cpp tree is present; it is off otherwise, see [docs/BUILD.md](docs/BUILD.md).)
 
 ## Build
 
-CUDA 12; no llama.cpp needed for the `*_native`, `native_*` and `housho-serve` targets:
-
 ```
-cmake -S . -B build-native -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
+cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
 cmake --build build-native -j
-./build-native/test_correctness_native <model.gguf>
-./build-native/test_agent_native <model.gguf>
-./build-native/native_cuda_agent_bench <model.gguf> tests/data/long_code.tokens --agents 64,128,256 --seconds 90
 ```
 
-Official benchmark through Harbor (0.30.0), tasks of Terminal-Bench 4.1.0 cloned at tag `v4.1.0`:
+CPU tests (no GPU; the model files are read for their tokenizer and metadata only):
 
 ```
-scripts/run_terminal_bench.sh <model.gguf> smoke D 5 1      # subset, mode, concurrent tasks, attempts
-python3 scripts/summarize_harbor_job.py results/official_benchmarks/terminal_bench/<job>
+M=~/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+./build-native/muse_config_check $M
+./build-native/chat_format_test $M tests/data/chat_format_cases.json
+./build-native/agent_prompt_golden $M tests/data/agent_prompts_muse.golden
+./build-native/sampler_test && ./build-native/native_q4k_test
+./build-native/sched_policy_test $M && ./build-native/prefix_wait_test_mock $M
+scripts/check_tokenizer_muse.sh $M build-native
+scripts/serve_mock_test.sh $M build-native 8190          # the server's HTTP paths on a scripted engine
 ```
 
-## Known limitations
+GPU checks (`muse_cuda_check`, `muse_kv_ring_check`, `muse_grid`, `sched_resume_check`, ...) are run from the slot
+scripts in `scripts/gpu_slot/int/`, which record temperature and clock with every result.
 
-- No official benchmark score yet; every architecture claim above marked "not measured" is exactly that.
-- The in-house software benchmark (runs 1–5 in `results/swe_history`) is kept for regression tests only. Run 5 on
-  the native engine passed stage 1 in every condition and nothing after it; E8 was interrupted on request.
-- A context that does not fit the KV pool waits for memory; a context alone in the pool that still does not fit
-  fails after one retry.
-- Memory addresses shown to cooperating agents depend on thread interleaving, so multi-agent runs are not
-  bit-reproducible.
-- The GPU spends most of a long run in thermal throttling (84 °C, about 1,300 MHz instead of 1,410 MHz). No safety
-  limit has been changed.
-- One GPU: the three Terminal-Bench tasks that need a GPU of their own are not run and are counted as unsolved in
-  the 66-task figure.
-- Only Qwen3.8 Flash Next UD-IQ4_XS has been tested.
+## Quick start
+
+Serve. Without `--model` the default model is loaded:
+
+```
+HOUSHO_NATIVE_KV_GIB=48 ./build-native/housho-serve --seqs 48 --port 8088 --data serve-data
+curl -s http://127.0.0.1:8088/v1/stats | python3 -m json.tool | grep -E 'architecture|default_'
+```
+
+`HOUSHO_NATIVE_KV_GIB` is the K/V pool on the GPU (default 8 GiB, a setting kept from the earlier runtime; the agent
+measurements below used 48). `--seqs` is the number of sequences, `--snapshots` (default 4) of them hold shared
+prefixes.
+
+A request (OpenAI-style chat completions; `session_id` keeps the context on the GPU, `fork_from` copies one):
+
+```
+curl -s http://127.0.0.1:8088/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "messages": [{"role": "user", "content": "Write a function that reverses a string."}],
+  "max_tokens": 400, "reasoning_effort": "low"}'
+```
+
+Sampling defaults to the official values; `temperature`, `top_p`, `top_k`, `seed`, `tools` and `stream` are
+accepted. `"temperature": 0` is greedy.
+
+An agent run in a throw-away Docker container (no host mounts, no network by default):
+
+```
+PYTHONPATH=benchmarks/harness python3 benchmarks/harness/run_local_task.py --image python:3.12-slim \
+    --instruction "Create /app/fib.py that prints the first 20 Fibonacci numbers." --check "python3 /app/fib.py"
+```
+
+Benchmark tasks through Harbor (starts its own `housho-serve` unless one is listening on `$PORT`; `default` = the
+default model). The configuration of the 8-agent development measurements:
+
+```
+HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=48 SERVE_ARGS="--prefill-chunk 1024" \
+OPTIONS='{"token_budget":20000}' scripts/run_terminal_bench.sh default pilot D 8 1
+python3 scripts/summarize_harbor_job.py results/official_benchmarks/dev_ladder/<job>
+```
+
+Full traces under `results/official_benchmarks/` and Harbor `verifier/` directories are never committed.
+
+## Architecture
+
+![Two backends behind one interface](docs/figures/engine-opt/fig1_architecture.png)
+
+Agents (threads) call the scheduler; the scheduler owns logical contexts, forks, prefix snapshots and continuous
+batching and talks to an engine adapter; the adapter talks to a `GpuModel`, chosen by `general.architecture` of the
+GGUF file: `MuseGpu` (`muse-glimmer`) or `QwenGpu` (`qwen4exp`). The chat format, the stop tokens, the sampling
+default and the reasoning default follow the same key. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[docs/engine-optimizations.md](docs/engine-optimizations.md) section 1.3.
+
+![Layers of Muse Glimmer as the engine sees them](docs/figures/engine-opt/fig2_muse_layers.png)
+
+## Key techniques
+
+Each item links to its section of [docs/engine-optimizations.md](docs/engine-optimizations.md), which gives the
+measurement, the verification and the source file of every number.
+
+- **Q4_K with one scale and one offset per 256 weights** (3.2): the official file uses a single scale code per
+  block, which allows a simpler exact kernel than generic Q4_K.
+- **Fused dequantisation + Tensor-Core GEMM** (3.3, 3.4, 3.5): 4-bit weights stay packed in VRAM and are expanded
+  inside the kernel, with a load-time tile layout. All linear layers of a decode step, 64 rows: 638.6 ms → 39.5 ms
+  (16.2x) against the first scalar kernels (MEASURED).
+- **Batch / chunk bit-invariance** (3.6): a sequence's logits do not depend on what it is batched with or how its
+  prompt is chunked.
+- **Fast attention** (3.7): byte-identical to the reference kernel; attention of all layers at 64 rows x 2,048
+  positions 418.9 ms → 19.9 ms (MEASURED).
+- **Paged K/V, copy-on-write fork, prefix snapshots** (3.9) and **ring K/V** (3.10): sliding-window layers keep only
+  the window, so a position beyond it costs 13,312 B instead of 53,248 B; sequences of 32,768 positions in a
+  61.57 GiB pool: 37 → 124 (MEASURED).
+- **Host-RAM tier and eviction** (3.11), **continuous batching with chunked prefill** (3.12), **single-flight
+  prefix wait** (3.13, default off).
+- **Verification method** (4): an independent FP32 reference, acceptance limits registered before the runs, NaN
+  poison, negative controls, identity against clean execution for every reuse optimisation.
+
+![Ring K/V](docs/figures/engine-opt/fig6_ring_kv.png)
+
+## Benchmarks
+
+Hardware: one A100 80GB PCIe, passively cooled, 24 cores, 125.6 GiB RAM. Under sustained load the card reaches
+83–84 °C and the driver lowers the clock from 1,410 MHz to 555–1,250 MHz. Every number is therefore marked **COLD**
+(started at ≤ 68–70 °C, full clock) or **HOT** (steady state, throttled). One run each unless stated. Source of
+this section: [docs/muse-glimmer-status.md](docs/muse-glimmer-status.md) section 4 (logs in `results/muse-int/`),
+digested in [docs/engine-optimizations.md](docs/engine-optimizations.md) section 2.
+
+### Pure decode (synthetic: every sequence generates in every step)
+
+Aggregate generated tok/s, COLD, 8 steps per cell, distinct sequences (`*` = the clock dropped during the cell):
+
+| context | 1 row | 8 | 16 | 32 | 64 | 128 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2,048 | 37 | 264 | 393 | 557 | 896* | 1,069* |
+| 8,192 | 33 | 234 | 346 | 479 | 758* | 886* |
+| 32,768 | 24 | 164 | 238 | 306 | 457* (ring) | excluded (does not fit the pool) |
+| 65,536 | 18 | 116 | 167 | 206 (ring) | 192 (ring) | excluded (does not fit the pool) |
+
+Sustained, 64 distinct sequences, 360 s without pause, context 2,048 → 5,721: 876 tok/s in the first 30 s, then
+**592–650 tok/s HOT** from the second minute on (83–84 °C, 915–1,200 MHz); 652.6 overall. The cold cells are the
+ceiling of the kernels; the hot figure is what a long run gets on this machine.
+
+![Pure decode grid](docs/figures/engine-opt/fig4_decode_grid.png)
+
+### Prefill (one sequence, prompt rows per second; slightly throttled, 1,290–1,395 MHz)
+
+| chunk rows | at position 0 | at 8,192 | at 32,768 |
+|---:|---:|---:|---:|
+| 256 / 512 | 1,595 / 1,656 | 1,005 / 1,004 | 516 / 523 |
+| 1,024 / 2,048 | 1,699 / 1,627 | 1,042 / 996 | 549 / 541 |
+
+Filling 0 → 65,536 took 138.6 s (473 rows/s, hot at the end). Inside the scheduler with real agents, HOT:
+520–700 rows/s.
+
+![Prefill](docs/figures/engine-opt/fig5_prefill.png)
+
+### Real agent load (development measurements, not official scores)
+
+Terminal-Bench 2.0 pilot tasks through Harbor, official task definitions, limits and verifiers unchanged, mode D,
+20,000 generated tokens per session, official sampling, default reasoning; all HOT (84 °C); **one run each**.
+Generated tok/s is over the wall time of the job.
+
+| run | agents, context budget | generated tok/s | solved | solved per GPU-hour |
+|---|---|---:|---:|---:|
+| Muse | 8, 12,000 | 67.8 | 3 of 8 | 8.74 |
+| old model | 8, 12,000 | 51.3 | 2 of 8 | 4.13 |
+| Muse | 16, 12,000 | 71.5 | 2 of 16 | 4.48 |
+| old model | 16, 12,000 | 70.7 | 5 of 16 | 8.99 |
+| Muse, four runs (A1, B1, B2, A2) | 8, 48,000 | 61.0 / 59.8 / 63.1 / 62.9 | 4 of 8 in each | 9.98 / 11.05 / 10.64 / 10.55 |
+
+- The outcome against the old model is mixed: Muse is ahead at 8 agents and behind at 16, one run each. Different
+  weights, sampling and prompts; these pairs do not establish a difference in solving ability, and **superiority in
+  solved tasks per GPU-hour is not established**.
+- 16 agents gave no more throughput than 8: 61 % of the wall time was prefill, in mixed steps of 1.14 s during
+  which every decoder waits; 12 of 16 sessions hit their time limit.
+- The 48,000 budget removes most of the re-prefill, but generated tok/s does not rise (60–63 against 67.8): longer
+  contexts cost time in the 13 full-attention layers. The same four tasks were solved in all four runs.
+- Trace replay (SYNTHETIC load with the shape of recorded agents, HOT): 133.0 / 158.1 / 187.1 generated tok/s for
+  27 / 54 / 108 sessions.
+
+![Real agent load](docs/figures/engine-opt/fig7_real_agents.png)
+
+![Time budget of real-agent runs](docs/figures/engine-opt/fig8_time_budget.png)
+
+### Capacity
+
+- MEASURED, sequences with private pages in a 61.57 GiB pool, ring on: 336 at 8,192 positions, 124 at 32,768, 67 at
+  65,536 (151 / 37 / 18 without the ring).
+- MEASURED, SYNTHETIC load: **256 logical agents x 8K contexts were accommodated on the GPU** (0 errors, 0 memory
+  waits, no eviction, 64.1 GiB process memory) **but not at a practical speed**: 158.7 generated tok/s over 2,518 s,
+  0.65 tok/s per agent (p50), 210 of 256 finished inside the 2,500 s limit, TTFT p95 1,316 s; 76 % of the step time
+  was prompt rows. A later run with the single-flight prefix wait (log
+  `results/muse-int/slot_logs/3s_int_synth256x8k_pfxwait.sh.log`): 256 of 256 finished, 204.7 tok/s, 0.82 tok/s per
+  agent (p50), TTFT p95 986 s. Still not a practical speed.
+- ARITHMETIC, not measured: an 8K agent with the ring and a shared 2,415-token prefix needs 162 MB; 512 agents =
+  83 GB (GPU pool 62 + host 21) fits; 1,024 agents = 166 GB does not fit this host's 125 GB of RAM at 8K.
+
+## Status and known limitations
+
+**Targets that are NOT met** (by measurement only):
+
+- Real agent load 200 / 300 / 400 generated tok/s: **none met**. Measured: 60–72 tok/s with 8–16 real agents;
+  130–187 in trace replay.
+- Pure decode 800 tok/s HOT: not met (592–650 at 64 rows x 2K–6K; 517 at 128 x 8K). The 400 / 600 / 800 targets are
+  met COLD at 2K–8K only. At 65,536 positions: 199–356, not met.
+- Prefill 2,000 rows/s: not met (1,595–1,699 cold at position 0, about 1,000 at 8K).
+- Re-prefill below 10 % of prompt rows: not met (17–29 % at budget 48,000).
+- 256 agents x 8K at a practical speed: not met. 1,024 agents: not attempted.
+
+**Numerical status.** Against the FP32 reference the engine passes on the 34-token and 957-token prompts. On the
+2,675-token prompt the **maximum |Δlogit| is 0.488 at position 2,078 against a limit of 0.5: at the acceptance
+limit, treated as failing.** Mean 0.00583 (limit 0.015) and top-1 99.9626 % pass. The diagnosed cause is FP16
+rounding of stored K and V; a storage with the same 16 bits is proposed, **not implemented and untested**.
+
+![Validation against the reference](docs/figures/engine-opt/fig9_validation.png)
+
+**Ring K/V default.** The ring became the default on 2026-12-25 after the identity checks of the status document's
+section 3 passed (bit-identical ring off / on, all 52 layers to 65,536 positions). The status document records the
+validation re-run *on that default* as queued; a log committed afterwards
+(`results/muse-int/slot_logs/3r0_int_core_ring_default.sh.log`) records it as byte-identical to ring off on all
+three prompts. All real-agent measurements above ran with the ring **off**; no real-agent run on the ring default
+is reported in the status document.
+
+**Not verified on the merged `main`.** `main` at this state is `muse-int` at `216e2f0` merged with the earlier
+`main`, plus the default switch. After the merge only CPU builds and CPU tests were run (list and results in
+[docs/default-model-switch.md](docs/default-model-switch.md)). **No GPU test was run on the merged tree**: GPU
+verification is inherited from `muse-int` at `216e2f0`. In particular not run on the GPU: `housho-serve` started
+without `--model`; a session on the 48,000 default budget without the other options of the measured runs;
+the old model's bit and engine identity on the merged build.
+
+**Outstanding when the switch was made** (owner's decision, 2026-12-25):
+
+- real agents beyond 16 on Muse (24–26 not started; 32 and more not run);
+- comparison of reasoning strengths (all runs used the default, `xhigh`);
+- 512 agents x 8K with the host tier (queued), 1,024 agents (not attempted);
+- solved per GPU-hour against the old model: one run each, mixed outcome, superiority not established;
+- 16 agents at budget 48,000, scheduler policies on the GPU (every policy number is SIMULATED), equality of the
+  attention workspace and streaming kernels at large sizes, `flash` attention, the K/V precision fix;
+- an official benchmark score of any kind.
+
+**Other limitations.**
+
+- The test machine's GPU spends sustained runs thermally throttled (83–85 °C). No limit or safety setting was
+  changed. Cold and hot numbers must not be compared with each other.
+- The CUDA step graph (`HOUSHO_GRAPH`) is not wired for Muse.
+- The thinking budgets of the earlier runtime (`think_budget`, modes R*, RA, DYN*) have no effect on Muse; its
+  reasoning is set by the template's reasoning strength only.
+- One GPU, one model, one machine: nothing else has been tested.
+
+## Legacy backend (Qwen hybrid)
+
+Qwen3.8 Flash Next (GGUF UD-IQ4_XS; 48 layers, 512 experts, recurrent delta-net layers) was the project's only
+model until 2026-12-25. Its code is unchanged and frozen at tag `qwen-freeze-20261224`. It is selected by naming its
+file; nothing else changes and nothing is rebuilt:
+
+```
+./build-native/housho-serve --model ~/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf --seqs 48
+HOUSHO_MODEL=~/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf ./build-native/housho-serve --seqs 48
+```
+
+With that file the runtime uses its previous defaults (ChatML format, greedy decoding, reasoning `low`, context
+budget 12,000, 32,768 positions per sequence). Its README, status table and benchmark results are kept in
+[docs/legacy-qwen-backend.md](docs/legacy-qwen-backend.md); its result files stay under `results/native_cuda/`,
+`results/official_benchmarks/` and `results/moe_routing/`. Headline of that backend, MEASURED: 416.8 generated
+tok/s sustained for six minutes with 128 synthetic agents (contexts below 768 positions, greedy, HOT).
+
+## Switches
+
+Everything is an environment variable read by `housho-serve` and the test binaries. Full tables with the
+verification status of each value: [docs/engine-optimizations.md](docs/engine-optimizations.md) section 1.5,
+[docs/muse-glimmer-status.md](docs/muse-glimmer-status.md) section 2, [docs/muse-scheduler.md](docs/muse-scheduler.md).
+
+| switch | default | other values |
+|---|---|---|
+| `HOUSHO_MODEL` | Muse Glimmer 1.5 30B at the default location | any GGUF of a known architecture |
+| `HOUSHO_MUSE_GEMM` / `HOUSHO_MUSE_TC_LAYOUT` | `tc` / `tile` | `scalar` / `stored`, `both` |
+| `HOUSHO_MUSE_ATTN` | `fast` | `ref`; `flash` (experimental, not validated) |
+| `HOUSHO_MUSE_ATTN_WS_MB` | 272 | larger, or `auto`, for many rows x long contexts |
+| `HOUSHO_MUSE_KV_RING` | 1 | 0: one pool, 53,248 B per position |
+| `HOUSHO_NATIVE_KV_GIB` / `HOUSHO_KV_HOST_GIB` | 8 / 0 | K/V pool on the GPU / pinned host tier |
+| `HOUSHO_NATIVE_BATCH` | 256 | rows of one step (1,024 in the agent measurements) |
+| `HOUSHO_PREFIX_WAIT` | 0 | 1: agents submitted together wait for the shared-prefix snapshot |
+| `HOUSHO_DECODE_BATCH`, `HOUSHO_STEP_BUDGET_MS`, `HOUSHO_SCHED_AGING`, `HOUSHO_MAX_ACTIVE`, `HOUSHO_AGENT_TIERS` | off | scheduler policies; CPU-tested, results SIMULATED |
+| `HOUSHO_MUSE_KV_CHECK`, `HOUSHO_KV_POISON` | 0 | test modes |
+| `HOUSHO_NET_POOL` | unset | explicit Docker subnet per trial ([docs/docker-network-scaling.md](docs/docker-network-scaling.md)) |
+
+## Repository layout
+
+| path | contents |
+|---|---|
+| `src/native/`, `include/housho/native/` | GGUF reader, tokenizers, CPU references, CUDA engine (`cuda/`: `MuseGpu`, `QwenGpu`, `GpuModel`, K/V manager) |
+| `src/inference/` | engine adapter (`engine_native.cpp`), scripted engine for CPU tests |
+| `src/scheduler/`, `src/agent/`, `src/memory/`, `src/telemetry/` | scheduler, agent runtime and chat formats, memory store, GPU telemetry |
+| `src/server/` | `housho-serve`: sessions, chat completions, ledger, statistics |
+| `benchmarks/harness/` | Harbor adapter, client, local task runner, Docker network pool |
+| `tests/` | CPU tests, GPU checks, benches; `tests/data/` goldens and traces |
+| `scripts/` | launchers, analysis, plots; `scripts/gpu_slot/` the scripts of every GPU run |
+| `results/` | logs and summaries of measurements (`muse-int/`, `muse_glimmer/`, `muse-tc/`, `muse-attn/`, `muse-sched/`; old model: `native_cuda/`, `official_benchmarks/`) |
+| `docs/` | documents below; `docs/figures/` |
+| `macos-muse/` | a separate harness for the model on Apple hardware; not part of the engine |
+| `reference/`, `patches/` | the historical llama.cpp-based backend and its one patch |
+
+## Documentation
+
+- [docs/engine-optimizations.md](docs/engine-optimizations.md): results, techniques, verification and failures of
+  both backends, with figures (`python3 scripts/plot_engine_opt.py` redraws them on the CPU)
+- [docs/muse-glimmer-status.md](docs/muse-glimmer-status.md): status of the Muse backend as written on `muse-int`
+- [docs/default-model-switch.md](docs/default-model-switch.md): what the switch changed, what was verified, how to
+  revert
+- [docs/muse-scheduler.md](docs/muse-scheduler.md), [docs/muse-context-budget-protocol.md](docs/muse-context-budget-protocol.md),
+  [docs/muse-stall-append-protocol.md](docs/muse-stall-append-protocol.md)
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/CORRECTNESS.md](docs/CORRECTNESS.md),
+  [docs/benchmark-methodology.md](docs/benchmark-methodology.md), [docs/token-ledger.md](docs/token-ledger.md),
+  [docs/branch-isolation.md](docs/branch-isolation.md), [docs/docker-network-scaling.md](docs/docker-network-scaling.md)
+- [docs/legacy-qwen-backend.md](docs/legacy-qwen-backend.md): the earlier model, its results and its documents;
+  [docs/history-llamacpp-backend.md](docs/history-llamacpp-backend.md), [docs/BUILD.md](docs/BUILD.md): the
+  llama.cpp-based backend before the native engine
+
+## Licence
+
+This repository does not yet contain a licence file for HOUSHO's own code. Bundled third-party code keeps its own
+licence (`third_party/cpp-httplib/LICENSE`; `third_party/nlohmann`). Model weights are not part of the repository:
+Muse Glimmer 1.5 is published under Apache 2.0 with a usage policy (model card); the earlier model's licence is not
+recorded in this repository.

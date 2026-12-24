@@ -49,6 +49,10 @@ Sources: `README.md`, `docs/virtual-context-memory.md` (`main`); `include/housho
 
 ### 1.4 Where things are
 
+Since 2026-12-25 `main` contains `muse-int` (merged at `216e2f0`, with `net-pool`) and Muse Glimmer 1.5 30B is the
+default model ([default-model-switch.md](default-model-switch.md)). The table and the branch names beside every
+source below describe where each file was when this document was written; on `main` the same paths now exist.
+
 | branch (worktree) | holds |
 |---|---|
 | `main` | old backend, agent runtime, load comparison of the old model (`results/official_benchmarks/dev_load_switches/`), this document |

@@ -3,7 +3,9 @@
 Official benchmarks only; method and conditions are in [benchmark-methodology.md](benchmark-methodology.md).
 Everything here is measured. What has not been run is listed as not run.
 
-Model: Qwen3.8 Flash Next, GGUF UD-IQ4_XS, unmodified. Engine: HOUSHO native CUDA. One A100 80GB.
+Model: Qwen3.8 Flash Next, GGUF UD-IQ4_XS, unmodified. Engine: HOUSHO native CUDA. One A100 80GB. (All results on
+this page are the earlier model's; Muse Glimmer 1.5 30B, the default since 2026-12-25, is reported in
+[muse-glimmer-status.md](muse-glimmer-status.md).)
 Harness: Harbor 0.30.0, Docker environment, official task definitions, limits and verifiers unchanged.
 
 ## Terminal-Bench 4.1.0
