@@ -170,3 +170,12 @@ stable part, 1,534 tokens each on average, 15,341 in all = 2.3 % of the rebuilt 
 (2.54 M). At a 100 % hit rate (16 snapshots instead of 4, token-boundary fix): 46K rows, **1.8 % of prompt rows**
 (LOG). Below the registered 2 % threshold: nothing built. The earlier analysis on the old model
 (`docs/compaction-without-rebuild.md`) found the same order of size (1.8 %).
+
+## 7. Tool output (branch `tool-dedup`, merged; its study: `docs/tool-dedup-study.md`)
+
+Tool results are 90.9 % of NEW prefill and 60.5 % of all evaluated prompt rows in the Muse runs (about 17-20 % of
+run wall, MEASURED there); a 1,024-token stub would remove 34.4 % of prompt rows (ESTIMATED BY LOG REPLAY, before
+follow-up reads). Prototype `output_ref` (default off) is judged only by its own registered A/B, queued after the
+budget sweep and append-only step A. Relevant to the append-only work: 183 of 184 byte-identical repeated tool
+calls inside a session came after a compaction had removed the earlier result - a rebuild costs repeated tool work
+as well as repeated prefill.
