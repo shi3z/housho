@@ -46,3 +46,14 @@ Two runs of 8 tasks do not establish a difference in solving ability; solved cou
 * Recovery after a stall counts file changes and new test outcomes; outcomes of forks are tallied separately.
 * Per-stall, progress and compaction events come from the `events` array of the session records (binary `234e117`
   or later); metrics by `scripts/stall_metrics.py`.
+
+## Amendment before any run (2026-12-24): the cost of the longer context is part of the verdict
+
+Avoiding rebuilds keeps more tokens in the context. Reported in addition, per run: mean and largest context length
+over time; ms per step and its relation to context length (pure-decode steps and mixed steps separately, from the
+step-kind counters); time of repeated prefill saved against time added per step; KV pages in use (mean, largest),
+KV and state bytes moved to and from the host; generated tokens/s over wall time.
+
+The rule above is tightened: `stall_append` is taken forward only if, in both runs, in addition to the repeated
+prefill share (at most 10 %) and solved per GPU-hour (not below A), its generated tokens/s over wall time is not
+below A of the same run. The repeated-prefill share alone decides nothing.
