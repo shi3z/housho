@@ -1,5 +1,6 @@
 // Muse Glimmer on the GPU: kernels and launches of one block and of the output head (see cuda/muse_layer.h).
 #include "housho/native/cuda/muse_layer.h"
+#include "housho/native/cuda/muse_attn.h"
 #include "housho/native/cuda/stream.h"
 #include "housho/native/muse_ref.h"
 
@@ -321,6 +322,14 @@ MuseWs muse_workspace(const MuseConfig & c, int max_tokens) {
     return s;
 }
 
+void muse_attn_ref(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T) {
+    AttnArgs A;
+    A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
+    A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
+    A.n_head = a.n_head, A.hd = a.hd, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
+    k_attn<<<dim3(a.n_head, T), a.hd, 0, hs()>>>(A, q, gate, out);
+}
+
 void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d_x) {
     rms(d_emb, T, c.n_embd, c.eps, nullptr, d_x, 0);
     ck(cudaGetLastError(), "muse embed");
@@ -354,7 +363,15 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     A.n_head = H, A.hd = hd, A.per_kv = H / Hkv;
     A.window = w.sliding ? c.sliding_window : 0;
     A.scale = (float) (1.0 / std::sqrt((double) hd));
-    k_attn<<<dim3(H, T), hd, 0, hs()>>>(A, s.q, s.gate, s.att);
+    if (muse_attn_mode() == kMuseAttnFast) {
+        MuseAttnArgs F;
+        F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
+        F.max_pages = A.max_pages, F.n_attn = A.n_attn, F.page_len = A.page_len, F.kv_width = A.kv_width, F.layer = A.layer;
+        F.n_head = H, F.hd = hd, F.per_kv = A.per_kv, F.window = A.window, F.scale = A.scale;
+        muse_attn_fast(F, s.q, s.gate, s.att, T);
+    } else {
+        k_attn<<<dim3(H, T), hd, 0, hs()>>>(A, s.q, s.gate, s.att);
+    }
     muse_prof_mark(kProfAttn);
     prep(s, s.att, T, s.tc_q, c.q_dim(), 1);
     muse_prof_mark(kProfPrep);

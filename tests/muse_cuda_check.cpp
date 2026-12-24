@@ -18,6 +18,9 @@
 //     long    with --layers N (a truncated model: values are meaningless, shapes are not): a context of 100,352
 //             positions in 1,024-row chunks, then 1-row steps on top of it, in the fixed workspace
 //     p16k    the whole model: 1,024-row chunks up to 17,408 positions, then 1-row steps
+//     ctx     prompt chunks up to 32,768 positions (speed by depth), decode steps of 1 .. 64 forks at 8,192 and 32,768
+//             (meant for HOUSHO_MUSE_ATTN=fast: with the ref attention this takes many minutes)
+#include "housho/native/cuda/muse_attn.h"
 #include "housho/native/cuda/muse_model.h"
 #include "housho/native/tokenizer.h"
 
@@ -143,13 +146,14 @@ int main(int argc, char ** argv) {
         Gguf g(argv[1]);
         const bool want_long = sec.count("long") > 0, want_p16k = sec.count("p16k") > 0;
         EngineOptions o;
-        o.max_tokens = 1024, o.max_outputs = 1024, o.n_slots = sec.count("speed") ? 72 : 40;
-        o.max_positions = want_long ? 102400 : 20480;
-        o.kv_pages = want_long ? 1700 : 700;        // 3.25 MiB each
+        o.max_tokens = 1024, o.max_outputs = 1024, o.n_slots = sec.count("speed") || sec.count("ctx") ? 72 : 40;
+        o.max_positions = want_long ? 102400 : sec.count("ctx") ? 36864 : 20480;
+        o.kv_pages = want_long ? 1700 : sec.count("ctx") ? 800 : 700;        // 3.25 MiB each
         o.kv_host_pages = sec.count("fork") ? 128 : 0;
         o.kv_poison = true;                         // a row nobody wrote is NaN: reading one would show in the logits
         o.n_layers = n_layers;
         printf("kernel family of the matrix products: %s\n", muse_gemm_name(muse_gemm_family()));
+        printf("attention kernel: %s\n", muse_attn_name(muse_attn_mode()));
         printf("GPU before load: %s (temperature, clock, memory used)\n", smi().c_str());
         MuseGpu m(g, o);
         const MuseConfig & c = m.config();
@@ -396,27 +400,28 @@ int main(int argc, char ** argv) {
             printf("FORK / COW / EVICTION: %s\n", fail ? "FAILED" : "ok");
         }
 
+        // waits for a cool GPU (at most 10 minutes), since the clock falls above about 83 C
+        auto cool = [&](int limit) {
+            const double t0 = now();
+            while (atoi(smi().c_str()) > limit && now() - t0 < 600) std::this_thread::sleep_for(std::chrono::seconds(5));
+            printf("GPU %s after waiting %.0f s for <= %d C\n", smi().c_str(), now() - t0, limit);
+        };
+        // per-component times of the steps profiled since the last reset; wall = host time per step of the same steps
+        auto breakdown = [&](const char * what, double wall_ms) {
+            const double * ms = muse_prof_ms();
+            const long steps = muse_prof_steps();
+            if (!steps) return;
+            double gpu = 0, lin = 0;
+            for (int i = 0; i < kMuseProfN; ++i) gpu += ms[i];
+            for (int i : {(int) kProfQ, (int) kProfKV, (int) kProfGate, (int) kProfO, (int) kProfFfnGate, (int) kProfFfnUp, (int) kProfFfnDown}) lin += ms[i];
+            printf("  breakdown of a step, %s (%ld profiled steps; events on the stream, launch gaps count for the component being launched):\n", what, steps);
+            for (int i = 0; i < kMuseProfN; ++i) printf("    %-34s %9.3f ms  %5.1f %%\n", muse_prof_name(i), ms[i] / steps, 100 * ms[i] / steps / wall_ms);
+            printf("    %-34s %9.3f ms  %5.1f %%\n    %-34s %9.3f ms\n    (products of the 52 layers together %9.3f ms = %.1f %%)\n", "host and transfers (wall - events)", wall_ms - gpu / steps,
+                   100 * (wall_ms - gpu / steps) / wall_ms, "wall per step", wall_ms, lin / steps, 100 * lin / steps / wall_ms);
+        };
+
         if (sec.count("speed")) {
             printf("\n==== speed: FIRST MEASUREMENTS OF ONE RUN, kernel family %s (no fused projections, one attention block per token and head)\n", muse_gemm_name(muse_gemm_family()));
-            // waits for a cool GPU (at most 10 minutes), since the clock falls above about 83 C
-            auto cool = [&](int limit) {
-                const double t0 = now();
-                while (atoi(smi().c_str()) > limit && now() - t0 < 600) std::this_thread::sleep_for(std::chrono::seconds(5));
-                printf("GPU %s after waiting %.0f s for <= %d C\n", smi().c_str(), now() - t0, limit);
-            };
-            // per-component times of the steps profiled since the last reset; wall = host time per step of the same steps
-            auto breakdown = [&](const char * what, double wall_ms) {
-                const double * ms = muse_prof_ms();
-                const long steps = muse_prof_steps();
-                if (!steps) return;
-                double gpu = 0, lin = 0;
-                for (int i = 0; i < kMuseProfN; ++i) gpu += ms[i];
-                for (int i : {(int) kProfQ, (int) kProfKV, (int) kProfGate, (int) kProfO, (int) kProfFfnGate, (int) kProfFfnUp, (int) kProfFfnDown}) lin += ms[i];
-                printf("  breakdown of a step, %s (%ld profiled steps; events on the stream, launch gaps count for the component being launched):\n", what, steps);
-                for (int i = 0; i < kMuseProfN; ++i) printf("    %-34s %9.3f ms  %5.1f %%\n", muse_prof_name(i), ms[i] / steps, 100 * ms[i] / steps / wall_ms);
-                printf("    %-34s %9.3f ms  %5.1f %%\n    %-34s %9.3f ms\n    (products of the 52 layers together %9.3f ms = %.1f %%)\n", "host and transfers (wall - events)", wall_ms - gpu / steps,
-                       100 * (wall_ms - gpu / steps) / wall_ms, "wall per step", wall_ms, lin / steps, 100 * lin / steps / wall_ms);
-            };
             cool(68);
             printf("GPU before: %s (temperature C, SM clock, memory used)\n", smi().c_str());
             std::vector<int32_t> am;
@@ -478,6 +483,68 @@ int main(int argc, char ** argv) {
             }
             for (int s = 0; s < kSeq; ++s) m.release(s < 38 ? s : s + 2);
             printf("GPU after: %s\n", smi().c_str());
+        }
+
+        if (sec.count("ctx")) {
+            // long contexts: one sequence grown in 1,024-row chunks (time of the chunks = prompt speed at that depth);
+            // at 8,192 and 32,768 positions 64 forks of it decode 1, 8, 32, 64 rows per step
+            printf("\n==== ctx: prompt chunks up to 32,768 positions; decode steps of forks at 8,192 and 32,768; attention %s\n", muse_attn_name(muse_attn_mode()));
+            const int B = 70;
+            const std::vector<int32_t> & pr = ids[2];
+            auto token_at = [&](long i) { return i == 0 ? pr[0] : pr[(size_t) (1 + (i - 1) % (long) (pr.size() - 1))]; };
+            std::vector<char> want(1024, 0);
+            want.back() = 1;
+            std::vector<int32_t> am;
+            int at = 0;
+            for (int target : {8192, 32768}) {
+                while (at < target) {
+                    const int ch = at / 1024;
+                    const bool prof = ch == 0 || ch == 1 || ch == 16, show = prof || ch == 7 || ch == 15 || ch == 31 || ch % 8 == 0;
+                    if (show && atoi(smi().c_str()) > 76) cool(68);
+                    std::vector<int32_t> toks;
+                    for (int i = 0; i < 1024; ++i) toks.push_back(token_at((long) at + i));
+                    const std::string before = smi();
+                    if (prof) muse_prof_reset(), muse_prof_enable(true);
+                    const double t0 = now();
+                    m.decode(toks, std::vector<int>(1024, B), want, &am);
+                    m.synchronize();
+                    const double dt = now() - t0;
+                    muse_prof_enable(false);
+                    if (show) printf("prompt chunk of 1,024 rows at positions %d..%d: %.3f s = %.1f tokens/s  [gpu before %s, after %s]\n", at, at + 1023, dt, 1024 / dt, before.c_str(), smi().c_str());
+                    if (prof) breakdown("1,024 prompt rows, one output", dt * 1000);
+                    at += 1024;
+                }
+                for (int s = 0; s < 64; ++s) m.fork(B, s);
+                for (int n : {1, 8, 32, 64}) {
+                    if (atoi(smi().c_str()) > 74) cool(68);
+                    std::vector<int32_t> toks((size_t) n, 954);
+                    std::vector<int> slots;
+                    for (int s = 0; s < n; ++s) slots.push_back(s);
+                    for (int w = 0; w < 2; ++w) m.decode(toks, slots, {}, &am), toks = am;
+                    m.synchronize();
+                    const int steps = 8;
+                    const std::string before = smi();
+                    const double t0 = now();
+                    for (int k = 0; k < steps; ++k) m.decode(toks, slots, {}, &am), toks = am;
+                    m.synchronize();
+                    const double dt = (now() - t0) / steps;
+                    printf("decode, %2d sequences per step (context %d): %.2f ms per step = %.1f tokens/s in total  [gpu before %s, after %s]\n", n, target, dt * 1000, n / dt, before.c_str(),
+                           smi().c_str());
+                    muse_prof_reset(), muse_prof_enable(true);
+                    const int psteps = 4;
+                    const double t1 = now();
+                    for (int k = 0; k < psteps; ++k) m.decode(toks, slots, {}, &am), toks = am;
+                    m.synchronize();
+                    const double pdt = (now() - t1) / psteps;
+                    muse_prof_enable(false);
+                    char what[64];
+                    snprintf(what, sizeof what, "%d decoding rows at context %d", n, target);
+                    breakdown(what, pdt * 1000);
+                }
+                for (int s = 0; s < 64; ++s) m.release(s);
+            }
+            m.release(B);
+            printf("%sGPU after: %s\n", m.vram().table().c_str(), smi().c_str());
         }
 
         if (want_long || want_p16k) {
