@@ -5,3 +5,4 @@
 {"unix_ms":1798134353055,"t_s":64.030,"branch_id":"a1","turn":5,"generated":247,"thinking":10,"prompt":1891,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798134380432,"t_s":91.407,"branch_id":"a1","turn":6,"generated":275,"thinking":70,"prompt":1258,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798134397072,"t_s":108.047,"branch_id":"a1","turn":7,"generated":202,"thinking":20,"prompt":50,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798134759541,"t_s":470.516,"branch_id":"a1","turn":8,"generated":4000,"thinking":4000,"prompt":77,"prompt_cached":0,"stop":"max_tokens"}

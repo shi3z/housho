@@ -21,6 +21,7 @@
 #include "housho/native/cuda/muse_model.h"
 #include "housho/native/gguf.h"
 #include "muse_test_util.h"
+#include <cmath>
 
 #include <algorithm>
 #include <chrono>
@@ -226,6 +227,19 @@ int main(int argc, char ** argv) {
                     const double dt = (now() - t0) / steps;
                     muse_prof_enable(false);
                     line(what, dt * 1000, n, before, smi());
+                    if (getenv("MUSE_GRID_HASH")) {
+                        // one more step with all logits read back: FNV-1a over the bits of every row (compare runs
+                        // that differ only in a kernel choice, e.g. HOUSHO_MUSE_ATTN_WS_MB)
+                        std::vector<float> lg;
+                        m.decode(toks, slots, {}, &am, &lg);
+                        uint64_t h = 1469598103934665603ull, ht = 1469598103934665603ull;
+                        const unsigned char * b = (const unsigned char *) lg.data();
+                        for (size_t i = 0; i < lg.size() * sizeof(float); ++i) h = (h ^ b[i]) * 1099511628211ull;
+                        for (int32_t x : toks) ht = (ht ^ (uint64_t) (uint32_t) x) * 1099511628211ull;
+                        size_t bad = 0;
+                        for (float x : lg) bad += !std::isfinite(x);
+                        printf("HASH %s logits %016llx (%zu values, %zu not finite) tokens-in %016llx\n", what, (unsigned long long) h, lg.size(), bad, (unsigned long long) ht);
+                    }
                     if (distinct && prep_s > 1) printf("  (private copies made in %.1f s)\n", prep_s);
                     } catch (const std::exception & e) {
                         muse_prof_enable(false);
