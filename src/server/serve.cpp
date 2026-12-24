@@ -516,8 +516,9 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.top_k = o.value("top_k", -1);
     ac.seed = o.value("seed", (uint64_t) 0);
     // Reasoning. Old model: "off" or anything else (a think block). Muse Glimmer: low | medium | high | xhigh, the
-    // template's Reasoning strength; its own default is xhigh, here the session's default stays "low" for both.
-    ac.reasoning = o.value("reasoning", std::string("low"));
+    // template's Reasoning strength. Default: the old model keeps "low" as before; Muse Glimmer uses the template's own
+    // default, xhigh (the model card recommends high or xhigh for coding and agentic work).
+    ac.reasoning = o.value("reasoning", std::string(std::string(S.eng->chat().family()) == "chatml" ? "low" : "xhigh"));
     ac.tool_output_chars = o.value("tool_output_chars", 6000);
     ac.role = o.value("role", std::string());
     std::string status;
