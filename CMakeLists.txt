@@ -104,7 +104,10 @@ add_library(housho_native STATIC
   src/native/qwen38_ref.cpp
   src/native/tokenizer.cpp
   src/native/muse_config.cpp
+  src/native/muse_ref.cpp
 )
+# The Muse CPU reference sums in float64 with vector code (AVX2, FMA) and rounds K/V rows with F16C; this file only.
+set_source_files_properties(src/native/muse_ref.cpp PROPERTIES COMPILE_OPTIONS "-O3;-mavx2;-mfma;-mf16c")
 target_include_directories(housho_native PUBLIC include)
 target_compile_options(housho_native PRIVATE -Wall -Wextra -O2)
 find_package(OpenMP REQUIRED)
@@ -156,6 +159,9 @@ add_executable(muse_config_check tests/muse_config_check.cpp)
 target_link_libraries(muse_config_check housho_native)
 add_executable(muse_q4k_blocks tests/muse_q4k_blocks.cpp)
 target_link_libraries(muse_q4k_blocks housho_native)
+# CPU reference of the forward pass against the study's float32 reference dumps.
+add_executable(muse_ref_check tests/muse_ref_check.cpp)
+target_link_libraries(muse_ref_check housho_native)
 
 # ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
 include(CheckLanguage)
