@@ -33,6 +33,7 @@
 #include "housho/native/muse.h"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace housho::native {
@@ -44,6 +45,15 @@ constexpr float kMusePostNormEps = 1e-8f;
 struct MuseRefOptions {
     int threads = 8;
     bool kv_f16 = false;    // K and V rows rounded to float16 when stored (what the GPU engine keeps)
+    // Diagnosis only (precision studies; all off by default). One factor at a time:
+    bool k_f16 = false, v_f16 = false;  // only the K rows / only the V rows rounded to float16
+    int f16_layers = 0;                 // which layers the three switches above apply to: 0 all, 1 the global layers
+                                        // (no window), 2 the sliding-window layers
+    bool act_f16 = false;               // every activation row rounded to float16 before it enters a weight matrix
+    std::string dump_dir;               // not empty: forward() appends, per layer, the rows of the call to
+                                        // <dir>/L<layer>.<name>.f32 with name = k, v (float32, before the rounding),
+                                        // att (gated attention output), xa, xf (residual after the attention /
+                                        // feed-forward branch): the files of cuda/muse_layer.h (MuseDiag)
 };
 
 struct MuseSeq {

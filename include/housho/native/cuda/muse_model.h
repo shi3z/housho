@@ -75,6 +75,12 @@ class MuseGpu final : public GpuModel {
     // Tests: the residual after every layer of the last token of each following decode ([layer][n_embd]; one
     // synchronous readback per layer). nullptr: off.
     void set_trace(std::vector<std::vector<float>> * hidden) { trace_ = hidden; }
+    // Diagnosis (cuda/muse_layer.h, MuseDiag): counters and dumps of the following decodes. nullptr: off.
+    void set_diag(MuseDiag * diag) { diag_ = diag; }
+    // Diagnosis: true when the object was made with HOUSHO_MUSE_KV_F32=1 in the environment. The page pool then
+    // holds float32 K/V rows (twice the bytes per position) and attention reads them without a float16 cast.
+    // Not a production mode: it exists to separate the effect of the float16 K/V rows from everything else.
+    bool kv_f32() const { return kv_f32_; }
     const KvManager & kv() const { return *kv_; }
     int kv_idx_width() const { return idx_width_; }     // 0, or 1 when the runtime refused zero-size buffers (see the constructor)
     double load_seconds = 0;
@@ -102,6 +108,8 @@ class MuseGpu final : public GpuModel {
     bool cand_ready_ = false;
     std::vector<int32_t> cand_host_;
     std::vector<std::vector<float>> * trace_ = nullptr;
+    MuseDiag * diag_ = nullptr;
+    bool kv_f32_ = false;
 };
 
 } // namespace housho::native::cuda

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -71,6 +72,15 @@ const float * f32_data(const GTensor & t, uint64_t n) {
     return (const float *) t.data;
 }
 
+// Diagnosis: rows appended to <dir>/L<layer>.<name>.f32
+void dump_rows(const std::string & dir, int layer, const char * name, const float * x, size_t n) {
+    if (dir.empty()) return;
+    const std::string path = dir + "/L" + std::to_string(layer) + "." + name + ".f32";
+    FILE * f = fopen(path.c_str(), "ab");
+    if (!f || fwrite(x, 4, n, f) != n) throw std::runtime_error("muse_ref: cannot write " + path);
+    fclose(f);
+}
+
 } // namespace
 
 MuseRef::MuseRef(const Gguf & g, MuseRefOptions o) : g_(g), c_(MuseConfig::from(g)), o_(o) {
@@ -90,6 +100,12 @@ MuseSeq MuseRef::new_seq() const {
 void MuseRef::matmul(const GTensor & w, const float * x, int T, float * out) const {
     if (w.type != GType::Q4_K) throw std::runtime_error("muse_ref: " + w.name + " is not Q4_K");
     const int cols = (int) w.dim(0), rows = (int) w.dim(1);
+    std::vector<float> xr;
+    if (o_.act_f16) {       // diagnosis: the activations as a float16 engine would feed them
+        xr.resize((size_t) T * cols);
+        for (size_t i = 0; i < xr.size(); ++i) xr[i] = round_f16(x[i]);
+        x = xr.data();
+    }
     const size_t row_bytes = (size_t) cols / kQ4KBlock * kQ4KBytes;
     const int RB = 16;  // weight rows decoded at a time (kept in the cache while all tokens pass)
 #pragma omp parallel num_threads(o_.threads)
@@ -175,8 +191,12 @@ void MuseRef::forward(MuseSeq & seq, const int32_t * tokens, int T, std::vector<
                 if (sliding) rope(krow + (size_t) hh * hd, hd, cs.data());
             }
             memcpy(vrow, &vn[(size_t) t * kvd], sizeof(float) * kvd);
-            if (o_.kv_f16)
-                for (int i = 0; i < kvd; ++i) krow[i] = round_f16(krow[i]), vrow[i] = round_f16(vrow[i]);
+            dump_rows(o_.dump_dir, l, "k", krow, (size_t) kvd), dump_rows(o_.dump_dir, l, "v", vrow, (size_t) kvd);
+            const bool here = o_.f16_layers == 0 || (o_.f16_layers == 1) == !sliding;
+            if (here && (o_.kv_f16 || o_.k_f16))
+                for (int i = 0; i < kvd; ++i) krow[i] = round_f16(krow[i]);
+            if (here && (o_.kv_f16 || o_.v_f16))
+                for (int i = 0; i < kvd; ++i) vrow[i] = round_f16(vrow[i]);
         }
 #pragma omp parallel num_threads(o_.threads)
         {
@@ -214,6 +234,7 @@ void MuseRef::forward(MuseSeq & seq, const int32_t * tokens, int T, std::vector<
             rms_norm(&br[(size_t) t * d], d, kMusePostNormEps, w_post_attn, &br[(size_t) t * d]);
             for (int i = 0; i < d; ++i) x[(size_t) t * d + i] += br[(size_t) t * d + i];
         }
+        dump_rows(o_.dump_dir, l, "att", a.data(), a.size()), dump_rows(o_.dump_dir, l, "xa", x.data(), x.size());
 
         // ---- feed-forward
         for (int t = 0; t < T; ++t) rms_norm(&x[(size_t) t * d], d, c.eps, w_ffn_norm, &h[(size_t) t * d]);
@@ -228,6 +249,7 @@ void MuseRef::forward(MuseSeq & seq, const int32_t * tokens, int T, std::vector<
             rms_norm(&br[(size_t) t * d], d, kMusePostNormEps, w_post_ffw, &br[(size_t) t * d]);
             for (int i = 0; i < d; ++i) x[(size_t) t * d + i] += br[(size_t) t * d + i];
         }
+        dump_rows(o_.dump_dir, l, "xf", x.data(), x.size());
         if (trace) trace->hidden[(size_t) l].assign(x.begin() + (size_t) (T - 1) * d, x.begin() + (size_t) T * d);
     }
     seq.n = p0 + T;
