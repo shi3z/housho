@@ -267,13 +267,18 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         Variant v;
         v.kind = 2, v.tl.nb = nb, v.tl.wpb = wpb, v.tl.stage = stage, v.tl.split = split, v.tl.pf = pf, v.segs = segs;
         v.t_min = t_min, v.t_max = t_max;
-        v.name = std::string(split ? "sp" : stage == 3 ? "big" : stage == 2 ? "s2" : stage ? "s1" : "d") + "/nb" + std::to_string(nb) +
-                 (stage == 3 ? "/w" + std::to_string(wpb) : "/pf" + std::to_string(pf)) + (segs ? "/S" + std::to_string(segs) : "");
+        v.name = std::string(split == 2 ? "terms" : split ? "sp" : stage == 3 ? "big" : stage == 2 ? "s2" : stage ? "s1" : "d") + "/nb" + std::to_string(nb) +
+                 (stage == 3 || split == 2 ? "/w" + std::to_string(wpb) : "/pf" + std::to_string(pf)) + (segs ? "/S" + std::to_string(segs) : "");
         return v;
     };
     if (!g_quick) {
         // few tokens
         for (int pf : {0, 1, 2, 4}) vars.push_back(tc(1, 4, 0, 0, pf, 0, 1, 64));
+        // block terms by several warps per row tile (default arithmetic)
+        for (int w : {2, 4, 6, 13, 16})
+            if (w <= cols / 256) vars.push_back(tc(1, w, 0, 2, 1, 0, 1, 16)), vars.push_back(tc(2, w, 0, 2, 1, 0, 8, 32));
+        if (cols / 256 <= 32)
+            for (int w : {4, 13}) vars.push_back(tc(4, w, 0, 2, 1, 0, 16, 64));
         // experimental arithmetic with column segments (other bits; each compared with its own T = 1024 result)
         const int SX = q4k_tc_segments_split(cols);
         if (SX > 1) {

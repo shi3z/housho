@@ -59,7 +59,11 @@ int q4k_tc_segments_split(int cols);
 //   wpb    warps per block
 //   stage  0: activations read from global memory; 1, 2: each block (8 warps) copies its tokens' 256 columns of a
 //          super-block to shared memory (2: the next super-block's are read while the current one is computed)
-//   split  0: a warp owns 16 output rows and runs through all column segments; 1: a warp owns one segment of them
+//   split  0: a warp owns 16 output rows and runs through all column segments; 1: a warp owns one segment of them;
+//          2: wpb warps per row tile compute the block terms u_b of a range of super-blocks each, one warp adds
+//          them in ascending order (same bits as split 0 with one segment)
+//   stage 3: the large tiling: a block of wpb (8, 12, 16) warps holds its rows and activations of a super-block in
+//          shared memory (cp.async, two buffers)
 //   pf     super-blocks whose code words a warp reads ahead
 // Only some combinations are built (q4k_tc.cu).
 struct TcTiling {

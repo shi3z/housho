@@ -219,6 +219,92 @@ template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, c
     }
 }
 
+// ---- few tokens, many readers: the block terms u_b of one row tile computed by P warps, added in ascending order
+// A block = one row tile (16 rows) and NB * 8 tokens; warp w computes the terms u_b of the super-blocks
+// [w nb / P, (w + 1) nb / P) and leaves them in shared memory; then warp 0 forms (((0 + u_0) + u_1) + ...) over all
+// super-blocks in ascending order. The terms and the order of the additions are those of q4k_tc with one segment:
+// the same bits. P times as many warps read the matrix at once, and the chain of dependent mma is P times shorter.
+template <int NB> __global__ void q4k_tc_terms(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols) {
+    __shared__ uint32_t lut[256];
+    extern __shared__ float terms[];    // [nb][lane][NB * 4]
+    for (int i = threadIdx.x; i < 256; i += blockDim.x) {
+        const uint32_t lo = __half_as_ushort(__float2half((float) ((i & 15) - 8))), hi = __half_as_ushort(__float2half((float) ((i >> 4) - 8)));
+        lut[i] = lo | (hi << 16);
+    }
+    __syncthreads();
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5, P = blockDim.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int nb = cols / 256;
+    const int row0 = blockIdx.x * 16, tok0 = blockIdx.y * (NB * 8);
+    const uint32_t * wa = (const uint32_t *) (W + (size_t) (row0 + gid) * nb * 144);
+    const uint32_t * wb = (const uint32_t *) (W + (size_t) (row0 + gid + 8) * nb * 144);
+    const u64 * xp[NB];
+    for (int f = 0; f < NB; ++f) {
+        const int t = tok0 + f * 8 + gid;
+        xp[f] = (const u64 *) (xh + (size_t) (t < T ? t : tok0) * cols) + tid;
+    }
+    const int ts0 = tok0 + 2 * tid;
+    auto load_block = [&](int b, uint32_t * r) {
+        const uint32_t * pa = wa + b * 36, * pb = wb + b * 36;
+        for (int ch = 0; ch < 8; ++ch) r[ch] = pa[4 + ch * 4 + tid], r[8 + ch] = pb[4 + ch * 4 + tid];
+        r[16] = pa[0], r[17] = pa[2], r[18] = pb[0], r[19] = pb[2];
+    };
+    const int b_first = (int) ((long) warp * nb / P), b_last = (int) ((long) (warp + 1) * nb / P);
+    uint32_t cur[20], nxt[20];
+    if (b_first < b_last) load_block(b_first, nxt);
+    for (int b = b_first; b < b_last; ++b) {
+        for (int i = 0; i < 20; ++i) cur[i] = nxt[i];
+        if (b + 1 < b_last) load_block(b + 1, nxt);
+        const float da = __half2float(__ushort_as_half((unsigned short) (cur[16] & 0xffff)));
+        const float ea = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (cur[16] >> 16))), (float) (cur[17] & 63u)), __fmul_rn(8.0f, da));
+        const float db = __half2float(__ushort_as_half((unsigned short) (cur[18] & 0xffff)));
+        const float eb = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (cur[18] >> 16))), (float) (cur[19] & 63u)), __fmul_rn(8.0f, db));
+        float part[NB][4];
+        for (int f = 0; f < NB; ++f) part[f][0] = part[f][1] = part[f][2] = part[f][3] = 0.0f;
+        for (int ch = 0; ch < 8; ++ch) {
+            const int xo = b * 64 + (ch >> 1) * 16 + (ch & 1) * 4;
+            const uint32_t va = cur[ch], vb = cur[8 + ch];
+            const uint32_t a0 = code2(va, lut), a1 = code2(vb, lut), a2 = code2(va >> 16, lut), a3 = code2(vb >> 16, lut);
+            const uint32_t g0 = code2(va >> 4, lut), g1 = code2(vb >> 4, lut), g2 = code2(va >> 20, lut), g3 = code2(vb >> 20, lut);
+            for (int f = 0; f < NB; ++f) {
+                const u64 x0 = xp[f][xo];
+                mmaf(a0, a1, a2, a3, (uint32_t) x0, (uint32_t) (x0 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
+            }
+            for (int f = 0; f < NB; ++f) {
+                const u64 x1 = xp[f][xo + 8];
+                mmaf(g0, g1, g2, g3, (uint32_t) x1, (uint32_t) (x1 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
+            }
+        }
+        float * u = terms + ((size_t) b * 32 + lane) * (NB * 4);
+        for (int f = 0; f < NB; ++f) {
+            const int t0 = ts0 + f * 8, t1 = t0 + 1;
+            const float s_0 = s0[(t0 < T ? t0 : tok0) * nb + b], s_1 = s0[(t1 < T ? t1 : tok0) * nb + b];
+            u[f * 4 + 0] = __fmaf_rn(da, part[f][0], -__fmul_rn(ea, s_0));
+            u[f * 4 + 1] = __fmaf_rn(da, part[f][1], -__fmul_rn(ea, s_1));
+            u[f * 4 + 2] = __fmaf_rn(db, part[f][2], -__fmul_rn(eb, s_0));
+            u[f * 4 + 3] = __fmaf_rn(db, part[f][3], -__fmul_rn(eb, s_1));
+        }
+    }
+    __syncthreads();
+    if (warp) return;
+    for (int f = 0; f < NB; ++f) {
+        float tot[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        for (int b = 0; b < nb; ++b) {
+            const float * u = terms + ((size_t) b * 32 + lane) * (NB * 4) + f * 4;
+            for (int i = 0; i < 4; ++i) tot[i] = __fadd_rn(tot[i], u[i]);
+        }
+        const int t0 = ts0 + f * 8, t1 = t0 + 1;
+        if (t0 < T) {
+            y[(size_t) t0 * rows + row0 + gid] = tot[0];
+            y[(size_t) t0 * rows + row0 + gid + 8] = tot[2];
+        }
+        if (t1 < T) {
+            y[(size_t) t1 * rows + row0 + gid] = tot[1];
+            y[(size_t) t1 * rows + row0 + gid + 8] = tot[3];
+        }
+    }
+}
+
 // ---- the large tiling: both operands of a super-block in shared memory, fetched asynchronously
 __device__ __forceinline__ void cp_async16(void * dst_shared, const void * src) {
     asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" ::"r"((unsigned) __cvta_generic_to_shared(dst_shared)), "l"(src) : "memory");
@@ -456,6 +542,16 @@ template <int NB, int WB> void launch_big(const Q4KMat & m, const TcIn & in, int
     q4k_tc_big<NB, WB><<<grid, WB * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S);
 }
 
+template <int NB> void launch_terms(const Q4KMat & m, const TcIn & in, int T, float * y, int P) {
+    const int nb = m.cols / 256;
+    P = std::max(1, std::min(P, std::min(nb, 32)));
+    const dim3 grid(m.rows / 16, (T + NB * 8 - 1) / (NB * 8));
+    const size_t sh = (size_t) nb * 32 * NB * 4 * sizeof(float);
+    static size_t set = 0;
+    if (sh > set) ck(cudaFuncSetAttribute(q4k_tc_terms<NB>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = sh;
+    q4k_tc_terms<NB><<<grid, P * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols);
+}
+
 int q4k_tc_segments_split(int cols) {
     const int nb = cols / 256;
     return std::max(1, (nb + 6) / 13);
@@ -505,6 +601,17 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
     if (m.rows % 16 || m.cols != in.cols || T > in.max_tokens) throw std::logic_error("q4k_tc_matmul: shape");
     const int S = segments > 0 ? segments : q4k_tc_segments(m.cols);
     if (tl.wpb < 1 || S > m.cols / 256 || (tl.split && tl.stage) || (tl.split && S > 32)) throw std::logic_error("q4k_tc_matmul: tiling");
+    if (tl.split == 2) {            // block terms by wpb warps per row tile (one segment only)
+        if (S != 1 || tl.stage || tl.repacked) throw std::logic_error("q4k_tc_matmul: tiling");
+        switch (tl.nb) {
+            case 1: launch_terms<1>(m, in, T, d_y, tl.wpb); break;
+            case 2: launch_terms<2>(m, in, T, d_y, tl.wpb); break;
+            case 4: launch_terms<4>(m, in, T, d_y, tl.wpb); break;
+            default: throw std::logic_error("q4k_tc_matmul: tiling not built");
+        }
+        ck(cudaGetLastError(), "q4k_tc_matmul launch");
+        return;
+    }
     if (tl.stage == 3) {            // the large tiling: wpb = 8, 12 or 16
         if (tl.split || tl.repacked) throw std::logic_error("q4k_tc_matmul: tiling");
         switch (tl.nb * 100 + tl.wpb) {
