@@ -17,6 +17,11 @@ Variants (name: what differs from the exact pass):
   rope64      rotation angle, sine and cosine in float64 (reference B: float32 angle)
   kv16s       K/V rounded to float16 on another grid (x * 1.5 rounded, / 1.5): a second, equally valid float16 engine
   kvm14, kvm17  K/V rounded to 14 / 17 significant bits (float16 has 11)
+  kv16t       as kv16s with the factor 1.25 (a third float16 engine)
+  candidate storage formats of the same 16 bits per element (not in the engine; measured here before any proposal):
+  kvi16       K and V as int16 with one scale per (position, K/V head): round(x / max|x| * 32767)
+  kvi16b, kvi16c  the same with 29491 / 26214 levels (other grids: the spread of the maximum between realisations)
+  ki16, vi16  only K / only V as scaled int16, the other float32
 
 Output in <out_dir>:
   variants.txt                    the variant names in order
@@ -70,7 +75,21 @@ def h16(x):
     return x.half().float()
 
 
+def i16(x, levels=32767.0):
+    s = x.abs().amax(dim=-1, keepdim=True).clamp_min(1e-30) / levels
+    return torch.round(x / s) * s
+
+
 def kv_round(name, is_swa, k, v):
+    if name == "kv16t":
+        return h16(k * 1.25) / 1.25, h16(v * 1.25) / 1.25
+    if name in ("kvi16", "kvi16b", "kvi16c"):
+        lv = {"kvi16": 32767.0, "kvi16b": 29491.0, "kvi16c": 26214.0}[name]
+        return i16(k, lv), i16(v, lv)
+    if name == "ki16":
+        return i16(k), v
+    if name == "vi16":
+        return k, i16(v)
     if name in ("kv16", "act16kv16") or (name == "kv16g" and not is_swa) or (name == "kv16l" and is_swa):
         return h16(k), h16(v)
     if name == "k16":
