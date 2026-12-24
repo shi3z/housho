@@ -26,6 +26,7 @@
 // unfinished session when the server receives SIGTERM or SIGINT. A harness that times out, is killed, or never
 // asks for the result therefore loses nothing; if the server itself is killed (SIGKILL, crash), the last periodic
 // record is what remains, at most one period old. A value that is not known is null in the record, never 0.
+#include "housho/chat_format.h"
 #include "housho/agent.h"
 #include "housho/engine.h"
 #include "housho/telemetry.h"
@@ -133,6 +134,8 @@ std::string cut_utf8(const std::string & s, size_t n) {
 
 // Text that may hold arbitrary bytes (command output) as valid UTF-8 for JSON.
 std::string clean(const std::string & s) { return json(s).dump(-1, ' ', false, json::error_handler_t::replace); }
+
+#include "serve_chat.inc"
 
 json result_json(Server & S, Session & s) {
     // while the session runs: the runtime's live counters (the agent's own result arrives at the end)
@@ -269,7 +272,10 @@ json build_ledger(Server & S, Session & s, const std::string & end) {
                              {"compact_reused", c.compact_reused - c.fold_compact_reused}, {"compactions", c.compactions}, {"think_strips", c.think_strips},
                              {"probes", c.probes}, {"probe_tokens", c.probe_tokens}, {"probe_prompt_tokens", c.probe_prompt_tokens}, {"probe_fork_s", c.probe_fork_s},
                              {"probe_gen_s", c.probe_gen_s}, {"thought_forks", c.thought_forks}, {"branches", c.branches}, {"cutoffs", c.cutoffs},
-                             {"lesson_tokens", c.lesson_tokens}, {"llm_s", c.llm_s}, {"think_closes", c.think_closes}};
+                             {"lesson_tokens", c.lesson_tokens}, {"llm_s", c.llm_s}, {"think_closes", c.think_closes},
+                             // from the parsed stream of every turn (chat format): text for the user and tool calls; with a format
+                             // without a think block (Muse Glimmer) thinking_tokens is the parsed reasoning and the three are exact
+                             {"visible_tokens_parsed", c.visible_tokens}, {"tool_call_tokens_parsed", c.call_tokens}};
         }
         branches.push_back(b);
     }
@@ -344,6 +350,7 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         // or contexts are already set aside for memory (unless nothing else is running)
         for (;;) {
             if (s.cancelled || S.stop) break;
+            while (S.used + s.places > S.capacity && chat_evict_idle(S)) {}     // idle chat sessions give their places up
             if (S.used + s.places <= S.capacity) {
                 if (S.used == 0) break;
                 lk.unlock();
@@ -502,7 +509,14 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.strip_thinking = o.value("strip_thinking", false);
     ac.think_budget_max = o.value("think_budget_max", 16000);
     ac.answer_budget_max = o.value("answer_budget_max", 12000);
-    ac.temperature = o.value("temperature", 0.0f);
+    // Sampling: the session's values, else the model family's default (the old model: greedy, as before; Muse Glimmer:
+    // its file's temperature 1.0, top_p 0.95, top_k 64). "seed" makes the turns' seeds independent of the agent's number.
+    ac.temperature = o.value("temperature", -1.0f);
+    ac.top_p = o.value("top_p", -1.0f);
+    ac.top_k = o.value("top_k", -1);
+    ac.seed = o.value("seed", (uint64_t) 0);
+    // Reasoning. Old model: "off" or anything else (a think block). Muse Glimmer: low | medium | high | xhigh, the
+    // template's Reasoning strength; its own default is xhigh, here the session's default stays "low" for both.
     ac.reasoning = o.value("reasoning", std::string("low"));
     ac.tool_output_chars = o.value("tool_output_chars", 6000);
     ac.role = o.value("role", std::string());
@@ -861,6 +875,7 @@ int main(int argc, char ** argv) {
     });
     http.Delete(R"(/v1/sessions/([a-z0-9]+))", [&](const httplib::Request & req, httplib::Response & res) {
         auto s = find(req.matches[1]);
+        if (!s && chat_close(S, req.matches[1])) { res.set_content("{}", "application/json"); return; }     // a chat session of that name
         if (!s) return bad(res, 404, "no such session");
         {
             std::lock_guard<std::mutex> lk(s->mu);
@@ -1056,13 +1071,42 @@ int main(int argc, char ** argv) {
                 out["xfer_stream_s"] = x.value("xfer_s", 0.0);       // time the transfer stream spent copying (overlaps computation)
             }
         }
+        // model family and what follows from it
+        out["architecture"] = eng.architecture();
+        out["chat_format"] = eng.chat().family();
+        out["default_sampling"] = {{"temperature", eng.default_sampling().temperature}, {"top_p", eng.default_sampling().top_p}, {"top_k", eng.default_sampling().top_k}};
+        out["state_seats"] = eng.state_seats();                  // 0: no recurrent state is moved between GPU and host
+        out["seat_state_evictions"] = st.seat_state_evictions;
+        out["idle_state_evictions"] = st.idle_state_evictions;
+        out["snapshot_misses"] = st.snapshot_misses;
+        out["snapshot_evictions"] = st.snapshot_evictions;
+        out["sampled_from_candidates"] = st.sampled_candidates;  // sampled tokens whose candidates were computed on the GPU
+        out["sampled_from_full_row"] = st.sampled_full_row;      // ... and those for which the whole row of logits was read back
+        out["chat"] = chat_stats();
         res.set_content(out.dump(), "application/json");
+    });
+    http.Post("/v1/chat/cancel", [&](const httplib::Request & req, httplib::Response & res) {
+        const json o = json::parse(req.body, nullptr, false);
+        if (o.is_discarded() || !o.contains("session_id") || !o["session_id"].is_string()) return bad(res, 400, "body must be JSON with session_id");
+        if (!chat_cancel(S, o["session_id"].get<std::string>())) return bad(res, 404, "no generation is running in that chat session");
+        res.set_content("{}", "application/json");
+    });
+    http.Delete(R"(/v1/chat/sessions/([A-Za-z0-9_.:-]+))", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!chat_close(S, req.matches[1])) return bad(res, 404, "no such chat session");
+        res.set_content("{}", "application/json");
+    });
+    // a chat session closed the way the reference client does it (ids of agent sessions match the route above this one)
+    http.Delete(R"(/v1/sessions/([A-Za-z0-9_.:-]+))", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!chat_close(S, req.matches[1])) return bad(res, 404, "no such session");
+        res.set_content("{}", "application/json");
     });
     http.Get("/v1/models", [&](const httplib::Request &, httplib::Response & res) {
         res.set_content(json({{"object", "list"}, {"data", json::array({{{"id", "housho"}, {"object", "model"}}})}}).dump(), "application/json");
     });
     // Plain chat completion: ChatML rendering of the messages, one context per request. No tools, no streaming.
     http.Post("/v1/chat/completions", [&](const httplib::Request & req, httplib::Response & res) {
+        // another family than the old model's: its own endpoint (serve_chat.inc); what follows is the old model's, unchanged
+        if (std::string(eng.chat().family()) != "chatml") return chat_completion(S, req, res);
         json o = json::parse(req.body, nullptr, false);
         if (o.is_discarded() || !o.contains("messages")) return bad(res, 400, "body must be JSON with messages");
         if (o.value("stream", false)) return bad(res, 400, "streaming is not supported");
