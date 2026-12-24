@@ -210,6 +210,7 @@ int Engine::state_free() const { return cfg_.n_seq_max; }
 void Engine::evict_state(int) {}
 void Engine::privatize(int) {}
 std::string Engine::transfer_report() const { return "{}"; }
+std::string Engine::io_report() const { return "{}"; }
 Engine::SeqTier Engine::seq_tier(int) const { return SeqTier(); }
 void Engine::tier_unit_bytes(size_t * kv_page, size_t * state) const { *kv_page = 0; *state = 0; }
 std::string Engine::memory_report() const { return "{}"; }

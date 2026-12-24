@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <stdexcept>
 
@@ -120,7 +122,65 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     }
     t0_ = Clock::now();
     st_.kv_free = eng_.kv_free_positions();
+    // HOUSHO_PREFILL_POLICY (unset or "fixed": the rule of SchedConfig, nothing changes). All of them only decide how
+    // many prompt rows a step carries and in which order prompts get them; what a context evaluates does not change.
+    //   decode_first:<rows>                       with contexts decoding, at most <rows> prompt rows per step (128)
+    //   prefill_first:<min_rows>:<max_run>        while at least <min_rows> prompt rows wait (512), decoding contexts sit
+    //                                             out of the step, for at most <max_run> steps in a row (2)
+    //   split:<min_rows>:<decode_steps>:<wait_ms> prompt rows never share a step with decoding rows: a prompt-only step
+    //                                             runs when <min_rows> rows wait (256) or a prompt has waited <wait_ms>
+    //                                             (500), and not before <decode_steps> decode steps since the last (4)
+    //   step_target:<ms>:<max_wait_s>             prompt rows that keep the step near <ms> (250) by the fitted cost
+    //                                             a + b * decoding rows + c * prompt rows; a prompt that has waited
+    //                                             <max_wait_s> (15) lifts the limit for the step
+    //   adaptive:<stall_ms>:<max_wait_s>          prompts in order of value density (expected generated tokens per
+    //                                             remaining row, raised with waiting time); those that raise
+    //                                             (generated + unlocked tokens) per second of the step go in whole, the
+    //                                             others fill the step up to <stall_ms> (250) beyond its decode time;
+    //                                             <max_wait_s> (15) as above
+    if (const char * e = std::getenv("HOUSHO_PREFILL_POLICY")) {
+        std::string name = e;
+        std::vector<double> arg;
+        const size_t colon = name.find(':');
+        if (colon != std::string::npos) {
+            const char * q = e + colon + 1;
+            while (*q) {
+                char * end = nullptr;
+                arg.push_back(std::strtod(q, &end));
+                if (end == q) break;
+                q = *end == ':' ? end + 1 : end;
+                if (*end && *end != ':') break;
+            }
+            name.resize(colon);
+        }
+        auto a = [&](size_t i, double def) { return i < arg.size() && arg[i] > 0 ? arg[i] : def; };
+        if (name == "decode_first")       pol_ = {PolDecodeFirst, a(0, 128), 0, 0};
+        else if (name == "prefill_first") pol_ = {PolPrefillFirst, a(0, 512), a(1, 2), 0};
+        else if (name == "split")         pol_ = {PolSplit, a(0, 256), a(1, 4), a(2, 500)};
+        else if (name == "step_target")   pol_ = {PolStepTarget, a(0, 250), a(1, 15), 0};
+        else if (name == "adaptive")      pol_ = {PolAdaptive, a(0, 250), a(1, 15), 0};
+        else if (name != "fixed" && !name.empty()) std::fprintf(stderr, "HOUSHO_PREFILL_POLICY=%s: unknown, using fixed\n", e);
+        if (pol_.kind != PolFixed) std::fprintf(stderr, "scheduler: HOUSHO_PREFILL_POLICY=%s (kind %d, %g %g %g)\n", e, pol_.kind, pol_.p1, pol_.p2, pol_.p3);
+    }
+    // HOUSHO_STEP_LOG=<file>: one line per evaluated step (see the header line written here).
+    if (const char * e = std::getenv("HOUSHO_STEP_LOG")) {
+        if (*e && (step_log_ = std::fopen(e, "w")))
+            std::fprintf(step_log_, "# t_s dur_ms decode_rows prompt_rows prompt_seqs largest_chunk post_ms\n");
+    }
     thread_ = std::thread([this] { loop(); });
+}
+
+// Cost of a step for the policies: a and b from the fit over pure decode steps when it has data, c smoothed from the
+// steps that carried prompt rows. Before that: 38 ms + 1.7 ms per decoding row + 1.3 ms per prompt row (A100, measured
+// without throttling at 8,192 positions; scripts/turn_timing.py prints the per-job value of c).
+void Scheduler::pol_cost(double & a_ms, double & b_ms, double & c_ms) const {
+    a_ms = 38, b_ms = 1.7, c_ms = pol_c_ms_;
+    const double den = fit_n_ * fit_sxx_ - fit_sx_ * fit_sx_;
+    if (fit_n_ > 20 && den > 1e-6) {
+        const double b = (fit_n_ * fit_sxy_ - fit_sx_ * fit_sy_) / den;
+        const double a = (fit_sy_ - b * fit_sx_) / fit_n_;
+        if (a > 5 && a < 400 && b > 0.1 && b < 20) a_ms = a, b_ms = b;
+    }
 }
 
 Scheduler::~Scheduler() {
@@ -130,6 +190,7 @@ Scheduler::~Scheduler() {
     }
     cv_.notify_all();
     thread_.join();
+    if (step_log_) std::fclose(step_log_);
     for (auto & kv : ctxs_) {
         if (kv.second->job) finish(*kv.second, StopReason::Cancelled);
     }
@@ -502,6 +563,7 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     j.r.reason = why;
     j.r.error = err;
     j.r.t_total = seconds_since(j.t_submit);
+    if (pol_.kind == PolAdaptive && !j.prefill_only && why != StopReason::Error && why != StopReason::Cancelled) pol_gen_ = 0.95 * pol_gen_ + 0.05 * (double) j.r.tokens.size();
     c.decoding = false;
     c.snapshot_at = -1;
     c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
@@ -582,12 +644,37 @@ Token sample_candidates(const std::vector<Token> & ids, const std::vector<float>
     return sample_candidates(ids, vals, p, rng, {});
 }
 
+std::string time_parts_json(const Stats & s) {
+    const double post_rest = s.post_step_s - s.post_account_s - s.post_history_s - s.token_choice_s - s.token_deliver_s;
+    const double process = s.token_deliver_s - s.deliver_logits_s - s.capture_s - s.deliver_sample_s - s.callback_s - s.finish_s;
+    char b[2048];
+    std::snprintf(b, sizeof b,
+                  "{\"post_account_s\":%.6f,\"post_history_s\":%.6f,\"token_choice_s\":%.6f,\"token_deliver_s\":%.6f,\"post_rest_s\":%.6f,"
+                  "\"choice_candidates_s\":%.6f,\"choice_candidates_calls\":%llu,\"choice_argmax_s\":%.6f,\"choice_argmax_calls\":%llu,"
+                  "\"choice_logits_s\":%.6f,\"choice_logits_calls\":%llu,\"host_sample_s\":%.6f,\"choice_thread_s\":%.6f,"
+                  "\"choice_greedy_rows\":%llu,\"choice_candidate_rows\":%llu,\"choice_full_scan_rows\":%llu,\"choice_forced_rows\":%llu,"
+                  "\"deliver_logits_s\":%.6f,\"deliver_logits_calls\":%llu,\"capture_s\":%.6f,\"capture_rows\":%llu,"
+                  "\"deliver_sample_s\":%.6f,\"deliver_full_scan_rows\":%llu,\"callback_s\":%.6f,\"callback_calls\":%llu,"
+                  "\"finish_s\":%.6f,\"finishes\":%llu,\"token_process_s\":%.6f,\"plan_rest_s\":%.6f}",
+                  s.post_account_s, s.post_history_s, s.token_choice_s, s.token_deliver_s, post_rest,
+                  s.choice_candidates_s, (unsigned long long) s.choice_candidates_calls, s.choice_argmax_s, (unsigned long long) s.choice_argmax_calls,
+                  s.choice_logits_s, (unsigned long long) s.choice_logits_calls, s.host_sample_s, s.choice_thread_s,
+                  (unsigned long long) s.choice_greedy_rows, (unsigned long long) s.choice_candidate_rows, (unsigned long long) s.choice_full_scan_rows,
+                  (unsigned long long) s.choice_forced_rows,
+                  s.deliver_logits_s, (unsigned long long) s.deliver_logits_calls, s.capture_s, (unsigned long long) s.capture_rows,
+                  s.deliver_sample_s, (unsigned long long) s.deliver_full_scan_rows, s.callback_s, (unsigned long long) s.callback_calls,
+                  s.finish_s, (unsigned long long) s.finishes, process, s.step_plan_s - s.rotate_s - s.defrag_s);
+    return b;
+}
+
 // A context that asked for logits got them: pick its next token and decide whether the job goes on.
+// Called from step() only, after the decode call: the timers here are parts of Stats::token_deliver_s.
 void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     Job & j = *c.job;
     const int n_vocab = eng_.n_vocab();
     const auto now = Clock::now();
 
+    if (j.p.capture_topk != 0) st_.capture_rows++;
     if (j.p.capture_topk < 0) {
         StepCapture cap;
         cap.logits.assign(logits, logits + n_vocab);
@@ -604,6 +691,7 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
         }
         j.r.capture.push_back(std::move(cap));
     }
+    if (j.p.capture_topk != 0) st_.capture_s += seconds_since(now);
 
     Token t;
     const bool forced = !j.p.forced.empty();
@@ -612,7 +700,10 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     } else if (presampled >= 0) {
         t = presampled;
     } else {
+        const auto t_s = Clock::now();
         t = sample(logits, n_vocab, j.p, j.rng, {});
+        st_.deliver_sample_s += seconds_since(t_s);
+        st_.deliver_full_scan_rows++;
     }
 
     if (j.r.tokens.empty()) {
@@ -643,11 +734,18 @@ void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     } else if ((int) j.r.tokens.size() >= j.p.max_tokens) {
         why = StopReason::MaxTokens;
     }
-    if (j.p.on_token && !j.p.on_token(t) && why == StopReason::None) {
-        why = StopReason::Callback;
+    if (j.p.on_token) {
+        const auto t_cb = Clock::now();
+        const bool go_on = j.p.on_token(t);
+        st_.callback_s += seconds_since(t_cb);
+        st_.callback_calls++;
+        if (!go_on && why == StopReason::None) why = StopReason::Callback;
     }
     if (why != StopReason::None) {
+        const auto t_fin = Clock::now();
         finish(c, why);
+        st_.finish_s += seconds_since(t_fin);
+        st_.finishes++;
     } else {
         c.decoding = true;
     }
@@ -961,7 +1059,22 @@ bool Scheduler::step() {
     int n_prefill = 0;
     if (pre.empty()) st_.mem_deferred = 0;
     if (!pre.empty()) {
-        if (cfg_.prefill_policy == 1) {
+        if (pol_.kind == PolAdaptive && !cfg_.deterministic) {
+            // value density: tokens a prompt unlocks per row still to evaluate, raised with the time it has waited; a
+            // prompt past the waiting bound goes first, oldest first
+            const auto now = Clock::now();
+            const double gen = pol_gen_, bound = pol_.p2;
+            auto key = [now, gen, bound](const Ctx * c) {
+                const double w = std::chrono::duration<double>(now - c->job->t_submit).count();
+                return w >= bound ? 1e12 + w : gen / (double) std::max<size_t>(1, c->n_pending()) * (1.0 + w / bound);
+            };
+            std::sort(pre.begin(), pre.end(), [&key](const Ctx * a, const Ctx * b) {
+                if (a->job->p.priority != b->job->p.priority) return a->job->p.priority > b->job->p.priority;
+                const double ka = key(a), kb = key(b);
+                if (ka != kb) return ka > kb;
+                return a->id < b->id;
+            });
+        } else if (cfg_.prefill_policy == 1) {
             const auto now = Clock::now();
             const double age = cfg_.prefill_age_s;
             std::sort(pre.begin(), pre.end(), [now, age](const Ctx * a, const Ctx * b) {
@@ -1042,8 +1155,60 @@ bool Scheduler::step() {
                 return true;
             }
         }
+        bool pol_in_order = false;
+        if (pol_.kind != PolFixed && !cfg_.deterministic && n_decode > 0 && budget > 0) {
+            // HOUSHO_PREFILL_POLICY: the budget may only shrink here (or, where decoding contexts sit out, take their rows)
+            const auto now = Clock::now();
+            long backlog = 0;
+            double oldest = 0;
+            for (const Ctx * c : pre) {
+                backlog += (long) c->n_pending();
+                oldest = std::max(oldest, std::chrono::duration<double>(now - c->job->t_submit).count());
+            }
+            double a_ms, b_ms, c_ms;
+            pol_cost(a_ms, b_ms, c_ms);
+            auto sit_out = [&] {                                 // this step carries prompt rows only
+                for (const Part & p : parts) p.c->logits_item = -1;
+                items.clear();
+                parts.clear();
+                budget = std::min(n_batch, budget + n_decode);
+                if (cfg_.prefill_max > 0) budget = std::min(budget, cfg_.prefill_max);
+                n_decode = 0;
+            };
+            if (pol_.kind == PolDecodeFirst) {
+                budget = std::min(budget, std::max(1, (int) pol_.p1));
+            } else if (pol_.kind == PolPrefillFirst) {
+                if (backlog >= (long) pol_.p1 && pol_prefill_only_run_ < (int) pol_.p2) sit_out();
+            } else if (pol_.kind == PolSplit) {
+                if (pol_since_prefill_ >= (int) pol_.p2 && (backlog >= (long) pol_.p1 || oldest * 1e3 >= pol_.p3)) sit_out();
+                else budget = 0;
+            } else if (pol_.kind == PolStepTarget) {
+                if (oldest < pol_.p2) {
+                    const int fit = (int) ((pol_.p1 - a_ms - b_ms * n_decode) / c_ms);
+                    budget = std::min(budget, std::max(cfg_.prefill_min, fit));
+                }
+            } else if (pol_.kind == PolAdaptive) {
+                // pre is in order of value density. A prompt goes in whole while its density is above what the step
+                // already earns per millisecond times the cost of a row; the rest of the step is filled up to the stall.
+                double value = n_decode, t_ms = a_ms + b_ms * n_decode;
+                int dense = 0;
+                for (const Ctx * c : pre) {
+                    const double w = std::chrono::duration<double>(now - c->job->t_submit).count();
+                    const int n = (int) std::min<size_t>(c->n_pending(), (size_t) (budget - dense));
+                    if (n <= 0) break;
+                    const double density = pol_gen_ / (double) std::max<size_t>(1, c->n_pending()) * (1.0 + w / pol_.p2);
+                    if (w < pol_.p2 && density < c_ms * value / t_ms) break;
+                    dense += n;
+                    value += density * n;
+                    t_ms += c_ms * n;
+                }
+                const int filler = (int) (pol_.p1 / c_ms);
+                budget = std::min(budget, std::max(cfg_.prefill_min, std::max(dense, filler)));
+                pol_in_order = true;
+            }
+        }
         // equal shares first, then hand the remainder out in order
-        int share = cfg_.prefill_policy == 1 ? budget : std::max(1, budget / (int) pre.size());
+        int share = cfg_.prefill_policy == 1 || pol_in_order ? budget : std::max(1, budget / (int) pre.size());
         for (int pass = 0; pass < 2 && budget > 0; ++pass) {
             for (Ctx * c : pre) {
                 if (budget <= 0) break;
@@ -1101,6 +1266,7 @@ bool Scheduler::step() {
     st_.batch_time_s += dur * n_decode;
     st_.prefill_rows += n_prefill;
     if (n_decode > 0) { st_.decode_steps++; st_.decode_step_s += dur; }
+    const auto t_post = Clock::now();                            // parts of post_step_s (Stats): section marks, counters only
     {   // time split: the kind of the step (measured), and its time divided by rows (an attribution rule, see Stats)
         if (n_prefill == 0) { st_.pure_decode_steps++; st_.pure_decode_step_s += dur; }
         else if (n_decode > 0) { st_.mixed_steps++; st_.mixed_step_s += dur; st_.mixed_decode_rows += (uint64_t) n_decode; }
@@ -1185,6 +1351,7 @@ bool Scheduler::step() {
         return true;
     }
 
+    const auto t_hist = Clock::now();
     for (const Part & p : parts) {
         Ctx & c = *p.c;
         for (int i = 0; i < p.n; ++i) {
@@ -1209,57 +1376,105 @@ bool Scheduler::step() {
     // Sampling scans the whole vocabulary (248k logits for this model) once per agent. Done one after the other
     // that was 8-10% of the step at 32-64 agents, so the scans run on a few threads; each job has its own RNG.
     std::vector<Token> picked(with_logits.size(), -1);
+    const auto t_choice = Clock::now();
     {
         const int n = (int) with_logits.size();
         const int n_vocab = eng_.n_vocab();
+        // counters of one sampling thread (summed into Stats after the threads have ended; see Stats::token_choice_s)
+        struct ChoiceAcc { double argmax_s = 0, logits_s = 0, sample_s = 0, thread_s = 0; uint64_t argmax_calls = 0, logits_calls = 0, greedy = 0, cand = 0, full = 0, forced = 0, sampled_full = 0; };
         // sampled jobs: fetch the GPU's candidates (one small readback for the whole step) before the threads start
         std::vector<std::vector<Token>> cand_ids(n);
         std::vector<std::vector<float>> cand_vals(n);
         std::vector<char> use_cand(n, 0);
-        std::atomic<uint64_t> n_cand{0}, n_full{0};          // measurement only: where the sampled tokens' candidates came from
         for (int i = 0; i < n; ++i) {
             const Job & j = *with_logits[i]->job;
             if (!j.p.forced.empty() || j.p.temperature <= 0.0f || j.p.capture_topk != 0) continue;
+            const auto t_c = Clock::now();
             use_cand[i] = eng_.candidates(with_logits[i]->logits_item, j.p.top_k, &cand_ids[i], &cand_vals[i]);
+            st_.choice_candidates_s += seconds_since(t_c);
+            st_.choice_candidates_calls++;
         }
-        auto work = [&](int a, int b) {
+        auto work = [&](int a, int b, ChoiceAcc * acc) {
+            ChoiceAcc & A = *acc;
+            const auto t_w = Clock::now();
             for (int i = a; i < b; ++i) {
                 Job & j = *with_logits[i]->job;
-                if (!j.p.forced.empty()) continue;
+                if (!j.p.forced.empty()) { A.forced++; continue; }
                 // greedy: a backend that chose the token itself saves reading the logits back
-                if (j.p.temperature <= 0.0f) picked[i] = eng_.argmax(with_logits[i]->logits_item);
-                if (picked[i] >= 0) continue;
+                if (j.p.temperature <= 0.0f) {
+                    const auto t_a = Clock::now();
+                    picked[i] = eng_.argmax(with_logits[i]->logits_item);
+                    A.argmax_s += seconds_since(t_a);
+                    A.argmax_calls++;
+                }
+                if (picked[i] >= 0) { A.greedy++; continue; }
+                const auto t_s = Clock::now();
+                double read_s = 0;
                 std::vector<Token> recent;
                 if (j.p.repeat_penalty != 1.0f && j.p.repeat_last_n > 0) {
                     recent = collect(*with_logits[i]);
                     if ((int) recent.size() > j.p.repeat_last_n) recent.erase(recent.begin(), recent.end() - j.p.repeat_last_n);
                 }
                 if (use_cand[i]) picked[i] = sample_candidates(cand_ids[i], cand_vals[i], j.p, j.rng, recent);
-                if (picked[i] >= 0) { n_cand.fetch_add(1, std::memory_order_relaxed); continue; }
-                picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng, recent);
-                if (j.p.temperature > 0.0f) n_full.fetch_add(1, std::memory_order_relaxed);
+                if (picked[i] >= 0) {
+                    A.cand++;
+                } else {
+                    const auto t_l = Clock::now();
+                    const float * lg = eng_.logits(with_logits[i]->logits_item);
+                    read_s = seconds_since(t_l);
+                    A.logits_calls++;
+                    picked[i] = sample(lg, n_vocab, j.p, j.rng, recent);
+                    A.full++;
+                    if (j.p.temperature > 0.0f) A.sampled_full++;
+                }
+                A.logits_s += read_s;
+                A.sample_s += seconds_since(t_s) - read_s;
             }
+            A.thread_s += seconds_since(t_w);
         };
         const int n_thr = std::min(cfg_.sample_threads, n / 2);
+        std::vector<ChoiceAcc> accs((size_t) std::max(1, n_thr));
         if (n_thr <= 1) {
-            work(0, n);
+            work(0, n, &accs[0]);
         } else {
             std::vector<std::thread> th;
-            for (int t = 1; t < n_thr; ++t) th.emplace_back(work, n * t / n_thr, n * (t + 1) / n_thr);
-            work(0, n / n_thr);
+            for (int t = 1; t < n_thr; ++t) th.emplace_back(work, n * t / n_thr, n * (t + 1) / n_thr, &accs[(size_t) t]);
+            work(0, n / n_thr, &accs[0]);
             for (auto & x : th) x.join();
         }
-        st_.sampled_candidates += n_cand.load();
-        st_.sampled_full_row += n_full.load();
+        for (const ChoiceAcc & A : accs) {
+            st_.choice_argmax_s += A.argmax_s; st_.choice_argmax_calls += A.argmax_calls;
+            st_.choice_logits_s += A.logits_s; st_.choice_logits_calls += A.logits_calls;
+            st_.host_sample_s += A.sample_s;   st_.choice_thread_s += A.thread_s;
+            st_.choice_greedy_rows += A.greedy; st_.choice_candidate_rows += A.cand; st_.choice_full_scan_rows += A.full; st_.choice_forced_rows += A.forced;
+            st_.sampled_candidates += A.cand;       // sampled tokens whose candidates were computed on the GPU
+            st_.sampled_full_row += A.sampled_full; // ... and those for which the whole row of logits was read back
+        }
     }
+    const auto t_deliver = Clock::now();
     for (size_t i = 0; i < with_logits.size(); ++i) {
         const Job & j = *with_logits[i]->job;
         // the logits themselves are needed only when they are captured or the token is still to be sampled
         const bool need = j.p.capture_topk != 0 || (j.p.forced.empty() && picked[i] < 0);
-        on_logits(*with_logits[i], need ? eng_.logits(with_logits[i]->logits_item) : nullptr, picked[i]);
+        const float * lg = nullptr;
+        if (need) {
+            const auto t_l = Clock::now();
+            lg = eng_.logits(with_logits[i]->logits_item);
+            st_.deliver_logits_s += seconds_since(t_l);
+            st_.deliver_logits_calls++;
+        }
+        on_logits(*with_logits[i], lg, picked[i]);
     }
+    const auto t_post_end = Clock::now();
     const double dur_post = seconds_since(t_start) - dur;
     st_.post_step_s += dur_post;
+    {   // the four sections of post_step_s (see Stats); a pass that returned above adds to none of them, as for post_step_s
+        const auto sec = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double>(b - a).count(); };
+        st_.post_account_s += sec(t_post, t_hist);
+        st_.post_history_s += sec(t_hist, t_choice);
+        st_.token_choice_s += sec(t_choice, t_deliver);
+        st_.token_deliver_s += sec(t_deliver, t_post_end);
+    }
     if (n_prefill == 0 && n_decode > 0 && n_runs == 1) {         // pure decode steps feed the step-time fit
         const double decay = 0.995, x = n_decode, y = (dur + dur_post) * 1e3;
         fit_n_ = fit_n_ * decay + 1;
@@ -1275,6 +1490,32 @@ bool Scheduler::step() {
     if (cfg_.trace) {
         std::lock_guard<std::mutex> lk(trace_mu_);
         trace_.push_back({seconds_since(t0_), (float) (dur * 1e3), n_decode, n_prefill, (float) (dur_post * 1e3), n_runs});
+    }
+    if (pol_.kind != PolFixed) {                                 // what the policies keep between steps
+        pol_since_prefill_ = n_prefill > 0 ? 0 : std::min(pol_since_prefill_ + 1, 1 << 20);
+        pol_prefill_only_run_ = n_decode == 0 && n_prefill > 0 ? pol_prefill_only_run_ + 1 : 0;
+        if (n_prefill >= 64) {
+            double a_ms, b_ms, c_ms;
+            pol_cost(a_ms, b_ms, c_ms);
+            const double c_obs = std::min(6.0, std::max(0.2, (dur * 1e3 - a_ms - b_ms * n_decode) / n_prefill));
+            pol_c_ms_ = 0.9 * pol_c_ms_ + 0.1 * c_obs;
+        }
+    }
+    if (step_log_) {
+        // sequences with prompt rows and the longest run of one sequence (a context may have two parts in a step)
+        int n_seq = 0, largest = 0;
+        for (size_t i = (size_t) n_decode; i < parts.size(); ++i) {
+            int rows = 0;
+            bool first = true;
+            for (size_t k = (size_t) n_decode; k < parts.size(); ++k) {
+                if (parts[k].c != parts[i].c) continue;
+                if (k < i) first = false;
+                rows += parts[k].n;
+            }
+            if (first) n_seq++, largest = std::max(largest, rows);
+        }
+        std::fprintf(step_log_, "%.4f %.2f %d %d %d %d %.2f\n", seconds_since(t0_), dur * 1e3, n_decode, n_prefill, n_seq, largest, dur_post * 1e3);
+        if ((st_.steps & 255) == 0) std::fflush(step_log_);
     }
     return true;
 }

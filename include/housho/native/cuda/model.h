@@ -75,6 +75,12 @@ class QwenGpu final : public GpuModel {
     double host_prep_seconds = 0; // host time of step() spent preparing those uploads
     double enqueue_seconds = 0;   // host time of step() up to the last launch (preparation included)
     double readback_seconds = 0;  // host time of step() waiting in the readback for the GPU to finish
+    // Readbacks of the token choice (counters only). The argmax of every output row comes back in the one readback
+    // of step() (its time is readback_seconds: mostly the wait for the GPU to finish the step, not the copy). The
+    // candidates of every output row come back in one copy on the first candidates() call after a step.
+    long argmax_readbacks = 0, cand_readbacks = 0;
+    size_t argmax_readback_bytes = 0, cand_readback_bytes = 0;
+    double cand_readback_seconds = 0;   // launch of the candidate kernel + the blocking copy, as the host sees it
     long ple_refs = 0, ple_cache_hits = 0, ple_rows_uploaded = 0;
     void set_emb_mode(int m);
     int emb_mode() const { return emb_mode_; }
@@ -95,6 +101,13 @@ class QwenGpu final : public GpuModel {
     size_t kv_host_bytes() const override;
     size_t kv_page_bytes() const override;
     VramReport vram() const override;
+    GpuIoStats io_stats() const override {
+        GpuIoStats r;
+        r.enqueue_s = enqueue_seconds, r.host_prep_s = host_prep_seconds, r.readback_s = readback_seconds, r.h2d_input_bytes = h2d_input_bytes;
+        r.argmax_readbacks = argmax_readbacks, r.cand_readbacks = cand_readbacks, r.argmax_readback_bytes = argmax_readback_bytes, r.cand_readback_bytes = cand_readback_bytes;
+        r.cand_readback_s = cand_readback_seconds;
+        return r;
+    }
     const KvManager & kv() const { return *kv_; }
     double load_seconds = 0;
 

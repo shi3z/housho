@@ -118,6 +118,8 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
                      std::vector<float> * logits) {
     const int T = (int) tokens.size(), d = c_.n_embd;
     if (T == 0) return;
+    const auto t_begin = std::chrono::steady_clock::now();
+    auto since = [](std::chrono::steady_clock::time_point t) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count(); };
     if (T > max_tokens_ || slots.size() != tokens.size() || (!want.empty() && want.size() != tokens.size())) throw std::runtime_error("decode: bad batch");
     // runs of consecutive tokens of one slot; a slot has one run per step
     std::vector<int> run_len, run_slot, pos((size_t) T), out_rows;
@@ -143,6 +145,8 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     // embedding rows as stored, from the mapped file
     const GTensor & te = g_.get("token_embd.weight");
     for (int i = 0; i < T; ++i) memcpy(h_embd_ + (size_t) i * embd_row_, te.data + (size_t) tokens[(size_t) i] * embd_row_, embd_row_);
+    io_.host_prep_s += since(t_begin);
+    io_.h2d_input_bytes += (size_t) T * (embd_row_ + 8) + (n_out > 0 && n_out != T ? (size_t) n_out * 4 : 0);
     kv_->begin_step(run_slot);                                  // none of the step's sequences can be a victim from here on
     for (int i = 0; i < R; ++i) kv_->use(run_slot[(size_t) i]); // their pages: on the GPU, transfers awaited
     for (int i = 0; i < T; ++i) kv_->append(slots[(size_t) i]); // the rows of the new positions are writable; page tables are current
@@ -179,14 +183,18 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     last_n_out_ = n_out;
     cand_ready_ = false;
     ck(cudaGetLastError(), "step");
+    io_.enqueue_s += since(t_begin);
+    const auto t_read = std::chrono::steady_clock::now();
     // the only readback of a step (synchronizes)
     if (argmax && n_out > 0) {
         argmax->resize((size_t) n_out);
         ck(cudaMemcpy(argmax->data(), d_argmax_, (size_t) n_out * 4, cudaMemcpyDeviceToHost), "argmax");
+        ++io_.argmax_readbacks, io_.argmax_readback_bytes += (size_t) n_out * 4;
     } else {
         if (argmax) argmax->clear();
         ck(cudaStreamSynchronize(hs()), "synchronize");
     }
+    io_.readback_s += since(t_read);
     muse_prof_step_end();
     if (logits) {
         logits->resize((size_t) n_out * c_.n_vocab);
@@ -228,10 +236,13 @@ SlotTierStats MuseGpu::slot_tier(int slot) const {
 const int32_t * MuseGpu::candidates(int row, int k) {
     if (row < 0 || row >= last_n_out_ || k > kCandK) return nullptr;
     if (!cand_ready_) {
+        const auto t_c = std::chrono::steady_clock::now();
         launch_candidates(d_logits_, last_n_out_, c_.n_vocab, d_argmax_, kCandK, kCandCap, d_cand_);
         cand_host_.resize((size_t) last_n_out_ * (1 + 2 * kCandCap));
         ck(cudaMemcpy(cand_host_.data(), d_cand_, cand_host_.size() * 4, cudaMemcpyDeviceToHost), "candidates");
         cand_ready_ = true;
+        ++io_.cand_readbacks, io_.cand_readback_bytes += cand_host_.size() * 4;
+        io_.cand_readback_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t_c).count();
     }
     const int32_t * r = cand_host_.data() + (size_t) row * (1 + 2 * kCandCap);
     return r[0] < 0 ? nullptr : r;

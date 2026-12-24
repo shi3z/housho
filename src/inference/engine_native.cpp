@@ -15,7 +15,11 @@
 #include "housho/native/cuda/gpu_model.h"
 #include "housho/native/tokenizer.h"
 
+#include "housho/native/cuda/stream.h"
+
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <clocale>
 #include <cstdio>
 #include <cstdlib>
@@ -38,6 +42,8 @@ struct Engine::Native {
     std::vector<int> out_row;            // item -> output row of the last decode, -1: none
     std::vector<int32_t> argmax;         // per output row
     mutable std::vector<std::vector<float>> logits; // per output row, read on demand
+    // whole-vocabulary readbacks by logits() (counters only; atomic: the scheduler's sampling threads call logits())
+    mutable std::atomic<uint64_t> logits_readbacks{0}, logits_readback_bytes{0}, logits_readback_ns{0};
     std::vector<Token> eog;
     explicit Native(const std::string & path) : gguf(path), traits(runnable(gguf)), tok(gguf) {}
     static GpuModelTraits runnable(const native::Gguf & g) {
@@ -266,6 +272,34 @@ std::string Engine::transfer_report() const {
     return b;
 }
 
+// Host/GPU boundary counters, flat JSON (see engine.h). Counters only.
+std::string Engine::io_report() const {
+    const Native & n = *native_;
+    const native::cuda::GpuIoStats g = n.gpu->io_stats();     // any model (gpu_model.h)
+    const auto & t = n.gpu->kv_tier();
+    const auto & s = n.gpu->state_stats();
+    const native::cuda::GraphStats & gs = native::cuda::graph_stats();
+    char b[2048];
+    snprintf(b, sizeof b,
+             "{\"engine_enqueue_s\":%.6f,\"engine_host_prep_s\":%.6f,\"engine_readback_s\":%.6f,\"h2d_input_bytes\":%zu,"
+             "\"argmax_readbacks\":%ld,\"argmax_readback_bytes\":%zu,"
+             "\"candidates_readbacks\":%ld,\"candidates_readback_bytes\":%zu,\"candidates_readback_s\":%.6f,"
+             "\"logits_readbacks\":%llu,\"logits_readback_bytes\":%llu,\"logits_readback_s\":%.6f,"
+             "\"state_to_host_count\":%ld,\"state_to_host_bytes\":%zu,\"state_to_gpu_count\":%ld,\"state_to_gpu_bytes\":%zu,"
+             "\"kv_to_host_pages\":%ld,\"kv_to_host_bytes\":%zu,\"kv_to_gpu_pages\":%ld,\"kv_to_gpu_bytes\":%zu,"
+             "\"kv_host_wait_s\":%.6f,\"kv_host_waits\":%ld,\"kv_compute_stall_s\":%.6f,\"kv_compute_stalls\":%ld,"
+             "\"state_sync_wait_s\":%.6f,\"state_sync_waits\":%ld,\"xfer_stream_s\":%.6f,"
+             "\"graph_captures\":%ld,\"graph_reuses\":%ld,\"graph_launches\":%ld,\"graph_evictions\":%ld,\"graph_cached\":%ld,\"graph_cached_max\":%ld,"
+             "\"graph_capture_s\":%.6f,\"graph_launch_s\":%.6f,\"graph_vram_bytes\":%zu}",
+             g.enqueue_s, g.host_prep_s, g.readback_s, g.h2d_input_bytes,
+             g.argmax_readbacks, g.argmax_readback_bytes, g.cand_readbacks, g.cand_readback_bytes, g.cand_readback_s,
+             (unsigned long long) n.logits_readbacks.load(), (unsigned long long) n.logits_readback_bytes.load(), (double) n.logits_readback_ns.load() * 1e-9,
+             s.evictions, s.bytes_d2h, s.reloads, s.bytes_h2d, t.pages_to_host, t.bytes_to_host, t.pages_to_gpu, t.bytes_to_gpu,
+             t.host_wait_s, t.host_waits, t.stall_s, t.stalls, s.sync_wait_s, s.sync_waits, t.xfer_s,
+             gs.captures, gs.reuses, gs.launches, gs.evictions, gs.cached, gs.cached_max, gs.capture_s, gs.launch_s, gs.vram_bytes);
+    return b;
+}
+
 std::string Engine::memory_report() const {
     const Native & n = *native_;
     const auto & t = n.gpu->kv_tier();
@@ -307,7 +341,11 @@ const float * Engine::logits(int i) const {
     std::vector<float> & row = n.logits[n.out_row[i]];
     if (row.empty()) {
         row.resize(n_vocab_);
+        const auto t0 = std::chrono::steady_clock::now();
         n.gpu->read_logits(n.out_row[i], row.data());
+        n.logits_readback_ns += (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+        n.logits_readbacks++;
+        n.logits_readback_bytes += (uint64_t) n_vocab_ * 4;
     }
     return row.data();
 }

@@ -71,6 +71,7 @@ class MuseGpu final : public GpuModel {
     void read_logits(int row, float * dst) override;
     const int32_t * candidates(int row, int k) override;
     VramReport vram() const override;
+    GpuIoStats io_stats() const override { return io_; }
 
     // Tests: the residual after every layer of the last token of each following decode ([layer][n_embd]; one
     // synchronous readback per layer). nullptr: off.
@@ -91,6 +92,7 @@ class MuseGpu final : public GpuModel {
     int n_slots_ = 0, max_tokens_ = 0, max_outputs_ = 0, n_layers_ = 0, idx_width_ = 0;
     std::vector<int> pos_;
     StateStats sstats_;     // stays zero
+    GpuIoStats io_;
     std::vector<MuseLayerW> layers_;
     MuseHeadW head_;
     MuseWs ws_;

@@ -81,6 +81,18 @@ struct SlotTierStats {
     long state_evictions = 0, state_reloads = 0;    // the recurrent state of the sequence (state_bytes each)
 };
 
+// Host/GPU boundary counters of a model, cumulative (Engine::io_report). Counters only: a time is what the host
+// thread saw around a call that blocks anyway.
+struct GpuIoStats {
+    double enqueue_s = 0;       // host time of the steps up to their last launch (host_prep_s included)
+    double host_prep_s = 0;     // ... of it: preparing the input uploads
+    double readback_s = 0;      // host time blocked in the step's readback (mostly the wait for the GPU to finish the step)
+    size_t h2d_input_bytes = 0; // embedding rows and indexes uploaded by the steps
+    long argmax_readbacks = 0, cand_readbacks = 0;
+    size_t argmax_readback_bytes = 0, cand_readback_bytes = 0;
+    double cand_readback_s = 0; // candidate kernel + its blocking copy
+};
+
 class GpuModel {
   public:
     virtual ~GpuModel() = default;
@@ -135,6 +147,7 @@ class GpuModel {
     virtual const int32_t * candidates(int row, int k) = 0;
 
     virtual VramReport vram() const = 0;
+    virtual GpuIoStats io_stats() const = 0;
 };
 
 // What the adapter must know before the model exists (to size its options), from the file alone.

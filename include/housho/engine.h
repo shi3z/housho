@@ -108,6 +108,26 @@ public:
     // another gets a private copy (a GPU copy, no evaluation).
     void privatize(int seq);
     std::string transfer_report() const;     // JSON: transfer timing and disk tier counters (native engine)
+    // JSON, flat keys, cumulative since the engine started (take differences); "{}" when the backend has none.
+    // Counters only: no synchronisation is added for any of them; a time is what the host thread saw around a call
+    // that blocks anyway. Scheduler::stats() says where these lie in the scheduler's own split (scheduler.h).
+    //   Inside Engine::decode (subsets of the scheduler's busy_s):
+    //     engine_enqueue_s        host time of the step up to its last launch; of it engine_host_prep_s (preparing the
+    //                             input uploads), graph_capture_s and graph_launch_s
+    //     engine_readback_s       host time blocked in the step's one readback = the wait for the GPU to finish the
+    //                             step plus the copy of argmax_readback_bytes (4 bytes per output row)
+    //     h2d_input_bytes         embedding rows and indexes uploaded by the steps
+    //     argmax_readbacks/_bytes the greedy choice of every output row, one copy per step
+    //     kv_host_wait_s, kv_compute_stall_s, state_sync_wait_s   transfer waits (see transfer_report)
+    //   After Engine::decode (inside the scheduler's post_step_s):
+    //     candidates_readbacks/_bytes/_s   sampling candidates of all output rows, one copy per step that samples
+    //     logits_readbacks/_bytes/_s       whole-vocabulary rows read by Engine::logits (one copy per row)
+    //   Transfers between GPU and host tier (asynchronous, on the transfer stream; counts and bytes):
+    //     state_to_host_count/_bytes, state_to_gpu_count/_bytes, kv_to_host_pages/_bytes, kv_to_gpu_pages/_bytes,
+    //     xfer_stream_s (time the transfer stream spent copying; overlaps computation)
+    //   Step graphs (process-wide): graph_captures, graph_reuses, graph_launches, graph_evictions, graph_cached,
+    //     graph_cached_max, graph_capture_s, graph_launch_s, graph_vram_bytes
+    std::string io_report() const;
     // What moved between the GPU and the host tier for one sequence slot, cumulative since the engine started
     // (never reset: take differences). Zeros when the backend has no host tier. Measurement only.
     struct SeqTier {
