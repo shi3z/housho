@@ -365,7 +365,7 @@ verification status of each value: [docs/engine-optimizations.md](docs/engine-op
 
 ## Licence
 
-This repository does not yet contain a licence file for HOUSHO's own code. Bundled third-party code keeps its own
-licence (`third_party/cpp-httplib/LICENSE`; `third_party/nlohmann`). Model weights are not part of the repository:
+HOUSHO's own code is licensed under the Apache License, Version 2.0 (see [`LICENSE`](LICENSE)). Bundled third-party
+code keeps its own licence (`third_party/cpp-httplib/LICENSE`; `third_party/nlohmann`). Model weights are not part of the repository:
 Muse Glimmer 1.5 is published under Apache 2.0 with a usage policy (model card); the earlier model's licence is not
 recorded in this repository.
