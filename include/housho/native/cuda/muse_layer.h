@@ -131,7 +131,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
 // Debug: how many page-table entries the T tokens would read are not a page of the pool (-1: a page the sequence does
 // not hold, e.g. trimmed). window > 0: token at position p reads the pages of positions max(0, p - window + 1) .. p;
 // 0: 0 .. p. Synchronizes the compute stream. 0 is the only acceptable result.
-long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots, const int * d_pos, int T, int window);
+long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots, const int * d_pos, int T, int window, long * read_pages_max = nullptr, long * held_pages_max = nullptr);
 // logits[t] = cap * tanh((output (rms(x[t]) * output_norm)) * logit_scale / cap). d_x: [T][n_embd] (not changed),
 // d_y: [T][n_embd] scratch, d_logits: [T][n_vocab].
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits);

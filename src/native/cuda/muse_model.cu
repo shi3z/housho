@@ -186,6 +186,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
 
 MuseGpu::~MuseGpu() {
     cudaDeviceSynchronize();
+    if (kv_debug_) fprintf(stderr, "muse kv check, at the end: %s\n", kv_pools_json().c_str());
     delete kv_;
     delete kvl_;
     if (h_embd_) cudaFreeHost(h_embd_);
@@ -253,8 +254,14 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     muse_attn_step(*std::max_element(pos.begin(), pos.end()));      // lets the fast attention size its use of the score workspace
     if (kv_debug_) {
         // every page-table entry the step will read must be a page its sequence holds (a trimmed entry is -1)
-        const long bad_g = muse_kv_table_check(kv_->dev(), kv_->pages_total(), d_slots_, d_pos_, T, 0);
-        const long bad_l = kvl_ ? muse_kv_table_check(kvl_->dev(), kvl_->pages_total(), d_slots_, d_pos_, T, c_.sliding_window) : 0;
+        long rd[2] = {0, 0}, held[2] = {0, 0};
+        const long bad_g = muse_kv_table_check(kv_->dev(), kv_->pages_total(), d_slots_, d_pos_, T, 0, &rd[0], &held[0]);
+        const long bad_l = kvl_ ? muse_kv_table_check(kvl_->dev(), kvl_->pages_total(), d_slots_, d_pos_, T, c_.sliding_window, &rd[1], &held[1]) : 0;
+        ++chk_steps_;
+        for (int i = 0; i < 2; ++i) chk_read_[i] = std::max(chk_read_[i], rd[i]), chk_held_[i] = std::max(chk_held_[i], held[i]);
+        // a row of a sliding layer reads the pages that overlap its window, never more: (window + page - 2) / page + 1
+        if (kvl_ && rd[1] > (c_.sliding_window + 62) / 64 + 1)
+            throw std::logic_error("muse kv check: a row would read " + std::to_string(rd[1]) + " local pages, more than its window overlaps");
         if (bad_g || bad_l)
             throw std::logic_error("muse kv check: the step would read " + std::to_string(bad_g) + " global and " + std::to_string(bad_l) + " local page-table entries that are not held pages");
     }
@@ -421,7 +428,10 @@ MuseKvUsage MuseGpu::kv_usage() const {
         if (!k[i]) continue;
         u.page_bytes[i] = k[i]->page_bytes(), u.pages_total[i] = k[i]->pages_total(), u.pages_free[i] = k[i]->pages_free(), u.pages_pending[i] = k[i]->pages_pending();
         u.pages_referenced[i] = k[i]->pages_referenced(), u.copies_on_write[i] = k[i]->copies_on_write();
+        u.pages_shared[i] = k[i]->pages_shared_total(), u.refs[i] = k[i]->refs_total(), u.tier[i] = k[i]->tier_stats();
+        u.read_pages_max[i] = chk_read_[i], u.held_pages_max[i] = chk_held_[i];
     }
+    u.check_steps = chk_steps_;
     if (kvl_) {
         u.trim_refs_dropped = kvl_->trim_refs_dropped(), u.trim_pages_freed = kvl_->trim_pages_freed();
         u.trim_pages_reused = kvl_->trim_pages_reused(), u.trim_pages_reused_by_other = kvl_->trim_pages_reused_by_other();
@@ -434,15 +444,36 @@ size_t MuseGpu::kv_slot_bytes(int slot) const {
 }
 
 std::string MuseGpu::kv_pools_json() const {
-    if (!kvl_) return "";
+    // One object per pool (with the ring off there is one pool, "global", holding every layer). Bytes are GPU + host.
     const MuseKvUsage u = kv_usage();
-    char b[640];
-    snprintf(b, sizeof b, "{\"ring\":true,\"window\":%d,\"global\":{\"page_bytes\":%zu,\"pages_total\":%d,\"pages_free\":%d,\"pages_pending\":%d,\"pages_referenced\":%d},"
-             "\"local\":{\"page_bytes\":%zu,\"pages_total\":%d,\"pages_free\":%d,\"pages_pending\":%d,\"pages_referenced\":%d,"
-             "\"trim_pages_freed\":%ld,\"trim_pages_reused\":%ld,\"trim_pages_reused_by_other\":%ld}}",
-             u.window, u.page_bytes[0], u.pages_total[0], u.pages_free[0], u.pages_pending[0], u.pages_referenced[0], u.page_bytes[1], u.pages_total[1], u.pages_free[1], u.pages_pending[1],
-             u.pages_referenced[1], u.trim_pages_freed, u.trim_pages_reused, u.trim_pages_reused_by_other);
-    return b;
+    int n_local = 0;
+    for (size_t l = 0; l < layers_.size(); ++l) n_local += layers_[l].sliding ? 1 : 0;
+    const int planes[2] = {kvl_ ? (int) layers_.size() - n_local : (int) layers_.size(), kvl_ ? n_local : 0};
+    std::string s = "{\"ring\":" + std::string(kvl_ ? "true" : "false") + ",\"window\":" + std::to_string(u.window) + ",\"check_steps\":" + std::to_string(u.check_steps);
+    const char * name[2] = {"global", "local"};
+    for (int i = 0; i < (kvl_ ? 2 : 1); ++i) {
+        const KvTierStats & t = u.tier[i];
+        const int in_use = u.pages_total[i] - u.pages_free[i] - u.pages_pending[i];
+        const size_t row_layer = planes[i] > 0 ? u.page_bytes[i] / (size_t) planes[i] : 0;      // bytes of one page of one layer
+        char b[1400];
+        snprintf(b, sizeof b, ",\"%s\":{\"layers\":%d,\"page_bytes\":%zu,\"pages_total\":%d,\"pages_free\":%d,\"pages_pending\":%d,\"gpu_pages_in_use\":%d,\"gpu_bytes_in_use\":%zu,"
+                 "\"pages_referenced\":%d,\"pages_shared\":%d,\"pages_private\":%d,\"references\":%ld,\"bytes_saved_by_sharing\":%zu,\"copies_on_write\":%ld,"
+                 "\"evictions\":%ld,\"restores\":%ld,\"auto_evictions\":%ld,\"pages_to_host\":%ld,\"pages_to_gpu\":%ld,\"bytes_to_host\":%zu,\"bytes_to_gpu\":%zu,\"host_pages_in_use\":%d,"
+                 "\"xfer_s\":%.6f,\"stall_s\":%.6f,\"host_wait_s\":%.6f,"
+                 "\"check_read_pages_max_per_row_layer\":%ld,\"check_read_bytes_max_per_row_layer\":%zu,\"check_held_pages_max_per_sequence\":%ld",
+                 name[i], planes[i], u.page_bytes[i], u.pages_total[i], u.pages_free[i], u.pages_pending[i], in_use, (size_t) in_use * u.page_bytes[i], u.pages_referenced[i], u.pages_shared[i],
+                 u.pages_referenced[i] - u.pages_shared[i], u.refs[i], (size_t) (u.refs[i] - u.pages_referenced[i]) * u.page_bytes[i], u.copies_on_write[i], t.evictions, t.restores,
+                 t.auto_evictions, t.pages_to_host, t.pages_to_gpu, t.bytes_to_host, t.bytes_to_gpu, t.host_pages_in_use, t.xfer_s, t.stall_s, t.host_wait_s, u.read_pages_max[i],
+                 (size_t) u.read_pages_max[i] * row_layer, u.held_pages_max[i]);
+        s += b;
+        if (i == 1) {
+            snprintf(b, sizeof b, ",\"read_bound_pages_per_row_layer\":%d,\"trim_pages_freed\":%ld,\"trim_pages_reused\":%ld,\"trim_pages_reused_by_other\":%ld",
+                     (u.window + 62) / 64 + 1, u.trim_pages_freed, u.trim_pages_reused, u.trim_pages_reused_by_other);
+            s += b;
+        }
+        s += "}";
+    }
+    return s + "}";
 }
 
 SlotTierStats MuseGpu::slot_tier(int slot) const {

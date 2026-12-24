@@ -1,0 +1,5 @@
+bin /tmp/claude-1000/s/361883821474/scratchpad/int/bin_serve
+sha256 79f4a98ba17fb5b4b2bee510b4214e795e2ff92c213874e6b5eacff3f7ab0e1e
+built 2026-12-24T21:26:18+09:00
+source bd9e439dc509444a0fdf420f7833ffc29db24dd1
+started_here yes

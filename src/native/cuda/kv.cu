@@ -530,6 +530,17 @@ int KvManager::pages_referenced() const {
     return n;
 }
 
+int KvManager::pages_shared_total() const {
+    int n = 0;
+    for (int r : ref_) n += r > 1;
+    return n;
+}
+long KvManager::refs_total() const {
+    long n = 0;
+    for (int r : ref_) n += r > 0 ? r : 0;
+    return n;
+}
+
 // See kv.h (window pool). The slot's references to its leading pages that lie wholly below length - (window - 1) are
 // dropped, exactly as release() drops all of them: a page shared with another slot only loses this reference (and
 // leaves the GPU if no resident slot uses it any more); a page nobody else references is freed through unref(),

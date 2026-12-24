@@ -130,6 +130,8 @@ class KvManager {
     long trim_pages_reused() const { return trim_reused_; }
     long trim_pages_reused_by_other() const { return trim_reused_other_; }
     int pages_referenced() const;                               // distinct pages (handles) referenced by any slot, on any tier
+    int pages_shared_total() const;                             // distinct pages referenced by two or more slots
+    long refs_total() const;                                    // references of all slots (a page shared by n slots counts n times)
     int pages_free() const { return (int) free_.size(); }
     int pages_pending() const { return (int) pending_.size(); }
 

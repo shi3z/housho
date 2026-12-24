@@ -213,14 +213,20 @@ __global__ void k_softcap(float * x, size_t n, double scale, double cap) {
 }
 
 // One thread per token: counts the page-table entries in the token's read range that are not a page of the pool.
-__global__ void k_table_check(const int * table, int max_pages, int page_len, int n_pages, const int * slots, const int * pos, int T, int window, unsigned long long * bad) {
+// out[0] += bad entries; out[1] = max over tokens of the pages in the read range (what the attention kernels of this
+// pool load for one row of one layer); out[2] = max over tokens of the entries of the token's sequence that are pages
+// of the pool at all (an attention kernel can dereference nothing else: any other entry is not an address in the pool).
+__global__ void k_table_check(const int * table, int max_pages, int page_len, int n_pages, const int * slots, const int * pos, int T, int window, unsigned long long * out) {
     const int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= T) return;
     const int p = pos[t], lo = window > 0 ? max(0, p - window + 1) : 0;
     const int * tab = table + (size_t) slots[t] * max_pages;
-    unsigned long long n = 0;
+    unsigned long long n = 0, held = 0;
     for (int lp = lo / page_len; lp <= p / page_len; ++lp) n += tab[lp] < 0 || tab[lp] >= n_pages;
-    if (n) atomicAdd(bad, n);
+    for (int lp = 0; lp < max_pages; ++lp) held += tab[lp] >= 0 && tab[lp] < n_pages;
+    if (n) atomicAdd(out, n);
+    atomicMax(out + 1, (unsigned long long) (p / page_len - lo / page_len + 1));
+    atomicMax(out + 2, held);
 }
 
 void rms(const float * x, int T, int n, float eps, const float * gain, float * out, int add) {
@@ -542,15 +548,17 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     ck(cudaGetLastError(), "muse layer");
 }
 
-long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots, const int * d_pos, int T, int window) {
-    unsigned long long * d_bad = nullptr, bad = 0;
-    ck(cudaMalloc(&d_bad, sizeof(bad)), "cudaMalloc");
-    ck(cudaMemcpyAsync(d_bad, &bad, sizeof(bad), cudaMemcpyHostToDevice, hs()), "upload");
-    k_table_check<<<(T + 127) / 128, 128, 0, hs()>>>(kv.table, kv.max_pages_per_seq, kv.page_len, n_pages, d_slots, d_pos, T, window, d_bad);
+long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots, const int * d_pos, int T, int window, long * read_pages_max, long * held_pages_max) {
+    unsigned long long * d_out = nullptr, out[3] = {0, 0, 0};
+    ck(cudaMalloc(&d_out, sizeof(out)), "cudaMalloc");
+    ck(cudaMemcpyAsync(d_out, out, sizeof(out), cudaMemcpyHostToDevice, hs()), "upload");
+    k_table_check<<<(T + 127) / 128, 128, 0, hs()>>>(kv.table, kv.max_pages_per_seq, kv.page_len, n_pages, d_slots, d_pos, T, window, d_out);
     ck(cudaStreamSynchronize(hs()), "synchronize");
-    ck(cudaMemcpy(&bad, d_bad, sizeof(bad), cudaMemcpyDeviceToHost), "table check");
-    cudaFree(d_bad);
-    return (long) bad;
+    ck(cudaMemcpy(out, d_out, sizeof(out), cudaMemcpyDeviceToHost), "table check");
+    cudaFree(d_out);
+    if (read_pages_max) *read_pages_max = (long) out[1];
+    if (held_pages_max) *held_pages_max = (long) out[2];
+    return (long) out[0];
 }
 
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits) {

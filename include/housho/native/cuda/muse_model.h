@@ -56,6 +56,12 @@ struct MuseKvUsage {
     long trim_refs_dropped = 0, trim_pages_freed = 0;          // local pool: references dropped by trims; pages they freed
     long trim_pages_reused = 0, trim_pages_reused_by_other = 0; // of the freed pages: handed out again; to another sequence
     long copies_on_write[2] = {0, 0};
+    int pages_shared[2] = {0, 0};                              // distinct pages referenced by two or more sequences
+    long refs[2] = {0, 0};                                     // references of all sequences; refs - pages_referenced = pages saved by sharing
+    KvTierStats tier[2];                                       // host transfers of each pool
+    // HOUSHO_MUSE_KV_CHECK only (read from the device page tables before every step, see k_table_check): steps
+    // checked; the most pages one row read in one layer of a pool; the most pages a row's sequence held in a pool
+    long check_steps = 0, read_pages_max[2] = {0, 0}, held_pages_max[2] = {0, 0};
     size_t gpu_bytes_in_use() const { return (size_t) (pages_total[0] - pages_free[0] - pages_pending[0]) * page_bytes[0] + (size_t) (pages_total[1] - pages_free[1] - pages_pending[1]) * page_bytes[1]; }
     size_t bytes_referenced() const { return (size_t) pages_referenced[0] * page_bytes[0] + (size_t) pages_referenced[1] * page_bytes[1]; }
 };
@@ -143,6 +149,7 @@ class MuseGpu final : public GpuModel {
     void * xfer_ = nullptr, * xfer_l_ = nullptr;    // transfer streams of the host tier, one per pool
     std::vector<int> plane_;            // per layer: its plane in its pool
     bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK
+    long chk_steps_ = 0, chk_read_[2] = {0, 0}, chk_held_[2] = {0, 0};
     bool local_covers_all_ = false;     // ring: the local pool holds the window of every slot + a step's headroom
     mutable KvTierStats tier_sum_;      // both pools together (kv_tier())
     size_t embd_row_ = 0;               // bytes of a token embedding row as stored

@@ -1041,11 +1041,26 @@ bool Scheduler::step() {
             if (!only || cp->last_served < only->last_served || (cp->last_served == only->last_served && cp->id < only->id)) only = cp;
         }
     }
+    // HOUSHO_DECODE_ROWS_MAX (default 0: no cap): at most this many decoding rows in a step. The contexts served
+    // longest ago decode (ties by id); the others sit this step out and keep their place. Lets the number of logical
+    // agents exceed the physical decode batch.
+    static const int decode_cap = [] { const char * e = std::getenv("HOUSHO_DECODE_ROWS_MAX"); return e && *e ? std::max(0, std::atoi(e)) : 0; }();
+    std::set<const Ctx *> sit_out;
+    if (decode_cap > 0 && !cfg_.deterministic) {
+        std::vector<Ctx *> dec;
+        for (Ctx * cp : order)
+            if (cp->job && !cp->paused && cp->job->admitted && !cp->mem_wait && !cp->parked && cp->decoding) dec.push_back(cp);
+        if ((int) dec.size() > decode_cap) {
+            std::sort(dec.begin(), dec.end(), [](const Ctx * a, const Ctx * b) { return a->last_served != b->last_served ? a->last_served < b->last_served : a->id < b->id; });
+            sit_out.insert(dec.begin() + decode_cap, dec.end());
+        }
+    }
     for (Ctx * cp : order) {
         Ctx & c = *cp;
         c.logits_item = -1;
         if (!c.job || c.paused || !c.job->admitted || c.mem_wait || c.parked) continue;
         if (cfg_.deterministic && cp != only) continue;
+        if (sit_out.count(cp)) continue;
         if (c.decoding) {
             c.logits_item = (int) items.size();
             parts.push_back({&c, (int) items.size(), 1});
