@@ -505,8 +505,8 @@ void muse_attn_step(int max_pos) { g_step_max_pos = max_pos; }
 int muse_attn_mode() {
     static const int m = [] {
         const char * e = getenv("HOUSHO_MUSE_ATTN");
-        if (!e || !*e || std::string(e) == "ref") return kMuseAttnRef;
-        if (std::string(e) == "fast") return kMuseAttnFast;
+        if (!e || !*e || std::string(e) == "fast") return kMuseAttnFast;  // the default since muse-int (bit-identical to ref)
+        if (std::string(e) == "ref") return kMuseAttnRef;
         if (std::string(e) == "flash") return kMuseAttnFlash;
         throw std::runtime_error("HOUSHO_MUSE_ATTN: ref, fast or flash expected");
     }();

@@ -71,7 +71,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     }
     // Diagnosis only (default off): float32 K/V rows, as a pool of rows twice as wide (see muse_layer_forward).
     kv_f32_ = getenv("HOUSHO_MUSE_KV_F32") && atoi(getenv("HOUSHO_MUSE_KV_F32"));
-    if (kv_f32_) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size)\n");
+    if (kv_f32_) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel)\n");
     kv_ = new KvManager(c_.n_layer, c_.kv_dim() * (kv_f32_ ? 2 : 1), idx_width_, o.kv_pages, n_slots_, o.max_positions, 64, o.kv_host_pages, xfer_);
     if (o.kv_poison || (getenv("HOUSHO_KV_POISON") && atoi(getenv("HOUSHO_KV_POISON")))) kv_->set_poison(true);
     if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);

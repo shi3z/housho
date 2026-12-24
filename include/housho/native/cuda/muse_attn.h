@@ -33,7 +33,7 @@ struct MuseAttnArgs {
     float scale = 0;                            // 1 / sqrt(hd)
 };
 
-// HOUSHO_MUSE_ATTN, read once per process: ref (default), fast (the ref arithmetic, bit-identical to ref) or flash
+// HOUSHO_MUSE_ATTN, read once per process: fast (default; the ref arithmetic, bit-identical to ref), ref or flash
 // (EXPERIMENTAL: another summation order, see muse_attn.cu; bit-identical within itself across batch and chunking). Throws std::runtime_error for another value.
 constexpr int kMuseAttnRef = 0, kMuseAttnFast = 1, kMuseAttnFlash = 2;
 int muse_attn_mode();

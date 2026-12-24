@@ -58,8 +58,8 @@ struct MuseWs {
 };
 
 // The kernel family of every product with a Q4_K matrix, chosen once per process by HOUSHO_MUSE_GEMM:
-//   scalar (default)   q4k_matmul_f32: float32 products (cuda/q4k.h)
-//   tc                 q4k_tc_matmul: Tensor Cores, activations rounded to float16 (cuda/q4k_tc.h)
+//   tc (default)       q4k_tc_matmul: Tensor Cores, activations rounded to float16 (cuda/q4k_tc.h)
+//   scalar             q4k_matmul_f32: float32 products (cuda/q4k.h)
 // Within a family a token's result does not depend on the other tokens of the step; the two families differ from
 // each other within rounding. The choice is never made per step, so a sequence sees one family for its whole life.
 // Throws std::runtime_error for another value.
@@ -122,7 +122,7 @@ void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d
 // order, bit-identical results), and the next call must then be for that layer on the same rows.
 // The pool's rows are float16 (kv.kv_width == kv_dim). Diagnosis only: a pool made with kv_width == 2 * kv_dim holds
 // float32 rows in the same layout (twice the bytes per row); K and V are then stored and read without a cast
-// (reference attention kernel only: HOUSHO_MUSE_ATTN=ref). diag: see MuseDiag (disables the fused norm).
+// (always with the reference attention kernel, whatever HOUSHO_MUSE_ATTN says). diag: see MuseDiag (disables the fused norm).
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T,
                         const MuseLayerW * next = nullptr, MuseDiag * diag = nullptr);
 // logits[t] = cap * tanh((output (rms(x[t]) * output_norm)) * logit_scale / cap). d_x: [T][n_embd] (not changed),

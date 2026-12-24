@@ -266,8 +266,8 @@ void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in
 int muse_gemm_family() {
     static const int f = [] {
         const char * e = getenv("HOUSHO_MUSE_GEMM");
-        if (!e || !*e || std::string(e) == "scalar") return kMuseGemmScalar;
-        if (std::string(e) == "tc") return kMuseGemmTc;
+        if (!e || !*e || std::string(e) == "tc") return kMuseGemmTc;      // the default since muse-int (validated with fast attention)
+        if (std::string(e) == "scalar") return kMuseGemmScalar;
         throw std::runtime_error("HOUSHO_MUSE_GEMM: scalar or tc expected");
     }();
     return f;
@@ -490,8 +490,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         diag_count(diag_rows(*diag, w.index, "v", s.v, T, kvd, diag->dump), diag->v[(size_t) w.index]);
     }
     if (kv_f32) {
-        if (muse_attn_mode() != kMuseAttnRef) throw std::runtime_error("HOUSHO_MUSE_KV_F32 (diagnosis) needs HOUSHO_MUSE_ATTN=ref: the fast kernels read float16 rows");
-        attention<float>(w, c, s, kv, d_slots, d_pos, T, false);
+        attention<float>(w, c, s, kv, d_slots, d_pos, T, false);     // always the reference kernel: the fast kernels read float16 rows
     } else {
         attention<__half>(w, c, s, kv, d_slots, d_pos, T, muse_attn_mode() != kMuseAttnRef);
     }
