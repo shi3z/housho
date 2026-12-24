@@ -1,0 +1,2434 @@
+{
+ "set": "old_forks",
+ "tokenizer": "exact (native_tokenize, CPU)",
+ "jobs": [
+  {
+   "job": "pilot_think_AIR",
+   "sessions": 8,
+   "agent_wall_s": 16499.7,
+   "run_wall_s": 3601.6,
+   "generated_tokens": 365445,
+   "prompt_new": 399748,
+   "prompt_new_cached": 15064,
+   "prompt_rebuild": 340356,
+   "prompt_rows_evaluated": 725040,
+   "pf_tool": 265750,
+   "pf_mem": 71659,
+   "pf_initial": 4380,
+   "repeat_calls_refused": 0,
+   "rereads": 0,
+   "tasks_distinct": 8,
+   "relay": {
+    "entries": 1180,
+    "seconds": 2412.9,
+    "by_kind": {
+     "bg_start": [
+      2,
+      0.1
+     ],
+     "branch_mgmt": [
+      105,
+      40.2
+     ],
+     "fs_list": [
+      2,
+      0.2
+     ],
+     "fs_read": [
+      182,
+      26.6
+     ],
+     "fs_stamp": [
+      213,
+      31.9
+     ],
+     "fs_write": [
+      47,
+      8.5
+     ],
+     "run_ro": [
+      248,
+      47.3
+     ],
+     "run_se": [
+      381,
+      2258.1
+     ]
+    },
+    "read_only": [
+     645,
+     106.0
+    ],
+    "side_effect_or_unknown": [
+     535,
+     2307.0
+    ],
+    "dup_within_session": {
+     "ro_same": 151,
+     "simultaneous": 0,
+     "internal": 214,
+     "ro_diff": 36,
+     "se_same": 27
+    },
+    "dup_within_session_s": {
+     "ro_same": 24.3,
+     "ro_diff": 12.3,
+     "se_same": 18.0
+    },
+    "overlapping_pairs_within_session": 374,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 3.2,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 195726,
+      "lookups": 645,
+      "invalidations": 535,
+      "hits": 27,
+      "coalesced": 0
+     },
+     "ttl_30": {
+      "hit_s": 3.9,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 313968,
+      "lookups": 645,
+      "invalidations": 535,
+      "hits": 37,
+      "coalesced": 0
+     },
+     "ttl_300": {
+      "hit_s": 4.2,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 360702,
+      "lookups": 645,
+      "invalidations": 535,
+      "hits": 41,
+      "coalesced": 0
+     },
+     "ttl_inf": {
+      "hit_s": 4.2,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 360702,
+      "lookups": 645,
+      "invalidations": 535,
+      "hits": 41,
+      "coalesced": 0
+     }
+    },
+    "across_sessions": {},
+    "across_sessions_s": {},
+    "across_sessions_class": {}
+   },
+   "model": {
+    "calls": 893,
+    "by_tool": {
+     "run": 619,
+     "mem_read": 90,
+     "mem_search": 85,
+     "read_file": 53,
+     "write_file": 18,
+     "run_background": 8,
+     "edit_file": 7,
+     "set_notes": 6,
+     "mem_write": 3,
+     "list_dir": 2,
+     "receive": 1,
+     "mem_next": 1
+    },
+    "by_ro": {
+     "ro": 302,
+     "se": 415,
+     "mem": 176
+    },
+    "run_ro": 247,
+    "run_se": 372,
+    "shown_tokens_sum": 411921,
+    "dup_within_session": {},
+    "dup_within_session_tokens": {},
+    "dup_within_session_s": {},
+    "across_sessions": {}
+   },
+   "tokens": {
+    "calls": 893,
+    "p50": 247,
+    "p90": 1225,
+    "p99": 2014,
+    "max": 3201,
+    "mean": 461.3,
+    "sum": 411921,
+    "cut_by_6000_byte_limit": 40,
+    "full_bytes_p50_p90_p99_max": [
+     673,
+     3930,
+     10753,
+     19547
+    ],
+    "bytes_hidden_by_cut": 114049,
+    "top1pct_calls": 8,
+    "top1pct_share_of_result_tokens": 0.0494,
+    "top10pct_share_of_result_tokens": 0.3584,
+    "over_512": [
+     309,
+     323714
+    ],
+    "over_1024": [
+     126,
+     188969
+    ],
+    "over_1500": [
+     57,
+     104199
+    ],
+    "measured_pf_tool_plus_mem": 337409,
+    "share_of_new_prefill": 0.8441,
+    "share_of_all_evaluated_prompt_rows": 0.4654,
+    "by_class": {
+     "file read": [
+      183,
+      158807
+     ],
+     "ls/grep/find": [
+      210,
+      97836
+     ],
+     "memory tool": [
+      179,
+      70876
+     ],
+     "other": [
+      211,
+      48935
+     ],
+     "build": [
+      68,
+      31368
+     ],
+     "package install": [
+      15,
+      2723
+     ],
+     "test run": [
+      2,
+      1085
+     ],
+     "file write": [
+      25,
+      291
+     ]
+    },
+    "large_over_1024": {
+     "large": 119,
+     "large_tokens": 179858,
+     "followed_by_narrowing": 43,
+     "same_call_again": 1,
+     "mem_read_after": 43,
+     "cut_results": 40,
+     "mem_read_calls": 90
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 119,
+      "shown_tokens": 179858,
+      "stub_tokens": 52975,
+      "replaced_no_read_file": 83,
+      "shown_tokens_no_read_file": 127368,
+      "stub_tokens_no_read_file": 40854
+     },
+     "1500": {
+      "replaced": 55,
+      "shown_tokens": 100771,
+      "stub_tokens": 26585,
+      "replaced_no_read_file": 37,
+      "shown_tokens_no_read_file": 69808,
+      "stub_tokens_no_read_file": 20258
+     },
+     "2048": {
+      "replaced": 8,
+      "shown_tokens": 20333,
+      "stub_tokens": 5665,
+      "replaced_no_read_file": 8,
+      "shown_tokens_no_read_file": 20333,
+      "stub_tokens_no_read_file": 5665
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 5,
+    "forks": 35,
+    "branch_calls": 709,
+    "branch_ro": 438,
+    "sibling_dup": 150,
+    "sibling_dup_same_output": 150,
+    "sibling_dup_ro": 150,
+    "sibling_dup_ro_same": 150,
+    "sibling_dup_ro_same_bytes": 307240,
+    "sibling_dup_ro_same_branch_clean": 62,
+    "sibling_dup_ro_same_container_clean": 17,
+    "sibling_dup_ro_simultaneous": 2,
+    "internal_run": 0,
+    "internal_fs_stamp": 74,
+    "internal_fs_read": 73,
+    "seconds": {
+     "branch_calls": 1716.0,
+     "sibling_dup": 30.2,
+     "sibling_dup_ro_same": 30.2,
+     "sibling_dup_ro_same_branch_clean": 6.8,
+     "sibling_dup_ro_same_container_clean": 1.2
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 247,
+    "run_ro_read_tokens": 155920,
+    "file_reads": 53,
+    "file_read_tokens": 63189,
+    "file_same_path_any_range": 24
+   }
+  },
+  {
+   "job": "pilot_think_AIR_r2",
+   "sessions": 8,
+   "agent_wall_s": 16498.2,
+   "run_wall_s": 3600.3,
+   "generated_tokens": 390903,
+   "prompt_new": 457686,
+   "prompt_new_cached": 15064,
+   "prompt_rebuild": 321693,
+   "prompt_rows_evaluated": 764315,
+   "pf_tool": 330910,
+   "pf_mem": 44105,
+   "pf_initial": 4380,
+   "repeat_calls_refused": 0,
+   "rereads": 0,
+   "tasks_distinct": 8,
+   "relay": {
+    "entries": 1027,
+    "seconds": 545.6,
+    "by_kind": {
+     "bg_start": [
+      1,
+      0.1
+     ],
+     "branch_mgmt": [
+      62,
+      8.7
+     ],
+     "fs_list": [
+      3,
+      0.2
+     ],
+     "fs_read": [
+      277,
+      21.5
+     ],
+     "fs_stamp": [
+      194,
+      14.5
+     ],
+     "fs_write": [
+      45,
+      3.2
+     ],
+     "run_ro": [
+      232,
+      17.5
+     ],
+     "run_se": [
+      213,
+      480.0
+     ]
+    },
+    "read_only": [
+     706,
+     53.7
+    ],
+    "side_effect_or_unknown": [
+     321,
+     491.9
+    ],
+    "dup_within_session": {
+     "ro_same": 241,
+     "simultaneous": 0,
+     "internal": 287,
+     "model_run": 2,
+     "se_same": 24,
+     "ro_diff": 23,
+     "se_diff": 1
+    },
+    "dup_within_session_s": {
+     "ro_same": 19.4,
+     "se_same": 2.8,
+     "ro_diff": 1.6,
+     "se_diff": 1.1
+    },
+    "overlapping_pairs_within_session": 12,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 3.7,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 2555967,
+      "lookups": 706,
+      "invalidations": 321,
+      "hits": 52,
+      "coalesced": 0
+     },
+     "ttl_30": {
+      "hit_s": 4.9,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 3328666,
+      "lookups": 706,
+      "invalidations": 321,
+      "hits": 68,
+      "coalesced": 0
+     },
+     "ttl_300": {
+      "hit_s": 5.5,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 3552982,
+      "lookups": 706,
+      "invalidations": 321,
+      "hits": 77,
+      "coalesced": 0
+     },
+     "ttl_inf": {
+      "hit_s": 5.6,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 3559887,
+      "lookups": 706,
+      "invalidations": 321,
+      "hits": 78,
+      "coalesced": 0
+     }
+    },
+    "across_sessions": {
+     "calls": 1,
+     "same_output": 0,
+     "ro": 1,
+     "ro_same_output": 0,
+     "simultaneous": 0,
+     "simultaneous_ro_same": 0
+    },
+    "across_sessions_s": {
+     "calls": 0.1,
+     "ro_same_output": 0
+    },
+    "across_sessions_class": {
+     "run_probe_diff": 1
+    }
+   },
+   "model": {
+    "calls": 760,
+    "by_tool": {
+     "run": 440,
+     "read_file": 160,
+     "mem_search": 59,
+     "mem_read": 56,
+     "write_file": 15,
+     "edit_file": 11,
+     "set_notes": 10,
+     "list_dir": 3,
+     "run_background": 2,
+     "mem_trace": 1,
+     "receive": 1,
+     "mem_write": 1,
+     "(not a tool)": 1
+    },
+    "by_ro": {
+     "ro": 394,
+     "se": 250,
+     "mem": 116
+    },
+    "run_ro": 231,
+    "run_se": 209,
+    "shown_tokens_sum": 482189,
+    "dup_within_session": {
+     "ro_same_in_view": 3,
+     "all": 5,
+     "se_diff": 2
+    },
+    "dup_within_session_tokens": {
+     "ro_same_in_view": 5209,
+     "se_diff": 157
+    },
+    "dup_within_session_s": {
+     "ro_same_in_view": 0.3,
+     "se_diff": 1.3
+    },
+    "across_sessions": {
+     "calls": 1,
+     "same_output": 0,
+     "tokens": 214,
+     "tokens_same_output": 0,
+     "same_task": 0
+    }
+   },
+   "tokens": {
+    "calls": 760,
+    "p50": 449,
+    "p90": 1612,
+    "p99": 2285,
+    "max": 2931,
+    "mean": 634.5,
+    "sum": 482189,
+    "cut_by_6000_byte_limit": 72,
+    "full_bytes_p50_p90_p99_max": [
+     1330,
+     5954,
+     10190,
+     13916
+    ],
+    "bytes_hidden_by_cut": 130822,
+    "top1pct_calls": 7,
+    "top1pct_share_of_result_tokens": 0.0378,
+    "top10pct_share_of_result_tokens": 0.3058,
+    "over_512": [
+     362,
+     428366
+    ],
+    "over_1024": [
+     215,
+     320569
+    ],
+    "over_1500": [
+     95,
+     177204
+    ],
+    "measured_pf_tool_plus_mem": 375015,
+    "share_of_new_prefill": 0.8194,
+    "share_of_all_evaluated_prompt_rows": 0.4907,
+    "by_class": {
+     "file read": [
+      253,
+      278617
+     ],
+     "ls/grep/find": [
+      194,
+      114128
+     ],
+     "memory tool": [
+      117,
+      43259
+     ],
+     "other": [
+      132,
+      33224
+     ],
+     "build": [
+      23,
+      8281
+     ],
+     "package install": [
+      11,
+      2244
+     ],
+     "test run": [
+      4,
+      2147
+     ],
+     "file write": [
+      26,
+      289
+     ]
+    },
+    "large_over_1024": {
+     "large": 214,
+     "large_tokens": 319515,
+     "followed_by_narrowing": 101,
+     "same_call_again": 8,
+     "mem_read_after": 84,
+     "cut_results": 72,
+     "mem_read_calls": 56
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 214,
+      "shown_tokens": 319515,
+      "stub_tokens": 85534,
+      "replaced_no_read_file": 101,
+      "shown_tokens_no_read_file": 150503,
+      "stub_tokens_no_read_file": 48166
+     },
+     "1500": {
+      "replaced": 95,
+      "shown_tokens": 177204,
+      "stub_tokens": 37764,
+      "replaced_no_read_file": 35,
+      "shown_tokens_no_read_file": 68984,
+      "stub_tokens_no_read_file": 16770
+     },
+     "2048": {
+      "replaced": 14,
+      "shown_tokens": 34114,
+      "stub_tokens": 7015,
+      "replaced_no_read_file": 13,
+      "shown_tokens_no_read_file": 31203,
+      "stub_tokens_no_read_file": 6568
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 4,
+    "forks": 28,
+    "branch_calls": 611,
+    "branch_ro": 515,
+    "sibling_dup": 256,
+    "sibling_dup_same_output": 256,
+    "sibling_dup_ro": 256,
+    "sibling_dup_ro_same": 256,
+    "sibling_dup_ro_same_bytes": 885304,
+    "sibling_dup_ro_simultaneous": 2,
+    "internal_fs_stamp": 84,
+    "internal_fs_read": 168,
+    "sibling_dup_ro_same_branch_clean": 162,
+    "sibling_dup_ro_same_container_clean": 69,
+    "internal_run": 0,
+    "seconds": {
+     "branch_calls": 58.6,
+     "sibling_dup": 20.8,
+     "sibling_dup_ro_same": 20.8,
+     "sibling_dup_ro_same_branch_clean": 12.0,
+     "sibling_dup_ro_same_container_clean": 4.8
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 231,
+    "run_ro_read_tokens": 172630,
+    "file_reads": 160,
+    "file_read_tokens": 202034,
+    "file_same_path_any_range": 119,
+    "run_ro_repeats": 1,
+    "run_ro_repeat_tokens": 2268,
+    "run_ro_identical_unknown": 1,
+    "run_ro_identical_unknown_tokens": 2268,
+    "run_ro_saved_unknown": 2248,
+    "file_repeats": 2,
+    "file_repeat_tokens": 2941,
+    "file_identical_unknown": 2,
+    "file_identical_unknown_tokens": 2941,
+    "file_saved_unknown": 2901
+   }
+  },
+  {
+   "job": "pilot_think_AIR_tok20k",
+   "sessions": 8,
+   "agent_wall_s": 10530.8,
+   "run_wall_s": 1658.7,
+   "generated_tokens": 164322,
+   "prompt_new": 211111,
+   "prompt_new_cached": 15064,
+   "prompt_rebuild": 170709,
+   "prompt_rows_evaluated": 366756,
+   "pf_tool": 132982,
+   "pf_mem": 30401,
+   "pf_initial": 4380,
+   "repeat_calls_refused": 0,
+   "rereads": 1,
+   "tasks_distinct": 8,
+   "relay": {
+    "entries": 528,
+    "seconds": 145.7,
+    "by_kind": {
+     "branch_mgmt": [
+      55,
+      8.3
+     ],
+     "fs_list": [
+      3,
+      0.2
+     ],
+     "fs_read": [
+      87,
+      6.4
+     ],
+     "fs_stamp": [
+      102,
+      7.3
+     ],
+     "fs_write": [
+      36,
+      2.6
+     ],
+     "run_ro": [
+      133,
+      10.5
+     ],
+     "run_se": [
+      112,
+      110.3
+     ]
+    },
+    "read_only": [
+     325,
+     24.5
+    ],
+    "side_effect_or_unknown": [
+     203,
+     121.2
+    ],
+    "dup_within_session": {
+     "ro_same": 82,
+     "simultaneous": 0,
+     "internal": 99,
+     "model_run": 1,
+     "se_same": 10,
+     "ro_diff": 8
+    },
+    "dup_within_session_s": {
+     "ro_same": 6.0,
+     "se_same": 0.7,
+     "ro_diff": 0.6
+    },
+    "overlapping_pairs_within_session": 12,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 0.7,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 93735,
+      "lookups": 325,
+      "invalidations": 203,
+      "hits": 10,
+      "coalesced": 0
+     },
+     "ttl_30": {
+      "hit_s": 1.3,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 264736,
+      "lookups": 325,
+      "invalidations": 203,
+      "hits": 18,
+      "coalesced": 0
+     },
+     "ttl_300": {
+      "hit_s": 2.4,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 319926,
+      "lookups": 325,
+      "invalidations": 203,
+      "hits": 32,
+      "coalesced": 0
+     },
+     "ttl_inf": {
+      "hit_s": 2.4,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 319926,
+      "lookups": 325,
+      "invalidations": 203,
+      "hits": 32,
+      "coalesced": 0
+     }
+    },
+    "across_sessions": {},
+    "across_sessions_s": {},
+    "across_sessions_class": {}
+   },
+   "model": {
+    "calls": 375,
+    "by_tool": {
+     "run": 245,
+     "read_file": 35,
+     "mem_read": 33,
+     "mem_search": 33,
+     "write_file": 15,
+     "edit_file": 3,
+     "set_notes": 3,
+     "list_dir": 3,
+     "receive": 2,
+     "mem_next": 2,
+     "mem_trace": 1
+    },
+    "by_ro": {
+     "ro": 171,
+     "se": 135,
+     "mem": 69
+    },
+    "run_ro": 133,
+    "run_se": 112,
+    "shown_tokens_sum": 215844,
+    "dup_within_session": {
+     "ro_same_in_view": 2,
+     "all": 4,
+     "se_same_in_view": 2
+    },
+    "dup_within_session_tokens": {
+     "ro_same_in_view": 3388,
+     "se_same_in_view": 30
+    },
+    "dup_within_session_s": {
+     "ro_same_in_view": 0.3,
+     "se_same_in_view": 0.4
+    },
+    "across_sessions": {
+     "calls": 1,
+     "same_output": 0,
+     "tokens": 12,
+     "tokens_same_output": 0,
+     "same_task": 0
+    }
+   },
+   "tokens": {
+    "calls": 375,
+    "p50": 323,
+    "p90": 1562,
+    "p99": 1948,
+    "max": 2911,
+    "mean": 575.6,
+    "sum": 215844,
+    "cut_by_6000_byte_limit": 38,
+    "full_bytes_p50_p90_p99_max": [
+     803,
+     6091,
+     10795,
+     74395
+    ],
+    "bytes_hidden_by_cut": 140057,
+    "top1pct_calls": 3,
+    "top1pct_share_of_result_tokens": 0.0352,
+    "top10pct_share_of_result_tokens": 0.3101,
+    "over_512": [
+     156,
+     183020
+    ],
+    "over_1024": [
+     93,
+     137564
+    ],
+    "over_1500": [
+     42,
+     74630
+    ],
+    "measured_pf_tool_plus_mem": 163383,
+    "share_of_new_prefill": 0.7739,
+    "share_of_all_evaluated_prompt_rows": 0.4455,
+    "by_class": {
+     "file read": [
+      98,
+      104313
+     ],
+     "ls/grep/find": [
+      104,
+      52946
+     ],
+     "memory tool": [
+      69,
+      29104
+     ],
+     "other": [
+      56,
+      15563
+     ],
+     "build": [
+      14,
+      8935
+     ],
+     "test run": [
+      7,
+      2421
+     ],
+     "package install": [
+      9,
+      2321
+     ],
+     "file write": [
+      18,
+      241
+     ]
+    },
+    "large_over_1024": {
+     "large": 89,
+     "large_tokens": 132812,
+     "followed_by_narrowing": 30,
+     "same_call_again": 9,
+     "mem_read_after": 37,
+     "cut_results": 38,
+     "mem_read_calls": 33
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 89,
+      "shown_tokens": 132812,
+      "stub_tokens": 36480,
+      "replaced_no_read_file": 58,
+      "shown_tokens_no_read_file": 85986,
+      "stub_tokens_no_read_file": 26053
+     },
+     "1500": {
+      "replaced": 42,
+      "shown_tokens": 74630,
+      "stub_tokens": 17462,
+      "replaced_no_read_file": 25,
+      "shown_tokens_no_read_file": 43654,
+      "stub_tokens_no_read_file": 11230
+     },
+     "2048": {
+      "replaced": 3,
+      "shown_tokens": 7596,
+      "stub_tokens": 1614,
+      "replaced_no_read_file": 2,
+      "shown_tokens_no_read_file": 4685,
+      "stub_tokens_no_read_file": 1167
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 6,
+    "forks": 12,
+    "branch_calls": 246,
+    "branch_ro": 187,
+    "sibling_dup": 63,
+    "sibling_dup_same_output": 63,
+    "sibling_dup_ro": 63,
+    "sibling_dup_ro_same": 63,
+    "sibling_dup_ro_same_bytes": 174347,
+    "sibling_dup_ro_same_branch_clean": 59,
+    "sibling_dup_ro_same_container_clean": 35,
+    "sibling_dup_ro_simultaneous": 0,
+    "internal_fs_stamp": 30,
+    "internal_fs_read": 33,
+    "seconds": {
+     "branch_calls": 64.2,
+     "sibling_dup": 4.6,
+     "sibling_dup_ro_same": 4.6,
+     "sibling_dup_ro_same_branch_clean": 4.3,
+     "sibling_dup_ro_same_container_clean": 2.5
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 133,
+    "run_ro_read_tokens": 93870,
+    "file_reads": 35,
+    "file_read_tokens": 49418,
+    "file_same_path_any_range": 15,
+    "file_repeats": 1,
+    "file_repeat_tokens": 1741,
+    "file_identical_unknown": 1,
+    "file_identical_unknown_tokens": 1741,
+    "file_saved_unknown": 1721,
+    "run_ro_repeats": 1,
+    "run_ro_repeat_tokens": 1647,
+    "run_ro_identical_unknown": 1,
+    "run_ro_identical_unknown_tokens": 1647,
+    "run_ro_saved_unknown": 1627
+   }
+  },
+  {
+   "job": "pilot_think_AIRP",
+   "sessions": 8,
+   "agent_wall_s": 16498.4,
+   "run_wall_s": 3601.1,
+   "generated_tokens": 387439,
+   "prompt_new": 533202,
+   "prompt_new_cached": 15064,
+   "prompt_rebuild": 326461,
+   "prompt_rows_evaluated": 844599,
+   "pf_tool": 375942,
+   "pf_mem": 68377,
+   "pf_initial": 4380,
+   "repeat_calls_refused": 0,
+   "rereads": 0,
+   "tasks_distinct": 8,
+   "relay": {
+    "entries": 964,
+    "seconds": 401.7,
+    "by_kind": {
+     "branch_mgmt": [
+      65,
+      9.2
+     ],
+     "fs_list": [
+      2,
+      0.1
+     ],
+     "fs_read": [
+      138,
+      10.1
+     ],
+     "fs_stamp": [
+      141,
+      10.3
+     ],
+     "fs_write": [
+      32,
+      2.4
+     ],
+     "run_ro": [
+      345,
+      30.5
+     ],
+     "run_se": [
+      241,
+      339.1
+     ]
+    },
+    "read_only": [
+     626,
+     51.0
+    ],
+    "side_effect_or_unknown": [
+     338,
+     350.6
+    ],
+    "dup_within_session": {
+     "ro_same": 130,
+     "simultaneous": 0,
+     "internal": 170,
+     "model_run": 1,
+     "se_same": 21,
+     "ro_diff": 20
+    },
+    "dup_within_session_s": {
+     "ro_same": 9.6,
+     "se_same": 2.7,
+     "ro_diff": 1.4
+    },
+    "overlapping_pairs_within_session": 49,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 1.2,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 146673,
+      "lookups": 626,
+      "invalidations": 338,
+      "hits": 17,
+      "coalesced": 0
+     },
+     "ttl_30": {
+      "hit_s": 1.6,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 264168,
+      "lookups": 626,
+      "invalidations": 338,
+      "hits": 23,
+      "coalesced": 0
+     },
+     "ttl_300": {
+      "hit_s": 2.0,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 379653,
+      "lookups": 626,
+      "invalidations": 338,
+      "hits": 28,
+      "coalesced": 0
+     },
+     "ttl_inf": {
+      "hit_s": 2.2,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 379685,
+      "lookups": 626,
+      "invalidations": 338,
+      "hits": 30,
+      "coalesced": 0
+     }
+    },
+    "across_sessions": {},
+    "across_sessions_s": {},
+    "across_sessions_class": {}
+   },
+   "model": {
+    "calls": 834,
+    "by_tool": {
+     "run": 582,
+     "mem_read": 86,
+     "mem_search": 73,
+     "read_file": 53,
+     "set_notes": 15,
+     "write_file": 11,
+     "edit_file": 6,
+     "mem_trace": 2,
+     "list_dir": 2,
+     "mem_write": 2,
+     "run_background": 2
+    },
+    "by_ro": {
+     "ro": 400,
+     "se": 273,
+     "mem": 161
+    },
+    "run_ro": 345,
+    "run_se": 237,
+    "shown_tokens_sum": 549369,
+    "dup_within_session": {
+     "ro_same_in_view": 2,
+     "all": 2
+    },
+    "dup_within_session_tokens": {
+     "ro_same_in_view": 3487
+    },
+    "dup_within_session_s": {
+     "ro_same_in_view": 0.2
+    },
+    "across_sessions": {}
+   },
+   "tokens": {
+    "calls": 834,
+    "p50": 487,
+    "p90": 1741,
+    "p99": 2269,
+    "max": 3926,
+    "mean": 658.7,
+    "sum": 549369,
+    "cut_by_6000_byte_limit": 68,
+    "full_bytes_p50_p90_p99_max": [
+     1293,
+     5841,
+     10752,
+     133896
+    ],
+    "bytes_hidden_by_cut": 244433,
+    "top1pct_calls": 8,
+    "top1pct_share_of_result_tokens": 0.0415,
+    "top10pct_share_of_result_tokens": 0.2941,
+    "over_512": [
+     409,
+     487994
+    ],
+    "over_1024": [
+     224,
+     350816
+    ],
+    "over_1500": [
+     121,
+     222484
+    ],
+    "measured_pf_tool_plus_mem": 444319,
+    "share_of_new_prefill": 0.8333,
+    "share_of_all_evaluated_prompt_rows": 0.5261,
+    "by_class": {
+     "file read": [
+      263,
+      292837
+     ],
+     "ls/grep/find": [
+      200,
+      110376
+     ],
+     "memory tool": [
+      163,
+      67045
+     ],
+     "other": [
+      150,
+      66583
+     ],
+     "build": [
+      17,
+      4741
+     ],
+     "package install": [
+      14,
+      3854
+     ],
+     "test run": [
+      10,
+      3748
+     ],
+     "file write": [
+      17,
+      185
+     ]
+    },
+    "large_over_1024": {
+     "large": 217,
+     "large_tokens": 341633,
+     "followed_by_narrowing": 79,
+     "same_call_again": 4,
+     "mem_read_after": 97,
+     "cut_results": 68,
+     "mem_read_calls": 86
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 217,
+      "shown_tokens": 341633,
+      "stub_tokens": 91874,
+      "replaced_no_read_file": 177,
+      "shown_tokens_no_read_file": 278475,
+      "stub_tokens_no_read_file": 78415
+     },
+     "1500": {
+      "replaced": 119,
+      "shown_tokens": 219028,
+      "stub_tokens": 52326,
+      "replaced_no_read_file": 94,
+      "shown_tokens_no_read_file": 173628,
+      "stub_tokens_no_read_file": 43298
+     },
+     "2048": {
+      "replaced": 11,
+      "shown_tokens": 29584,
+      "stub_tokens": 5169,
+      "replaced_no_read_file": 10,
+      "shown_tokens_no_read_file": 26673,
+      "stub_tokens_no_read_file": 4722
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 4,
+    "forks": 28,
+    "branch_calls": 547,
+    "branch_ro": 444,
+    "sibling_dup": 118,
+    "sibling_dup_same_output": 118,
+    "sibling_dup_ro": 117,
+    "sibling_dup_ro_same": 117,
+    "sibling_dup_ro_same_bytes": 277838,
+    "sibling_dup_ro_simultaneous": 2,
+    "internal_fs_read": 53,
+    "internal_fs_stamp": 58,
+    "internal_run": 0,
+    "sibling_dup_ro_same_branch_clean": 77,
+    "sibling_dup_ro_same_container_clean": 38,
+    "seconds": {
+     "branch_calls": 124.7,
+     "sibling_dup": 9.9,
+     "sibling_dup_ro_same": 9.8,
+     "sibling_dup_ro_same_branch_clean": 7.0,
+     "sibling_dup_ro_same_container_clean": 2.8
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 345,
+    "run_ro_read_tokens": 310379,
+    "file_reads": 53,
+    "file_read_tokens": 72889,
+    "file_same_path_any_range": 25,
+    "run_ro_repeats": 1,
+    "run_ro_repeat_tokens": 1746,
+    "run_ro_identical_unknown": 1,
+    "run_ro_identical_unknown_tokens": 1746,
+    "run_ro_saved_unknown": 1726,
+    "file_repeats": 1,
+    "file_repeat_tokens": 1741,
+    "file_identical_unknown": 1,
+    "file_identical_unknown_tokens": 1741,
+    "file_saved_unknown": 1721
+   }
+  },
+  {
+   "job": "pilot_think_AIRI",
+   "sessions": 8,
+   "agent_wall_s": 16222.0,
+   "run_wall_s": 3600.8,
+   "generated_tokens": 319197,
+   "prompt_new": 876072,
+   "prompt_new_cached": 167856,
+   "prompt_rebuild": 338410,
+   "prompt_rows_evaluated": 1046626,
+   "pf_tool": 660850,
+   "pf_mem": 16686,
+   "pf_initial": 4380,
+   "repeat_calls_refused": 0,
+   "rereads": 0,
+   "tasks_distinct": 8,
+   "relay": {
+    "entries": 1483,
+    "seconds": 485.9,
+    "by_kind": {
+     "branch_mgmt": [
+      125,
+      19.6
+     ],
+     "fs_list": [
+      5,
+      0.4
+     ],
+     "fs_read": [
+      114,
+      8.5
+     ],
+     "fs_stamp": [
+      125,
+      9.2
+     ],
+     "fs_write": [
+      34,
+      2.5
+     ],
+     "run_ro": [
+      691,
+      54.4
+     ],
+     "run_se": [
+      389,
+      391.4
+     ]
+    },
+    "read_only": [
+     935,
+     72.4
+    ],
+    "side_effect_or_unknown": [
+     548,
+     413.5
+    ],
+    "dup_within_session": {
+     "ro_same": 124,
+     "simultaneous": 0,
+     "internal": 198,
+     "se_same": 68,
+     "ro_diff": 24,
+     "se_diff": 4,
+     "model_run": 22
+    },
+    "dup_within_session_s": {
+     "ro_same": 9.1,
+     "se_same": 10.7,
+     "ro_diff": 1.8,
+     "se_diff": 0.4
+    },
+    "overlapping_pairs_within_session": 117,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 1.2,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 97334,
+      "lookups": 935,
+      "invalidations": 548,
+      "hits": 17,
+      "coalesced": 0
+     },
+     "ttl_30": {
+      "hit_s": 1.7,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 317291,
+      "lookups": 935,
+      "invalidations": 548,
+      "hits": 23,
+      "coalesced": 0
+     },
+     "ttl_300": {
+      "hit_s": 2.2,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 427334,
+      "lookups": 935,
+      "invalidations": 548,
+      "hits": 30,
+      "coalesced": 0
+     },
+     "ttl_inf": {
+      "hit_s": 2.3,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 427349,
+      "lookups": 935,
+      "invalidations": 548,
+      "hits": 31,
+      "coalesced": 0
+     }
+    },
+    "across_sessions": {},
+    "across_sessions_s": {},
+    "across_sessions_class": {}
+   },
+   "model": {
+    "calls": 1182,
+    "by_tool": {
+     "run": 1069,
+     "read_file": 62,
+     "mem_search": 21,
+     "write_file": 18,
+     "list_dir": 5,
+     "edit_file": 3,
+     "run_background": 3,
+     "mem_read": 1
+    },
+    "by_ro": {
+     "ro": 758,
+     "se": 402,
+     "mem": 22
+    },
+    "run_ro": 691,
+    "run_se": 378,
+    "shown_tokens_sum": 762825,
+    "dup_within_session": {
+     "se_diff": 5,
+     "all": 9,
+     "ro_same_in_view": 4
+    },
+    "dup_within_session_tokens": {
+     "se_diff": 974,
+     "ro_same_in_view": 4863
+    },
+    "dup_within_session_s": {
+     "se_diff": 0.9,
+     "ro_same_in_view": 1.3
+    },
+    "across_sessions": {}
+   },
+   "tokens": {
+    "calls": 1182,
+    "p50": 365,
+    "p90": 1816,
+    "p99": 2575,
+    "max": 3850,
+    "mean": 645.4,
+    "sum": 762825,
+    "cut_by_6000_byte_limit": 74,
+    "full_bytes_p50_p90_p99_max": [
+     862,
+     4782,
+     10795,
+     200014
+    ],
+    "bytes_hidden_by_cut": 372968,
+    "top1pct_calls": 11,
+    "top1pct_share_of_result_tokens": 0.044,
+    "top10pct_share_of_result_tokens": 0.3307,
+    "over_512": [
+     503,
+     656211
+    ],
+    "over_1024": [
+     308,
+     511194
+    ],
+    "over_1500": [
+     175,
+     345845
+    ],
+    "measured_pf_tool_plus_mem": 677536,
+    "share_of_new_prefill": 0.7734,
+    "share_of_all_evaluated_prompt_rows": 0.6474,
+    "by_class": {
+     "ls/grep/find": [
+      590,
+      402605
+     ],
+     "file read": [
+      288,
+      248556
+     ],
+     "other": [
+      202,
+      76109
+     ],
+     "memory tool": [
+      22,
+      17763
+     ],
+     "build": [
+      36,
+      10999
+     ],
+     "package install": [
+      17,
+      3336
+     ],
+     "test run": [
+      6,
+      3127
+     ],
+     "file write": [
+      21,
+      330
+     ]
+    },
+    "large_over_1024": {
+     "large": 304,
+     "large_tokens": 506699,
+     "followed_by_narrowing": 113,
+     "same_call_again": 10,
+     "mem_read_after": 1,
+     "cut_results": 74,
+     "mem_read_calls": 1
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 303,
+      "shown_tokens": 505575,
+      "stub_tokens": 159297,
+      "replaced_no_read_file": 250,
+      "shown_tokens_no_read_file": 419851,
+      "stub_tokens_no_read_file": 141535
+     },
+     "1500": {
+      "replaced": 175,
+      "shown_tokens": 345845,
+      "stub_tokens": 100242,
+      "replaced_no_read_file": 142,
+      "shown_tokens_no_read_file": 286003,
+      "stub_tokens_no_read_file": 88939
+     },
+     "2048": {
+      "replaced": 64,
+      "shown_tokens": 151395,
+      "stub_tokens": 44459,
+      "replaced_no_read_file": 62,
+      "shown_tokens_no_read_file": 146387,
+      "stub_tokens_no_read_file": 43584
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 3,
+    "forks": 38,
+    "branch_calls": 1106,
+    "branch_ro": 782,
+    "sibling_dup": 86,
+    "sibling_dup_same_output": 75,
+    "sibling_dup_ro": 79,
+    "sibling_dup_ro_same": 68,
+    "sibling_dup_ro_same_bytes": 168568,
+    "sibling_dup_ro_simultaneous": 4,
+    "internal_run": 0,
+    "internal_fs_read": 27,
+    "internal_fs_stamp": 20,
+    "sibling_dup_ro_same_branch_clean": 43,
+    "sibling_dup_ro_same_container_clean": 3,
+    "seconds": {
+     "branch_calls": 325.9,
+     "sibling_dup": 6.3,
+     "sibling_dup_ro_same": 4.9,
+     "sibling_dup_ro_same_branch_clean": 3.2,
+     "sibling_dup_ro_same_container_clean": 0.2
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 691,
+    "run_ro_read_tokens": 503604,
+    "file_reads": 59,
+    "file_read_tokens": 90426,
+    "file_same_path_any_range": 21,
+    "file_repeats": 1,
+    "file_repeat_tokens": 1124,
+    "file_identical_unknown": 1,
+    "file_identical_unknown_tokens": 1124,
+    "file_saved_unknown": 1104,
+    "run_ro_repeats": 3,
+    "run_ro_repeat_tokens": 3739,
+    "run_ro_identical_unknown": 3,
+    "run_ro_identical_unknown_tokens": 3739,
+    "run_ro_saved_unknown": 3679
+   }
+  },
+  {
+   "job": "pilot_think_AIRI_r2",
+   "sessions": 8,
+   "agent_wall_s": 16061.4,
+   "run_wall_s": 3600.8,
+   "generated_tokens": 304829,
+   "prompt_new": 874427,
+   "prompt_new_cached": 195832,
+   "prompt_rebuild": 320438,
+   "prompt_rows_evaluated": 999033,
+   "pf_tool": 606174,
+   "pf_mem": 31850,
+   "pf_initial": 4380,
+   "repeat_calls_refused": 0,
+   "rereads": 0,
+   "tasks_distinct": 8,
+   "relay": {
+    "entries": 1471,
+    "seconds": 770.7,
+    "by_kind": {
+     "branch_mgmt": [
+      124,
+      26.3
+     ],
+     "fs_list": [
+      9,
+      0.6
+     ],
+     "fs_read": [
+      135,
+      9.7
+     ],
+     "fs_stamp": [
+      136,
+      9.7
+     ],
+     "fs_write": [
+      19,
+      1.4
+     ],
+     "run_ro": [
+      573,
+      51.3
+     ],
+     "run_se": [
+      475,
+      671.7
+     ]
+    },
+    "read_only": [
+     853,
+     71.3
+    ],
+    "side_effect_or_unknown": [
+     618,
+     699.4
+    ],
+    "dup_within_session": {
+     "ro_same": 141,
+     "simultaneous": 5,
+     "internal": 179,
+     "se_same": 31,
+     "ro_diff": 11,
+     "se_diff": 2,
+     "model_run": 6
+    },
+    "dup_within_session_s": {
+     "ro_same": 10.0,
+     "se_same": 6.3,
+     "ro_diff": 0.8,
+     "se_diff": 0.2
+    },
+    "overlapping_pairs_within_session": 189,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 2.4,
+      "coalesced_s": 0.1,
+      "stale": 0,
+      "hit_bytes": 170962,
+      "lookups": 853,
+      "invalidations": 618,
+      "hits": 33,
+      "coalesced": 1
+     },
+     "ttl_30": {
+      "hit_s": 3.4,
+      "coalesced_s": 0.1,
+      "stale": 0,
+      "hit_bytes": 677869,
+      "lookups": 853,
+      "invalidations": 618,
+      "hits": 47,
+      "coalesced": 1
+     },
+     "ttl_300": {
+      "hit_s": 4.0,
+      "coalesced_s": 0.1,
+      "stale": 0,
+      "hit_bytes": 897875,
+      "lookups": 853,
+      "invalidations": 618,
+      "hits": 56,
+      "coalesced": 1
+     },
+     "ttl_inf": {
+      "hit_s": 4.4,
+      "coalesced_s": 0.1,
+      "stale": 0,
+      "hit_bytes": 897953,
+      "lookups": 853,
+      "invalidations": 618,
+      "hits": 61,
+      "coalesced": 1
+     }
+    },
+    "across_sessions": {},
+    "across_sessions_s": {},
+    "across_sessions_class": {}
+   },
+   "model": {
+    "calls": 1185,
+    "by_tool": {
+     "run": 1041,
+     "read_file": 76,
+     "mem_search": 32,
+     "write_file": 9,
+     "mem_read": 9,
+     "list_dir": 9,
+     "edit_file": 4,
+     "run_background": 2,
+     "set_notes": 1,
+     "mem_write": 1,
+     "receive": 1
+    },
+    "by_ro": {
+     "ro": 658,
+     "se": 486,
+     "mem": 41
+    },
+    "run_ro": 573,
+    "run_se": 468,
+    "shown_tokens_sum": 700459,
+    "dup_within_session": {
+     "se_diff": 2,
+     "all": 2
+    },
+    "dup_within_session_tokens": {
+     "se_diff": 749
+    },
+    "dup_within_session_s": {
+     "se_diff": 0.3
+    },
+    "across_sessions": {}
+   },
+   "tokens": {
+    "calls": 1185,
+    "p50": 284,
+    "p90": 1568,
+    "p99": 4156,
+    "max": 4859,
+    "mean": 591.1,
+    "sum": 700459,
+    "cut_by_6000_byte_limit": 63,
+    "full_bytes_p50_p90_p99_max": [
+     677,
+     4577,
+     11532,
+     46511
+    ],
+    "bytes_hidden_by_cut": 221082,
+    "top1pct_calls": 11,
+    "top1pct_share_of_result_tokens": 0.0709,
+    "top10pct_share_of_result_tokens": 0.3939,
+    "over_512": [
+     424,
+     577034
+    ],
+    "over_1024": [
+     248,
+     446352
+    ],
+    "over_1500": [
+     137,
+     305150
+    ],
+    "measured_pf_tool_plus_mem": 638024,
+    "share_of_new_prefill": 0.7296,
+    "share_of_all_evaluated_prompt_rows": 0.6386,
+    "by_class": {
+     "ls/grep/find": [
+      511,
+      303938
+     ],
+     "file read": [
+      231,
+      191179
+     ],
+     "other": [
+      274,
+      139238
+     ],
+     "memory tool": [
+      42,
+      32998
+     ],
+     "build": [
+      52,
+      12786
+     ],
+     "package install": [
+      39,
+      11349
+     ],
+     "test run": [
+      23,
+      8814
+     ],
+     "file write": [
+      13,
+      157
+     ]
+    },
+    "large_over_1024": {
+     "large": 242,
+     "large_tokens": 437949,
+     "followed_by_narrowing": 83,
+     "same_call_again": 14,
+     "mem_read_after": 7,
+     "cut_results": 63,
+     "mem_read_calls": 9
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 242,
+      "shown_tokens": 437949,
+      "stub_tokens": 128936,
+      "replaced_no_read_file": 184,
+      "shown_tokens_no_read_file": 349550,
+      "stub_tokens_no_read_file": 110092
+     },
+     "1500": {
+      "replaced": 135,
+      "shown_tokens": 301725,
+      "stub_tokens": 80489,
+      "replaced_no_read_file": 100,
+      "shown_tokens_no_read_file": 242006,
+      "stub_tokens_no_read_file": 69228
+     },
+     "2048": {
+      "replaced": 54,
+      "shown_tokens": 160496,
+      "stub_tokens": 42242,
+      "replaced_no_read_file": 54,
+      "shown_tokens_no_read_file": 160496,
+      "stub_tokens_no_read_file": 42242
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 5,
+    "forks": 42,
+    "branch_calls": 1032,
+    "branch_ro": 663,
+    "sibling_dup": 115,
+    "sibling_dup_same_output": 115,
+    "sibling_dup_ro": 113,
+    "sibling_dup_ro_same": 113,
+    "sibling_dup_ro_same_bytes": 182612,
+    "sibling_dup_ro_same_branch_clean": 55,
+    "sibling_dup_ro_same_container_clean": 33,
+    "sibling_dup_ro_simultaneous": 11,
+    "internal_run": 0,
+    "internal_fs_read": 37,
+    "internal_fs_stamp": 44,
+    "seconds": {
+     "branch_calls": 277.5,
+     "sibling_dup": 12.4,
+     "sibling_dup_ro_same": 10.5,
+     "sibling_dup_ro_same_branch_clean": 5.3,
+     "sibling_dup_ro_same_container_clean": 2.3
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 573,
+    "run_ro_read_tokens": 363027,
+    "file_reads": 75,
+    "file_read_tokens": 96693,
+    "file_same_path_any_range": 26
+   }
+  },
+  {
+   "job": "pilot_think_AIRI_tok20k",
+   "sessions": 8,
+   "agent_wall_s": 9578.0,
+   "run_wall_s": 1780.7,
+   "generated_tokens": 183055,
+   "prompt_new": 464132,
+   "prompt_new_cached": 133424,
+   "prompt_rebuild": 78583,
+   "prompt_rows_evaluated": 409291,
+   "pf_tool": 298248,
+   "pf_mem": 5072,
+   "pf_initial": 4380,
+   "repeat_calls_refused": 0,
+   "rereads": 2,
+   "tasks_distinct": 8,
+   "relay": {
+    "entries": 884,
+    "seconds": 184.3,
+    "by_kind": {
+     "branch_mgmt": [
+      116,
+      13.3
+     ],
+     "fs_list": [
+      17,
+      1.3
+     ],
+     "fs_read": [
+      158,
+      11.1
+     ],
+     "fs_stamp": [
+      94,
+      6.6
+     ],
+     "fs_write": [
+      13,
+      1.0
+     ],
+     "run_ro": [
+      274,
+      22.9
+     ],
+     "run_se": [
+      212,
+      128.3
+     ]
+    },
+    "read_only": [
+     543,
+     41.8
+    ],
+    "side_effect_or_unknown": [
+     341,
+     142.6
+    ],
+    "dup_within_session": {
+     "ro_same": 99,
+     "simultaneous": 10,
+     "internal": 109,
+     "ro_diff": 8,
+     "se_same": 2,
+     "se_diff": 1,
+     "model_run": 1
+    },
+    "dup_within_session_s": {
+     "ro_same": 7.0,
+     "ro_diff": 0.6,
+     "se_same": 0.2,
+     "se_diff": 0.1
+    },
+    "overlapping_pairs_within_session": 164,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 2.8,
+      "coalesced_s": 0.7,
+      "stale": 0,
+      "hit_bytes": 114066,
+      "lookups": 543,
+      "invalidations": 341,
+      "hits": 39,
+      "coalesced": 10
+     },
+     "ttl_30": {
+      "hit_s": 4.6,
+      "coalesced_s": 0.5,
+      "stale": 0,
+      "hit_bytes": 190583,
+      "lookups": 543,
+      "invalidations": 341,
+      "hits": 64,
+      "coalesced": 8
+     },
+     "ttl_300": {
+      "hit_s": 4.6,
+      "coalesced_s": 0.5,
+      "stale": 0,
+      "hit_bytes": 190583,
+      "lookups": 543,
+      "invalidations": 341,
+      "hits": 64,
+      "coalesced": 8
+     },
+     "ttl_inf": {
+      "hit_s": 4.6,
+      "coalesced_s": 0.5,
+      "stale": 0,
+      "hit_bytes": 190583,
+      "lookups": 543,
+      "invalidations": 341,
+      "hits": 64,
+      "coalesced": 8
+     }
+    },
+    "across_sessions": {
+     "calls": 9,
+     "same_output": 0,
+     "ro": 8,
+     "ro_same_output": 0,
+     "simultaneous": 0,
+     "simultaneous_ro_same": 0
+    },
+    "across_sessions_s": {
+     "calls": 8.8,
+     "ro_same_output": 0
+    },
+    "across_sessions_class": {
+     "run_other_diff": 1,
+     "fs_list_diff": 8
+    }
+   },
+   "model": {
+    "calls": 595,
+    "by_tool": {
+     "run": 483,
+     "read_file": 80,
+     "list_dir": 17,
+     "write_file": 7,
+     "mem_search": 5,
+     "mem_write": 1,
+     "edit_file": 1,
+     "receive": 1
+    },
+    "by_ro": {
+     "ro": 371,
+     "se": 219,
+     "mem": 5
+    },
+    "run_ro": 274,
+    "run_se": 209,
+    "shown_tokens_sum": 323663,
+    "dup_within_session": {
+     "se_diff": 1,
+     "all": 3,
+     "ro_same_in_view": 2
+    },
+    "dup_within_session_tokens": {
+     "se_diff": 2387,
+     "ro_same_in_view": 3072
+    },
+    "dup_within_session_s": {
+     "se_diff": 0.2,
+     "ro_same_in_view": 0.3
+    },
+    "across_sessions": {
+     "calls": 13,
+     "same_output": 0,
+     "tokens": 386,
+     "tokens_same_output": 0,
+     "same_task": 0
+    }
+   },
+   "tokens": {
+    "calls": 595,
+    "p50": 283,
+    "p90": 1559,
+    "p99": 2064,
+    "max": 3355,
+    "mean": 544.0,
+    "sum": 323663,
+    "cut_by_6000_byte_limit": 50,
+    "full_bytes_p50_p90_p99_max": [
+     609,
+     4954,
+     12481,
+     19547
+    ],
+    "bytes_hidden_by_cut": 152739,
+    "top1pct_calls": 5,
+    "top1pct_share_of_result_tokens": 0.0375,
+    "top10pct_share_of_result_tokens": 0.3388,
+    "over_512": [
+     207,
+     259020
+    ],
+    "over_1024": [
+     120,
+     192981
+    ],
+    "over_1500": [
+     77,
+     137317
+    ],
+    "measured_pf_tool_plus_mem": 303320,
+    "share_of_new_prefill": 0.6535,
+    "share_of_all_evaluated_prompt_rows": 0.7411,
+    "by_class": {
+     "file read": [
+      183,
+      156784
+     ],
+     "ls/grep/find": [
+      242,
+      118485
+     ],
+     "other": [
+      104,
+      30156
+     ],
+     "test run": [
+      12,
+      5465
+     ],
+     "build": [
+      28,
+      4886
+     ],
+     "memory tool": [
+      6,
+      4564
+     ],
+     "package install": [
+      12,
+      3209
+     ],
+     "file write": [
+      8,
+      114
+     ]
+    },
+    "large_over_1024": {
+     "large": 118,
+     "large_tokens": 190156,
+     "followed_by_narrowing": 32,
+     "same_call_again": 25,
+     "mem_read_after": 0,
+     "cut_results": 50,
+     "mem_read_calls": 0
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 118,
+      "shown_tokens": 190156,
+      "stub_tokens": 55611,
+      "replaced_no_read_file": 74,
+      "shown_tokens_no_read_file": 119276,
+      "stub_tokens_no_read_file": 40390
+     },
+     "1500": {
+      "replaced": 76,
+      "shown_tokens": 135605,
+      "stub_tokens": 36255,
+      "replaced_no_read_file": 45,
+      "shown_tokens_no_read_file": 82517,
+      "stub_tokens_no_read_file": 24835
+     },
+     "2048": {
+      "replaced": 8,
+      "shown_tokens": 18325,
+      "stub_tokens": 5412,
+      "replaced_no_read_file": 8,
+      "shown_tokens_no_read_file": 18325,
+      "stub_tokens_no_read_file": 5412
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 6,
+    "forks": 15,
+    "branch_calls": 533,
+    "branch_ro": 399,
+    "sibling_dup": 136,
+    "sibling_dup_same_output": 133,
+    "sibling_dup_ro": 134,
+    "sibling_dup_ro_same": 131,
+    "sibling_dup_ro_same_bytes": 236073,
+    "sibling_dup_ro_same_branch_clean": 112,
+    "sibling_dup_ro_same_container_clean": 82,
+    "sibling_dup_ro_simultaneous": 14,
+    "internal_fs_list": 2,
+    "internal_run": 0,
+    "internal_fs_read": 64,
+    "internal_fs_stamp": 46,
+    "seconds": {
+     "branch_calls": 71.1,
+     "sibling_dup": 9.4,
+     "sibling_dup_ro_same": 9.1,
+     "sibling_dup_ro_same_branch_clean": 7.7,
+     "sibling_dup_ro_same_container_clean": 5.6
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 274,
+    "run_ro_read_tokens": 162389,
+    "file_reads": 80,
+    "file_read_tokens": 84693,
+    "file_same_path_any_range": 7,
+    "file_repeats": 2,
+    "file_repeat_tokens": 3072,
+    "file_identical_unknown": 2,
+    "file_identical_unknown_tokens": 3072,
+    "file_saved_unknown": 3032
+   }
+  },
+  {
+   "job": "hang_AIRS_gdb1",
+   "sessions": 3,
+   "agent_wall_s": 3121.7,
+   "run_wall_s": 1199.6,
+   "generated_tokens": 61418,
+   "prompt_new": 223525,
+   "prompt_new_cached": 6456,
+   "prompt_rebuild": 115870,
+   "prompt_rows_evaluated": 332939,
+   "pf_tool": 155196,
+   "pf_mem": 23621,
+   "pf_initial": 535,
+   "repeat_calls_refused": 0,
+   "rereads": 0,
+   "tasks_distinct": 3,
+   "relay": {
+    "entries": 390,
+    "seconds": 68.1,
+    "by_kind": {
+     "fs_list": [
+      5,
+      0.4
+     ],
+     "fs_read": [
+      102,
+      9.8
+     ],
+     "fs_stamp": [
+      71,
+      6.6
+     ],
+     "fs_write": [
+      6,
+      0.4
+     ],
+     "run_ro": [
+      95,
+      9.2
+     ],
+     "run_se": [
+      49,
+      26.0
+     ],
+     "sandbox_op": [
+      62,
+      15.5
+     ]
+    },
+    "read_only": [
+     273,
+     26.1
+    ],
+    "side_effect_or_unknown": [
+     117,
+     41.9
+    ],
+    "dup_within_session": {
+     "ro_same": 55,
+     "simultaneous": 0,
+     "internal": 89,
+     "se_diff": 31,
+     "se_same": 1,
+     "ro_diff": 2
+    },
+    "dup_within_session_s": {
+     "ro_same": 5.3,
+     "se_diff": 3.5,
+     "se_same": 0.1,
+     "ro_diff": 0.1
+    },
+    "overlapping_pairs_within_session": 32,
+    "policy": {
+     "ttl_2": {
+      "hit_s": 0.4,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 169319,
+      "lookups": 273,
+      "invalidations": 117,
+      "hits": 4,
+      "coalesced": 0
+     },
+     "ttl_30": {
+      "hit_s": 0.8,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 444224,
+      "lookups": 273,
+      "invalidations": 117,
+      "hits": 9,
+      "coalesced": 0
+     },
+     "ttl_300": {
+      "hit_s": 2.8,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 1543844,
+      "lookups": 273,
+      "invalidations": 117,
+      "hits": 29,
+      "coalesced": 0
+     },
+     "ttl_inf": {
+      "hit_s": 3.6,
+      "coalesced_s": 0.0,
+      "stale": 0,
+      "hit_bytes": 1708869,
+      "lookups": 273,
+      "invalidations": 117,
+      "hits": 37,
+      "coalesced": 0
+     }
+    },
+    "across_sessions": {},
+    "across_sessions_s": {},
+    "across_sessions_class": {}
+   },
+   "model": {
+    "calls": 283,
+    "by_tool": {
+     "run": 144,
+     "read_file": 68,
+     "mem_read": 31,
+     "mem_search": 26,
+     "set_notes": 6,
+     "list_dir": 5,
+     "write_file": 2,
+     "edit_file": 1
+    },
+    "by_ro": {
+     "ro": 168,
+     "se": 58,
+     "mem": 57
+    },
+    "run_ro": 95,
+    "run_se": 49,
+    "shown_tokens_sum": 232998,
+    "dup_within_session": {
+     "ro_same_in_view": 1,
+     "all": 1
+    },
+    "dup_within_session_tokens": {
+     "ro_same_in_view": 1663
+    },
+    "dup_within_session_s": {
+     "ro_same_in_view": 0.1
+    },
+    "across_sessions": {}
+   },
+   "tokens": {
+    "calls": 283,
+    "p50": 791,
+    "p90": 1875,
+    "p99": 2228,
+    "max": 2562,
+    "mean": 823.3,
+    "sum": 232998,
+    "cut_by_6000_byte_limit": 41,
+    "full_bytes_p50_p90_p99_max": [
+     2522,
+     6583,
+     10442,
+     12510
+    ],
+    "bytes_hidden_by_cut": 64610,
+    "top1pct_calls": 2,
+    "top1pct_share_of_result_tokens": 0.0206,
+    "top10pct_share_of_result_tokens": 0.2406,
+    "over_512": [
+     166,
+     220699
+    ],
+    "over_1024": [
+     128,
+     192425
+    ],
+    "over_1500": [
+     58,
+     107850
+    ],
+    "measured_pf_tool_plus_mem": 178817,
+    "share_of_new_prefill": 0.8,
+    "share_of_all_evaluated_prompt_rows": 0.5371,
+    "by_class": {
+     "file read": [
+      111,
+      127420
+     ],
+     "ls/grep/find": [
+      85,
+      77731
+     ],
+     "memory tool": [
+      57,
+      23356
+     ],
+     "other": [
+      26,
+      4435
+     ],
+     "file write": [
+      3,
+      35
+     ],
+     "package install": [
+      1,
+      21
+     ]
+    },
+    "large_over_1024": {
+     "large": 125,
+     "large_tokens": 188249,
+     "followed_by_narrowing": 33,
+     "same_call_again": 7,
+     "mem_read_after": 59,
+     "cut_results": 41,
+     "mem_read_calls": 31
+    },
+    "stub_replay": {
+     "1024": {
+      "replaced": 125,
+      "shown_tokens": 188249,
+      "stub_tokens": 48546,
+      "replaced_no_read_file": 62,
+      "shown_tokens_no_read_file": 94458,
+      "stub_tokens_no_read_file": 27938
+     },
+     "1500": {
+      "replaced": 57,
+      "shown_tokens": 105889,
+      "stub_tokens": 22703,
+      "replaced_no_read_file": 24,
+      "shown_tokens_no_read_file": 46033,
+      "stub_tokens_no_read_file": 11225
+     },
+     "2048": {
+      "replaced": 7,
+      "shown_tokens": 15714,
+      "stub_tokens": 3406,
+      "replaced_no_read_file": 7,
+      "shown_tokens_no_read_file": 15714,
+      "stub_tokens_no_read_file": 3406
+     }
+    }
+   },
+   "siblings": {
+    "sessions_with_forks": 1,
+    "forks": 0,
+    "branch_calls": 285,
+    "branch_ro": 258,
+    "sibling_dup": 123,
+    "sibling_dup_same_output": 123,
+    "sibling_dup_ro": 122,
+    "sibling_dup_ro_same": 122,
+    "sibling_dup_ro_same_bytes": 413865,
+    "sibling_dup_ro_same_branch_clean": 116,
+    "sibling_dup_ro_same_container_clean": 59,
+    "sibling_dup_ro_simultaneous": 1,
+    "internal_fs_read": 74,
+    "internal_fs_stamp": 48,
+    "seconds": {
+     "branch_calls": 27.6,
+     "sibling_dup": 11.8,
+     "sibling_dup_ro_same": 11.7,
+     "sibling_dup_ro_same_branch_clean": 11.2,
+     "sibling_dup_ro_same_container_clean": 5.7
+    }
+   },
+   "rereads_diff": {
+    "run_ro_reads": 95,
+    "run_ro_read_tokens": 90065,
+    "file_reads": 68,
+    "file_read_tokens": 97724,
+    "file_same_path_any_range": 40,
+    "file_repeats": 1,
+    "file_repeat_tokens": 1663,
+    "file_identical_unknown": 1,
+    "file_identical_unknown_tokens": 1663,
+    "file_saved_unknown": 1643
+   }
+  }
+ ],
+ "tokens_all": {
+  "calls": 6107,
+  "p50": 330,
+  "p90": 1607,
+  "p99": 2418,
+  "max": 4859,
+  "mean": 602.5,
+  "sum": 3679268,
+  "top1pct_share": 0.054,
+  "top10pct_share": 0.3364,
+  "hist": {
+   "0-128": 2019,
+   "129-512": 1552,
+   "513-1024": 1074,
+   "1025-2048": 1293,
+   ">2048": 169
+  },
+  "hist_tokens": {
+   "0-128": 100025,
+   "129-512": 443185,
+   "513-1024": 795188,
+   "1025-2048": 1903313,
+   ">2048": 437557
+  }
+ }
+}
