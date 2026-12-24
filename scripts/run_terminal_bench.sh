@@ -21,11 +21,11 @@ esac
 JOB=${JOB:-tb41_${SUBSET}_${MODE}_n${N}_k${K}_$(date +%Y%m%d_%H%M%S)}
 mkdir -p "$OUT/$JOB"
 STARTED=0
-if ! curl -s "http://127.0.0.1:$PORT/v1/stats" > /dev/null; then
+if ! curl -sf "http://127.0.0.1:$PORT/v1/stats" > /dev/null; then
     SEQS=${SEQS:-48}
     "$BIN/housho-serve" --model "$MODEL" --seqs "$SEQS" --ctx-per-seq ${CTX:-32768} --port "$PORT" --data "$OUT/$JOB/serve" --experience "$EXPERIENCE" --snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-} > "$OUT/$JOB/serve.log" 2>&1 &
     STARTED=$!
-    until curl -s "http://127.0.0.1:$PORT/v1/stats" > /dev/null; do
+    until curl -sf "http://127.0.0.1:$PORT/v1/stats" > /dev/null; do
         kill -0 $STARTED 2>/dev/null || { echo "housho-serve did not start"; tail -5 "$OUT/$JOB/serve.log"; exit 1; }
         sleep 5
     done
