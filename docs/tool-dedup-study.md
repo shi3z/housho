@@ -172,6 +172,11 @@ The switch changes what the model sees, so adoption needs task success, not toke
 - **Rule fixed in advance.** B is taken forward (to a 16-agent pair and a larger task set, not to the default) only if in BOTH pairs (1) solved of 8 in B is not below A of the same pair, (2) new-prefill rows per session in B are at least 15 % below
   A, and (3) generated tokens per solved task in B are not more than 10 % above A. B is dropped if in either pair it solves fewer tasks than A by 2 or more, or if `out_ref_reads` / `out_refs` exceeds 1.0 (the model reads back more than it was
   spared). Otherwise: undecided, no adoption.
+- **Changes noted before the first run (2026-12-25, integration on `muse-int`; both arms alike, the rule unchanged).**
+  (1) KV ring: the scripts no longer set `HOUSHO_MUSE_KV_RING=0`; all four runs use the ring default (on), the same
+  engine configuration as the budget sweep and the append-only runs (coordinator's decision). (2) `context_budget`
+  = `context_budget_max` is the budget chosen by the sweep's registered rule (`docs/muse-context-budget-protocol.md`);
+  48,000 if that is the choice. (3) Binary: `housho-serve` of `muse-int` with this branch merged (sha256 per run).
 - Known limits, stated before any run: the four stall runs solved the same 4 tasks each, so 8 tasks cannot show a loss of one task in three (two pairs can only reject a large loss); the default cannot change on this evidence. A solved-rate claim
   needs the full task set with at least 3 attempts per task and a paired test per task.
 

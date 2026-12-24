@@ -4,7 +4,7 @@
 #   outref_run.sh <job name> '<extra session options, "" for A>'
 # Needs a housho-serve built from a tree that contains the output_ref switch, in $DEDUP_BIN (default
 # $S/dedup/bin_serve). Official task definitions, limits and verifiers unchanged; no verifier output is read.
-# Protocol of the stall pairs (budget 48,000, 8 concurrent, mode D, 20,000 generated tokens). Hard timeout 3240 s.
+# Protocol of the stall pairs (8 concurrent, mode D, 20,000 generated tokens), ring default, budget from the sweep. Hard timeout 3240 s.
 JOB=$1; XOPT=${2:-}
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=${DEDUP_TREE:-/home/shi3z/git/housho-muse-int}; BIN=${DEDUP_BIN:-$S/dedup/bin_serve}
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
@@ -22,7 +22,8 @@ echo "start $(date -Is) gpu $($Q); docker networks $(docker network ls -q | wc -
 for i in $(seq 1 60); do [ "$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader)" -le 70 ] && break; sleep 10; done
 sha256sum $BIN/housho-serve
 unset HOUSHO_TOOL_OUTPUT_REF                      # the condition is set by the session option only
-export HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=48 HOUSHO_MUSE_KV_RING=0
+unset HOUSHO_MUSE_KV_RING                         # ring default (on), both arms: as the budget sweep and the append-only runs
+export HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=48
 BIN=$BIN PORT=8191 OUT_LADDER=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=4 EXPERIENCE=$OUT/$JOB/experience HARBOR_MODEL=housho/muse-glimmer-1.5-30b-int4-q4_k \
   OPTIONS='{"token_budget":20000,"context_budget":'"$BUD"',"context_budget_max":'"$BUD"',"compact_target":0.25,"stable_prefix":true'"$XOPT"'}' SERVE_ARGS="--prefill-chunk 1024" timeout -s INT 3240 scripts/run_terminal_bench.sh $M pilot D 8 1
 RC=$?; grep -q muse-glimmer $OUT/$JOB/stats_before.json || echo "WRONG SERVER: stats_before.json is not from a Muse housho-serve"
