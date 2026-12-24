@@ -1,0 +1,5 @@
+a/b/c //x ///
+/y ... !!! ?! -- --- => <= != == :: -> <- ++ ** %% $$ ## @@ ~~ ^^ || && \\ "quoted" 'single' `code` (paren) [brack] {brace} <tag/> </end>/
+/next a./
+b,/
+/c
