@@ -59,6 +59,9 @@ struct MuseAttnPlan {
 void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, const MuseAttnPlan & plan = MuseAttnPlan());
 // The largest position of the rows of the step being computed (MuseGpu::decode calls this before the layers).
 void muse_attn_step(int max_pos);
+// HOUSHO_MUSE_ATTN_WS_MB=auto: the score workspace is sized for `rows` rows attending over `positions` positions
+// (the model calls this once with its decode width and context limit). Without "auto" this has no effect.
+void muse_attn_ws_auto(int rows, int n_head, long positions);
 // Bytes of the score workspace (0 until a step used it).
 size_t muse_attn_ws_bytes();
 // The shapes muse_attn_fast accepts: pairs (heads per block, heads per thread), terminated by {0, 0}.

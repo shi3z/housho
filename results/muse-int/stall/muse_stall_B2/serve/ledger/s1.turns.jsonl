@@ -18,3 +18,6 @@
 {"unix_ms":1798134845788,"t_s":557.312,"branch_id":"a1","turn":18,"generated":441,"thinking":119,"prompt":334,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798134874301,"t_s":585.825,"branch_id":"a1","turn":19,"generated":402,"thinking":292,"prompt":150,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798134903989,"t_s":615.513,"branch_id":"a1","turn":20,"generated":295,"thinking":180,"prompt":662,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798134949319,"t_s":660.843,"branch_id":"a1","turn":21,"generated":452,"thinking":152,"prompt":1020,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798135094638,"t_s":806.163,"branch_id":"a1","turn":22,"generated":1375,"thinking":964,"prompt":2069,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798135130184,"t_s":841.709,"branch_id":"a1","turn":23,"generated":472,"thinking":51,"prompt":55,"prompt_cached":0,"stop":"eog"}

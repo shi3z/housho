@@ -82,6 +82,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     if (kv_f32_) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel%s)\n", ring_env ? "; HOUSHO_MUSE_KV_RING ignored" : "");
     const bool ring = ring_env && !kv_f32_ && n_local > 0 && n_global > 0 && c_.sliding_window > 0;
     if (ring_env && !ring && !kv_f32_) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_RING ignored: the model has no mix of sliding and full layers\n");
+    muse_attn_ws_auto(std::min(128, o.n_slots), c_.n_head, o.max_positions);    // used only with HOUSHO_MUSE_ATTN_WS_MB=auto
     kv_debug_ = getenv("HOUSHO_MUSE_KV_CHECK") && atoi(getenv("HOUSHO_MUSE_KV_CHECK")) != 0;
     const bool poison = o.kv_poison || (getenv("HOUSHO_KV_POISON") && atoi(getenv("HOUSHO_KV_POISON")));
     auto stream = [&]() -> void * {

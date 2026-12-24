@@ -485,10 +485,14 @@ struct ScoreWs {
     size_t floats = 0;
 } g_ws;
 int g_step_max_pos = -1;
+int g_ws_auto_mb = 0;
 
 bool ensure_ws() {
     if (g_ws.S) return true;
-    const size_t mb = (size_t) std::max(0, env_int("HOUSHO_MUSE_ATTN_WS_MB", 272));
+    // HOUSHO_MUSE_ATTN_WS_MB: a size in MiB (default 272), 0 = no workspace (streaming kernel only), or "auto" =
+    // the size the model asked for from its configuration (muse_attn_ws_auto), never below 272
+    const char * e = getenv("HOUSHO_MUSE_ATTN_WS_MB");
+    const size_t mb = e && std::string(e) == "auto" ? (size_t) std::max(272, g_ws_auto_mb) : (size_t) std::max(0, env_int("HOUSHO_MUSE_ATTN_WS_MB", 272));
     if (!mb) return false;
     g_ws.floats = mb * 1048576 / 4;
     if (cudaMalloc(&g_ws.S, g_ws.floats * 4) != cudaSuccess || cudaMalloc(&g_ws.mx, g_ws.floats / PL * 4) != cudaSuccess)
@@ -515,6 +519,13 @@ int muse_attn_mode() {
 const char * muse_attn_name(int mode) {
     if (mode == kMuseAttnFlash) return "flash (EXPERIMENTAL: online softmax by page, 512-position segments merged; other bits than ref)";
     return mode == kMuseAttnFast ? "fast (a page of K/V in shared memory per block of query heads; the ref arithmetic)" : "ref (one block per row and query head)";
+}
+
+void muse_attn_ws_auto(int rows, int n_head, long positions) {
+    // scores of `rows` rows over `positions` positions (4 B per head and position) + 1/64 of it for the chunk maxima,
+    // capped at 2 GiB
+    const double mib = (double) rows * n_head * (double) positions * 4.0 * (1.0 + 1.0 / 64) / 1048576.0;
+    g_ws_auto_mb = (int) std::min(2048.0, std::ceil(mib) + 1);
 }
 
 void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, const MuseAttnPlan & plan_in) {
