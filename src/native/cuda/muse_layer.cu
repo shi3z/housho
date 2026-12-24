@@ -170,6 +170,17 @@ __global__ void k_softcap(float * x, size_t n, double scale, double cap) {
     x[i] = (float) (cap * tanh((double) x[i] * scale / cap));
 }
 
+// One thread per token: counts the page-table entries in the token's read range that are not a page of the pool.
+__global__ void k_table_check(const int * table, int max_pages, int page_len, int n_pages, const int * slots, const int * pos, int T, int window, unsigned long long * bad) {
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= T) return;
+    const int p = pos[t], lo = window > 0 ? max(0, p - window + 1) : 0;
+    const int * tab = table + (size_t) slots[t] * max_pages;
+    unsigned long long n = 0;
+    for (int lp = lo / page_len; lp <= p / page_len; ++lp) n += tab[lp] < 0 || tab[lp] >= n_pages;
+    if (n) atomicAdd(bad, n);
+}
+
 void rms(const float * x, int T, int n, float eps, const float * gain, float * out, int add) {
     k_rms<<<T, kNormThreads, 0, hs()>>>(x, n, eps, gain, out, add);
 }
@@ -235,10 +246,11 @@ void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d
     ck(cudaGetLastError(), "muse embed");
 }
 
-void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T) {
+void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T, int plane) {
     const int d = c.n_embd, hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv;
+    if (plane < 0) plane = w.index;
     if (T > s.max_tokens) throw std::logic_error("muse layer: more tokens than the workspace holds");
-    if (kv.kv_width != c.kv_dim() || w.index >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
+    if (kv.kv_width != c.kv_dim() || plane >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
     // ---- attention
     rms(d_x, T, d, c.eps, w.attn_norm, s.h, 0);
     q4k_matmul_f32(w.q, s.h, T, s.q);
@@ -247,12 +259,12 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     q4k_matmul_f32(w.gate, s.h, T, s.gate);
     const double * inv_freq = w.sliding ? s.inv_freq : nullptr;
     k_qk_prep<<<dim3(H, T), hd / 2, 0, hs()>>>(s.q, H, hd, c.eps, w.q_norm, inv_freq, d_pos, d_slots, nullptr, nullptr, nullptr, kv.table, kv.max_pages_per_seq, kv.n_attn, kv.page_len,
-                                               kv.kv_width, w.index);
+                                               kv.kv_width, plane);
     k_qk_prep<<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.k, Hkv, hd, c.eps, w.k_norm, inv_freq, d_pos, d_slots, (__half *) kv.k, (__half *) kv.v, s.v, kv.table, kv.max_pages_per_seq,
-                                                 kv.n_attn, kv.page_len, kv.kv_width, w.index);
+                                                 kv.n_attn, kv.page_len, kv.kv_width, plane);
     AttnArgs A;
     A.K = (const __half *) kv.k, A.V = (const __half *) kv.v, A.table = kv.table, A.slots = d_slots, A.pos = d_pos;
-    A.max_pages = kv.max_pages_per_seq, A.n_attn = kv.n_attn, A.page_len = kv.page_len, A.kv_width = kv.kv_width, A.layer = w.index;
+    A.max_pages = kv.max_pages_per_seq, A.n_attn = kv.n_attn, A.page_len = kv.page_len, A.kv_width = kv.kv_width, A.layer = plane;
     A.n_head = H, A.hd = hd, A.per_kv = H / Hkv;
     A.window = w.sliding ? c.sliding_window : 0;
     A.scale = (float) (1.0 / std::sqrt((double) hd));
@@ -268,6 +280,17 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     q4k_matmul_f32(w.ffn_down, s.fg, T, s.br);
     rms(s.br, T, d, kMusePostNormEps, w.post_ffw_norm, d_x, 1);
     ck(cudaGetLastError(), "muse layer");
+}
+
+long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots, const int * d_pos, int T, int window) {
+    unsigned long long * d_bad = nullptr, bad = 0;
+    ck(cudaMalloc(&d_bad, sizeof(bad)), "cudaMalloc");
+    ck(cudaMemcpyAsync(d_bad, &bad, sizeof(bad), cudaMemcpyHostToDevice, hs()), "upload");
+    k_table_check<<<(T + 127) / 128, 128, 0, hs()>>>(kv.table, kv.max_pages_per_seq, kv.page_len, n_pages, d_slots, d_pos, T, window, d_bad);
+    ck(cudaStreamSynchronize(hs()), "synchronize");
+    ck(cudaMemcpy(&bad, d_bad, sizeof(bad), cudaMemcpyDeviceToHost), "table check");
+    cudaFree(d_bad);
+    return (long) bad;
 }
 
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, const float * d_x, int T, float * d_y, float * d_logits) {

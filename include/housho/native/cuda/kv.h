@@ -83,6 +83,51 @@ class KvManager {
     long poisoned_pages_ = 0;
     KvManager & operator=(const KvManager &) = delete;
 
+    // ---- Window pool (off unless set_window(w > 0); with it off nothing below changes anything) ----------------
+    // For planes whose rows are read only inside a sliding window: position p reads the rows s with 0 <= p - s < w.
+    // A sequence of length n (its next position is n) therefore needs rows s >= n - (w - 1) and nothing older, ever
+    // again: sequences only grow (there is no truncation; see below).
+    //
+    // Ownership. The owners of a page are the sequence slots whose page list holds its handle: live sequences and
+    // parked snapshots alike (a snapshot is a fork into a slot that is not stepped). ref_[h] counts them.
+    //   * trim(slot) drops THIS slot's reference to every leading page whose 64 positions are all older than
+    //     length(slot) - (w - 1). The page straddling the window boundary stays until all its positions are out.
+    //   * A page is given back to the free list when its last reference is dropped, and only then. Trimming never
+    //     writes into a page and never moves rows: "reuse" is the allocator handing a freed page to a later
+    //     append. A page that any slot still references (a fork that has not advanced, a snapshot) is untouched.
+    //   * fork(src, dst) copies the page list and the trim point: a child at the same length shares exactly the
+    //     pages the parent still holds. Each side's later trims drop its own references only.
+    //   * A snapshot at length n holds the pages covering [n - (w - 1), n) and nothing older: all a sequence
+    //     restored from it can ever read in these planes. Forking an already-trimmed sequence is therefore valid.
+    //   * Copy on write is unchanged: only the partial last page is ever written, and append() gives the writer a
+    //     private copy when the page is shared. Full pages are immutable for as long as they are referenced.
+    //   * Host tier: the page list of a slot holds only pages it still needs, so evict() / restore() move only
+    //     those. Dropping the last reference to a page in transfer goes through the same path as release():
+    //     the GPU page is parked in pending_ until the event of the transfer (or of the kernels enqueued so far)
+    //     has completed, and only then joins the free list.
+    //   * Truncation: a slot cannot be shortened (this class has no such operation, and after a trim it could not
+    //     be offered: the rows below the trim point are gone for this slot). Going back to a shorter length is
+    //     done by forking a snapshot taken at that length, which holds its own references.
+    //   * Page table on the device: entries of pages a slot does not hold are -1 (set by trim() and release()), so
+    //     a debug kernel can verify that a step reads held pages only (strict table; see set_strict_table).
+    void set_window(int window);        // call before the first append; implies set_strict_table(true)
+    int window() const { return window_; }
+    // Drops the slot's references to the pages wholly older than its window (see above). Call after the kernels of
+    // the step that advanced the slot have been enqueued: frees are ordered behind them (stream order / events).
+    void trim(int slot);
+    // Entries of the device page table that the slot does not hold are kept at -1 (release() clears them).
+    void set_strict_table(bool on) { strict_ = on; }
+    // Test only: besides set_poison, a GPU page is filled with 0xff (float16 NaN) the moment its last reference is
+    // dropped (ordered after the kernels enqueued so far). Reading a freed page then shows as NaN at once.
+    void set_poison_on_free(bool on) { poison_free_ = on; }
+    int first_page(int slot) const { return base_[(size_t) slot]; }                 // logical pages trimmed away
+    int slot_pages(int slot) const { return (int) pages_[(size_t) slot].size(); }   // pages the slot references
+    long trim_refs_dropped() const { return trim_refs_; }       // references dropped by trim()
+    long trim_pages_freed() const { return trim_freed_; }       // of those, the last reference: the page became free
+    int pages_referenced() const;                               // distinct pages (handles) referenced by any slot, on any tier
+    int pages_free() const { return (int) free_.size(); }
+    int pages_pending() const { return (int) pending_.size(); }
+
     const KvPoolDev & dev() const { return dev_; }
     int length(int slot) const { return len_[slot]; }
     // Makes position length(slot) writable for the slot and advances the length. The slot must have been use()d in
@@ -167,13 +212,21 @@ class KvManager {
     void pend(int gpu, Ev * ev, int handle = -1, long seq = 0);
     void unref(int h);
     void set_table(int slot, int logical, int page);
+    void clear_table(int slot, int first, int n);    // entries first .. first + n - 1 of the slot become -1
     void reap(bool wait);
     void * host_ptr(int hp) const;
 
     KvPoolDev dev_;
     int n_pages_, n_slots_, host_pages_ = 0;
     std::vector<int> ref_, free_, len_;       // ref_: per handle; free_: free GPU pages
-    std::vector<std::vector<int>> pages_;     // per slot: handles
+    // per slot: handles of the logical pages base_[slot], base_[slot] + 1, ... (base_ is 0 unless the pool has a
+    // window and the slot was trimmed: every walk over a slot's pages sees held pages only)
+    std::vector<std::vector<int>> pages_;
+    std::vector<int> base_;
+    int window_ = 0;
+    bool strict_ = false, poison_free_ = false;
+    long trim_refs_ = 0, trim_freed_ = 0;
+    std::vector<int> minus_;                  // -1s, for clear_table
     // handles (without the host tier a handle is its GPU page)
     std::vector<int> gpu_, host_, users_, free_handles_, free_host_;
     std::vector<long> restore_seq_;           // per handle: transfer that brings it to the GPU (0: none pending)

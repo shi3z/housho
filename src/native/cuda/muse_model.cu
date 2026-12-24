@@ -63,14 +63,88 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     // not depend on a test option); K and V planes only.
     idx_width_ = zero_size_calls_ok() ? 0 : 1;
     if (idx_width_) fprintf(stderr, "muse-glimmer: the CUDA runtime refuses zero-size buffers; the page pool carries 2 unused bytes per layer and position\n");
-    if (o.kv_host_pages > 0) {
+    if (const char * tw = getenv("HOUSHO_MUSE_TEST_WINDOW")) {
+        // tests only: another window for the sliding layers (the values are then not the model's; ring and non-ring
+        // still compute the same thing). Lets a short run cross the window many times.
+        if (atoi(tw) > 0) {
+            c_.sliding_window = atoi(tw);
+            fprintf(stderr, "muse-glimmer: TEST WINDOW %d for the sliding layers: the values are NOT the model's\n", c_.sliding_window);
+        }
+    }
+    int n_local = 0, n_global = 0;
+    plane_.assign((size_t) c_.n_layer, 0);
+    for (int l = 0; l < c_.n_layer; ++l) plane_[(size_t) l] = l;
+    const bool ring_env = getenv("HOUSHO_MUSE_KV_RING") && atoi(getenv("HOUSHO_MUSE_KV_RING")) != 0;
+    for (int l = 0; l < c_.n_layer; ++l) (c_.sliding[(size_t) l] ? n_local : n_global)++;
+    const bool ring = ring_env && n_local > 0 && n_global > 0 && c_.sliding_window > 0;
+    if (ring_env && !ring) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_RING ignored: the model has no mix of sliding and full layers\n");
+    kv_debug_ = getenv("HOUSHO_MUSE_KV_CHECK") && atoi(getenv("HOUSHO_MUSE_KV_CHECK")) != 0;
+    const bool poison = o.kv_poison || (getenv("HOUSHO_KV_POISON") && atoi(getenv("HOUSHO_KV_POISON")));
+    auto stream = [&]() -> void * {
+        if (o.kv_host_pages <= 0) return nullptr;
         cudaStream_t xs;
         ck(cudaStreamCreateWithFlags(&xs, cudaStreamNonBlocking), "stream");
-        xfer_ = xs;
+        return xs;
+    };
+    const int page_len = 64;
+    if (!ring) {
+        xfer_ = stream();
+        kv_ = new KvManager(c_.n_layer, c_.kv_dim(), idx_width_, o.kv_pages, n_slots_, o.max_positions, page_len, o.kv_host_pages, xfer_);
+        if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);
+    } else {
+        // per layer: plane in the pool of its kind
+        for (int l = 0, a = 0, b = 0; l < c_.n_layer; ++l) plane_[(size_t) l] = c_.sliding[(size_t) l] ? a++ : b++;
+        // The budget, in plane-pages (a page of the single pool is n_layer of them): split so that the number of
+        // sequences of `ref` positions is largest. Between steps a sequence holds at most lps = ceil((window - 1) / 64) + 1
+        // local pages and ceil(ref / page_len) global pages; a step adds at most ceil(max_tokens / 64) pages plus one per
+        // sequence in it (a new or privately copied last page) before its trims: that headroom is set aside once.
+        const int max_pages_seq = (o.max_positions + page_len - 1) / page_len;
+        const int lps = std::min(max_pages_seq, (c_.sliding_window - 1 + page_len - 1) / page_len + 1);
+        const long headroom = (max_tokens_ + page_len - 1) / page_len + std::min(n_slots_, max_tokens_);
+        auto env_int = [](const char * n) { const char * v = getenv(n); return v ? atol(v) : 0L; };
+        const long ref = env_int("HOUSHO_MUSE_KV_REF_CTX") > 0 ? env_int("HOUSHO_MUSE_KV_REF_CTX") : o.max_positions;
+        const double gps = (double) ((ref + page_len - 1) / page_len);
+        auto split = [&](long pages, long * local, long * global) {
+            const double budget = (double) pages * c_.n_layer;
+            const double n_seq = std::max(0.0, budget - (double) headroom * n_local) / ((double) n_local * lps + (double) n_global * gps);
+            long L = std::min((long) (n_seq * lps), (long) n_slots_ * lps) + headroom;
+            L = std::max(1L, std::min(L, (long) ((budget - n_global) / n_local)));
+            long G = std::max(1L, (long) ((budget - (double) L * n_local) / n_global));
+            G = std::min(G, (long) n_slots_ * max_pages_seq + n_slots_);       // more could never be referenced
+            *local = L, *global = G;
+        };
+        long L = 0, G = 0, hL = 0, hG = 0, dL = 0, dG = 0;
+        split(o.kv_pages, &L, &G);
+        if (env_int("HOUSHO_MUSE_KV_LOCAL_PAGES") > 0) L = env_int("HOUSHO_MUSE_KV_LOCAL_PAGES");
+        if (env_int("HOUSHO_MUSE_KV_GLOBAL_PAGES") > 0) G = env_int("HOUSHO_MUSE_KV_GLOBAL_PAGES");
+        if (o.kv_host_pages > 0) {
+            // the host and file tiers in the proportion of the device pools
+            const double fl = (double) L * n_local / ((double) L * n_local + (double) G * n_global);
+            hL = std::max(1L, (long) ((double) o.kv_host_pages * c_.n_layer * fl / n_local));
+            hG = std::max(1L, (long) ((double) o.kv_host_pages * c_.n_layer * (1 - fl) / n_global));
+            if (env_int("HOUSHO_MUSE_KV_LOCAL_HOST_PAGES") > 0) hL = env_int("HOUSHO_MUSE_KV_LOCAL_HOST_PAGES");
+            if (env_int("HOUSHO_MUSE_KV_GLOBAL_HOST_PAGES") > 0) hG = env_int("HOUSHO_MUSE_KV_GLOBAL_HOST_PAGES");
+            if (o.kv_disk_pages > 0) {
+                dL = std::max(1L, (long) ((double) o.kv_disk_pages * c_.n_layer * fl / n_local));
+                dG = std::max(1L, (long) ((double) o.kv_disk_pages * c_.n_layer * (1 - fl) / n_global));
+            }
+        }
+        xfer_ = stream(), xfer_l_ = stream();       // one transfer stream per pool: each manager orders its own copies
+        kv_ = new KvManager(n_global, c_.kv_dim(), idx_width_, (int) G, n_slots_, o.max_positions, page_len, (int) hG, xfer_);
+        kvl_ = new KvManager(n_local, c_.kv_dim(), idx_width_, (int) L, n_slots_, o.max_positions, page_len, (int) hL, xfer_l_);
+        kv_->set_strict_table(true);
+        kvl_->set_window(c_.sliding_window);
+        if (dG > 0) kv_->enable_disk(o.kv_disk_path.c_str(), (int) dG);
+        if (dL > 0) kvl_->enable_disk((o.kv_disk_path + ".local").c_str(), (int) dL);
+        if (getenv("HOUSHO_LOAD_VERBOSE") || getenv("HOUSHO_MUSE_KV_VERBOSE"))
+            fprintf(stderr, "muse-glimmer: KV ring on: global pool %ld pages x %d planes, local pool %ld pages x %d planes (window %d, at most %d local pages per sequence between steps); host pages %ld / %ld\n",
+                    G, n_global, L, n_local, c_.sliding_window, lps, hG, hL);
     }
-    kv_ = new KvManager(c_.n_layer, c_.kv_dim(), idx_width_, o.kv_pages, n_slots_, o.max_positions, 64, o.kv_host_pages, xfer_);
-    if (o.kv_poison || (getenv("HOUSHO_KV_POISON") && atoi(getenv("HOUSHO_KV_POISON")))) kv_->set_poison(true);
-    if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);
+    for (KvManager * k : {kv_, kvl_}) {
+        if (!k || !poison) continue;
+        k->set_poison(true);
+        k->set_poison_on_free(true);
+    }
 
     const size_t T = (size_t) max_tokens_;
     const GTensor & te = g_.get("token_embd.weight");
@@ -94,6 +168,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
 MuseGpu::~MuseGpu() {
     cudaDeviceSynchronize();
     delete kv_;
+    delete kvl_;
     if (h_embd_) cudaFreeHost(h_embd_);
     for (auto & L : layers_) {
         for (Q4KMat * m : {&L.q, &L.k, &L.v, &L.gate, &L.o, &L.ffn_gate, &L.ffn_up, &L.ffn_down}) q4k_free(*m);
@@ -106,6 +181,7 @@ MuseGpu::~MuseGpu() {
                      (void *) d_want_, (void *) d_argmax_, (void *) d_cand_})
         cudaFree(f);
     if (xfer_) cudaStreamDestroy((cudaStream_t) xfer_);
+    if (xfer_l_) cudaStreamDestroy((cudaStream_t) xfer_l_);
 }
 
 void MuseGpu::synchronize() { ck(cudaDeviceSynchronize(), "synchronize"); }
@@ -135,23 +211,33 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     if (n_out > max_outputs_) throw std::runtime_error("decode: more outputs than max_outputs");
     // Positional pages: the step is refused here, before anything is changed, if its sequences and their new
     // positions cannot be on the GPU together. Past this point no allocation of the step can fail.
-    if (!kv_->step_fits(run_slot, run_len)) throw std::runtime_error("kv pool: the step does not fit (its sequences and new positions need more pages than the pool can free)");
+    if (!kv_->step_fits(run_slot, run_len) || (kvl_ && !kvl_->step_fits(run_slot, run_len))) throw std::runtime_error("kv pool: the step does not fit (its sequences and new positions need more pages than the pool can free)");
     // embedding rows as stored, from the mapped file
     const GTensor & te = g_.get("token_embd.weight");
     for (int i = 0; i < T; ++i) memcpy(h_embd_ + (size_t) i * embd_row_, te.data + (size_t) tokens[(size_t) i] * embd_row_, embd_row_);
-    kv_->begin_step(run_slot);                                  // none of the step's sequences can be a victim from here on
-    for (int i = 0; i < R; ++i) kv_->use(run_slot[(size_t) i]); // their pages: on the GPU, transfers awaited
-    for (int i = 0; i < T; ++i) kv_->append(slots[(size_t) i]); // the rows of the new positions are writable; page tables are current
+    for (KvManager * k : {kv_, kvl_}) {
+        if (!k) continue;
+        k->begin_step(run_slot);                                  // none of the step's sequences can be a victim from here on
+        for (int i = 0; i < R; ++i) k->use(run_slot[(size_t) i]); // their pages: on the GPU, transfers awaited
+        for (int i = 0; i < T; ++i) k->append(slots[(size_t) i]); // the rows of the new positions are writable; page tables are current
+    }
     // The pinned staging buffer is not reused before the readback at the end of the step.
     ck(cudaMemcpyAsync(d_embd_raw_, h_embd_, (size_t) T * embd_row_, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_slots_, slots.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_pos_, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     if (n_out > 0 && n_out != T) ck(cudaMemcpyAsync(d_want_, out_rows.data(), (size_t) n_out * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    if (kv_debug_) {
+        // every page-table entry the step will read must be a page its sequence holds (a trimmed entry is -1)
+        const long bad_g = muse_kv_table_check(kv_->dev(), kv_->pages_total(), d_slots_, d_pos_, T, 0);
+        const long bad_l = kvl_ ? muse_kv_table_check(kvl_->dev(), kvl_->pages_total(), d_slots_, d_pos_, T, c_.sliding_window) : 0;
+        if (bad_g || bad_l)
+            throw std::logic_error("muse kv check: the step would read " + std::to_string(bad_g) + " global and " + std::to_string(bad_l) + " local page-table entries that are not held pages");
+    }
     q4k_decode_rows(d_embd_raw_, T, d, ws_.h);
     muse_embed_norm(c_, ws_.h, T, d_x_);
     if (trace_) trace_->assign(layers_.size(), {});
     for (size_t l = 0; l < layers_.size(); ++l) {
-        muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T);
+        muse_layer_forward(layers_[l], c_, ws_, kvl_ && layers_[l].sliding ? kvl_->dev() : kv_->dev(), d_slots_, d_pos_, d_x_, T, plane_[(size_t) layers_[l].index]);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");
@@ -166,6 +252,10 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         muse_head_forward(head_, c_, res, n_out, d_y_, d_logits_);
         launch_argmax(d_logits_, n_out, c_.n_vocab, d_argmax_);
     }
+    // Ring: every kernel of the step is enqueued. The stepped sequences drop their references to the local pages that
+    // are now wholly out of their window; a page nobody else references is freed behind these kernels (kv.h).
+    if (kvl_)
+        for (int i = 0; i < R; ++i) kvl_->trim(run_slot[(size_t) i]);
     last_n_out_ = n_out;
     cand_ready_ = false;
     ck(cudaGetLastError(), "step");
@@ -187,30 +277,94 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
 void MuseGpu::fork(int src, int dst) {
     if (pos_[(size_t) dst] != 0) throw std::logic_error("fork: destination slot is in use");
     kv_->fork(src, dst);        // page table only; a shared last page is copied by the side that appends to it first
+    if (kvl_) kvl_->fork(src, dst);     // the local pages src still holds (its window), with src's trim point
     pos_[(size_t) dst] = pos_[(size_t) src];
 }
 
 void MuseGpu::release(int slot) {
     kv_->release(slot);
+    if (kvl_) kvl_->release(slot);
     pos_[(size_t) slot] = 0;
 }
 
-void MuseGpu::evict(int slot) { kv_->evict(slot); }                 // a no-op without the host tier
-void MuseGpu::prefetch(int slot) { kv_->restore(slot, false); }     // only into free pages; all or nothing
-bool MuseGpu::prefetch_if_free(int slot) { return kv_->restore_if_free(slot); }
-void MuseGpu::kv_privatize(int slot) { kv_->privatize(slot); }
-void MuseGpu::kv_check() const { kv_->check(); }
-int MuseGpu::kv_pages_free() const { return kv_->pages_total() - kv_->pages_in_use() + kv_->pages_reclaimable(); }
-bool MuseGpu::kv_step_fits(const std::vector<int> & slots, const std::vector<int> & new_positions) const { return kv_->step_fits(slots, new_positions); }
+void MuseGpu::evict(int slot) {                 // a no-op without the host tier
+    kv_->evict(slot);
+    if (kvl_) kvl_->evict(slot);
+}
+void MuseGpu::prefetch(int slot) {              // only into free pages; all or nothing per pool
+    if (kv_->restore(slot, false) && kvl_) kvl_->restore(slot, false);
+}
+bool MuseGpu::prefetch_if_free(int slot) {
+    if (!kv_->restore_if_free(slot)) return false;
+    return !kvl_ || kvl_->restore_if_free(slot);
+}
+void MuseGpu::kv_privatize(int slot) {
+    kv_->privatize(slot);
+    if (kvl_) kvl_->privatize(slot);
+}
+void MuseGpu::kv_check() const {
+    kv_->check();
+    if (!kvl_) return;
+    kvl_->check();
+    for (int s = 0; s < n_slots_; ++s)
+        if (kv_->length(s) != pos_[(size_t) s] || kvl_->length(s) != pos_[(size_t) s]) throw std::logic_error("muse kv check: slot " + std::to_string(s) + " has different lengths in the two pools");
+}
+int MuseGpu::kv_pages_free() const {
+    const int g = kv_->pages_total() - kv_->pages_in_use() + kv_->pages_reclaimable();
+    if (!kvl_) return g;
+    // pages of 64 positions that can still be appended: both pools must take them
+    return std::min(g, kvl_->pages_total() - kvl_->pages_in_use() + kvl_->pages_reclaimable());
+}
+bool MuseGpu::kv_step_fits(const std::vector<int> & slots, const std::vector<int> & new_positions) const {
+    return kv_->step_fits(slots, new_positions) && (!kvl_ || kvl_->step_fits(slots, new_positions));
+}
 bool MuseGpu::kv_tiered() const { return kv_->tiered(); }
-const KvTierStats & MuseGpu::kv_tier() const { return kv_->tier_stats(); }
-size_t MuseGpu::kv_host_bytes() const { return kv_->host_bytes(); }
-size_t MuseGpu::kv_page_bytes() const { return kv_->page_bytes(); }
+const KvTierStats & MuseGpu::kv_tier() const {
+    if (!kvl_) return kv_->tier_stats();
+    const KvTierStats & a = kv_->tier_stats(), & b = kvl_->tier_stats();
+    KvTierStats & t = tier_sum_;
+    t.evictions = a.evictions + b.evictions, t.restores = a.restores + b.restores;
+    t.pages_to_host = a.pages_to_host + b.pages_to_host, t.pages_to_gpu = a.pages_to_gpu + b.pages_to_gpu;
+    t.pages_dropped = a.pages_dropped + b.pages_dropped, t.pages_kept = a.pages_kept + b.pages_kept, t.pages_hit = a.pages_hit + b.pages_hit;
+    t.auto_evictions = a.auto_evictions + b.auto_evictions;
+    t.bytes_to_host = a.bytes_to_host + b.bytes_to_host, t.bytes_to_gpu = a.bytes_to_gpu + b.bytes_to_gpu;
+    t.host_pages_in_use = a.host_pages_in_use + b.host_pages_in_use;
+    t.xfer_s = a.xfer_s + b.xfer_s, t.stall_s = a.stall_s + b.stall_s, t.host_wait_s = a.host_wait_s + b.host_wait_s;
+    t.xfer_batches = a.xfer_batches + b.xfer_batches, t.stalls = a.stalls + b.stalls, t.host_waits = a.host_waits + b.host_waits;
+    t.pages_to_disk = a.pages_to_disk + b.pages_to_disk, t.pages_from_disk = a.pages_from_disk + b.pages_from_disk, t.host_copies_dropped = a.host_copies_dropped + b.host_copies_dropped;
+    t.bytes_to_disk = a.bytes_to_disk + b.bytes_to_disk, t.bytes_from_disk = a.bytes_from_disk + b.bytes_from_disk;
+    t.disk_write_s = a.disk_write_s + b.disk_write_s, t.disk_read_s = a.disk_read_s + b.disk_read_s;
+    t.disk_pages_in_use = a.disk_pages_in_use + b.disk_pages_in_use;
+    return t;       // page counts are pages of either pool (different sizes); the byte counts are exact
+}
+size_t MuseGpu::kv_host_bytes() const { return kv_->host_bytes() + (kvl_ ? kvl_->host_bytes() : 0); }
+size_t MuseGpu::kv_page_bytes() const { return kv_->page_bytes() + (kvl_ ? kvl_->page_bytes() : 0); }      // 64 positions, all layers
+
+MuseKvUsage MuseGpu::kv_usage() const {
+    MuseKvUsage u;
+    u.ring = kvl_ != nullptr, u.window = c_.sliding_window;
+    const KvManager * k[2] = {kv_, kvl_};
+    for (int i = 0; i < 2; ++i) {
+        if (!k[i]) continue;
+        u.page_bytes[i] = k[i]->page_bytes(), u.pages_total[i] = k[i]->pages_total(), u.pages_free[i] = k[i]->pages_free(), u.pages_pending[i] = k[i]->pages_pending();
+        u.pages_referenced[i] = k[i]->pages_referenced(), u.copies_on_write[i] = k[i]->copies_on_write();
+    }
+    if (kvl_) u.trim_refs_dropped = kvl_->trim_refs_dropped(), u.trim_pages_freed = kvl_->trim_pages_freed();
+    return u;
+}
+int MuseGpu::kv_slot_pages(int slot, int pool) const { return pool == 0 ? kv_->slot_pages(slot) : kvl_ ? kvl_->slot_pages(slot) : 0; }
+size_t MuseGpu::kv_slot_bytes(int slot) const {
+    return (size_t) kv_->slot_pages(slot) * kv_->page_bytes() + (kvl_ ? (size_t) kvl_->slot_pages(slot) * kvl_->page_bytes() : 0);
+}
 
 SlotTierStats MuseGpu::slot_tier(int slot) const {
     SlotTierStats t;
     const KvSlotStats & k = kv_->slot_stats(slot);
     t.kv_evictions = k.evictions, t.kv_restores = k.restores, t.kv_pages_to_host = k.pages_to_host, t.kv_pages_to_gpu = k.pages_to_gpu;
+    if (kvl_) {     // evictions and restores of the sequence are counted once (both pools move together); pages of both
+        const KvSlotStats & l = kvl_->slot_stats(slot);
+        t.kv_pages_to_host += l.pages_to_host, t.kv_pages_to_gpu += l.pages_to_gpu;
+    }
     return t;
 }
 
@@ -242,7 +396,12 @@ VramReport MuseGpu::vram() const {
     r.bytes["weights: feed-forward matrices (Q4_K)"] = ffn;
     r.bytes["weights: norm gains (float32)"] = other + (head_.bytes - head_.out.bytes);
     r.bytes["weights: output projection (Q4_K)"] = head_.out.bytes;
-    r.bytes["positional pages (K, V float16) + tables"] = kv_->bytes();
+    if (kvl_) {
+        r.bytes["positional pages, full layers (K, V float16) + tables"] = kv_->bytes();
+        r.bytes["positional pages, sliding layers: window pool (K, V float16) + tables"] = kvl_->bytes();
+    } else {
+        r.bytes["positional pages (K, V float16) + tables"] = kv_->bytes();
+    }
     r.bytes["compute workspace"] = ws_.bytes + io_bytes_;
     return r;
 }

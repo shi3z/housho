@@ -53,6 +53,7 @@ KvManager::KvManager(int n_attn, int kv_width, int idx_width, int n_pages, int n
     for (int h = host_pages_ - 1; h >= 0; --h) free_host_.push_back(h);
     len_.assign(n_slots, 0);
     pages_.resize(n_slots);
+    base_.assign(n_slots, 0);
     resident_.assign(n_slots, 1);
     slot_stats_.assign((size_t) n_slots, KvSlotStats());
     used_step_.assign(n_slots, -1), last_use_.assign(n_slots, 0);
@@ -447,6 +448,16 @@ int KvManager::alloc() {
 void KvManager::unref(int h) {
     if (--ref_[h] != 0) return;
     if (gpu_[h] >= 0) {
+        if (poison_free_ && !(host_pages_ > 0 && restore_seq_[h] > awaited_)) {
+            // test only: the page is free from here on; whoever reads it after the kernels enqueued so far reads NaN.
+            // (A page still being written by a transfer is left alone: alloc() poisons it when it is handed out.)
+            const size_t kvp = (size_t) dev_.n_attn * dev_.page_len * dev_.kv_width * 2, ip = (size_t) dev_.n_attn * dev_.page_len * dev_.idx_width * 2;
+            const size_t g = (size_t) gpu_[h];
+            ck(cudaMemsetAsync((char *) dev_.k + g * kvp, 0xff, kvp, hs()), "poison");
+            ck(cudaMemsetAsync((char *) dev_.v + g * kvp, 0xff, kvp, hs()), "poison");
+            ck(cudaMemsetAsync((char *) dev_.idx + g * ip, 0xff, ip, hs()), "poison");
+            ++poisoned_pages_;
+        }
         if (host_pages_ > 0) {
             // kernels already enqueued may still read the page, and a transfer may still write it: free it after both
             Ev * ev = new Ev;
@@ -494,15 +505,62 @@ void KvManager::set_table(int slot, int logical, int page) {
     ck(cudaMemcpyAsync(dev_.table + (size_t) slot * dev_.max_pages_per_seq + logical, &page, sizeof(int), cudaMemcpyHostToDevice, hs()), "page table");
 }
 
+void KvManager::clear_table(int slot, int first, int n) {
+    if (n <= 0) return;
+    if ((int) minus_.size() < n) minus_.assign((size_t) n, -1);
+    // as set_table: ordered after every launch made so far and before every later one
+    ck(cudaMemcpyAsync(dev_.table + (size_t) slot * dev_.max_pages_per_seq + first, minus_.data(), (size_t) n * sizeof(int), cudaMemcpyHostToDevice, hs()), "page table");
+}
+
+void KvManager::set_window(int window) {
+    for (int s = 0; s < n_slots_; ++s)
+        if (len_[(size_t) s] != 0) throw std::logic_error("kv set_window: the pool is in use");
+    window_ = window > 0 ? window : 0;
+    if (window_ > 0) strict_ = true;
+}
+
+int KvManager::pages_referenced() const {
+    int n = 0;
+    for (int r : ref_) n += r > 0;
+    return n;
+}
+
+// See kv.h (window pool). The slot's references to its leading pages that lie wholly below length - (window - 1) are
+// dropped, exactly as release() drops all of them: a page shared with another slot only loses this reference (and
+// leaves the GPU if no resident slot uses it any more); a page nobody else references is freed through unref(),
+// which parks its GPU page until the kernels enqueued so far, and any transfer that still touches it, are done.
+// No row is written or moved.
+void KvManager::trim(int slot) {
+    if (window_ <= 0) return;
+    const int keep_from = len_[(size_t) slot] - (window_ - 1);          // oldest row the slot can still read
+    const int n = (keep_from <= 0 ? 0 : keep_from / dev_.page_len) - base_[(size_t) slot];
+    if (n <= 0) return;
+    auto & pg = pages_[(size_t) slot];
+    if (n > (int) pg.size()) throw std::logic_error("kv trim: slot " + std::to_string(slot) + " holds fewer pages than its length says");
+    Out o;
+    for (int i = 0; i < n; ++i) {
+        const int h = pg[(size_t) i];
+        trim_freed_ += ref_[(size_t) h] == 1;
+        ++trim_refs_;
+        if (resident_[(size_t) slot]) drop_user(h, o);
+        else unref(h);
+    }
+    if (host_pages_ > 0) finish_out(o);
+    clear_table(slot, base_[(size_t) slot], n);                         // the device can no longer reach them through this slot
+    pg.erase(pg.begin(), pg.begin() + n);
+    base_[(size_t) slot] += n;
+}
+
 void KvManager::append(int slot) {
     if (!resident_[slot]) use(slot);
-    const int pos = len_[slot], lp = pos / dev_.page_len, row = pos % dev_.page_len;
-    if (lp >= dev_.max_pages_per_seq) throw std::runtime_error("kv pool: sequence longer than the page table");
+    const int pos = len_[slot], row = pos % dev_.page_len;
+    const int lp = pos / dev_.page_len - base_[slot];           // index into the slot's page list (base_ is 0 without a window)
+    if (pos / dev_.page_len >= dev_.max_pages_per_seq) throw std::runtime_error("kv pool: sequence longer than the page table");
     auto & pg = pages_[slot];
     if (row == 0) {
         const int h = alloc();
         pg.push_back(h);
-        set_table(slot, lp, gpu_[h]);
+        set_table(slot, base_[slot] + lp, gpu_[h]);
     } else if (ref_[pg[lp]] > 1) {
         // copy on write: the rows written so far move to a private page first
         const int from = pg[lp];
@@ -518,7 +576,7 @@ void KvManager::append(int slot) {
         drop_user(from, o);    // if no resident sequence uses it any more it leaves the GPU, after the copy above
         finish_out(o);
         pg[lp] = to;
-        set_table(slot, lp, gpu_[to]);
+        set_table(slot, base_[slot] + lp, gpu_[to]);
         ++cow_;
     } else {
         if (state(pg[lp]) != GPU_RESIDENT) throw std::logic_error("kv append: writing a page that is not GPU_RESIDENT");
@@ -537,6 +595,7 @@ void KvManager::append(int slot) {
 void KvManager::fork(int src, int dst) {
     if (len_[dst] != 0 || !pages_[dst].empty()) throw std::logic_error("kv fork: destination slot is in use");
     pages_[dst] = pages_[src];
+    base_[dst] = base_[src];                                     // the same trim point: dst holds what src still holds
     len_[dst] = len_[src];
     resident_[dst] = resident_[src];
     last_use_[dst] = last_use_[src];
@@ -545,7 +604,7 @@ void KvManager::fork(int src, int dst) {
         ++ref_[h];
         if (resident_[dst]) {
             ++users_[h];
-            set_table(dst, (int) i, gpu_[h]);
+            set_table(dst, base_[dst] + (int) i, gpu_[h]);
         }
     }
 }
@@ -567,7 +626,7 @@ void KvManager::privatize(int slot) {
         drop_user(from, o);    // if no resident sequence uses it any more it leaves the GPU, after the copy above
         finish_out(o);
         pg[i] = to;
-        set_table(slot, (int) i, gpu_[to]);
+        set_table(slot, base_[slot] + (int) i, gpu_[to]);
         ++cow_;
     }
 }
@@ -579,7 +638,9 @@ void KvManager::release(int slot) {
         else unref(h);
     }
     if (host_pages_ > 0) finish_out(o);
+    if (strict_) clear_table(slot, base_[slot], (int) pages_[slot].size());
     pages_[slot].clear();
+    base_[slot] = 0;
     len_[slot] = 0;
     resident_[slot] = 1;
 }
@@ -724,7 +785,7 @@ bool KvManager::restore(int slot, bool may_evict) {
                 ++ts_.pages_hit;
             }
             ++users_[h];
-            set_table(slot, (int) i, gpu_[h]);
+            set_table(slot, base_[slot] + (int) i, gpu_[h]);
             done = i + 1;
         }
     } catch (...) {
@@ -804,7 +865,13 @@ void KvManager::check() const {
     }
     std::vector<int> refs(nh, 0), users(nh, 0);
     for (int s = 0; s < n_slots_; ++s) {
-        if ((int) pages_[(size_t) s].size() != (len_[(size_t) s] + dev_.page_len - 1) / dev_.page_len) fail("slot " + std::to_string(s) + ": page count does not match its length");
+        if ((int) pages_[(size_t) s].size() != (len_[(size_t) s] + dev_.page_len - 1) / dev_.page_len - base_[(size_t) s]) fail("slot " + std::to_string(s) + ": page count does not match its length");
+        {
+            // window pool: between steps a slot holds exactly the pages that reach into its window (none older, none missing)
+            const int keep_from = window_ > 0 ? len_[(size_t) s] - (window_ - 1) : 0;
+            const int want = keep_from <= 0 ? 0 : keep_from / dev_.page_len;
+            if (base_[(size_t) s] != want) fail("slot " + std::to_string(s) + ": first held page " + std::to_string(base_[(size_t) s]) + ", its window starts in page " + std::to_string(want));
+        }
         for (int h : pages_[(size_t) s]) {
             if (h < 0 || (size_t) h >= nh) fail("slot " + std::to_string(s) + " holds handle " + std::to_string(h));
             ++refs[(size_t) h];

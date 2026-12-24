@@ -56,7 +56,14 @@ MuseWs muse_workspace(const MuseConfig & c, int max_tokens);
 void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d_x);
 // One block on T tokens: d_x [T][n_embd] is updated in place; the K/V rows of the tokens' positions are written to the
 // pool (the pages must be writable: KvManager::append) and read back from it. d_slots, d_pos: device [T].
-void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T);
+// plane: the plane of the pool's pages that holds this layer's rows (< 0: the layer index, a pool with one plane per
+// layer). With two pools (cuda/muse_model.h) the caller passes the pool of the layer's kind and the layer's plane in it;
+// the arithmetic does not depend on where the rows are stored.
+void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T, int plane = -1);
+// Debug: how many page-table entries the T tokens would read are not a page of the pool (-1: a page the sequence does
+// not hold, e.g. trimmed). window > 0: token at position p reads the pages of positions max(0, p - window + 1) .. p;
+// 0: 0 .. p. Synchronizes the compute stream. 0 is the only acceptable result.
+long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots, const int * d_pos, int T, int window);
 // logits[t] = cap * tanh((output (rms(x[t]) * output_norm)) * logit_scale / cap). d_x: [T][n_embd] (not changed),
 // d_y: [T][n_embd] scratch, d_logits: [T][n_vocab].
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, const float * d_x, int T, float * d_y, float * d_logits);
