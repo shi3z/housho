@@ -183,22 +183,18 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
 - **Prompt rows per second, two different quantities.** (a) Per wall second of a whole run (table 4.5 and the
   RESULT lines): 502-565 in the 27-108-session replays, 562-689 in the 256 x 8K runs. (b) Per second charged to
   prompt rows (step time x prompt rows / rows of the step): real agents 678 / 694 at budget 12,000, 581 / 524 at
-  48,000; fitted 1.06-1.21 ms per prompt row hot = 830-940 rows/s. An earlier text here gave "660-890 (replays)":
-  that mixed (a) of two short pre-check runs with (b) and is withdrawn. Why (b) is half the cold bench is being
-  measured (`HOUSHO_MUSE_STEP_STATS`, slots `3zzb1`, `3zzb2`, budget sweep): not yet known.
+  48,000. The earlier "660-890 (replays)" mixed (a) of two short pre-check runs with (b) and is withdrawn. Why (b)
+  is half the cold bench is being measured (`HOUSHO_MUSE_STEP_STATS`, slots `3zzb1`, `3zzb2`): not yet known.
 - **Real agents after the budget change (development measurements).** Budget 32,000, 8 agents (`3r`, ring off):
   58.9 tok/s, 2 of 8, 35.5 % of prompt rows again (12.4 % of wall). 16 agents at 48,000 with the prefix wait (`3u`):
   74.0 tok/s wall, 4 of 16 solved (2 at 12,000), solved per GPU-hour 9.16 (4.48), prefill 47 % of wall (61 %), but
-  11 of 16 agent time-outs (12 before): each agent gets 6.8 generated tok/s (p50), not enough for the tasks'
-  1,800 s. The time-out share has not dropped, so the 32-agent stage is not started (rule of the load series).
+  11 of 16 agent time-outs (12 before; 6.8 tok/s per agent): not dropped, so the 32-agent stage is not started.
 - **Shared prefix (measured).** Real agents: 2,415 of the 2,501-2,854 first-prompt tokens are served from the
   snapshot. Simultaneous starts: `HOUSHO_PREFIX_WAIT=1` (single flight) - GPU identity pair equal (hash
   2573084d0fbef319, prompt rows 99,664 -> 67,384); 256 x 8K (`3s`): 158.7 -> 204.7 tok/s, 256 of 256 agents finished
-  (210), 255 of 256 started from the snapshot. Creator cancel / release / pause, time-out, no-snapshot and negative
-  keys: CPU test `prefix_wait_test_mock` passes; GPU cases and the 8-1,024 sweep queued (`3zza`, `3zzb`).
-- **Added since, default off, CPU-tested only:** agent tiers (`HOUSHO_AGENT_TIERS`, states in `/v1/stats`),
-  per-step statistics and a CUDA graph probe (`HOUSHO_MUSE_STEP_STATS`), context budget protocol
-  (`docs/muse-context-budget-protocol.md`). `net-pool` is merged (opt-in `HOUSHO_NET_POOL`), not yet used by a run.
+  (210). Creator cancel / release / pause, time-out, negative keys: CPU test passes; GPU cases queued (`3zza`, `3zzb`).
+- **Added since, default off, CPU-tested only:** agent tiers (`HOUSHO_AGENT_TIERS`, states in `/v1/stats`), step
+  statistics and a CUDA graph probe (`HOUSHO_MUSE_STEP_STATS`). `net-pool` is merged (opt-in), not yet used by a run.
 - **Not verified / queued.** Workspace kernel equality (`3v`), scheduler replays (`3w1`-`3w3`), 512 x 8K with the
   host tier (`3z`), budget sweep 16K-61K, tiers A/B, checks on merged main (old-model identity, bare defaults).
   Long-prompt max is at the limit, K/V precision fix untested. Not started: `flash` attention, K/V precision
