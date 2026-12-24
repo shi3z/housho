@@ -1,0 +1,11 @@
+reference: 16 ids
+  [PASS] two contexts generated ()
+  [PASS] context A continues ()
+  [PASS] fork C continues ()
+  [PASS] context B continues ()
+  [PASS] new context D generates ()
+  [PASS] reference run: no shortage, snapshot parked
+exhaustion: 4 ids, 2 snapshots
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  cudaMalloc
+timeout: the monitored command dumped core

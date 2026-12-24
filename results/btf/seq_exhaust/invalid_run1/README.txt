@@ -1,0 +1,1 @@
+Run 1 (2026-12-24 14:3x) is invalid: it started while the NaN test still held the GPU (my queue ordering error) and both variants ended in cudaMalloc failure before testing anything. Kept as a failed run; not a result about the fix.
