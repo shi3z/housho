@@ -208,6 +208,13 @@ struct Stats {
     double   park_wait_s = 0;        // total time contexts waited for a place
     double   park_wait_max_s = 0;    // longest single wait
     int      parked_now = 0;
+    // Row selection (HOUSHO_DECODE_BATCH, HOUSHO_STEP_BUDGET_MS, HOUSHO_SCHED_AGING; all zero while they are off).
+    // A runnable context: has an admitted job with something to evaluate and is not paused, parked or held for memory.
+    uint64_t rows_sat_out = 0;       // times a runnable context was left out of a pass
+    uint64_t rows_forced = 0;        // times one was taken beyond the cap or the budget because it had waited HOUSHO_SCHED_MAX_WAIT_S
+    uint64_t service_gap_max_steps = 0;   // most passes in a row that left a runnable context out
+    double   service_gap_max_s = 0;  // longest time from the pass that last carried a runnable context (or its admission) to the start of the next that did
+    double   step_cost_scale = 0;    // HOUSHO_STEP_BUDGET_MS: measured / predicted step time, smoothed
     int      live_contexts = 0;      // excluding parked snapshots
     int      parked_snapshots = 0;
     int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)
@@ -413,6 +420,23 @@ private:
     int    pol_prefill_only_run_ = 0;      // consecutive steps in which decoding contexts sat out
     void   pol_cost(double & a_ms, double & b_ms, double & c_ms) const;   // step ms = a + b * decoding rows + c * prompt rows
     std::FILE * step_log_ = nullptr;
+
+    // Row selection for models whose sequences are cheap to keep (docs/muse-scheduler.md), off unless the environment
+    // asks (read once in the constructor). It decides WHICH runnable contexts a pass carries and how many prompt rows;
+    // what a context evaluates, and in which order, does not change. See the top of scheduler.cpp for the switches.
+    struct RowPol {
+        bool   on = false;
+        int    decode_batch = 0;         // HOUSHO_DECODE_BATCH: most decoding rows of a pass (0: all)
+        double budget_ms = 0;            // HOUSHO_STEP_BUDGET_MS: predicted time a pass may take (0: no budget)
+        bool   aging = false;            // HOUSHO_SCHED_AGING: decoding rows and prompts in one order, longest wait first
+        double max_wait_s = 10;          // HOUSHO_SCHED_MAX_WAIT_S: a context that waited this long is taken regardless (0: no bound)
+        double a_ms = 26, b_ms = 0.61, g_ms = 0.036;   // HOUSHO_STEP_COST=a:b:g  ms = a + b * rows + g * sum(position of a row) / 1000
+        double scale = 1;                // measured / predicted, smoothed (throttling, another kernel)
+        int    prompt_rows = -1;         // budget mode: prompt rows of the pass being planned (-1: no limit from the plan)
+    };
+    RowPol rp_;
+    bool rp_skip_once_ = false;
+    void plan_rows(const std::vector<Ctx *> & by_seq);
 };
 
 }  // namespace housho

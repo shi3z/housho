@@ -1,3 +1,15 @@
 {"unix_ms":1798128033955,"t_s":23.135,"branch_id":"a1","turn":1,"generated":452,"thinking":315,"prompt":2728,"prompt_cached":2415,"stop":"eog"}
 {"unix_ms":1798128060910,"t_s":50.090,"branch_id":"a1","turn":2,"generated":350,"thinking":78,"prompt":680,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798128125786,"t_s":114.966,"branch_id":"a1","turn":3,"generated":772,"thinking":587,"prompt":781,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128263049,"t_s":252.229,"branch_id":"a1","turn":4,"generated":1805,"thinking":1527,"prompt":245,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128315004,"t_s":304.184,"branch_id":"a1","turn":5,"generated":576,"thinking":455,"prompt":396,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128561422,"t_s":550.602,"branch_id":"a1","turn":6,"generated":2660,"thinking":2418,"prompt":83,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128575467,"t_s":564.647,"branch_id":"a1","turn":7,"generated":115,"thinking":13,"prompt":393,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128646694,"t_s":635.875,"branch_id":"a1","turn":8,"generated":436,"thinking":142,"prompt":58,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128743760,"t_s":732.940,"branch_id":"a1","turn":9,"generated":521,"thinking":35,"prompt":174,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128866048,"t_s":855.228,"branch_id":"a1","turn":10,"generated":586,"thinking":337,"prompt":245,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128895953,"t_s":885.133,"branch_id":"a1","turn":11,"generated":246,"thinking":25,"prompt":136,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798128962390,"t_s":951.570,"branch_id":"a1","turn":12,"generated":261,"thinking":70,"prompt":199,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798129020773,"t_s":1009.953,"branch_id":"a1","turn":13,"generated":237,"thinking":52,"prompt":158,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798129115352,"t_s":1104.532,"branch_id":"a1","turn":14,"generated":189,"thinking":32,"prompt":364,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798129210454,"t_s":1199.635,"branch_id":"a1","turn":15,"generated":799,"thinking":395,"prompt":230,"prompt_cached":0,"stop":"cancelled"}

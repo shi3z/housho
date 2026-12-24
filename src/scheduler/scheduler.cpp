@@ -74,6 +74,12 @@ struct Scheduler::Ctx {
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
     int logits_item = -1;                   // index in the current batch
     uint64_t last_served = 0;
+    // row selection (RowPol): set by plan_rows() for the pass being built, and what it keeps between passes
+    bool sit_out = false;                   // not in this pass
+    int grant = -1;                         // prompt rows it may have in this pass (-1: no limit from the plan)
+    bool in_pass = false;
+    uint64_t sat_out_run = 0;               // passes in a row that left it out while it was runnable
+    Clock::time_point touch;                // end of the pass that last carried it, or the admission of its job
     std::unique_ptr<Job> job;
 
     size_t n_pending() const { return pending.size() - pend_i; }
@@ -167,7 +173,126 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
         if (*e && (step_log_ = std::fopen(e, "w")))
             std::fprintf(step_log_, "# t_s dur_ms decode_rows prompt_rows prompt_seqs largest_chunk post_ms\n");
     }
+    // Row selection (docs/muse-scheduler.md). Unset, no line of step() behaves differently.
+    //   HOUSHO_DECODE_BATCH=<n>        at most n decoding rows in a pass; the contexts served longest ago go first, so
+    //                                  the decoding contexts take turns (HOUSHO_DECODE_ROWS_MAX is read as the same)
+    //   HOUSHO_STEP_BUDGET_MS=<ms>     rows are taken while the predicted time of the pass stays under <ms>: decoding
+    //                                  rows first (served longest ago first), prompt rows with what is left, never
+    //                                  fewer than prefill_min. A row at a long context costs more of the budget.
+    //   HOUSHO_SCHED_AGING=1           with a budget: decoding rows and prompts in ONE order, longest since its last
+    //                                  pass first; a prompt takes as many rows as the budget still holds
+    //   HOUSHO_SCHED_MAX_WAIT_S=<s>    a runnable context that has not been in a pass for <s> (10) is taken into the
+    //                                  next one whatever the cap or the budget says; 0: no such bound
+    //   HOUSHO_MAX_ACTIVE=<n>          admission width: at most n jobs run at once, first come first served (not a row
+    //                                  selection: SchedConfig::max_active, which exists; the others wait outside)
+    //   HOUSHO_STEP_COST=<a>:<b>:<g>   the prediction: ms = a + b * rows + g * (sum over rows of the row's position) /
+    //                                  1000 (26 : 0.61 : 0.036, Muse Glimmer on an A100), scaled by measured / predicted
+    {
+        auto num = [](const char * name, double def) { const char * e = std::getenv(name); return e && *e ? std::atof(e) : def; };
+        rp_.decode_batch = std::max(0, (int) num("HOUSHO_DECODE_BATCH", num("HOUSHO_DECODE_ROWS_MAX", 0)));
+        rp_.budget_ms = std::max(0.0, num("HOUSHO_STEP_BUDGET_MS", 0));
+        rp_.aging = rp_.budget_ms > 0 && num("HOUSHO_SCHED_AGING", 0) != 0;
+        rp_.max_wait_s = std::max(0.0, num("HOUSHO_SCHED_MAX_WAIT_S", 10));
+        if (const char * e = std::getenv("HOUSHO_STEP_COST")) std::sscanf(e, "%lf:%lf:%lf", &rp_.a_ms, &rp_.b_ms, &rp_.g_ms);
+        rp_.on = rp_.decode_batch > 0 || rp_.budget_ms > 0;
+        // HOUSHO_MAX_ACTIVE=<n>: SchedConfig::max_active (jobs admitted at once, first come first served, each runs to
+        // its end) for programs that have no flag for it; a value the program set itself is kept.
+        if (cfg_.max_active <= 0 && num("HOUSHO_MAX_ACTIVE", 0) > 0) {
+            cfg_.max_active = (int) num("HOUSHO_MAX_ACTIVE", 0);
+            std::fprintf(stderr, "scheduler: HOUSHO_MAX_ACTIVE=%d\n", cfg_.max_active);
+        }
+        if (rp_.on) {
+            std::fprintf(stderr, "scheduler: row selection: decode batch %d, step budget %g ms%s, max wait %g s, cost %g + %g * rows + %g * kpos\n", rp_.decode_batch,
+                         rp_.budget_ms, rp_.aging ? " (aging)" : "", rp_.max_wait_s, rp_.a_ms, rp_.b_ms, rp_.g_ms);
+            if (pol_.kind != PolFixed) {
+                std::fprintf(stderr, "scheduler: HOUSHO_PREFILL_POLICY is ignored while row selection is on\n");
+                pol_ = PrefillPol();
+            }
+        }
+    }
     thread_ = std::thread([this] { loop(); });
+}
+
+// Row selection: which runnable contexts the pass that step() is about to build carries (Ctx::sit_out) and how many
+// prompt rows (RowPol::prompt_rows, Ctx::grant). Fairness: within the decoding rows, and with aging within all of them,
+// the order is "longest since its last pass first", so a context left out now is ahead of every context that was not;
+// the first in order is always taken, and a context that has waited max_wait_s is taken regardless.
+void Scheduler::plan_rows(const std::vector<Ctx *> & by_seq) {
+    const auto now = Clock::now();
+    rp_.prompt_rows = -1;
+    std::vector<Ctx *> dec, pre;
+    for (Ctx * c : by_seq) {
+        c->sit_out = false, c->grant = -1;
+        if (!c->job || c->paused || !c->job->admitted || c->mem_wait || c->parked) continue;
+        if (c->decoding) dec.push_back(c);
+        else if (c->n_pending() > 0 && !c->mem_deferred) pre.push_back(c);   // held back for memory: step() looks at it again, outside the plan
+    }
+    auto waited = [&](const Ctx * c) { return std::chrono::duration<double>(now - c->touch).count(); };
+    auto late = [&](const Ctx * c) { return rp_.max_wait_s > 0 && waited(c) >= rp_.max_wait_s; };
+    auto lru = [](const Ctx * a, const Ctx * b) { return a->last_served != b->last_served ? a->last_served < b->last_served : a->id < b->id; };
+    std::sort(dec.begin(), dec.end(), lru);
+    const int n_batch = eng_.config().n_batch;
+    if (rp_.budget_ms <= 0) {                                    // the cap alone
+        for (size_t i = (size_t) rp_.decode_batch; i < dec.size(); ++i) {
+            if (late(dec[i])) st_.rows_forced++;
+            else dec[i]->sit_out = true;
+        }
+        return;
+    }
+    const double T = rp_.budget_ms, k = rp_.scale;
+    int rows = 0, n_dec = 0;
+    double kpos = 0;                                             // sum over the rows taken of position / 1000
+    auto cost = [&](int r, double kp) { return k * (rp_.a_ms + rp_.b_ms * r + rp_.g_ms * kp); };
+    auto take_dec = [&](Ctx * c) {                               // false: it sits this pass out
+        const bool cap_ok = rp_.decode_batch <= 0 || n_dec < rp_.decode_batch;
+        const bool fits = rows < n_batch && cap_ok && cost(rows + 1, kpos + c->len / 1e3) <= T;
+        if (!fits && rows > 0 && !late(c)) { c->sit_out = true; return false; }
+        if (!fits && rows > 0) st_.rows_forced++;
+        rows++, n_dec++, kpos += c->len / 1e3;
+        return true;
+    };
+    // most rows of a prompt at position `at` that keep the pass under the budget (the cost grows with every row)
+    auto fit_rows = [&](int at, int want) {
+        int lo = 0, hi = std::min(want, n_batch - rows);
+        while (lo < hi) {
+            const int mid = (lo + hi + 1) / 2;
+            if (cost(rows + mid, kpos + mid * (at + mid / 2.0) / 1e3) <= T) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+    };
+    if (!rp_.aging) {
+        for (Ctx * c : dec) take_dec(c);
+        // prompt rows share what is left (step() divides them as always); a prompt past the bound lifts the limit
+        int at = 0;
+        long want = 0;
+        bool any_late = false;
+        for (Ctx * c : pre) at = std::max(at, c->len), want += (long) c->n_pending(), any_late = any_late || late(c);
+        if (!pre.empty() && !any_late) rp_.prompt_rows = std::max(cfg_.prefill_min, fit_rows(at, (int) std::min<long>(want, n_batch)));
+        if (any_late) st_.rows_forced++;
+        return;
+    }
+    std::vector<Ctx *> all = dec;
+    all.insert(all.end(), pre.begin(), pre.end());
+    std::sort(all.begin(), all.end(), [](const Ctx * a, const Ctx * b) { return a->touch != b->touch ? a->touch < b->touch : a->id < b->id; });
+    bool full = false;                                           // strict order: once one did not fit, only late ones pass
+    for (Ctx * c : all) {
+        if (c->decoding) {
+            if (full && !late(c)) c->sit_out = true;
+            else if (!take_dec(c)) full = true;
+            continue;
+        }
+        const int want = (int) std::min<size_t>(c->n_pending(), (size_t) std::max(0, n_batch - rows));
+        int n = full ? 0 : fit_rows(c->len, want);
+        if (n < std::min(want, cfg_.prefill_min)) {
+            full = true;
+            if (rows == 0 || late(c)) { n = std::min(want, cfg_.prefill_min); st_.rows_forced += rows > 0; }
+            else n = 0;
+        }
+        if (n < want) full = true;
+        c->grant = n;
+        if (n == 0) { c->sit_out = true; continue; }
+        rows += n, kpos += n * (c->len + n / 2.0) / 1e3;
+    }
 }
 
 // Cost of a step for the policies: a and b from the fit over pure decode steps when it has data, c smoothed from the
@@ -470,6 +595,8 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         if (c.snapshot_at >= 0 && c.snapshot_at <= c.len) c.snapshot_at = -1;
         job->p = std::move(params);
         job->prefill_only = job->p.max_tokens <= 0 && job->p.forced.empty();
+        c.touch = job->t_submit;
+        c.sat_out_run = 0;
         c.job = std::move(job);
         // host tier: the context's pages and state start coming back now, beside the running steps (with rotation the
         // context first gets a place; see rotate())
@@ -1001,7 +1128,7 @@ bool Scheduler::step() {
             else if (!c.paused) waiting.push_back(&c);
         }
         if (width <= 0) {
-            for (Ctx * c : waiting) c->job->admitted = true;
+            for (Ctx * c : waiting) c->job->admitted = true, c->touch = t_enter;   // touch: the waiting bound of the row selection counts from admission
         } else if (running < width && !waiting.empty()) {
             std::sort(waiting.begin(), waiting.end(), [](const Ctx * a, const Ctx * b) {
                 if (a->job->p.priority != b->job->p.priority) return a->job->p.priority > b->job->p.priority;
@@ -1010,6 +1137,7 @@ bool Scheduler::step() {
             for (Ctx * c : waiting) {
                 if (running >= width) break;
                 c->job->admitted = true;
+                c->touch = t_enter;
                 running++;
             }
         }
@@ -1041,26 +1169,18 @@ bool Scheduler::step() {
             if (!only || cp->last_served < only->last_served || (cp->last_served == only->last_served && cp->id < only->id)) only = cp;
         }
     }
-    // HOUSHO_DECODE_ROWS_MAX (default 0: no cap): at most this many decoding rows in a step. The contexts served
-    // longest ago decode (ties by id); the others sit this step out and keep their place. Lets the number of logical
-    // agents exceed the physical decode batch.
-    static const int decode_cap = [] { const char * e = std::getenv("HOUSHO_DECODE_ROWS_MAX"); return e && *e ? std::max(0, std::atoi(e)) : 0; }();
-    std::set<const Ctx *> sit_out;
-    if (decode_cap > 0 && !cfg_.deterministic) {
-        std::vector<Ctx *> dec;
-        for (Ctx * cp : order)
-            if (cp->job && !cp->paused && cp->job->admitted && !cp->mem_wait && !cp->parked && cp->decoding) dec.push_back(cp);
-        if ((int) dec.size() > decode_cap) {
-            std::sort(dec.begin(), dec.end(), [](const Ctx * a, const Ctx * b) { return a->last_served != b->last_served ? a->last_served < b->last_served : a->id < b->id; });
-            sit_out.insert(dec.begin() + decode_cap, dec.end());
-        }
-    }
+    // row selection (RowPol); off: sit_out is false everywhere. rp_skip_once_: the plan of the last call left a pass
+    // without rows although contexts were runnable (its first choice was then held back for memory): this pass is
+    // built without a plan, so that the scheduler never sleeps on work it could do.
+    const bool rp_on = rp_.on && !cfg_.deterministic && !rp_skip_once_;
+    rp_skip_once_ = false;
+    if (rp_on) plan_rows(order);
     for (Ctx * cp : order) {
         Ctx & c = *cp;
         c.logits_item = -1;
         if (!c.job || c.paused || !c.job->admitted || c.mem_wait || c.parked) continue;
         if (cfg_.deterministic && cp != only) continue;
-        if (sit_out.count(cp)) continue;
+        if (rp_on && c.sit_out) continue;
         if (c.decoding) {
             c.logits_item = (int) items.size();
             parts.push_back({&c, (int) items.size(), 1});
@@ -1157,6 +1277,7 @@ bool Scheduler::step() {
             budget = std::min(budget, std::max(cfg_.prefill_min, fit));
         }
         if (cfg_.deterministic) budget = std::min(budget, cfg_.prefill_chunk - pre.front()->len % cfg_.prefill_chunk);
+        if (rp_on && rp_.prompt_rows >= 0) budget = std::min(budget, rp_.prompt_rows);
         if (eng_.config().kv_unified) {
             int64_t room = (int64_t) eng_.config().n_ctx - cfg_.kv_reserve - cells_->load() - n_decode;
             while (room < std::min<int64_t>(budget, 32) && evict_snapshot()) {
@@ -1230,6 +1351,7 @@ bool Scheduler::step() {
                 int already = 0;
                 for (const Part & p : parts) if (p.c == c) already += p.n;
                 int left = (int) c->n_pending() - already;
+                if (rp_on && c->grant >= 0) left = std::min(left, c->grant - already);
                 if (c->snapshot_at > c->len + already) left = std::min(left, c->snapshot_at - c->len - already);
                 else if (c->snapshot_at == c->len + already && already > 0) left = 0;   // stop at the snapshot boundary
                 int n = std::min({left, budget, pass == 0 ? share : budget});
@@ -1256,9 +1378,28 @@ bool Scheduler::step() {
 
     if (items.empty()) {
         st_.step_plan_s += seconds_since(t_enter);
+        if (rp_on) {
+            for (const Ctx * c : order) if (c->sit_out && c->job && !c->paused) { rp_skip_once_ = true; return true; }
+        }
         return false;
     }
 
+    if (rp_on) {                                                 // counters: how long runnable contexts go without a pass
+        const auto now = Clock::now();
+        for (const Part & p : parts) p.c->in_pass = true;
+        for (Ctx * cp : order) {
+            Ctx & c = *cp;
+            const bool runnable = c.job && !c.paused && c.job->admitted && !c.mem_wait && !c.parked && !c.mem_deferred && (c.decoding || c.n_pending() > 0);
+            if (runnable && c.in_pass) {
+                st_.service_gap_max_s = std::max(st_.service_gap_max_s, std::chrono::duration<double>(now - c.touch).count());
+                c.sat_out_run = 0;
+            } else if (runnable) {
+                st_.rows_sat_out++;
+                st_.service_gap_max_steps = std::max(st_.service_gap_max_steps, ++c.sat_out_run);
+            }
+            c.in_pass = false;
+        }
+    }
     int n_runs = 0;
     {
         std::vector<int> ids;
@@ -1335,6 +1476,13 @@ bool Scheduler::step() {
         row_ms_ = row_ms_ <= 0 ? per : 0.9 * row_ms_ + 0.1 * per;
     }
     tick_++;
+    if (rp_on && rp_.budget_ms > 0 && rc == 0) {                 // the prediction follows the machine (throttling, kernels)
+        double kpos = 0;
+        for (const Engine::Item & it : items) kpos += it.pos / 1e3;
+        const double pred = rp_.a_ms + rp_.b_ms * (double) items.size() + rp_.g_ms * kpos;
+        rp_.scale = std::min(5.0, std::max(0.2, 0.9 * rp_.scale + 0.1 * dur * 1e3 / pred));
+        st_.step_cost_scale = rp_.scale;
+    }
 
     if (rc == 1) {
         // The KV pool is full. Nothing was evaluated. Set aside the context that asked for the most tokens (ties:
@@ -1374,6 +1522,7 @@ bool Scheduler::step() {
         }
         c.pend_i += p.n;
         c.last_served = tick_;
+        c.touch = t_hist;
         if (c.snapshot_at == c.len) {
             const auto t_snap = Clock::now();
             park_snapshot(c);

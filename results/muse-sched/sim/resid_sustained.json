@@ -1,0 +1,5958 @@
+{
+"SIMULATED": true,
+"note": "scripts/muse_sched_sim.py; old-model session shapes; thermal factor 1.50",
+"cells": [
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "cont",
+"resid": "lazy",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 3020.7,
+"generated_tok_s": 173.5,
+"prompt_tok_s": 698.32,
+"prompt_per_gen": 4.02,
+"reprefill_share": 0.001,
+"gpu_busy_share": 0.994,
+"steps": 3189,
+"ms_per_step": 941.6,
+"mean_decode_rows": 173.42,
+"step_kinds": [
+713,
+2458,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+12,
+0.003
+],
+"2-4": [
+2,
+0.0
+],
+"5-8": [
+23,
+0.002
+],
+"9-16": [
+49,
+0.003
+],
+"17-32": [
+72,
+0.005
+],
+"33-64": [
+143,
+0.038
+],
+"65-128": [
+799,
+0.244
+],
+"129+": [
+2071,
+0.7
+]
+},
+"queue_s": {
+"p50": 235.21,
+"p95": 1160.49,
+"max": 1209.46
+},
+"ttft_s": {
+"p50": 851.77,
+"p95": 1615.55,
+"max": 1745.2
+},
+"tpot_ms": {
+"p50": 1128.6,
+"p95": 1243.5,
+"max": 1256.8
+},
+"service_gap_s": {
+"p50": 236.32,
+"p95": 1161.67,
+"max": 1210.63
+},
+"mem_wait_s": {
+"n": 1412,
+"p95": 1173.09,
+"max": 1207.34
+},
+"turns_done": 2561,
+"turns_per_agent": {
+"min": 2,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.849,
+"compactions": 1,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 10.35,
+"global_gib_peak": 13.78,
+"local_gib_mean": 25.13,
+"local_gib_peak": 27.02,
+"host_gib_peak": 48.24,
+"transfer_gib": 259.06,
+"evictions": 3232,
+"restores": 2578,
+"restores_within_5s": 1080,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1412,
+"overflow": 62,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "cont",
+"resid": "tau2",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 3481.3,
+"generated_tok_s": 152.96,
+"prompt_tok_s": 709.69,
+"prompt_per_gen": 4.64,
+"reprefill_share": 0.012,
+"gpu_busy_share": 0.999,
+"steps": 3561,
+"ms_per_step": 976.2,
+"mean_decode_rows": 156.08,
+"step_kinds": [
+711,
+2832,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.004
+],
+"1": [
+11,
+0.003
+],
+"2-4": [
+5,
+0.0
+],
+"5-8": [
+7,
+0.002
+],
+"9-16": [
+9,
+0.002
+],
+"17-32": [
+24,
+0.004
+],
+"33-64": [
+220,
+0.029
+],
+"65-128": [
+1339,
+0.395
+],
+"129+": [
+1928,
+0.561
+]
+},
+"queue_s": {
+"p50": 1.13,
+"p95": 1820.83,
+"max": 1907.48
+},
+"ttft_s": {
+"p50": 484.05,
+"p95": 2291.96,
+"max": 2465.41
+},
+"tpot_ms": {
+"p50": 1173.5,
+"p95": 1237.3,
+"max": 1258.6
+},
+"service_gap_s": {
+"p50": 2.33,
+"p95": 1822.01,
+"max": 1908.66
+},
+"mem_wait_s": {
+"n": 1051,
+"p95": 1893.41,
+"max": 1906.37
+},
+"turns_done": 2720,
+"turns_per_agent": {
+"min": 2,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.839,
+"compactions": 14,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 11.83,
+"global_gib_peak": 17.39,
+"local_gib_mean": 25.05,
+"local_gib_peak": 27.03,
+"host_gib_peak": 23.89,
+"transfer_gib": 125.45,
+"evictions": 2590,
+"restores": 2551,
+"restores_within_5s": 1418,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1051,
+"overflow": 81,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "cont",
+"resid": "tau2_rot",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2724.9,
+"generated_tok_s": 170.21,
+"prompt_tok_s": 711.98,
+"prompt_per_gen": 4.18,
+"reprefill_share": 0.001,
+"gpu_busy_share": 1.0,
+"steps": 2989,
+"ms_per_step": 911.4,
+"mean_decode_rows": 157.49,
+"step_kinds": [
+760,
+2211,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+15,
+0.004
+],
+"2-4": [
+6,
+0.0
+],
+"5-8": [
+25,
+0.002
+],
+"9-16": [
+35,
+0.003
+],
+"17-32": [
+77,
+0.006
+],
+"33-64": [
+67,
+0.013
+],
+"65-128": [
+1009,
+0.36
+],
+"129+": [
+1737,
+0.606
+]
+},
+"queue_s": {
+"p50": 1.01,
+"p95": 33.0,
+"max": 33.33
+},
+"ttft_s": {
+"p50": 425.56,
+"p95": 1957.95,
+"max": 2244.53
+},
+"tpot_ms": {
+"p50": 1919.6,
+"p95": 3224.8,
+"max": 3615.1
+},
+"service_gap_s": {
+"p50": 33.42,
+"p95": 34.13,
+"max": 34.48
+},
+"mem_wait_s": {
+"n": 36600,
+"p95": 31.09,
+"max": 31.23
+},
+"turns_done": 2264,
+"turns_per_agent": {
+"min": 1,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.799,
+"compactions": 1,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 9.95,
+"global_gib_peak": 12.55,
+"local_gib_mean": 25.06,
+"local_gib_peak": 27.02,
+"host_gib_peak": 63.8,
+"transfer_gib": 6499.86,
+"evictions": 36884,
+"restores": 36828,
+"restores_within_5s": 222,
+"rotated_out": 35578,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1022,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "cont",
+"resid": "rot",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2740.0,
+"generated_tok_s": 170.67,
+"prompt_tok_s": 711.85,
+"prompt_per_gen": 4.17,
+"reprefill_share": 0.002,
+"gpu_busy_share": 1.0,
+"steps": 2977,
+"ms_per_step": 920.2,
+"mean_decode_rows": 158.1,
+"step_kinds": [
+735,
+2224,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+23,
+0.004
+],
+"2-4": [
+6,
+0.0
+],
+"5-8": [
+16,
+0.002
+],
+"9-16": [
+14,
+0.002
+],
+"17-32": [
+87,
+0.006
+],
+"33-64": [
+83,
+0.025
+],
+"65-128": [
+983,
+0.369
+],
+"129+": [
+1747,
+0.585
+]
+},
+"queue_s": {
+"p50": 1.08,
+"p95": 33.1,
+"max": 33.34
+},
+"ttft_s": {
+"p50": 421.94,
+"p95": 1978.8,
+"max": 2246.26
+},
+"tpot_ms": {
+"p50": 1940.2,
+"p95": 3228.0,
+"max": 3610.4
+},
+"service_gap_s": {
+"p50": 33.42,
+"p95": 34.24,
+"max": 34.49
+},
+"mem_wait_s": {
+"n": 36844,
+"p95": 31.09,
+"max": 31.24
+},
+"turns_done": 2274,
+"turns_per_agent": {
+"min": 1,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.801,
+"compactions": 2,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 9.98,
+"global_gib_peak": 12.71,
+"local_gib_mean": 25.08,
+"local_gib_peak": 27.02,
+"host_gib_peak": 64.19,
+"transfer_gib": 6621.58,
+"evictions": 37737,
+"restores": 37079,
+"restores_within_5s": 234,
+"rotated_out": 35718,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1126,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "cont",
+"resid": "rot60",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2746.5,
+"generated_tok_s": 170.83,
+"prompt_tok_s": 710.81,
+"prompt_per_gen": 4.16,
+"reprefill_share": 0.002,
+"gpu_busy_share": 1.0,
+"steps": 3008,
+"ms_per_step": 912.8,
+"mean_decode_rows": 159.16,
+"step_kinds": [
+760,
+2230,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+34,
+0.004
+],
+"2-4": [
+20,
+0.001
+],
+"5-8": [
+18,
+0.002
+],
+"9-16": [
+11,
+0.002
+],
+"17-32": [
+79,
+0.006
+],
+"33-64": [
+252,
+0.087
+],
+"65-128": [
+765,
+0.28
+],
+"129+": [
+1811,
+0.612
+]
+},
+"queue_s": {
+"p50": 1.01,
+"p95": 63.02,
+"max": 63.32
+},
+"ttft_s": {
+"p50": 412.55,
+"p95": 1964.24,
+"max": 2276.94
+},
+"tpot_ms": {
+"p50": 1917.2,
+"p95": 3195.4,
+"max": 3542.8
+},
+"service_gap_s": {
+"p50": 63.37,
+"p95": 64.14,
+"max": 64.47
+},
+"mem_wait_s": {
+"n": 18627,
+"p95": 61.09,
+"max": 61.24
+},
+"turns_done": 2269,
+"turns_per_agent": {
+"min": 1,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.796,
+"compactions": 2,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 9.98,
+"global_gib_peak": 12.69,
+"local_gib_mean": 25.07,
+"local_gib_peak": 27.02,
+"host_gib_peak": 63.84,
+"transfer_gib": 3284.53,
+"evictions": 18989,
+"restores": 18931,
+"restores_within_5s": 296,
+"rotated_out": 17600,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1027,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "cont",
+"resid": "thrash",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2632.2,
+"generated_tok_s": 163.52,
+"prompt_tok_s": 718.64,
+"prompt_per_gen": 4.39,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 3037,
+"ms_per_step": 866.5,
+"mean_decode_rows": 130.07,
+"step_kinds": [
+935,
+2084,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+11,
+0.004
+],
+"2-4": [
+3,
+0.0
+],
+"5-8": [
+8,
+0.002
+],
+"9-16": [
+8,
+0.002
+],
+"17-32": [
+95,
+0.007
+],
+"33-64": [
+147,
+0.06
+],
+"65-128": [
+959,
+0.402
+],
+"129+": [
+1788,
+0.518
+]
+},
+"queue_s": {
+"p50": 1.01,
+"p95": 5.68,
+"max": 6.92
+},
+"ttft_s": {
+"p50": 429.82,
+"p95": 1639.15,
+"max": 1858.67
+},
+"tpot_ms": {
+"p50": 3213.3,
+"p95": 5581.2,
+"max": 6123.7
+},
+"service_gap_s": {
+"p50": 5.86,
+"p95": 7.1,
+"max": 8.09
+},
+"mem_wait_s": {
+"n": 475140,
+"p95": 3.63,
+"max": 4.77
+},
+"turns_done": 2176,
+"turns_per_agent": {
+"min": 1,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.796,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 9.98,
+"global_gib_peak": 12.46,
+"local_gib_mean": 25.03,
+"local_gib_peak": 27.02,
+"host_gib_peak": 60.6,
+"transfer_gib": 76529.43,
+"evictions": 476054,
+"restores": 475405,
+"restores_within_5s": 475400,
+"rotated_out": 474384,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 756,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "cont",
+"resid": "drop",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 4186.8,
+"generated_tok_s": 124.0,
+"prompt_tok_s": 760.49,
+"prompt_per_gen": 6.13,
+"reprefill_share": 0.345,
+"gpu_busy_share": 1.0,
+"steps": 4280,
+"ms_per_step": 978.1,
+"mean_decode_rows": 130.32,
+"step_kinds": [
+712,
+3550,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.003
+],
+"1": [
+12,
+0.002
+],
+"2-4": [
+21,
+0.0
+],
+"5-8": [
+15,
+0.001
+],
+"9-16": [
+12,
+0.001
+],
+"17-32": [
+53,
+0.003
+],
+"33-64": [
+686,
+0.078
+],
+"65-128": [
+1790,
+0.466
+],
+"129+": [
+1673,
+0.444
+]
+},
+"queue_s": {
+"p50": 109.88,
+"p95": 1628.79,
+"max": 1832.95
+},
+"ttft_s": {
+"p50": 818.64,
+"p95": 2361.21,
+"max": 2730.25
+},
+"tpot_ms": {
+"p50": 1127.5,
+"p95": 1179.4,
+"max": 1256.2
+},
+"service_gap_s": {
+"p50": 110.98,
+"p95": 1629.95,
+"max": 1834.13
+},
+"mem_wait_s": {
+"n": 1333,
+"p95": 1691.16,
+"max": 1832.31
+},
+"turns_done": 2484,
+"turns_per_agent": {
+"min": 2,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.845,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 10.33,
+"global_gib_peak": 13.3,
+"local_gib_mean": 25.12,
+"local_gib_peak": 27.04,
+"host_gib_peak": 0.0,
+"transfer_gib": 0.0,
+"evictions": 1990,
+"restores": 0,
+"restores_within_5s": 0,
+"rotated_out": 0,
+"dropped": 1990,
+"lost_rows": 1097554,
+"mem_waits": 1333,
+"overflow": 114,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "srpt",
+"resid": "lazy",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 3401.5,
+"generated_tok_s": 162.47,
+"prompt_tok_s": 697.99,
+"prompt_per_gen": 4.3,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.999,
+"steps": 3498,
+"ms_per_step": 971.6,
+"mean_decode_rows": 174.6,
+"step_kinds": [
+696,
+2799,
+3
+],
+"decode_rows_hist": {
+"0": [
+3,
+0.001
+],
+"1": [
+12,
+0.001
+],
+"2-4": [
+25,
+0.001
+],
+"5-8": [
+37,
+0.001
+],
+"9-16": [
+31,
+0.001
+],
+"17-32": [
+94,
+0.004
+],
+"33-64": [
+140,
+0.007
+],
+"65-128": [
+280,
+0.026
+],
+"129+": [
+2876,
+0.959
+]
+},
+"queue_s": {
+"p50": 675.71,
+"p95": 1532.92,
+"max": 1583.14
+},
+"ttft_s": {
+"p50": 677.72,
+"p95": 1535.76,
+"max": 1584.5
+},
+"tpot_ms": {
+"p50": 1152.6,
+"p95": 1263.1,
+"max": 1267.9
+},
+"service_gap_s": {
+"p50": 676.87,
+"p95": 1534.14,
+"max": 1584.44
+},
+"mem_wait_s": {
+"n": 1488,
+"p95": 1270.67,
+"max": 1284.49
+},
+"turns_done": 2697,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.85,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 11.35,
+"global_gib_peak": 16.0,
+"local_gib_mean": 25.02,
+"local_gib_peak": 27.03,
+"host_gib_peak": 50.42,
+"transfer_gib": 315.81,
+"evictions": 4103,
+"restores": 3452,
+"restores_within_5s": 1846,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1488,
+"overflow": 69,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "srpt",
+"resid": "tau2_rot",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2493.6,
+"generated_tok_s": 165.64,
+"prompt_tok_s": 709.93,
+"prompt_per_gen": 4.29,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 2756,
+"ms_per_step": 904.5,
+"mean_decode_rows": 162.84,
+"step_kinds": [
+703,
+2050,
+3
+],
+"decode_rows_hist": {
+"0": [
+3,
+0.001
+],
+"1": [
+9,
+0.001
+],
+"2-4": [
+47,
+0.002
+],
+"5-8": [
+36,
+0.001
+],
+"9-16": [
+86,
+0.002
+],
+"17-32": [
+32,
+0.003
+],
+"33-64": [
+111,
+0.008
+],
+"65-128": [
+830,
+0.352
+],
+"129+": [
+1602,
+0.629
+]
+},
+"queue_s": {
+"p50": 449.97,
+"p95": 564.46,
+"max": 578.0
+},
+"ttft_s": {
+"p50": 464.58,
+"p95": 602.11,
+"max": 627.86
+},
+"tpot_ms": {
+"p50": 3775.6,
+"p95": 6453.3,
+"max": 7043.5
+},
+"service_gap_s": {
+"p50": 451.07,
+"p95": 565.61,
+"max": 579.14
+},
+"mem_wait_s": {
+"n": 24998,
+"p95": 48.96,
+"max": 53.07
+},
+"turns_done": 2176,
+"turns_per_agent": {
+"min": 1,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.833,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 10.19,
+"global_gib_peak": 13.22,
+"local_gib_mean": 24.82,
+"local_gib_peak": 27.02,
+"host_gib_peak": 51.69,
+"transfer_gib": 3208.02,
+"evictions": 25132,
+"restores": 25132,
+"restores_within_5s": 148,
+"rotated_out": 24178,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 820,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 1024,
+"policy": "srpt",
+"resid": "rot60",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2576.3,
+"generated_tok_s": 165.39,
+"prompt_tok_s": 708.74,
+"prompt_per_gen": 4.29,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 2811,
+"ms_per_step": 916.1,
+"mean_decode_rows": 165.95,
+"step_kinds": [
+685,
+2123,
+3
+],
+"decode_rows_hist": {
+"0": [
+3,
+0.001
+],
+"1": [
+26,
+0.001
+],
+"2-4": [
+33,
+0.002
+],
+"5-8": [
+38,
+0.001
+],
+"9-16": [
+43,
+0.001
+],
+"17-32": [
+93,
+0.005
+],
+"33-64": [
+91,
+0.007
+],
+"65-128": [
+811,
+0.327
+],
+"129+": [
+1673,
+0.654
+]
+},
+"queue_s": {
+"p50": 444.78,
+"p95": 645.43,
+"max": 675.03
+},
+"ttft_s": {
+"p50": 483.77,
+"p95": 736.81,
+"max": 767.36
+},
+"tpot_ms": {
+"p50": 3338.4,
+"p95": 5873.7,
+"max": 6563.9
+},
+"service_gap_s": {
+"p50": 445.89,
+"p95": 646.57,
+"max": 676.22
+},
+"mem_wait_s": {
+"n": 10418,
+"p95": 138.74,
+"max": 150.63
+},
+"turns_done": 2233,
+"turns_per_agent": {
+"min": 1,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.843,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 10.42,
+"global_gib_peak": 13.78,
+"local_gib_mean": 24.91,
+"local_gib_peak": 27.02,
+"host_gib_peak": 51.89,
+"transfer_gib": 1344.43,
+"evictions": 10782,
+"restores": 10782,
+"restores_within_5s": 364,
+"rotated_out": 9565,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 853,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "lazy",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2527.9,
+"generated_tok_s": 165.44,
+"prompt_tok_s": 678.25,
+"prompt_per_gen": 4.1,
+"reprefill_share": 0.007,
+"gpu_busy_share": 0.991,
+"steps": 2650,
+"ms_per_step": 945.6,
+"mean_decode_rows": 177.83,
+"step_kinds": [
+627,
+2005,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+11,
+0.004
+],
+"2-4": [
+12,
+0.001
+],
+"5-8": [
+15,
+0.002
+],
+"9-16": [
+28,
+0.003
+],
+"17-32": [
+153,
+0.009
+],
+"33-64": [
+173,
+0.015
+],
+"65-128": [
+483,
+0.184
+],
+"129+": [
+1757,
+0.776
+]
+},
+"queue_s": {
+"p50": 25.58,
+"p95": 378.18,
+"max": 444.77
+},
+"ttft_s": {
+"p50": 308.44,
+"p95": 908.99,
+"max": 1018.44
+},
+"tpot_ms": {
+"p50": 1164.0,
+"p95": 1282.2,
+"max": 1320.6
+},
+"service_gap_s": {
+"p50": 31.39,
+"p95": 379.35,
+"max": 446.05
+},
+"mem_wait_s": {
+"n": 894,
+"p95": 412.22,
+"max": 442.38
+},
+"turns_done": 1742,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.851,
+"compactions": 6,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 12.38,
+"global_gib_peak": 18.22,
+"local_gib_mean": 24.37,
+"local_gib_peak": 27.03,
+"host_gib_peak": 17.93,
+"transfer_gib": 197.02,
+"evictions": 1324,
+"restores": 1173,
+"restores_within_5s": 252,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 894,
+"overflow": 49,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "tau2",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2523.2,
+"generated_tok_s": 159.9,
+"prompt_tok_s": 683.11,
+"prompt_per_gen": 4.27,
+"reprefill_share": 0.025,
+"gpu_busy_share": 0.991,
+"steps": 2713,
+"ms_per_step": 921.3,
+"mean_decode_rows": 165.71,
+"step_kinds": [
+703,
+1992,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+17,
+0.004
+],
+"2-4": [
+7,
+0.001
+],
+"5-8": [
+12,
+0.002
+],
+"9-16": [
+31,
+0.003
+],
+"17-32": [
+42,
+0.005
+],
+"33-64": [
+147,
+0.014
+],
+"65-128": [
+737,
+0.212
+],
+"129+": [
+1702,
+0.752
+]
+},
+"queue_s": {
+"p50": 1.02,
+"p95": 732.41,
+"max": 850.69
+},
+"ttft_s": {
+"p50": 263.87,
+"p95": 989.6,
+"max": 1417.61
+},
+"tpot_ms": {
+"p50": 1177.4,
+"p95": 1266.0,
+"max": 1308.2
+},
+"service_gap_s": {
+"p50": 2.14,
+"p95": 733.66,
+"max": 851.95
+},
+"mem_wait_s": {
+"n": 444,
+"p95": 830.06,
+"max": 848.56
+},
+"turns_done": 1719,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.87,
+"compactions": 21,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 12.26,
+"global_gib_peak": 18.26,
+"local_gib_mean": 23.84,
+"local_gib_peak": 27.05,
+"host_gib_peak": 13.76,
+"transfer_gib": 74.85,
+"evictions": 762,
+"restores": 717,
+"restores_within_5s": 265,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 444,
+"overflow": 146,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "tau2_rot",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2475.2,
+"generated_tok_s": 163.35,
+"prompt_tok_s": 668.1,
+"prompt_per_gen": 4.09,
+"reprefill_share": 0.006,
+"gpu_busy_share": 1.0,
+"steps": 4086,
+"ms_per_step": 605.7,
+"mean_decode_rows": 162.53,
+"step_kinds": [
+2163,
+1905,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+1566,
+0.032
+],
+"2-4": [
+21,
+0.001
+],
+"5-8": [
+29,
+0.003
+],
+"9-16": [
+30,
+0.003
+],
+"17-32": [
+46,
+0.006
+],
+"33-64": [
+131,
+0.036
+],
+"65-128": [
+523,
+0.174
+],
+"129+": [
+1722,
+0.74
+]
+},
+"queue_s": {
+"p50": 1.01,
+"p95": 32.9,
+"max": 33.63
+},
+"ttft_s": {
+"p50": 179.84,
+"p95": 1013.27,
+"max": 1187.58
+},
+"tpot_ms": {
+"p50": 1327.2,
+"p95": 1880.6,
+"max": 2127.0
+},
+"service_gap_s": {
+"p50": 33.4,
+"p95": 34.04,
+"max": 34.88
+},
+"mem_wait_s": {
+"n": 7406,
+"p95": 31.13,
+"max": 31.3
+},
+"turns_done": 1690,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.828,
+"compactions": 5,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 11.95,
+"global_gib_peak": 17.91,
+"local_gib_mean": 23.87,
+"local_gib_peak": 27.02,
+"host_gib_peak": 20.68,
+"transfer_gib": 1628.05,
+"evictions": 7549,
+"restores": 7524,
+"restores_within_5s": 133,
+"rotated_out": 7057,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 349,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "rot",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2478.6,
+"generated_tok_s": 164.94,
+"prompt_tok_s": 667.83,
+"prompt_per_gen": 4.05,
+"reprefill_share": 0.007,
+"gpu_busy_share": 1.0,
+"steps": 4010,
+"ms_per_step": 618.0,
+"mean_decode_rows": 165.0,
+"step_kinds": [
+2081,
+1911,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+1425,
+0.029
+],
+"2-4": [
+101,
+0.002
+],
+"5-8": [
+26,
+0.003
+],
+"9-16": [
+45,
+0.003
+],
+"17-32": [
+35,
+0.005
+],
+"33-64": [
+131,
+0.037
+],
+"65-128": [
+498,
+0.173
+],
+"129+": [
+1731,
+0.742
+]
+},
+"queue_s": {
+"p50": 1.04,
+"p95": 33.25,
+"max": 33.66
+},
+"ttft_s": {
+"p50": 178.53,
+"p95": 1009.69,
+"max": 1173.39
+},
+"tpot_ms": {
+"p50": 1324.3,
+"p95": 1790.2,
+"max": 1943.3
+},
+"service_gap_s": {
+"p50": 33.45,
+"p95": 34.47,
+"max": 34.91
+},
+"mem_wait_s": {
+"n": 7429,
+"p95": 31.18,
+"max": 31.31
+},
+"turns_done": 1695,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.827,
+"compactions": 6,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 11.96,
+"global_gib_peak": 17.93,
+"local_gib_mean": 23.93,
+"local_gib_peak": 27.02,
+"host_gib_peak": 20.38,
+"transfer_gib": 1640.59,
+"evictions": 7692,
+"restores": 7559,
+"restores_within_5s": 167,
+"rotated_out": 6588,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 841,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "rot60",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2468.7,
+"generated_tok_s": 163.39,
+"prompt_tok_s": 673.23,
+"prompt_per_gen": 4.12,
+"reprefill_share": 0.009,
+"gpu_busy_share": 1.0,
+"steps": 3728,
+"ms_per_step": 662.1,
+"mean_decode_rows": 162.52,
+"step_kinds": [
+1799,
+1911,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+1189,
+0.025
+],
+"2-4": [
+27,
+0.001
+],
+"5-8": [
+18,
+0.003
+],
+"9-16": [
+18,
+0.003
+],
+"17-32": [
+63,
+0.006
+],
+"33-64": [
+184,
+0.053
+],
+"65-128": [
+551,
+0.187
+],
+"129+": [
+1660,
+0.717
+]
+},
+"queue_s": {
+"p50": 1.01,
+"p95": 62.8,
+"max": 63.58
+},
+"ttft_s": {
+"p50": 180.27,
+"p95": 1029.57,
+"max": 1205.78
+},
+"tpot_ms": {
+"p50": 1181.8,
+"p95": 1947.8,
+"max": 2483.7
+},
+"service_gap_s": {
+"p50": 63.03,
+"p95": 63.98,
+"max": 64.83
+},
+"mem_wait_s": {
+"n": 3720,
+"p95": 61.1,
+"max": 61.27
+},
+"turns_done": 1688,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.829,
+"compactions": 7,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 12.03,
+"global_gib_peak": 18.11,
+"local_gib_mean": 24.01,
+"local_gib_peak": 27.02,
+"host_gib_peak": 20.69,
+"transfer_gib": 804.45,
+"evictions": 3920,
+"restores": 3896,
+"restores_within_5s": 206,
+"rotated_out": 3357,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 363,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "thrash",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2089.3,
+"generated_tok_s": 158.91,
+"prompt_tok_s": 673.99,
+"prompt_per_gen": 4.24,
+"reprefill_share": 0.006,
+"gpu_busy_share": 1.0,
+"steps": 4029,
+"ms_per_step": 518.4,
+"mean_decode_rows": 137.87,
+"step_kinds": [
+2441,
+1570,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+1587,
+0.038
+],
+"2-4": [
+4,
+0.001
+],
+"5-8": [
+9,
+0.003
+],
+"9-16": [
+189,
+0.007
+],
+"17-32": [
+32,
+0.006
+],
+"33-64": [
+221,
+0.092
+],
+"65-128": [
+600,
+0.244
+],
+"129+": [
+1369,
+0.603
+]
+},
+"queue_s": {
+"p50": 1.01,
+"p95": 2.41,
+"max": 2.53
+},
+"ttft_s": {
+"p50": 150.79,
+"p95": 942.38,
+"max": 1099.86
+},
+"tpot_ms": {
+"p50": 1389.9,
+"p95": 3167.9,
+"max": 3779.8
+},
+"service_gap_s": {
+"p50": 3.69,
+"p95": 3.95,
+"max": 3.95
+},
+"mem_wait_s": {
+"n": 156767,
+"p95": 1.3,
+"max": 1.32
+},
+"turns_done": 1493,
+"turns_per_agent": {
+"min": 1,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.846,
+"compactions": 4,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 10.27,
+"global_gib_peak": 15.77,
+"local_gib_mean": 23.0,
+"local_gib_peak": 27.02,
+"host_gib_peak": 18.75,
+"transfer_gib": 33317.93,
+"evictions": 157557,
+"restores": 157402,
+"restores_within_5s": 157375,
+"rotated_out": 156767,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 0,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "drop",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 3042.7,
+"generated_tok_s": 113.6,
+"prompt_tok_s": 754.6,
+"prompt_per_gen": 6.64,
+"reprefill_share": 0.406,
+"gpu_busy_share": 0.994,
+"steps": 3176,
+"ms_per_step": 952.0,
+"mean_decode_rows": 113.56,
+"step_kinds": [
+653,
+2505,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+35,
+0.004
+],
+"2-4": [
+10,
+0.0
+],
+"5-8": [
+34,
+0.002
+],
+"9-16": [
+28,
+0.002
+],
+"17-32": [
+47,
+0.005
+],
+"33-64": [
+394,
+0.134
+],
+"65-128": [
+1558,
+0.495
+],
+"129+": [
+1052,
+0.352
+]
+},
+"queue_s": {
+"p50": 1.01,
+"p95": 470.6,
+"max": 531.83
+},
+"ttft_s": {
+"p50": 567.04,
+"p95": 1556.18,
+"max": 1796.25
+},
+"tpot_ms": {
+"p50": 1136.2,
+"p95": 1235.7,
+"max": 1283.6
+},
+"service_gap_s": {
+"p50": 2.1,
+"p95": 471.76,
+"max": 532.99
+},
+"mem_wait_s": {
+"n": 635,
+"p95": 495.3,
+"max": 530.98
+},
+"turns_done": 1488,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.816,
+"compactions": 3,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 10.85,
+"global_gib_peak": 14.52,
+"local_gib_mean": 23.63,
+"local_gib_peak": 27.03,
+"host_gib_peak": 0.0,
+"transfer_gib": 0.0,
+"evictions": 797,
+"restores": 0,
+"restores_within_5s": 0,
+"rotated_out": 0,
+"dropped": 797,
+"lost_rows": 925121,
+"mem_waits": 635,
+"overflow": 52,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "lazy",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2566.8,
+"generated_tok_s": 158.35,
+"prompt_tok_s": 652.55,
+"prompt_per_gen": 4.12,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.969,
+"steps": 3516,
+"ms_per_step": 707.3,
+"mean_decode_rows": 133.31,
+"step_kinds": [
+1411,
+2087,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+22,
+0.004
+],
+"2-4": [
+34,
+0.001
+],
+"5-8": [
+20,
+0.003
+],
+"9-16": [
+66,
+0.004
+],
+"17-32": [
+158,
+0.01
+],
+"33-64": [
+424,
+0.026
+],
+"65-128": [
+928,
+0.358
+],
+"129+": [
+1846,
+0.589
+]
+},
+"queue_s": {
+"p50": 516.29,
+"p95": 760.92,
+"max": 775.21
+},
+"ttft_s": {
+"p50": 534.99,
+"p95": 763.92,
+"max": 783.7
+},
+"tpot_ms": {
+"p50": 1010.2,
+"p95": 1163.7,
+"max": 1175.8
+},
+"service_gap_s": {
+"p50": 517.49,
+"p95": 762.07,
+"max": 776.19
+},
+"mem_wait_s": {
+"n": 1379,
+"p95": 761.69,
+"max": 773.89
+},
+"turns_done": 1768,
+"turns_per_agent": {
+"min": 3,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.884,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 4.91,
+"global_gib_peak": 7.01,
+"local_gib_mean": 9.8,
+"local_gib_peak": 10.14,
+"host_gib_peak": 41.89,
+"transfer_gib": 300.4,
+"evictions": 2895,
+"restores": 2571,
+"restores_within_5s": 1228,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1379,
+"overflow": 73,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "tau2",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2591.7,
+"generated_tok_s": 150.27,
+"prompt_tok_s": 637.43,
+"prompt_per_gen": 4.24,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 4124,
+"ms_per_step": 628.3,
+"mean_decode_rows": 127.3,
+"step_kinds": [
+2044,
+2062,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+51,
+0.005
+],
+"2-4": [
+479,
+0.011
+],
+"5-8": [
+60,
+0.003
+],
+"9-16": [
+289,
+0.009
+],
+"17-32": [
+148,
+0.009
+],
+"33-64": [
+376,
+0.024
+],
+"65-128": [
+1447,
+0.552
+],
+"129+": [
+1256,
+0.382
+]
+},
+"queue_s": {
+"p50": 1.17,
+"p95": 1778.43,
+"max": 1837.24
+},
+"ttft_s": {
+"p50": 71.23,
+"p95": 1788.94,
+"max": 1839.57
+},
+"tpot_ms": {
+"p50": 1033.8,
+"p95": 1204.1,
+"max": 1293.1
+},
+"service_gap_s": {
+"p50": 2.43,
+"p95": 1779.59,
+"max": 1838.4
+},
+"mem_wait_s": {
+"n": 632,
+"p95": 1812.49,
+"max": 1836.28
+},
+"turns_done": 1872,
+"turns_per_agent": {
+"min": 2,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.592,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 7.62,
+"global_gib_peak": 14.98,
+"local_gib_mean": 9.64,
+"local_gib_peak": 10.14,
+"host_gib_peak": 11.57,
+"transfer_gib": 101.79,
+"evictions": 2902,
+"restores": 2900,
+"restores_within_5s": 2324,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 632,
+"overflow": 20,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "tau2_rot",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2047.7,
+"generated_tok_s": 152.45,
+"prompt_tok_s": 698.22,
+"prompt_per_gen": 4.58,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 2789,
+"ms_per_step": 734.0,
+"mean_decode_rows": 112.9,
+"step_kinds": [
+1174,
+1597,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+19,
+0.005
+],
+"2-4": [
+41,
+0.001
+],
+"5-8": [
+20,
+0.003
+],
+"9-16": [
+43,
+0.004
+],
+"17-32": [
+56,
+0.013
+],
+"33-64": [
+271,
+0.099
+],
+"65-128": [
+1124,
+0.579
+],
+"129+": [
+1197,
+0.288
+]
+},
+"queue_s": {
+"p50": 1.23,
+"p95": 33.2,
+"max": 34.78
+},
+"ttft_s": {
+"p50": 102.02,
+"p95": 597.24,
+"max": 707.89
+},
+"tpot_ms": {
+"p50": 2577.3,
+"p95": 4313.6,
+"max": 5054.7
+},
+"service_gap_s": {
+"p50": 33.71,
+"p95": 34.93,
+"max": 36.02
+},
+"mem_wait_s": {
+"n": 19700,
+"p95": 31.31,
+"max": 33.47
+},
+"turns_done": 1461,
+"turns_per_agent": {
+"min": 1,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.908,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 4.33,
+"global_gib_peak": 6.47,
+"local_gib_mean": 9.87,
+"local_gib_peak": 10.13,
+"host_gib_peak": 44.13,
+"transfer_gib": 3583.7,
+"evictions": 19828,
+"restores": 19776,
+"restores_within_5s": 231,
+"rotated_out": 18978,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 722,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "rot",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2067.8,
+"generated_tok_s": 152.78,
+"prompt_tok_s": 696.64,
+"prompt_per_gen": 4.56,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 2851,
+"ms_per_step": 725.1,
+"mean_decode_rows": 112.71,
+"step_kinds": [
+1242,
+1591,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+42,
+0.005
+],
+"2-4": [
+73,
+0.002
+],
+"5-8": [
+11,
+0.003
+],
+"9-16": [
+13,
+0.003
+],
+"17-32": [
+50,
+0.01
+],
+"33-64": [
+280,
+0.09
+],
+"65-128": [
+1116,
+0.58
+],
+"129+": [
+1248,
+0.3
+]
+},
+"queue_s": {
+"p50": 32.06,
+"p95": 33.38,
+"max": 34.57
+},
+"ttft_s": {
+"p50": 115.31,
+"p95": 593.82,
+"max": 697.23
+},
+"tpot_ms": {
+"p50": 2510.5,
+"p95": 4050.5,
+"max": 4745.6
+},
+"service_gap_s": {
+"p50": 33.69,
+"p95": 34.77,
+"max": 35.84
+},
+"mem_wait_s": {
+"n": 19939,
+"p95": 31.18,
+"max": 33.1
+},
+"turns_done": 1474,
+"turns_per_agent": {
+"min": 1,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.909,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 4.36,
+"global_gib_peak": 6.42,
+"local_gib_mean": 9.86,
+"local_gib_peak": 10.13,
+"host_gib_peak": 44.16,
+"transfer_gib": 3689.29,
+"evictions": 20400,
+"restores": 20023,
+"restores_within_5s": 228,
+"rotated_out": 18854,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1085,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "rot60",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2159.3,
+"generated_tok_s": 148.43,
+"prompt_tok_s": 697.9,
+"prompt_per_gen": 4.7,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 2948,
+"ms_per_step": 732.2,
+"mean_decode_rows": 113.35,
+"step_kinds": [
+1243,
+1687,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+66,
+0.006
+],
+"2-4": [
+42,
+0.001
+],
+"5-8": [
+15,
+0.003
+],
+"9-16": [
+28,
+0.004
+],
+"17-32": [
+104,
+0.03
+],
+"33-64": [
+329,
+0.095
+],
+"65-128": [
+1095,
+0.524
+],
+"129+": [
+1251,
+0.33
+]
+},
+"queue_s": {
+"p50": 10.44,
+"p95": 83.72,
+"max": 94.49
+},
+"ttft_s": {
+"p50": 116.71,
+"p95": 619.94,
+"max": 719.95
+},
+"tpot_ms": {
+"p50": 2536.6,
+"p95": 4044.5,
+"max": 4999.5
+},
+"service_gap_s": {
+"p50": 84.48,
+"p95": 94.75,
+"max": 97.28
+},
+"mem_wait_s": {
+"n": 8959,
+"p95": 88.89,
+"max": 94.77
+},
+"turns_done": 1501,
+"turns_per_agent": {
+"min": 1,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.921,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 4.48,
+"global_gib_peak": 7.09,
+"local_gib_mean": 9.84,
+"local_gib_peak": 10.15,
+"host_gib_peak": 44.57,
+"transfer_gib": 1626.77,
+"evictions": 9463,
+"restores": 9409,
+"restores_within_5s": 550,
+"rotated_out": 8208,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 751,
+"overflow": 24,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "thrash",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2152.7,
+"generated_tok_s": 145.92,
+"prompt_tok_s": 684.85,
+"prompt_per_gen": 4.69,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 3950,
+"ms_per_step": 544.8,
+"mean_decode_rows": 82.65,
+"step_kinds": [
+2213,
+1719,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+11,
+0.005
+],
+"2-4": [
+12,
+0.001
+],
+"5-8": [
+10,
+0.003
+],
+"9-16": [
+14,
+0.003
+],
+"17-32": [
+57,
+0.008
+],
+"33-64": [
+870,
+0.16
+],
+"65-128": [
+2861,
+0.776
+],
+"129+": [
+97,
+0.038
+]
+},
+"queue_s": {
+"p50": 2.84,
+"p95": 8.67,
+"max": 10.01
+},
+"ttft_s": {
+"p50": 52.22,
+"p95": 334.88,
+"max": 439.36
+},
+"tpot_ms": {
+"p50": 3744.6,
+"p95": 4836.5,
+"max": 6662.8
+},
+"service_gap_s": {
+"p50": 7.15,
+"p95": 10.44,
+"max": 11.26
+},
+"mem_wait_s": {
+"n": 282320,
+"p95": 6.3,
+"max": 7.86
+},
+"turns_done": 1461,
+"turns_per_agent": {
+"min": 1,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.916,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 4.52,
+"global_gib_peak": 6.82,
+"local_gib_mean": 9.89,
+"local_gib_peak": 10.13,
+"host_gib_peak": 43.87,
+"transfer_gib": 50888.08,
+"evictions": 282761,
+"restores": 282388,
+"restores_within_5s": 253295,
+"rotated_out": 281430,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 890,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "cont",
+"resid": "drop",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 3442.7,
+"generated_tok_s": 99.86,
+"prompt_tok_s": 772.02,
+"prompt_per_gen": 7.73,
+"reprefill_share": 0.46,
+"gpu_busy_share": 1.0,
+"steps": 3607,
+"ms_per_step": 954.4,
+"mean_decode_rows": 106.06,
+"step_kinds": [
+702,
+2887,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.004
+],
+"1": [
+17,
+0.003
+],
+"2-4": [
+62,
+0.001
+],
+"5-8": [
+60,
+0.002
+],
+"9-16": [
+127,
+0.004
+],
+"17-32": [
+214,
+0.008
+],
+"33-64": [
+428,
+0.132
+],
+"65-128": [
+1876,
+0.585
+],
+"129+": [
+805,
+0.261
+]
+},
+"queue_s": {
+"p50": 416.58,
+"p95": 1321.38,
+"max": 1484.75
+},
+"ttft_s": {
+"p50": 615.3,
+"p95": 1529.66,
+"max": 1653.39
+},
+"tpot_ms": {
+"p50": 1142.4,
+"p95": 1211.1,
+"max": 1246.0
+},
+"service_gap_s": {
+"p50": 417.73,
+"p95": 1322.59,
+"max": 1485.96
+},
+"mem_wait_s": {
+"n": 1146,
+"p95": 1379.89,
+"max": 1483.65
+},
+"turns_done": 1534,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.883,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 4.88,
+"global_gib_peak": 6.99,
+"local_gib_mean": 9.9,
+"local_gib_peak": 10.15,
+"host_gib_peak": 0.0,
+"transfer_gib": 0.0,
+"evictions": 1396,
+"restores": 0,
+"restores_within_5s": 0,
+"rotated_out": 0,
+"dropped": 1396,
+"lost_rows": 1223012,
+"mem_waits": 1146,
+"overflow": 105,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "srpt",
+"resid": "lazy",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2359.5,
+"generated_tok_s": 163.67,
+"prompt_tok_s": 671.89,
+"prompt_per_gen": 4.11,
+"reprefill_share": 0.001,
+"gpu_busy_share": 0.991,
+"steps": 2681,
+"ms_per_step": 872.6,
+"mean_decode_rows": 172.67,
+"step_kinds": [
+814,
+1864,
+3
+],
+"decode_rows_hist": {
+"0": [
+3,
+0.001
+],
+"1": [
+8,
+0.001
+],
+"2-4": [
+16,
+0.002
+],
+"5-8": [
+42,
+0.001
+],
+"9-16": [
+112,
+0.003
+],
+"17-32": [
+191,
+0.008
+],
+"33-64": [
+134,
+0.01
+],
+"65-128": [
+200,
+0.02
+],
+"129+": [
+1975,
+0.953
+]
+},
+"queue_s": {
+"p50": 454.76,
+"p95": 640.73,
+"max": 664.0
+},
+"ttft_s": {
+"p50": 456.94,
+"p95": 644.69,
+"max": 666.61
+},
+"tpot_ms": {
+"p50": 1161.8,
+"p95": 1273.1,
+"max": 1294.0
+},
+"service_gap_s": {
+"p50": 455.91,
+"p95": 641.98,
+"max": 665.28
+},
+"mem_wait_s": {
+"n": 817,
+"p95": 338.22,
+"max": 355.12
+},
+"turns_done": 1725,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.901,
+"compactions": 1,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 12.15,
+"global_gib_peak": 17.53,
+"local_gib_mean": 23.89,
+"local_gib_peak": 27.03,
+"host_gib_peak": 17.37,
+"transfer_gib": 196.87,
+"evictions": 1545,
+"restores": 1409,
+"restores_within_5s": 538,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 817,
+"overflow": 63,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "srpt",
+"resid": "tau2_rot",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2269.4,
+"generated_tok_s": 158.06,
+"prompt_tok_s": 685.73,
+"prompt_per_gen": 4.34,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 2661,
+"ms_per_step": 852.8,
+"mean_decode_rows": 162.11,
+"step_kinds": [
+853,
+1805,
+3
+],
+"decode_rows_hist": {
+"0": [
+3,
+0.001
+],
+"1": [
+13,
+0.001
+],
+"2-4": [
+147,
+0.005
+],
+"5-8": [
+62,
+0.002
+],
+"9-16": [
+115,
+0.003
+],
+"17-32": [
+49,
+0.004
+],
+"33-64": [
+130,
+0.011
+],
+"65-128": [
+590,
+0.235
+],
+"129+": [
+1552,
+0.738
+]
+},
+"queue_s": {
+"p50": 365.41,
+"p95": 496.39,
+"max": 526.02
+},
+"ttft_s": {
+"p50": 374.39,
+"p95": 522.35,
+"max": 559.97
+},
+"tpot_ms": {
+"p50": 1542.7,
+"p95": 2365.5,
+"max": 2628.8
+},
+"service_gap_s": {
+"p50": 366.6,
+"p95": 497.55,
+"max": 527.15
+},
+"mem_wait_s": {
+"n": 6175,
+"p95": 31.14,
+"max": 31.29
+},
+"turns_done": 1620,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.912,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 12.02,
+"global_gib_peak": 17.21,
+"local_gib_mean": 23.82,
+"local_gib_peak": 27.02,
+"host_gib_peak": 17.87,
+"transfer_gib": 1246.08,
+"evictions": 6454,
+"restores": 6446,
+"restores_within_5s": 266,
+"rotated_out": 5864,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 311,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 512,
+"policy": "srpt",
+"resid": "rot60",
+"cap": 8192,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2278.3,
+"generated_tok_s": 158.16,
+"prompt_tok_s": 685.23,
+"prompt_per_gen": 4.33,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 2670,
+"ms_per_step": 853.2,
+"mean_decode_rows": 163.32,
+"step_kinds": [
+853,
+1814,
+3
+],
+"decode_rows_hist": {
+"0": [
+3,
+0.001
+],
+"1": [
+2,
+0.001
+],
+"2-4": [
+10,
+0.002
+],
+"5-8": [
+237,
+0.006
+],
+"9-16": [
+75,
+0.002
+],
+"17-32": [
+84,
+0.005
+],
+"33-64": [
+106,
+0.009
+],
+"65-128": [
+539,
+0.195
+],
+"129+": [
+1614,
+0.779
+]
+},
+"queue_s": {
+"p50": 372.6,
+"p95": 490.96,
+"max": 524.75
+},
+"ttft_s": {
+"p50": 380.09,
+"p95": 526.41,
+"max": 589.1
+},
+"tpot_ms": {
+"p50": 1521.2,
+"p95": 2339.5,
+"max": 2854.8
+},
+"service_gap_s": {
+"p50": 373.86,
+"p95": 492.11,
+"max": 525.9
+},
+"mem_wait_s": {
+"n": 3175,
+"p95": 61.15,
+"max": 61.3
+},
+"turns_done": 1634,
+"turns_per_agent": {
+"min": 2,
+"p50": 3
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.913,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+43584,
+11350
+],
+"global_gib_mean": 12.12,
+"global_gib_peak": 17.43,
+"local_gib_mean": 23.86,
+"local_gib_peak": 27.02,
+"host_gib_peak": 17.78,
+"transfer_gib": 644.32,
+"evictions": 3561,
+"restores": 3545,
+"restores_within_5s": 342,
+"rotated_out": 2858,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 317,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "lazy",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2183.5,
+"generated_tok_s": 197.87,
+"prompt_tok_s": 568.05,
+"prompt_per_gen": 2.87,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 4857,
+"ms_per_step": 449.5,
+"mean_decode_rows": 118.42,
+"step_kinds": [
+3143,
+1696,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+109,
+0.007
+],
+"2-4": [
+46,
+0.002
+],
+"5-8": [
+223,
+0.008
+],
+"9-16": [
+807,
+0.024
+],
+"17-32": [
+162,
+0.011
+],
+"33-64": [
+305,
+0.026
+],
+"65-128": [
+1627,
+0.574
+],
+"129+": [
+1560,
+0.342
+]
+},
+"queue_s": {
+"p50": 138.82,
+"p95": 292.04,
+"max": 322.73
+},
+"ttft_s": {
+"p50": 157.09,
+"p95": 306.53,
+"max": 324.59
+},
+"tpot_ms": {
+"p50": 729.9,
+"p95": 1129.0,
+"max": 1324.6
+},
+"service_gap_s": {
+"p50": 139.96,
+"p95": 293.29,
+"max": 323.07
+},
+"mem_wait_s": {
+"n": 1151,
+"p95": 296.81,
+"max": 321.61
+},
+"turns_done": 1488,
+"turns_per_agent": {
+"min": 4,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.93,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 6.22,
+"global_gib_peak": 10.78,
+"local_gib_mean": 9.44,
+"local_gib_peak": 10.15,
+"host_gib_peak": 19.46,
+"transfer_gib": 307.33,
+"evictions": 1629,
+"restores": 1502,
+"restores_within_5s": 329,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1151,
+"overflow": 48,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "tau2",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2182.5,
+"generated_tok_s": 163.07,
+"prompt_tok_s": 574.84,
+"prompt_per_gen": 3.53,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.979,
+"steps": 3520,
+"ms_per_step": 607.0,
+"mean_decode_rows": 116.07,
+"step_kinds": [
+1880,
+1622,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+13,
+0.005
+],
+"2-4": [
+23,
+0.001
+],
+"5-8": [
+77,
+0.005
+],
+"9-16": [
+259,
+0.01
+],
+"17-32": [
+200,
+0.013
+],
+"33-64": [
+226,
+0.021
+],
+"65-128": [
+1470,
+0.633
+],
+"129+": [
+1234,
+0.305
+]
+},
+"queue_s": {
+"p50": 0.88,
+"p95": 1443.79,
+"max": 1543.26
+},
+"ttft_s": {
+"p50": 12.6,
+"p95": 1451.99,
+"max": 1545.97
+},
+"tpot_ms": {
+"p50": 799.0,
+"p95": 1203.9,
+"max": 1313.7
+},
+"service_gap_s": {
+"p50": 1.91,
+"p95": 1444.98,
+"max": 1544.44
+},
+"mem_wait_s": {
+"n": 239,
+"p95": 1532.88,
+"max": 1542.25
+},
+"turns_done": 1448,
+"turns_per_agent": {
+"min": 2,
+"p50": 4
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.756,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 8.88,
+"global_gib_peak": 15.29,
+"local_gib_mean": 9.65,
+"local_gib_peak": 10.15,
+"host_gib_peak": 7.9,
+"transfer_gib": 73.99,
+"evictions": 1317,
+"restores": 1311,
+"restores_within_5s": 1054,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 239,
+"overflow": 41,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "tau2_rot",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2029.1,
+"generated_tok_s": 178.03,
+"prompt_tok_s": 587.82,
+"prompt_per_gen": 3.3,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 4602,
+"ms_per_step": 440.8,
+"mean_decode_rows": 110.1,
+"step_kinds": [
+3077,
+1507,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+109,
+0.007
+],
+"2-4": [
+30,
+0.001
+],
+"5-8": [
+74,
+0.005
+],
+"9-16": [
+1416,
+0.044
+],
+"17-32": [
+91,
+0.009
+],
+"33-64": [
+120,
+0.042
+],
+"65-128": [
+1656,
+0.609
+],
+"129+": [
+1088,
+0.276
+]
+},
+"queue_s": {
+"p50": 0.88,
+"p95": 32.74,
+"max": 33.4
+},
+"ttft_s": {
+"p50": 19.01,
+"p95": 301.95,
+"max": 388.1
+},
+"tpot_ms": {
+"p50": 1251.6,
+"p95": 2262.3,
+"max": 2556.6
+},
+"service_gap_s": {
+"p50": 33.26,
+"p95": 34.31,
+"max": 34.62
+},
+"mem_wait_s": {
+"n": 6253,
+"p95": 31.19,
+"max": 31.47
+},
+"turns_done": 1345,
+"turns_per_agent": {
+"min": 3,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.939,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 5.89,
+"global_gib_peak": 10.3,
+"local_gib_mean": 9.4,
+"local_gib_peak": 10.13,
+"host_gib_peak": 20.06,
+"transfer_gib": 1509.87,
+"evictions": 6479,
+"restores": 6469,
+"restores_within_5s": 237,
+"rotated_out": 5973,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 280,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "rot",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2017.2,
+"generated_tok_s": 184.47,
+"prompt_tok_s": 583.23,
+"prompt_per_gen": 3.16,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 4659,
+"ms_per_step": 432.9,
+"mean_decode_rows": 104.0,
+"step_kinds": [
+3237,
+1404,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+29,
+0.005
+],
+"2-4": [
+55,
+0.002
+],
+"5-8": [
+42,
+0.004
+],
+"9-16": [
+1345,
+0.043
+],
+"17-32": [
+90,
+0.009
+],
+"33-64": [
+234,
+0.056
+],
+"65-128": [
+1591,
+0.64
+],
+"129+": [
+1255,
+0.234
+]
+},
+"queue_s": {
+"p50": 31.59,
+"p95": 33.27,
+"max": 33.81
+},
+"ttft_s": {
+"p50": 45.7,
+"p95": 295.19,
+"max": 391.64
+},
+"tpot_ms": {
+"p50": 1050.3,
+"p95": 2191.3,
+"max": 3051.2
+},
+"service_gap_s": {
+"p50": 33.57,
+"p95": 34.54,
+"max": 35.17
+},
+"mem_wait_s": {
+"n": 6200,
+"p95": 31.17,
+"max": 31.47
+},
+"turns_done": 1363,
+"turns_per_agent": {
+"min": 3,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.939,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 5.9,
+"global_gib_peak": 10.12,
+"local_gib_mean": 9.38,
+"local_gib_peak": 10.13,
+"host_gib_peak": 20.03,
+"transfer_gib": 1532.13,
+"evictions": 6589,
+"restores": 6462,
+"restores_within_5s": 279,
+"rotated_out": 5174,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1026,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "rot60",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2025.3,
+"generated_tok_s": 179.52,
+"prompt_tok_s": 585.9,
+"prompt_per_gen": 3.26,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 4574,
+"ms_per_step": 442.7,
+"mean_decode_rows": 110.34,
+"step_kinds": [
+3058,
+1498,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+22,
+0.005
+],
+"2-4": [
+216,
+0.007
+],
+"5-8": [
+37,
+0.004
+],
+"9-16": [
+1287,
+0.041
+],
+"17-32": [
+114,
+0.01
+],
+"33-64": [
+179,
+0.054
+],
+"65-128": [
+1612,
+0.601
+],
+"129+": [
+1089,
+0.271
+]
+},
+"queue_s": {
+"p50": 0.94,
+"p95": 62.68,
+"max": 63.48
+},
+"ttft_s": {
+"p50": 21.7,
+"p95": 279.51,
+"max": 382.38
+},
+"tpot_ms": {
+"p50": 1106.0,
+"p95": 2290.9,
+"max": 2603.3
+},
+"service_gap_s": {
+"p50": 63.02,
+"p95": 64.18,
+"max": 64.75
+},
+"mem_wait_s": {
+"n": 3212,
+"p95": 61.18,
+"max": 61.51
+},
+"turns_done": 1347,
+"turns_per_agent": {
+"min": 3,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.941,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 5.95,
+"global_gib_peak": 9.93,
+"local_gib_mean": 9.4,
+"local_gib_peak": 10.13,
+"host_gib_peak": 19.38,
+"transfer_gib": 776.71,
+"evictions": 3517,
+"restores": 3507,
+"restores_within_5s": 296,
+"rotated_out": 2926,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 286,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "thrash",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2034.7,
+"generated_tok_s": 170.47,
+"prompt_tok_s": 571.27,
+"prompt_per_gen": 3.35,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 6225,
+"ms_per_step": 326.8,
+"mean_decode_rows": 68.95,
+"step_kinds": [
+4682,
+1525,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+17,
+0.005
+],
+"2-4": [
+28,
+0.001
+],
+"5-8": [
+52,
+0.004
+],
+"9-16": [
+1486,
+0.046
+],
+"17-32": [
+254,
+0.025
+],
+"33-64": [
+1433,
+0.327
+],
+"65-128": [
+2837,
+0.533
+],
+"129+": [
+100,
+0.051
+]
+},
+"queue_s": {
+"p50": 1.15,
+"p95": 3.71,
+"max": 5.4
+},
+"ttft_s": {
+"p50": 6.83,
+"p95": 276.88,
+"max": 372.45
+},
+"tpot_ms": {
+"p50": 1419.7,
+"p95": 2519.5,
+"max": 3211.5
+},
+"service_gap_s": {
+"p50": 4.46,
+"p95": 5.5,
+"max": 6.38
+},
+"mem_wait_s": {
+"n": 265564,
+"p95": 2.33,
+"max": 3.08
+},
+"turns_done": 1301,
+"turns_per_agent": {
+"min": 3,
+"p50": 4
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.929,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 5.84,
+"global_gib_peak": 10.09,
+"local_gib_mean": 9.4,
+"local_gib_peak": 10.13,
+"host_gib_peak": 19.95,
+"transfer_gib": 67586.65,
+"evictions": 265818,
+"restores": 265691,
+"restores_within_5s": 265633,
+"rotated_out": 264722,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 842,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "drop",
+"cap": 32768,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2599.5,
+"generated_tok_s": 87.76,
+"prompt_tok_s": 746.81,
+"prompt_per_gen": 8.51,
+"reprefill_share": 0.527,
+"gpu_busy_share": 0.964,
+"steps": 2712,
+"ms_per_step": 924.1,
+"mean_decode_rows": 92.23,
+"step_kinds": [
+626,
+2068,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+23,
+0.004
+],
+"2-4": [
+26,
+0.001
+],
+"5-8": [
+28,
+0.003
+],
+"9-16": [
+25,
+0.003
+],
+"17-32": [
+56,
+0.006
+],
+"33-64": [
+531,
+0.096
+],
+"65-128": [
+1777,
+0.781
+],
+"129+": [
+228,
+0.101
+]
+},
+"queue_s": {
+"p50": 175.34,
+"p95": 628.86,
+"max": 729.36
+},
+"ttft_s": {
+"p50": 303.48,
+"p95": 806.81,
+"max": 942.86
+},
+"tpot_ms": {
+"p50": 1154.4,
+"p95": 1220.0,
+"max": 1269.2
+},
+"service_gap_s": {
+"p50": 176.48,
+"p95": 630.04,
+"max": 730.59
+},
+"mem_wait_s": {
+"n": 628,
+"p95": 633.22,
+"max": 728.27
+},
+"turns_done": 932,
+"turns_per_agent": {
+"min": 3,
+"p50": 4
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.872,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+64863,
+4257
+],
+"global_gib_mean": 5.01,
+"global_gib_peak": 6.99,
+"local_gib_mean": 9.74,
+"local_gib_peak": 10.14,
+"host_gib_peak": 0.0,
+"transfer_gib": 0.0,
+"evictions": 729,
+"restores": 0,
+"restores_within_5s": 0,
+"rotated_out": 0,
+"dropped": 729,
+"lost_rows": 1023821,
+"mem_waits": 628,
+"overflow": 47,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "lazy",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2327.1,
+"generated_tok_s": 183.88,
+"prompt_tok_s": 535.14,
+"prompt_per_gen": 2.91,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.979,
+"steps": 7114,
+"ms_per_step": 320.2,
+"mean_decode_rows": 74.03,
+"step_kinds": [
+5260,
+1836,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+134,
+0.007
+],
+"2-4": [
+203,
+0.006
+],
+"5-8": [
+556,
+0.018
+],
+"9-16": [
+348,
+0.012
+],
+"17-32": [
+180,
+0.011
+],
+"33-64": [
+412,
+0.03
+],
+"65-128": [
+5116,
+0.86
+],
+"129+": [
+147,
+0.05
+]
+},
+"queue_s": {
+"p50": 225.41,
+"p95": 401.71,
+"max": 419.34
+},
+"ttft_s": {
+"p50": 227.5,
+"p95": 402.79,
+"max": 422.27
+},
+"tpot_ms": {
+"p50": 449.5,
+"p95": 956.7,
+"max": 1062.9
+},
+"service_gap_s": {
+"p50": 226.07,
+"p95": 402.54,
+"max": 420.62
+},
+"mem_wait_s": {
+"n": 1296,
+"p95": 401.59,
+"max": 418.07
+},
+"turns_done": 1470,
+"turns_per_agent": {
+"min": 5,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.9,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 3.66,
+"global_gib_peak": 6.89,
+"local_gib_mean": 5.35,
+"local_gib_peak": 5.6,
+"host_gib_peak": 27.55,
+"transfer_gib": 352.75,
+"evictions": 2316,
+"restores": 2131,
+"restores_within_5s": 910,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1296,
+"overflow": 46,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "tau2",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2200.3,
+"generated_tok_s": 144.32,
+"prompt_tok_s": 546.22,
+"prompt_per_gen": 3.78,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.991,
+"steps": 4667,
+"ms_per_step": 467.4,
+"mean_decode_rows": 73.46,
+"step_kinds": [
+3025,
+1624,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+14,
+0.005
+],
+"2-4": [
+31,
+0.001
+],
+"5-8": [
+60,
+0.004
+],
+"9-16": [
+158,
+0.007
+],
+"17-32": [
+245,
+0.013
+],
+"33-64": [
+178,
+0.015
+],
+"65-128": [
+3880,
+0.926
+],
+"129+": [
+83,
+0.023
+]
+},
+"queue_s": {
+"p50": 0.76,
+"p95": 1611.69,
+"max": 1655.41
+},
+"ttft_s": {
+"p50": 6.94,
+"p95": 1615.87,
+"max": 1657.48
+},
+"tpot_ms": {
+"p50": 543.6,
+"p95": 865.9,
+"max": 1068.0
+},
+"service_gap_s": {
+"p50": 2.18,
+"p95": 1612.85,
+"max": 1656.57
+},
+"mem_wait_s": {
+"n": 381,
+"p95": 1639.06,
+"max": 1654.87
+},
+"turns_done": 1246,
+"turns_per_agent": {
+"min": 2,
+"p50": 2
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.506,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 6.87,
+"global_gib_peak": 12.11,
+"local_gib_mean": 5.48,
+"local_gib_peak": 5.6,
+"host_gib_peak": 9.26,
+"transfer_gib": 117.34,
+"evictions": 3036,
+"restores": 3032,
+"restores_within_5s": 2710,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 381,
+"overflow": 17,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "tau2_rot",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2050.8,
+"generated_tok_s": 170.9,
+"prompt_tok_s": 571.23,
+"prompt_per_gen": 3.34,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 6289,
+"ms_per_step": 326.0,
+"mean_decode_rows": 68.72,
+"step_kinds": [
+4730,
+1541,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+40,
+0.005
+],
+"2-4": [
+51,
+0.002
+],
+"5-8": [
+52,
+0.004
+],
+"9-16": [
+1400,
+0.047
+],
+"17-32": [
+134,
+0.017
+],
+"33-64": [
+600,
+0.221
+],
+"65-128": [
+3907,
+0.65
+],
+"129+": [
+87,
+0.047
+]
+},
+"queue_s": {
+"p50": 0.82,
+"p95": 32.61,
+"max": 34.17
+},
+"ttft_s": {
+"p50": 9.77,
+"p95": 192.16,
+"max": 247.08
+},
+"tpot_ms": {
+"p50": 1486.0,
+"p95": 2801.4,
+"max": 4363.4
+},
+"service_gap_s": {
+"p50": 33.39,
+"p95": 34.3,
+"max": 35.55
+},
+"mem_wait_s": {
+"n": 10054,
+"p95": 31.26,
+"max": 34.15
+},
+"turns_done": 1314,
+"turns_per_agent": {
+"min": 3,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.932,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 3.34,
+"global_gib_peak": 5.57,
+"local_gib_mean": 5.33,
+"local_gib_peak": 5.59,
+"host_gib_peak": 28.22,
+"transfer_gib": 2283.68,
+"evictions": 10392,
+"restores": 10380,
+"restores_within_5s": 435,
+"rotated_out": 9603,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 451,
+"overflow": 9,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "rot",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2088.2,
+"generated_tok_s": 173.45,
+"prompt_tok_s": 564.86,
+"prompt_per_gen": 3.26,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 6549,
+"ms_per_step": 318.8,
+"mean_decode_rows": 67.12,
+"step_kinds": [
+5117,
+1414,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+83,
+0.006
+],
+"2-4": [
+133,
+0.004
+],
+"5-8": [
+124,
+0.006
+],
+"9-16": [
+1300,
+0.043
+],
+"17-32": [
+93,
+0.015
+],
+"33-64": [
+773,
+0.31
+],
+"65-128": [
+3945,
+0.565
+],
+"129+": [
+80,
+0.043
+]
+},
+"queue_s": {
+"p50": 31.48,
+"p95": 33.11,
+"max": 34.44
+},
+"ttft_s": {
+"p50": 37.28,
+"p95": 207.75,
+"max": 268.76
+},
+"tpot_ms": {
+"p50": 1342.7,
+"p95": 2564.3,
+"max": 3970.8
+},
+"service_gap_s": {
+"p50": 33.58,
+"p95": 34.52,
+"max": 35.78
+},
+"mem_wait_s": {
+"n": 10239,
+"p95": 31.23,
+"max": 33.27
+},
+"turns_done": 1343,
+"turns_per_agent": {
+"min": 3,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.94,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 3.36,
+"global_gib_peak": 5.84,
+"local_gib_mean": 5.31,
+"local_gib_peak": 5.58,
+"host_gib_peak": 28.24,
+"transfer_gib": 2377.78,
+"evictions": 10725,
+"restores": 10540,
+"restores_within_5s": 408,
+"rotated_out": 9071,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1168,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "rot60",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2043.8,
+"generated_tok_s": 169.77,
+"prompt_tok_s": 573.17,
+"prompt_per_gen": 3.38,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 6217,
+"ms_per_step": 328.7,
+"mean_decode_rows": 68.18,
+"step_kinds": [
+4678,
+1521,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+17,
+0.005
+],
+"2-4": [
+53,
+0.002
+],
+"5-8": [
+46,
+0.004
+],
+"9-16": [
+1459,
+0.045
+],
+"17-32": [
+71,
+0.01
+],
+"33-64": [
+525,
+0.246
+],
+"65-128": [
+3972,
+0.651
+],
+"129+": [
+56,
+0.031
+]
+},
+"queue_s": {
+"p50": 0.94,
+"p95": 80.21,
+"max": 95.77
+},
+"ttft_s": {
+"p50": 20.12,
+"p95": 216.89,
+"max": 309.91
+},
+"tpot_ms": {
+"p50": 1265.7,
+"p95": 2721.9,
+"max": 4419.2
+},
+"service_gap_s": {
+"p50": 81.78,
+"p95": 96.97,
+"max": 103.22
+},
+"mem_wait_s": {
+"n": 4227,
+"p95": 93.79,
+"max": 100.38
+},
+"turns_done": 1305,
+"turns_per_agent": {
+"min": 2,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.922,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 3.42,
+"global_gib_peak": 5.9,
+"local_gib_mean": 5.33,
+"local_gib_peak": 5.6,
+"host_gib_peak": 28.34,
+"transfer_gib": 957.78,
+"evictions": 4919,
+"restores": 4901,
+"restores_within_5s": 740,
+"rotated_out": 3761,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 466,
+"overflow": 33,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "thrash",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2114.5,
+"generated_tok_s": 147.41,
+"prompt_tok_s": 527.18,
+"prompt_per_gen": 3.58,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 9096,
+"ms_per_step": 232.4,
+"mean_decode_rows": 41.19,
+"step_kinds": [
+7555,
+1522,
+19
+],
+"decode_rows_hist": {
+"0": [
+19,
+0.007
+],
+"1": [
+39,
+0.006
+],
+"2-4": [
+42,
+0.002
+],
+"5-8": [
+51,
+0.006
+],
+"9-16": [
+1530,
+0.048
+],
+"17-32": [
+341,
+0.094
+],
+"33-64": [
+6765,
+0.736
+],
+"65-128": [
+309,
+0.102
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 1.09,
+"p95": 5.83,
+"max": 8.77
+},
+"ttft_s": {
+"p50": 5.46,
+"p95": 94.92,
+"max": 208.36
+},
+"tpot_ms": {
+"p50": 1884.9,
+"p95": 2908.6,
+"max": 3917.5
+},
+"service_gap_s": {
+"p50": 5.61,
+"p95": 8.96,
+"max": 9.99
+},
+"mem_wait_s": {
+"n": 282279,
+"p95": 3.24,
+"max": 6.47
+},
+"turns_done": 1223,
+"turns_per_agent": {
+"min": 3,
+"p50": 4
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.91,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 3.34,
+"global_gib_peak": 6.01,
+"local_gib_mean": 5.31,
+"local_gib_peak": 5.58,
+"host_gib_peak": 27.31,
+"transfer_gib": 67957.11,
+"evictions": 282494,
+"restores": 282309,
+"restores_within_5s": 278121,
+"rotated_out": 281362,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 917,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 256,
+"policy": "cont",
+"resid": "drop",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2841.7,
+"generated_tok_s": 82.5,
+"prompt_tok_s": 744.36,
+"prompt_per_gen": 9.02,
+"reprefill_share": 0.556,
+"gpu_busy_share": 0.967,
+"steps": 3453,
+"ms_per_step": 795.7,
+"mean_decode_rows": 75.18,
+"step_kinds": [
+1144,
+2291,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.005
+],
+"1": [
+29,
+0.004
+],
+"2-4": [
+99,
+0.002
+],
+"5-8": [
+58,
+0.003
+],
+"9-16": [
+64,
+0.003
+],
+"17-32": [
+224,
+0.009
+],
+"33-64": [
+398,
+0.112
+],
+"65-128": [
+2410,
+0.814
+],
+"129+": [
+153,
+0.047
+]
+},
+"queue_s": {
+"p50": 321.72,
+"p95": 867.86,
+"max": 912.68
+},
+"ttft_s": {
+"p50": 333.16,
+"p95": 888.14,
+"max": 940.45
+},
+"tpot_ms": {
+"p50": 956.7,
+"p95": 1125.9,
+"max": 1228.5
+},
+"service_gap_s": {
+"p50": 322.86,
+"p95": 869.01,
+"max": 913.81
+},
+"mem_wait_s": {
+"n": 823,
+"p95": 869.09,
+"max": 911.54
+},
+"turns_done": 966,
+"turns_per_agent": {
+"min": 3,
+"p50": 4
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.879,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 2.8,
+"global_gib_peak": 3.81,
+"local_gib_mean": 5.51,
+"local_gib_peak": 5.6,
+"host_gib_peak": 0.0,
+"transfer_gib": 0.0,
+"evictions": 857,
+"restores": 0,
+"restores_within_5s": 0,
+"rotated_out": 0,
+"dropped": 857,
+"lost_rows": 1176303,
+"mem_waits": 823,
+"overflow": 66,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 128,
+"policy": "cont",
+"resid": "lazy",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2016.0,
+"generated_tok_s": 194.23,
+"prompt_tok_s": 486.01,
+"prompt_per_gen": 2.5,
+"reprefill_share": 0.0,
+"gpu_busy_share": 1.0,
+"steps": 6403,
+"ms_per_step": 314.8,
+"mean_decode_rows": 67.79,
+"step_kinds": [
+4840,
+1545,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+35,
+0.005
+],
+"2-4": [
+388,
+0.011
+],
+"5-8": [
+206,
+0.009
+],
+"9-16": [
+132,
+0.007
+],
+"17-32": [
+162,
+0.011
+],
+"33-64": [
+350,
+0.044
+],
+"65-128": [
+5112,
+0.905
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 75.74,
+"p95": 133.55,
+"max": 167.72
+},
+"ttft_s": {
+"p50": 79.81,
+"p95": 147.17,
+"max": 172.22
+},
+"tpot_ms": {
+"p50": 339.9,
+"p95": 904.3,
+"max": 1011.2
+},
+"service_gap_s": {
+"p50": 76.87,
+"p95": 134.82,
+"max": 168.98
+},
+"mem_wait_s": {
+"n": 1113,
+"p95": 136.57,
+"max": 165.28
+},
+"turns_done": 1260,
+"turns_per_agent": {
+"min": 6,
+"p50": 9
+},
+"completed_agents": 5,
+"completion_s": {
+"p50": 1965.7,
+"max": 1978.8
+},
+"fairness_jain": 0.964,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 5.44,
+"global_gib_peak": 9.91,
+"local_gib_mean": 5.38,
+"local_gib_peak": 5.59,
+"host_gib_peak": 12.03,
+"transfer_gib": 366.76,
+"evictions": 1694,
+"restores": 1637,
+"restores_within_5s": 516,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1113,
+"overflow": 15,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 128,
+"policy": "cont",
+"resid": "tau2",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2077.7,
+"generated_tok_s": 144.22,
+"prompt_tok_s": 486.7,
+"prompt_per_gen": 3.37,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.956,
+"steps": 4710,
+"ms_per_step": 421.5,
+"mean_decode_rows": 67.04,
+"step_kinds": [
+3374,
+1318,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+18,
+0.005
+],
+"2-4": [
+81,
+0.002
+],
+"5-8": [
+92,
+0.005
+],
+"9-16": [
+118,
+0.006
+],
+"17-32": [
+127,
+0.009
+],
+"33-64": [
+444,
+0.097
+],
+"65-128": [
+3812,
+0.868
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 0.66,
+"p95": 776.65,
+"max": 1247.54
+},
+"ttft_s": {
+"p50": 5.19,
+"p95": 779.58,
+"max": 1248.46
+},
+"tpot_ms": {
+"p50": 443.7,
+"p95": 898.7,
+"max": 1011.7
+},
+"service_gap_s": {
+"p50": 2.07,
+"p95": 778.09,
+"max": 1248.46
+},
+"mem_wait_s": {
+"n": 169,
+"p95": 1163.15,
+"max": 1245.04
+},
+"turns_done": 1042,
+"turns_per_agent": {
+"min": 3,
+"p50": 8
+},
+"completed_agents": 2,
+"completion_s": {
+"p50": 1937.2,
+"max": 1937.2
+},
+"fairness_jain": 0.82,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 7.13,
+"global_gib_peak": 11.44,
+"local_gib_mean": 5.46,
+"local_gib_peak": 5.59,
+"host_gib_peak": 10.59,
+"transfer_gib": 97.05,
+"evictions": 1225,
+"restores": 1202,
+"restores_within_5s": 1019,
+"rotated_out": 0,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 169,
+"overflow": 32,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 128,
+"policy": "cont",
+"resid": "tau2_rot",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 1937.1,
+"generated_tok_s": 175.98,
+"prompt_tok_s": 495.62,
+"prompt_per_gen": 2.82,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.98,
+"steps": 5284,
+"ms_per_step": 359.1,
+"mean_decode_rows": 65.83,
+"step_kinds": [
+3909,
+1357,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+23,
+0.005
+],
+"2-4": [
+85,
+0.003
+],
+"5-8": [
+70,
+0.005
+],
+"9-16": [
+91,
+0.006
+],
+"17-32": [
+150,
+0.011
+],
+"33-64": [
+558,
+0.202
+],
+"65-128": [
+4289,
+0.76
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 0.32,
+"p95": 32.47,
+"max": 35.37
+},
+"ttft_s": {
+"p50": 3.07,
+"p95": 120.08,
+"max": 178.26
+},
+"tpot_ms": {
+"p50": 609.9,
+"p95": 1315.2,
+"max": 2063.0
+},
+"service_gap_s": {
+"p50": 33.01,
+"p95": 34.91,
+"max": 37.07
+},
+"mem_wait_s": {
+"n": 2984,
+"p95": 31.27,
+"max": 32.0
+},
+"turns_done": 1111,
+"turns_per_agent": {
+"min": 5,
+"p50": 8
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.993,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 5.39,
+"global_gib_peak": 9.4,
+"local_gib_mean": 5.46,
+"local_gib_peak": 5.58,
+"host_gib_peak": 12.27,
+"transfer_gib": 932.57,
+"evictions": 3423,
+"restores": 3411,
+"restores_within_5s": 436,
+"rotated_out": 2788,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 196,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 128,
+"policy": "cont",
+"resid": "rot",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 1948.3,
+"generated_tok_s": 187.87,
+"prompt_tok_s": 493.87,
+"prompt_per_gen": 2.63,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.989,
+"steps": 5599,
+"ms_per_step": 344.2,
+"mean_decode_rows": 64.17,
+"step_kinds": [
+4364,
+1217,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+34,
+0.006
+],
+"2-4": [
+36,
+0.001
+],
+"5-8": [
+34,
+0.004
+],
+"9-16": [
+104,
+0.007
+],
+"17-32": [
+206,
+0.02
+],
+"33-64": [
+589,
+0.28
+],
+"65-128": [
+4578,
+0.674
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 30.95,
+"p95": 33.28,
+"max": 34.45
+},
+"ttft_s": {
+"p50": 33.52,
+"p95": 129.75,
+"max": 184.08
+},
+"tpot_ms": {
+"p50": 487.9,
+"p95": 1204.6,
+"max": 1664.9
+},
+"service_gap_s": {
+"p50": 33.2,
+"p95": 35.03,
+"max": 36.1
+},
+"mem_wait_s": {
+"n": 3131,
+"p95": 31.24,
+"max": 31.87
+},
+"turns_done": 1192,
+"turns_per_agent": {
+"min": 6,
+"p50": 9
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.987,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 5.45,
+"global_gib_peak": 9.79,
+"local_gib_mean": 5.46,
+"local_gib_peak": 5.58,
+"host_gib_peak": 12.36,
+"transfer_gib": 1005.99,
+"evictions": 3621,
+"restores": 3564,
+"restores_within_5s": 453,
+"rotated_out": 2086,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 1045,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 128,
+"policy": "cont",
+"resid": "rot60",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 1980.0,
+"generated_tok_s": 169.37,
+"prompt_tok_s": 486.27,
+"prompt_per_gen": 2.87,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.964,
+"steps": 5313,
+"ms_per_step": 359.4,
+"mean_decode_rows": 66.44,
+"step_kinds": [
+3969,
+1326,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+104,
+0.007
+],
+"2-4": [
+174,
+0.006
+],
+"5-8": [
+47,
+0.004
+],
+"9-16": [
+60,
+0.005
+],
+"17-32": [
+150,
+0.011
+],
+"33-64": [
+491,
+0.169
+],
+"65-128": [
+4269,
+0.79
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 0.48,
+"p95": 62.7,
+"max": 64.75
+},
+"ttft_s": {
+"p50": 3.68,
+"p95": 133.08,
+"max": 151.89
+},
+"tpot_ms": {
+"p50": 592.9,
+"p95": 1298.5,
+"max": 2207.9
+},
+"service_gap_s": {
+"p50": 60.99,
+"p95": 64.81,
+"max": 66.04
+},
+"mem_wait_s": {
+"n": 1576,
+"p95": 61.29,
+"max": 62.07
+},
+"turns_done": 1083,
+"turns_per_agent": {
+"min": 5,
+"p50": 7
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.989,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 5.47,
+"global_gib_peak": 9.69,
+"local_gib_mean": 5.44,
+"local_gib_peak": 5.58,
+"host_gib_peak": 12.43,
+"transfer_gib": 498.83,
+"evictions": 2105,
+"restores": 2092,
+"restores_within_5s": 521,
+"rotated_out": 1386,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 190,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 128,
+"policy": "cont",
+"resid": "thrash",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2002.4,
+"generated_tok_s": 153.94,
+"prompt_tok_s": 445.37,
+"prompt_per_gen": 2.89,
+"reprefill_share": 0.0,
+"gpu_busy_share": 0.971,
+"steps": 8816,
+"ms_per_step": 220.5,
+"mean_decode_rows": 38.21,
+"step_kinds": [
+7446,
+1352,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.007
+],
+"1": [
+31,
+0.006
+],
+"2-4": [
+448,
+0.014
+],
+"5-8": [
+63,
+0.005
+],
+"9-16": [
+75,
+0.008
+],
+"17-32": [
+3105,
+0.27
+],
+"33-64": [
+4924,
+0.65
+],
+"65-128": [
+152,
+0.039
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 0.56,
+"p95": 2.79,
+"max": 5.86
+},
+"ttft_s": {
+"p50": 2.49,
+"p95": 113.53,
+"max": 172.44
+},
+"tpot_ms": {
+"p50": 731.2,
+"p95": 1396.7,
+"max": 1753.9
+},
+"service_gap_s": {
+"p50": 3.86,
+"p95": 5.87,
+"max": 7.34
+},
+"mem_wait_s": {
+"n": 273063,
+"p95": 1.44,
+"max": 3.85
+},
+"turns_done": 1035,
+"turns_per_agent": {
+"min": 5,
+"p50": 7
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.989,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 5.1,
+"global_gib_peak": 9.12,
+"local_gib_mean": 5.41,
+"local_gib_peak": 5.58,
+"host_gib_peak": 12.16,
+"transfer_gib": 86585.27,
+"evictions": 273206,
+"restores": 273149,
+"restores_within_5s": 273074,
+"rotated_out": 272257,
+"dropped": 0,
+"lost_rows": 0,
+"mem_waits": 806,
+"overflow": 0,
+"deadlock": 0
+}
+},
+{
+"SIMULATED": true,
+"agents": 128,
+"policy": "cont",
+"resid": "drop",
+"cap": 65536,
+"compaction": "cap",
+"thermal": 1.5,
+"gen_scale": 1.0,
+"prompt_scale": 1.0,
+"time_limit": 1800.0,
+"max_turns": 0,
+"wall_s": 2375.2,
+"generated_tok_s": 68.53,
+"prompt_tok_s": 736.06,
+"prompt_per_gen": 10.74,
+"reprefill_share": 0.661,
+"gpu_busy_share": 1.0,
+"steps": 4542,
+"ms_per_step": 522.8,
+"mean_decode_rows": 62.02,
+"step_kinds": [
+2691,
+1833,
+18
+],
+"decode_rows_hist": {
+"0": [
+18,
+0.006
+],
+"1": [
+109,
+0.006
+],
+"2-4": [
+1758,
+0.044
+],
+"5-8": [
+153,
+0.006
+],
+"9-16": [
+73,
+0.004
+],
+"17-32": [
+155,
+0.008
+],
+"33-64": [
+901,
+0.372
+],
+"65-128": [
+1375,
+0.554
+],
+"129+": [
+0,
+0.0
+]
+},
+"queue_s": {
+"p50": 108.05,
+"p95": 415.97,
+"max": 504.52
+},
+"ttft_s": {
+"p50": 150.63,
+"p95": 468.49,
+"max": 539.07
+},
+"tpot_ms": {
+"p50": 972.6,
+"p95": 1188.6,
+"max": 1280.0
+},
+"service_gap_s": {
+"p50": 109.17,
+"p95": 417.1,
+"max": 505.84
+},
+"mem_wait_s": {
+"n": 465,
+"p95": 423.01,
+"max": 503.44
+},
+"turns_done": 613,
+"turns_per_agent": {
+"min": 3,
+"p50": 5
+},
+"completed_agents": 0,
+"completion_s": {
+"p50": 0.0,
+"max": 0
+},
+"fairness_jain": 0.918,
+"compactions": 0,
+"forced_rows": 0,
+"kv": {
+"pool_pages": [
+70599,
+2345
+],
+"global_gib_mean": 3.1,
+"global_gib_peak": 4.35,
+"local_gib_mean": 5.24,
+"local_gib_peak": 5.59,
+"host_gib_peak": 0.0,
+"transfer_gib": 0.0,
+"evictions": 520,
+"restores": 0,
+"restores_within_5s": 0,
+"rotated_out": 0,
+"dropped": 520,
+"lost_rows": 1155973,
+"mem_waits": 465,
+"overflow": 26,
+"deadlock": 0
+}
+}
+]
+}

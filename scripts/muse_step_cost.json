@@ -1,0 +1,32 @@
+{
+  "_about": "Step-cost model of Muse Glimmer 1.5 30B on one A100 for scripts/muse_sched_sim.py. Replace the numbers with newer measurements; the simulator reads only the keys without a leading underscore.",
+  "_formula": "t_ms(step) = thermal * ( linears(R) + other(R) + local(R) * window_fill + c_global(R) * sum_rows(context of the row / 1000) * fallback ) + post_ms; R = decoding rows + prompt rows of the pass; table lookups interpolate linearly in R",
+  "_measured": "linears_ms, attn_local_ms, other_ms, c_global at R <= 128: synthetic decode grid of muse-int (results/muse-int/slot_logs/36a, 37a-37f; 8 steps per cell, started at <= 68 C, 1,410 MHz). R >= 256: synthetic prefill of one sequence (36b; clock 1,290..1,395 MHz at the end of each cell, so slightly pessimistic). kv bytes: 13,312 B per position (13 global layers), 39,936 B per position of the last 2,048 (39 local layers), pages of 64 positions. transfer_gib_s: pinned host copies measured with the OLD engine (docs/scaling-next-steps.md), not with Muse.",
+  "_assumed": "a pass that mixes decoding and prompt rows costs what the tables give for R = D + P (checked only against the replay step logs, see docs/muse-scheduler.md); c_global does not depend on the context (measured spread at one R: 10 %); fallback factor and its threshold from three cells (128 x 32,768, 64 x 65,536, 128 x 65,536); thermal factor = 1,410 MHz / clock; transfers overlap the steps and stall nothing.",
+  "rows": [1, 8, 16, 32, 64, 128, 256, 512, 1024, 2048],
+  "linears_ms": [14.4, 15.9, 23.2, 33.6, 39.6, 71.5, 111.0, 222.3, 434.8, 842.8],
+  "attn_local_ms": [3.4, 4.5, 6.1, 11.6, 14.9, 24.9, 44.0, 84.9, 165.3, 461.9],
+  "other_ms": [8.3, 8.4, 9.2, 9.4, 10.9, 14.5, 16.9, 25.8, 48.7, 89.9],
+  "c_global_ms_per_row_kpos": [0.47, 0.078, 0.055, 0.049, 0.0345, 0.030, 0.036, 0.036, 0.036, 0.036],
+  "local_window": 2048,
+  "global_fallback": {"_note": "pure decode passes whose scores exceed the attention workspace (rows x 32 heads x positions x 4 B > 272 MiB) use the streaming kernel", "sum_positions": 2228224, "factor": 1.6, "max_rows": 128},
+  "post_ms": 0.25,
+  "thermal": {"cool": 1.0, "sustained": 1.5, "_note": "sustained: the two trace replays ran at a mean of 1,410 / 1.53..1.57 MHz (84 C); the pure decode run 38 settled higher, at 1,020..1,095 MHz (factor 1.35)"},
+  "kv": {"global_bytes_per_pos": 13312, "local_bytes_per_pos": 39936, "page_positions": 64, "pool_gib": 61.6, "transfer_gib_s": 17.3, "host_gib": 100},
+  "_validation_points": {
+    "decode_grid_ms": {"_cols": "context: [rows 1, 8, 16, 32, 64, 128]; forks, default workspace",
+      "2048": [27.2, 30.3, 40.5, 58.5, 70.4, 119.2], "8192": [29.9, 34.0, 45.9, 67.4, 83.4, 141.9],
+      "32768": [41.2, 48.7, 66.7, 105.2, 136.9, 295.5], "65536": [56.1, 68.3, 94.6, 155.6, 321.4, 480.4]},
+    "prefill_ms": {"_cols": "start position: [chunk 256, 512, 1024, 2048]",
+      "0": [160.5, 309.2, 602.8, 1258.5], "8192": [254.8, 510.0, 982.4, 2055.6], "32768": [495.9, 979.5, 1863.7, 3783.2]},
+    "sustained64": {"_cols": "[context, clock MHz at the end of the window, ms per step]",
+      "windows": [[2810, 1095, 85.8], [3124, 1200, 95.7], [3427, 915, 99.2], [3723, 1080, 101.4], [4025, 1035, 99.5], [4314, 1095, 104.0], [4599, 1035, 105.6], [4891, 1035, 102.9], [5174, 1020, 106.2], [5452, 1050, 108.2]]},
+    "replay": {"_about": "tests/trace_replay.cpp, load_default_p32, prefill_chunk 1024, n_batch 1024, time limit 840 s (results/muse-int/replay); clock_mhz: one reading a minute",
+      "39a_r1_ring0": {"replicate": 1, "clock_mhz": [1200, 915, 870, 885, 1125, 810, 885, 735, 795, 870, 765, 1140, 1020, 855],
+        "generated_tok_s": 129.67, "prompt_tok_s": 501.57, "wall_s": 886.4, "mean_decode_rows": 22.33, "ms_per_step": 166.1, "steps": 5328, "turns": 345,
+        "ttft_p50_s": 1.94, "ttft_p95_s": 37.47, "tpot_p50_ms": 173.3, "tpot_p95_ms": 277.3, "gpu_busy_share": 0.998},
+      "39b_r2_ring1": {"replicate": 2, "clock_mhz": [1095, 945, 915, 945, 840, 1095, 870, 900, 855, 900, 825, 885, 1080, 870],
+        "generated_tok_s": 158.13, "prompt_tok_s": 533.36, "wall_s": 924.4, "mean_decode_rows": 47.26, "ms_per_step": 263.7, "steps": 3316, "turns": 481,
+        "ttft_p50_s": 2.21, "ttft_p95_s": 45.46, "tpot_p50_ms": 277.9, "tpot_p95_ms": 545.2, "gpu_busy_share": 0.946}}
+  }
+}
