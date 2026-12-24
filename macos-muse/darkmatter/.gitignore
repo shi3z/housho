@@ -1,0 +1,3 @@
+target/
+.store/
+__pycache__/
