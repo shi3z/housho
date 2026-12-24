@@ -122,17 +122,24 @@ int main(int argc, char ** argv) {
         printf("muse_grid: mode %s, sequences are %s; products %s, attention %s, norms %s\n", mode.c_str(), mode == "prefill" ? "one" : kind.c_str(), muse_gemm_name(muse_gemm_family()),
                muse_attn_name(muse_attn_mode()), getenv("HOUSHO_MUSE_NORM") && *getenv("HOUSHO_MUSE_NORM") ? getenv("HOUSHO_MUSE_NORM") : "separate");
         printf("K/V: %zu B per position and distinct sequence; page pool %d pages = %.2f GiB\n", pos_bytes, o.kv_pages, o.kv_pages * (double) page_bytes / 1073741824.0);
-        // need of a cell, in pages: the base sequence + what the n sequences hold privately (+ the steps' new pages)
-        auto need_pages = [&](int n, int ctx) {
-            const long per = ((long) ctx + 63) / 64 + 2;
-            return per + (distinct ? (long) n * per : (long) n * 2);
+        // K/V need of a cell in bytes: the base sequence + what the n sequences hold privately (+ the steps' new pages).
+        // Ring (HOUSHO_MUSE_KV_RING=1): the 39 sliding layers keep at most 34 pages per sequence, the 13 full layers all.
+        const bool ring = getenv("HOUSHO_MUSE_KV_RING") && atoi(getenv("HOUSHO_MUSE_KV_RING"));
+        if (ring && !getenv("HOUSHO_MUSE_KV_REF_CTX")) setenv("HOUSHO_MUSE_KV_REF_CTX", std::to_string(max_ctx).c_str(), 1);   // the pool split (muse_model.h)
+        const double pool_bytes = (double) o.kv_pages * (double) page_bytes - (ring ? (32.0 + o.n_slots) * (double) page_bytes * 0.75 : 0.0);
+        auto need_bytes = [&](int n, int ctx) {
+            const double pages = (double) (((long) ctx + 63) / 64 + 2);
+            const double per = ring ? (pages * 0.25 + std::min(pages, 35.0) * 0.75) * (double) page_bytes : pages * (double) page_bytes;
+            return per + (distinct ? n * per : n * 2.0 * (double) page_bytes);
         };
+        auto fits = [&](int n, int ctx) { return need_bytes(n, ctx) <= pool_bytes; };
+        printf("KV ring: %s\n", ring ? "ON (two pools: full layers 13,312 B per position kept, sliding layers 39,936 B per position for the window only)" : "off (one pool, every position of every layer kept)");
         if (mode == "decode") {
             printf("cells excluded before running (K/V beyond the pool):");
             int ex = 0;
             for (int ctx : ctxs)
                 for (int n : seqs)
-                    if (need_pages(n, ctx) > o.kv_pages) printf("%s %d x %d (%.1f GiB)", ex++ ? "," : "", n, ctx, need_pages(n, ctx) * (double) page_bytes / 1073741824.0);
+                    if (!fits(n, ctx)) printf("%s %d x %d (%.1f GiB)", ex++ ? "," : "", n, ctx, need_bytes(n, ctx) / 1073741824.0);
             printf("%s\n", ex ? "" : " none");
         }
         printf("GPU before load: %s (temperature C, SM clock, memory used)\n", smi().c_str());
@@ -193,10 +200,11 @@ int main(int argc, char ** argv) {
                 for (int n : seqs) {
                     char what[96];
                     snprintf(what, sizeof what, "decode %3d %s x context %5d", n, distinct ? "distinct" : "forks", ctx);
-                    if (need_pages(n, ctx) > o.kv_pages) {
-                        printf("%-40s excluded: %.1f GiB of K/V\n", what, need_pages(n, ctx) * (double) page_bytes / 1073741824.0);
+                    if (!fits(n, ctx)) {
+                        printf("%-40s excluded: %.1f GiB of K/V\n", what, need_bytes(n, ctx) / 1073741824.0);
                         continue;
                     }
+                    try {
                     const double tp = now();
                     for (; made < n; ++made) {
                         m.fork(B, made);
@@ -219,6 +227,11 @@ int main(int argc, char ** argv) {
                     muse_prof_enable(false);
                     line(what, dt * 1000, n, before, smi());
                     if (distinct && prep_s > 1) printf("  (private copies made in %.1f s)\n", prep_s);
+                    } catch (const std::exception & e) {
+                        muse_prof_enable(false);
+                        printf("%-40s NOT RUN: %s\n", what, e.what());
+                        break;
+                    }
                 }
                 for (int s = 0; s < made; ++s) m.release(s);
             }
