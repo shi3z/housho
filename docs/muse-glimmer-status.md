@@ -51,11 +51,26 @@ Validation run `30_int_core` (tc + fast, FP16 K/V, GPU), shared top-20 metric:
   cause; a CPU emulation with all K/V in FP16 gives max 0.75, candidate storage variants give max 0.06..0.15 on the
   same prompt. **None of the candidates is implemented or tested on the GPU: the fix is proposed, untested.**
   `HOUSHO_MUSE_KV_F32=1` exists for diagnosis only (twice the K/V memory, reference attention only).
-- Ring K/V with tc + fast (`33`..`35c`): 7,270 / 7,270 positions bit-identical ring off vs on; matrix 21,120
-  positions, 0 different, no page leak; stress (4,000 operations) 0 different; three negative controls fail as they
-  must; 5,700 greedy steps across window crossings identical (tokens and logits hashes); trace replay of 4 sessions
-  x 12 turns with compactions: identical hashes ring off / on; server checks with the ring on (smoke, session,
-  4 concurrent greedy sessions equal to alone, seeds, fork) pass; free-position accounting equal ring off / on.
+- Ring K/V with tc + fast (`33`..`35c`, `3i`), all with the page-table check and poison-at-free: 7,270 / 7,270
+  positions bit-identical ring off vs on; matrix (forks, snapshots, copy-on-write, eviction to host and restore)
+  21,120 positions, 0 different, no page leak; stress 4,000 operations (4 layers) 0 different; three negative
+  controls fail as they must; 5,700 greedy steps across window crossings identical; **all 52 layers to 65,536
+  positions: 96 / 96 logits hashes and greedy tokens equal (ring off = clean run), no NaN**; trace replay 4 sessions
+  x 12 turns with compactions identical; server checks with the ring on (smoke, session, 4 concurrent greedy
+  sessions, seeds, fork) pass.
+- "Reads only in-window pages" (measured, `3i`): the check reads the device page tables before every step; the most
+  pages one row read in one sliding layer was 33 = 2,162,688 B (bound 33 = window + page rounding; the step is
+  refused above it); a sequence held at most 48 local pages (33 + a 1,024-row chunk); the local pool of that run had
+  84 pages in total (215 MB) for a 65,536-position sequence, so older local K/V does not exist on the GPU at all
+  (992 pages freed by trims, 977 handed out again, freed pages are NaN). Not a mask over loaded data.
+- Global and local pools are separate `KvManager` objects (own capacity, reference counts, eviction, host pages);
+  a fork shares pages by reference in both and copies on write. `/v1/stats` -> `memory.kv_pools` gives per pool:
+  bytes in use, shared / private pages, bytes saved by sharing, copies on write, trims freed / reused, host
+  transfers (pages, bytes, `xfer_s`, `stall_s`, `host_wait_s`).
+- Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu` (only `QwenGpu`, `model.cu`); nothing was built.
+  Status: not applicable to Muse / not verified; known identity failure on the old model.
+- Not verified with the ring: host tier and rotation UNDER THE SCHEDULER (engine-level eviction is in the matrix),
+  cancel-and-resume as a dedicated identity test (the server's session check continues a context; no cancel test).
 
 ## 4. Measurements
 
@@ -192,7 +207,30 @@ pool). STEADY-STATE HOT: the GPU was at 84 C with a power-capped clock within tw
 - Anomaly: the first 8-agent attempt talked to a foreign local program on port 8189 (the launcher's readiness probe
   accepted its HTTP 404); stopped after 60 s, launcher fixed (`curl -f`), port changed, server identity checked.
 
-@@STALL@@
+### 4.7 Stall rebuild (A) against `stall_append` (B) on Muse, real agents (protocol: `docs/muse-stall-append-protocol.md`)
+
+Development comparison, one pair so far (A1 then B1; pair B2, A2 queued). 8 pilot tasks, 8 concurrent, context budget
+48,000, otherwise as 4.6. Both runs STEADY-STATE HOT (84 C, power-capped clock) after the first minutes.
+
+| | A1 stall rebuild | B1 stall_append | (4.6: budget 12,000) |
+|---|---:|---:|---:|
+| solved of 8 | 4 | 4 (the same four tasks) | 3 |
+| generated tokens/s over wall (while busy) | 61.0 (64.0) | 59.8 (68.3) | 67.8 (71.3) |
+| prompt rows evaluated again, share of prompt rows | 28.9 % | 17.1 % | 54.4 % |
+| re-prefill, share of wall time | 7.2 % | 4.1 % | 25.4 % |
+| decode-only steps / new prefill, share of wall | 63.0 % / 24.8 % | 56.2 % / 27.1 % | 44.4 % / 24.9 % |
+| solved per GPU-hour (per GPU-busy hour) | 9.98 (7.81) | 11.05 (8.50) | 8.74 (5.90) |
+| stalls / answered by appended notice | 8 / 0 | 10 / 10 | 16 / 0 |
+| compactions by cause | 8 stall, 2 budget | 4 budget | 16 stall, 45 budget |
+| decoding rows per step; ms/step | 4.33; 65.1 | 5.03; 75.0 | 5.55; 82.8 |
+
+- By the rule fixed in advance B is NOT taken forward on this pair: its repeated-prefill share is 17.1 % of prompt
+  rows (limit 10 %) and its tokens/s over wall is below A (59.8 < 61.0), although solved per GPU-hour is not below A.
+  One pair cannot establish superiority or inferiority; solved counts (4 = 4) are observations.
+- The larger effect is the budget: 48,000 instead of 12,000 removed 43 of 45 budget compactions and cut re-prefill
+  from 25 % to 7 % of the wall time (different runs, not a controlled pair).
+- The re-prefill target (< 10 % of prompt rows) is NOT met in any run; in wall-time share it is 4-7 %.
+
 
 ## 5. Open items
 
