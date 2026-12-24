@@ -447,10 +447,10 @@ int main(int argc, char ** argv) {
                 breakdown("1,024 prompt rows, one output", dt * 1000);
                 m.release(30);
             }
-            // sequences forked from the prompt (957 positions each); 1, 8, 32, 64 of them per step
+            // sequences forked from the prompt (957 positions each); 1, 8, 16, 32, 64 of them per step
             const int kSeq = 64;
             for (int s = 0; s < kSeq; ++s) m.fork(G, s < 38 ? s : s + 2);
-            for (int n : {1, 8, 32, 64}) {
+            for (int n : {1, 8, 16, 32, 64}) {
                 if (atoi(smi().c_str()) > 74) cool(68);
                 std::vector<int32_t> toks((size_t) n, 954);
                 std::vector<int> slots;

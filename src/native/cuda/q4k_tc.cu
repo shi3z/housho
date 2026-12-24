@@ -456,9 +456,17 @@ template <int NB, int WB> void launch_big(const Q4KMat & m, const TcIn & in, int
     q4k_tc_big<NB, WB><<<grid, WB * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S);
 }
 
-int q4k_tc_segments(int cols) {
+int q4k_tc_segments_split(int cols) {
     const int nb = cols / 256;
     return std::max(1, (nb + 6) / 13);
+}
+
+// One segment: the plain ascending sum over the super-blocks (the arithmetic of the tag muse-tc-fused-v1).
+// HOUSHO_MUSE_TC_SEGMENTS=1 (experimental, read once per process): the shape-fixed segments of
+// q4k_tc_segments_split, another summation order, hence other bits; it is never chosen per step.
+int q4k_tc_segments(int cols) {
+    static const bool split = getenv("HOUSHO_MUSE_TC_SEGMENTS") && atoi(getenv("HOUSHO_MUSE_TC_SEGMENTS"));
+    return split ? q4k_tc_segments_split(cols) : 1;
 }
 
 // The tiling of a launch: a choice of speed only (every tiling gives the same bits). Rules from the microbenchmark

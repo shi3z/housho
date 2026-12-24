@@ -274,17 +274,20 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     if (!g_quick) {
         // few tokens
         for (int pf : {0, 1, 2, 4}) vars.push_back(tc(1, 4, 0, 0, pf, 0, 1, 64));
-        for (int pf : {1, 2, 4}) vars.push_back(tc(1, 8, 0, 1, pf, 0, 1, 64));
-        if (2 * S0 <= 8) for (int pf : {1, 4}) vars.push_back(tc(1, 8, 0, 1, pf, 2 * S0, 1, 64));
-        if (4 * S0 <= 8) vars.push_back(tc(1, 8, 0, 1, 2, 4 * S0, 1, 64));
-        for (int pf : {1, 2}) vars.push_back(tc(2, 4, 0, 0, pf, 0, 8, 128)), vars.push_back(tc(2, 8, 0, 1, pf, 0, 8, 128));
+        // experimental arithmetic with column segments (other bits; each compared with its own T = 1024 result)
+        const int SX = q4k_tc_segments_split(cols);
+        if (SX > 1) {
+            for (int pf : {1, 2}) vars.push_back(tc(1, 8, 0, 1, pf, SX, 1, 64));
+            vars.push_back(tc(2, 8, 0, 1, 1, SX, 8, 128));
+            vars.push_back(tc(4, 8, 0, 1, 1, SX, 16, 256));
+            vars.push_back(tc(8, 8, 0, 1, 1, SX, 32, 1024));
+        }
+        for (int pf : {1, 2}) vars.push_back(tc(2, 4, 0, 0, pf, 0, 8, 128));
         // many tokens
         for (int pf : {1, 2}) vars.push_back(tc(4, 4, 0, 0, pf, 0, 16, 256));
-        vars.push_back(tc(4, 8, 0, 1, 1, 0, 16, 256));
         vars.push_back(tc(4, 8, 1, 0, 1, 0, 32, 256));
         vars.push_back(tc(4, 8, 2, 0, 1, 0, 32, 256));
         for (int pf : {0, 1}) vars.push_back(tc(8, 4, 0, 0, pf, 0, 32, 1024));
-        vars.push_back(tc(8, 8, 0, 1, 1, 0, 32, 1024));
         vars.push_back(tc(8, 8, 1, 0, 1, 0, 32, 1024));
         vars.push_back(tc(8, 8, 2, 0, 1, 0, 32, 1024));
         vars.push_back(tc(16, 4, 0, 0, 1, 0, 64, 1024));

@@ -47,8 +47,12 @@ void q4k_tc_prep(const float * d_x, int T, TcIn & in);
 // y[t] = W x[t] for t < T. d_y: float32 [T][rows]. rows must be a multiple of 16. Launch only.
 void q4k_tc_matmul(const Q4KMat & m, const TcIn & in, int T, float * d_y);
 
-// Number of column segments of the sum (part of the arithmetic, fixed by the row length): see the header comment.
+// Number of column segments S of the sum (part of the arithmetic): 1 by default, i.e. the plain ascending sum over
+// the super-blocks. With HOUSHO_MUSE_TC_SEGMENTS=1 (experimental switch, fixed for the process) it is
+// q4k_tc_segments_split(cols), a function of the row length only: a different summation order (other bits than
+// the default), still independent of T, of the token's index and of the tiling.
 int q4k_tc_segments(int cols);
+int q4k_tc_segments_split(int cols);
 
 // Tiling of a launch (results are bit-identical for every valid tiling; for benchmarks and tests):
 //   nb     token groups of 8 per warp: 1, 2, 4, 8 or 16
