@@ -1,0 +1,18 @@
+start 2026-12-24T21:34:44+09:00 gpu 70, 1410 MHz, 427 MiB
+34ff0517d3fece42c58fb1029a510e488c8800b1225815aa3d2fe0b6114c67cb  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v3
+79f4a98ba17fb5b4b2bee510b4214e795e2ff92c213874e6b5eacff3f7ab0e1e  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/housho-serve.v3
+trace_replay ring 0: exit 0 2026-12-24T21:36:09+09:00
+RESULT policy fixed sessions 2 turns 16/16 errors 0 wall_s 83.3 generated_tok_s 49.24 prompt_tok_s 170.19 total_tok_s 219.44 gpu_busy_share 1.000 mean_decode_rows 1.46 ms_per_step 33.7 steps 2472 pure_decode/mixed/prefill_only 2447/18/7 ttft_s p50 0.47 p95 2.91 p99 2.91 tpot_ms p50 30.3 p95 43.2 p99 43.2 itl_ms p50 27.2 p95 33.1
+trace_replay ring 1: exit 0 2026-12-24T21:37:46+09:00
+RESULT policy fixed sessions 2 turns 16/16 errors 0 wall_s 94.5 generated_tok_s 43.38 prompt_tok_s 149.93 total_tok_s 193.31 gpu_busy_share 0.999 mean_decode_rows 1.47 ms_per_step 38.2 steps 2472 pure_decode/mixed/prefill_only 2447/18/7 ttft_s p50 0.68 p95 3.68 p99 3.68 tpot_ms p50 32.3 p95 57.2 p99 57.2 itl_ms p50 31.7 p95 34.4
+kv_free_positions at the end, ring off / on: 258304 258304
+RING_SCHED_REPLAY OK: hash 588ee5b3f0bb1588 / 588ee5b3f0bb1588
+stats at start: {'architecture': 'muse-glimmer', 'kv_free_positions': 164480, 'kv_total_positions': 164480}
+CHECK smoke: PASS -- finish stop, official sampling True, token classes add up True
+CHECK session: PASS -- continued in place True, closed 200; greedy reply equal to a new context: True
+CHECK concurrent_greedy: PASS -- 4 of 4 greedy replies identical alone and together; steps with several decoding rows: True
+CHECK seed_reproducible: PASS -- 4 of 4
+CHECK seed_batch_independent: PASS -- 4 of 4 (reported, see the text above)
+CHECK fork: PASS -- fork mechanics True, child's tokens equal to an unforked session True
+serve check exit 0
+end 2026-12-24T21:38:21+09:00 gpu 84, 1410 MHz, 427 MiB

@@ -1,0 +1,72 @@
+start 2026-12-24T21:24:31+09:00 gpu 83, 1410 MHz, 427 MiB
+75cb4c6f7e7858829a8af859cefbd0c5196ddbb82b44164cfd5f212fc3a9d706  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_grid.v3
+muse_grid: mode decode, sequences are forks; products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic), norms separate
+K/V: 53248 B per position and distinct sequence; page pool 2520 pages = 8.00 GiB
+KV ring: off (one pool, every position of every layer kept)
+cells excluded before running (K/V beyond the pool): none
+GPU before load: 68, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 1.9 s; GPU after load: 68, 1410 MHz, 24205 MiB
+  compute workspace                               1.505 GiB
+  positional pages (K, V float16) + tables        7.999 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  22.664 GiB
+attention score workspace 0.000 GiB
+  (base sequence 0 -> 2048 positions in 1.2 s = 1676 tok/s, unprofiled; GPU 72, 1305 MHz, 24485 MiB)
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode   1 forks x context  2048         wall     27.23 ms =     36.7 tok/s | linears    14.43  attn global     1.14  attn local     3.40  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.95  f16 prep   1.32  SiLU   0.34  embed  0.03  head+argmax   0.68  host/launch/sync   1.22 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode   8 forks x context  2048         wall     30.34 ms =    263.7 tok/s | linears    15.94  attn global     1.51  attn local     4.53  Q norm(+RoPE) g   0.08 l   0.28  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.66  f16 prep   1.37  SiLU   0.38  embed  0.03  head+argmax   0.87  host/launch/sync   1.30 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  16 forks x context  2048         wall     40.55 ms =    394.6 tok/s | linears    23.23  attn global     2.05  attn local     6.13  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.71  f16 prep   1.45  SiLU   0.46  embed  0.03  head+argmax   1.37  host/launch/sync   1.37 | 67, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  32 forks x context  2048         wall     58.53 ms =    546.7 tok/s | linears    33.62  attn global     3.88  attn local    11.57  Q norm(+RoPE) g   0.09 l   0.30  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.82  f16 prep   1.75  SiLU   0.56  embed  0.03  head+argmax   1.19  host/launch/sync   1.33 | 67, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  64 forks x context  2048         wall     70.42 ms =    908.8 tok/s | linears    39.57  attn global     4.99  attn local    14.91  Q norm(+RoPE) g   0.10 l   0.34  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.89  f16 prep   2.36  SiLU   0.80  embed  0.04  head+argmax   1.71  host/launch/sync   1.30 | 67, 1410 MHz, 24485 MiB -> 72, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode 128 forks x context  2048         wall    119.22 ms =   1073.6 tok/s | linears    71.50  attn global     8.34  attn local    24.89  Q norm(+RoPE) g   0.13 l   0.44  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   4.10  f16 prep   3.51  SiLU   1.34  embed  0.07  head+argmax   3.10  host/launch/sync   1.38 | 67, 1410 MHz, 24485 MiB -> 72, 1395 MHz, 24485 MiB | THROTTLED
+  (base sequence 2048 -> 8192 positions in 5.0 s = 1221 tok/s, unprofiled; GPU 74, 1335 MHz, 24485 MiB)
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 10 s for <= 68 C)
+decode   1 forks x context  8192         wall     29.93 ms =     33.4 tok/s | linears    14.44  attn global     3.95  attn local     3.40  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.95  f16 prep   1.31  SiLU   0.34  embed  0.03  head+argmax   0.68  host/launch/sync   1.12 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode   8 forks x context  8192         wall     34.03 ms =    235.1 tok/s | linears    15.95  attn global     5.28  attn local     4.52  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.68  f16 prep   1.36  SiLU   0.38  embed  0.03  head+argmax   0.87  host/launch/sync   1.20 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  16 forks x context  8192         wall     45.85 ms =    349.0 tok/s | linears    23.28  attn global     7.47  attn local     6.13  Q norm(+RoPE) g   0.09 l   0.29  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.73  f16 prep   1.45  SiLU   0.45  embed  0.03  head+argmax   1.36  host/launch/sync   1.19 | 67, 1410 MHz, 24485 MiB -> 71, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  32 forks x context  8192         wall     67.44 ms =    474.5 tok/s | linears    33.62  attn global    12.88  attn local    11.57  Q norm(+RoPE) g   0.09 l   0.30  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.80  f16 prep   1.74  SiLU   0.56  embed  0.04  head+argmax   1.19  host/launch/sync   1.26 | 67, 1410 MHz, 24485 MiB -> 71, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  64 forks x context  8192         wall     83.43 ms =    767.1 tok/s | linears    39.50  attn global    18.11  attn local    14.89  Q norm(+RoPE) g   0.11 l   0.34  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.86  f16 prep   2.36  SiLU   0.80  embed  0.05  head+argmax   1.71  host/launch/sync   1.30 | 67, 1410 MHz, 24485 MiB -> 71, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode 128 forks x context  8192         wall    141.92 ms =    901.9 tok/s | linears    71.00  attn global    31.69  attn local    24.73  Q norm(+RoPE) g   0.13 l   0.44  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   4.07  f16 prep   3.49  SiLU   1.33  embed  0.06  head+argmax   3.10  host/launch/sync   1.44 | 67, 1410 MHz, 24485 MiB -> 72, 1395 MHz, 24485 MiB | THROTTLED
+  (base sequence 8192 -> 32768 positions in 33.6 s = 731 tok/s, unprofiled; GPU 84, 1395 MHz, 24485 MiB)
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 85 s for <= 68 C)
+decode   1 forks x context 32768         wall     41.25 ms =     24.2 tok/s | linears    14.47  attn global    15.15  attn local     3.41  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.95  f16 prep   1.32  SiLU   0.34  embed  0.03  head+argmax   0.68  host/launch/sync   1.19 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode   8 forks x context 32768         wall     48.70 ms =    164.3 tok/s | linears    15.91  attn global    19.93  attn local     4.52  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.66  f16 prep   1.37  SiLU   0.39  embed  0.03  head+argmax   0.87  host/launch/sync   1.27 | 68, 1410 MHz, 24485 MiB -> 71, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  16 forks x context 32768         wall     66.69 ms =    239.9 tok/s | linears    23.20  attn global    28.31  attn local     6.13  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.71  f16 prep   1.45  SiLU   0.45  embed  0.03  head+argmax   1.36  host/launch/sync   1.28 | 67, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  32 forks x context 32768         wall    105.15 ms =    304.3 tok/s | linears    33.61  attn global    50.53  attn local    11.56  Q norm(+RoPE) g   0.09 l   0.31  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.78  f16 prep   1.74  SiLU   0.56  embed  0.03  head+argmax   1.19  host/launch/sync   1.35 | 67, 1410 MHz, 24485 MiB -> 71, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  64 forks x context 32768         wall    136.86 ms =    467.6 tok/s | linears    39.58  attn global    71.42  attn local    14.91  Q norm(+RoPE) g   0.10 l   0.34  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.86  f16 prep   2.37  SiLU   0.80  embed  0.04  head+argmax   1.71  host/launch/sync   1.33 | 67, 1410 MHz, 24485 MiB -> 72, 1410 MHz, 24485 MiB | full clock
+  (GPU 67, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode 128 forks x context 32768         wall    295.47 ms =    433.2 tok/s | linears    69.74  attn global   186.91  attn local    24.31  Q norm(+RoPE) g   0.13 l   0.43  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   4.02  f16 prep   3.43  SiLU   1.31  embed  0.06  head+argmax   3.09  host/launch/sync   1.61 | 67, 1410 MHz, 24485 MiB -> 73, 1410 MHz, 24485 MiB | full clock
+  (base sequence 32768 -> 65536 positions in 88.0 s = 372 tok/s, unprofiled; GPU 84, 1095 MHz, 24485 MiB)
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 115 s for <= 68 C)
+decode   1 forks x context 65536         wall     56.15 ms =     17.8 tok/s | linears    14.41  attn global    30.15  attn local     3.41  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.95  f16 prep   1.32  SiLU   0.34  embed  0.03  head+argmax   0.68  host/launch/sync   1.16 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode   8 forks x context 65536         wall     68.30 ms =    117.1 tok/s | linears    15.90  attn global    39.59  attn local     4.53  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.66  f16 prep   1.36  SiLU   0.39  embed  0.03  head+argmax   0.87  host/launch/sync   1.23 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  16 forks x context 65536         wall     94.57 ms =    169.2 tok/s | linears    23.19  attn global    56.28  attn local     6.13  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.70  f16 prep   1.45  SiLU   0.45  embed  0.03  head+argmax   1.36  host/launch/sync   1.21 | 68, 1410 MHz, 24485 MiB -> 70, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  32 forks x context 65536         wall    155.60 ms =    205.7 tok/s | linears    33.67  attn global   100.89  attn local    11.58  Q norm(+RoPE) g   0.09 l   0.30  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.79  f16 prep   1.75  SiLU   0.56  embed  0.03  head+argmax   1.19  host/launch/sync   1.35 | 68, 1410 MHz, 24485 MiB -> 72, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode  64 forks x context 65536         wall    321.40 ms =    199.1 tok/s | linears    39.45  attn global   256.12  attn local    14.87  Q norm(+RoPE) g   0.10 l   0.34  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.85  f16 prep   2.37  SiLU   0.79  embed  0.04  head+argmax   1.70  host/launch/sync   1.35 | 68, 1410 MHz, 24485 MiB -> 72, 1410 MHz, 24485 MiB | full clock
+  (GPU 68, 1410 MHz, 24485 MiB after waiting 5 s for <= 68 C)
+decode 128 forks x context 65536         wall    480.40 ms =    266.4 tok/s | linears    69.46  attn global   372.54  attn local    24.20  Q norm(+RoPE) g   0.13 l   0.43  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   4.01  f16 prep   3.43  SiLU   1.31  embed  0.07  head+argmax   3.08  host/launch/sync   1.33 | 68, 1410 MHz, 24485 MiB -> 74, 1410 MHz, 24485 MiB | full clock
+GPU at the end: 72, 1410 MHz, 24485 MiB
+EXIT 0
+VRAM peak (memory.used, whole GPU): 24485 MiB
+end 2026-12-24T21:34:43+09:00 gpu 70, 1410 MHz, 427 MiB

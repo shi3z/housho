@@ -1,0 +1,31 @@
+start 2026-12-24T21:46:51+09:00 gpu 67, 1410 MHz, 427 MiB
+75cb4c6f7e7858829a8af859cefbd0c5196ddbb82b44164cfd5f212fc3a9d706  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_grid.v3
+muse_grid: mode decode, sequences are distinct; products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic), norms separate
+K/V: 53248 B per position and distinct sequence; page pool 18589 pages = 59.00 GiB
+KV ring: off (one pool, every position of every layer kept)
+cells excluded before running (K/V beyond the pool): 64 x 32768 (106.0 GiB), 128 x 32768 (210.4 GiB)
+GPU before load: 67, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 3.3 s; GPU after load: 67, 1410 MHz, 76429 MiB
+  compute workspace                               1.505 GiB
+  positional pages (K, V float16) + tables       58.999 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  73.664 GiB
+attention score workspace 0.000 GiB
+  (base sequence 0 -> 32768 positions in 40.0 s = 820 tok/s, unprofiled; GPU 84, 1320 MHz, 76709 MiB)
+  (GPU 68, 1410 MHz, 76709 MiB after waiting 95 s for <= 68 C)
+decode   1 distinct x context 32768      wall     41.22 ms =     24.3 tok/s | linears    14.48  attn global    15.15  attn local     3.41  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.96  f16 prep   1.31  SiLU   0.33  embed  0.02  head+argmax   0.68  host/launch/sync   1.15 | 68, 1410 MHz, 76709 MiB -> 70, 1410 MHz, 76709 MiB | full clock
+  (GPU 68, 1410 MHz, 76709 MiB after waiting 5 s for <= 68 C)
+decode   8 distinct x context 32768      wall     48.93 ms =    163.5 tok/s | linears    15.97  attn global    20.03  attn local     4.61  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.68  f16 prep   1.37  SiLU   0.38  embed  0.03  head+argmax   0.87  host/launch/sync   1.25 | 68, 1410 MHz, 76709 MiB -> 70, 1410 MHz, 76709 MiB | full clock
+  (GPU 67, 1410 MHz, 76709 MiB after waiting 5 s for <= 68 C)
+decode  16 distinct x context 32768      wall     67.14 ms =    238.3 tok/s | linears    23.28  attn global    28.57  attn local     6.31  Q norm(+RoPE) g   0.09 l   0.29  K norm(+RoPE)+KV write g   0.09 l   0.29  RMSNorm   3.70  f16 prep   1.45  SiLU   0.45  embed  0.03  head+argmax   1.38  host/launch/sync   1.20 | 67, 1410 MHz, 76709 MiB -> 70, 1410 MHz, 76709 MiB | full clock
+  (GPU 67, 1410 MHz, 76709 MiB after waiting 5 s for <= 68 C)
+decode  32 distinct x context 32768      wall    104.74 ms =    305.5 tok/s | linears    33.69  attn global    50.88  attn local    10.86  Q norm(+RoPE) g   0.09 l   0.30  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.71  f16 prep   1.73  SiLU   0.56  embed  0.03  head+argmax   1.20  host/launch/sync   1.30 | 67, 1410 MHz, 76709 MiB -> 70, 1410 MHz, 76709 MiB | full clock
+decode  64 distinct x context 32768      excluded: 106.0 GiB of K/V
+decode 128 distinct x context 32768      excluded: 210.4 GiB of K/V
+GPU at the end: 70, 1410 MHz, 76709 MiB
+EXIT 0
+VRAM peak (memory.used, whole GPU): 76709 MiB
+end 2026-12-24T21:49:28+09:00 gpu 68, 1410 MHz, 427 MiB

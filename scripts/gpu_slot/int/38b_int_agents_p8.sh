@@ -4,7 +4,7 @@
 # template's default reasoning effort (xhigh). Protocol of scripts/load_compare.sh (old model): mode D, 20,000 generated
 # tokens per session, server --prefill-chunk 1024, 48 places, 65,536 positions per sequence; the old model's thinking
 # budget does not exist for Muse. Official task definitions, limits and verifiers unchanged. Default kernels (tc + fast
-# attention), KV ring off (48 GiB pool = 968k positions). Exempt from the 20-minute slot limit; hard timeout 4500 s.
+# attention), KV ring off (48 GiB pool = 968k positions). Exempt from the 20-minute slot limit; hard timeout 3240 s (the slot runner stops a script after 3,600 s).
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-muse-int
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
@@ -17,7 +17,7 @@ for i in $(seq 1 60); do [ "$(nvidia-smi -i 0 --query-gpu=temperature.gpu --form
 sha256sum $S/int/bin_serve/housho-serve
 export HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=48 HOUSHO_MUSE_KV_RING=0
 BIN=$S/int/bin_serve PORT=8189 OUT_LADDER=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=4 EXPERIENCE=$OUT/$JOB/experience HARBOR_MODEL=housho/muse-glimmer-1.5-30b-int4-q4_k \
-  OPTIONS='{"token_budget":20000}' SERVE_ARGS="--prefill-chunk 1024" timeout -s INT 4500 scripts/run_terminal_bench.sh $M pilot D 8 1
+  OPTIONS='{"token_budget":20000}' SERVE_ARGS="--prefill-chunk 1024" timeout -s INT 3240 scripts/run_terminal_bench.sh $M pilot D 8 1
 echo "run script exit $? $(date -Is) gpu $($Q)"
 if pgrep -x housho-serve > /dev/null; then echo "server still up: stopping it"; pkill -x housho-serve; sleep 5; fi
 echo "docker after: networks $(docker network ls -q | wc -l), containers $(docker ps -q | wc -l)"
