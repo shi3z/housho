@@ -1082,6 +1082,13 @@ int main(int argc, char ** argv) {
         out["snapshot_misses"] = st.snapshot_misses;
         out["prefix_waits"] = st.prefix_waits;
         out["prefix_wait_hits"] = st.prefix_wait_hits;
+        out["prefix_wait_takeovers"] = st.prefix_wait_takeovers;
+        out["prefix_wait_timeouts"] = st.prefix_wait_timeouts;
+        out["prefix_wait_unshared"] = st.prefix_wait_unshared;
+        out["prefix_wait_park_failed"] = st.prefix_wait_park_failed;
+        out["prefix_wait_s"] = st.prefix_wait_s;
+        out["prefix_wait_max_s"] = st.prefix_wait_max_s;
+        out["prefix_wait_mean_s"] = st.prefix_wait_ended ? st.prefix_wait_s / (double) st.prefix_wait_ended : 0.0;
         out["snapshot_evictions"] = st.snapshot_evictions;
         out["sampled_from_candidates"] = st.sampled_candidates;  // sampled tokens whose candidates were computed on the GPU
         out["sampled_from_full_row"] = st.sampled_full_row;      // ... and those for which the whole row of logits was read back

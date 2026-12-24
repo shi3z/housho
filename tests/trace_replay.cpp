@@ -123,7 +123,7 @@ json stats_json(const Stats & st) {
     json out = {
         {"decode_tokens", st.decode_tokens}, {"prefill_tokens", st.prefill_tokens}, {"cached_tokens", st.cached_tokens}, {"forks", st.forks},
         {"busy_s", st.busy_s}, {"steps", st.steps}, {"decode_steps", st.decode_steps}, {"decode_step_s", st.decode_step_s},
-        {"batch_time_s", st.batch_time_s}, {"snapshot_hits", st.snapshot_hits}, {"snapshot_misses", st.snapshot_misses}, {"prefix_waits", st.prefix_waits}, {"prefix_wait_hits", st.prefix_wait_hits},
+        {"batch_time_s", st.batch_time_s}, {"snapshot_hits", st.snapshot_hits}, {"snapshot_misses", st.snapshot_misses}, {"prefix_waits", st.prefix_waits}, {"prefix_wait_takeovers", st.prefix_wait_takeovers}, {"prefix_wait_timeouts", st.prefix_wait_timeouts}, {"prefix_wait_unshared", st.prefix_wait_unshared}, {"prefix_wait_s", st.prefix_wait_s}, {"prefix_wait_max_s", st.prefix_wait_max_s}, {"prefix_wait_hits", st.prefix_wait_hits},
         {"snapshot_evictions", st.snapshot_evictions}, {"live_contexts", st.live_contexts}, {"cells_unique", st.cells_unique},
         {"cells_logical", st.cells_logical}, {"kv_free_positions", st.kv_free}, {"mem_waits", st.mem_waits}, {"mem_waiting", st.mem_waiting},
         {"rows_sat_out", st.rows_sat_out}, {"rows_forced", st.rows_forced}, {"service_gap_max_steps", st.service_gap_max_steps},

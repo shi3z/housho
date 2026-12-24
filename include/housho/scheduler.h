@@ -25,6 +25,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <map>
 #include <set>
 #include <string>
 #include <thread>
@@ -181,6 +182,12 @@ struct Stats {
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
     uint64_t prefix_waits = 0, prefix_wait_hits = 0;   // HOUSHO_PREFIX_WAIT: jobs held for a prefix in flight; of them started from its snapshot
+    uint64_t prefix_wait_takeovers = 0;     //   of them became the creator because the creator ended, paused or ran out of memory
+    uint64_t prefix_wait_timeouts = 0;      //   of them went on alone after HOUSHO_PREFIX_WAIT_MAX_S
+    uint64_t prefix_wait_unshared = 0;      //   of them went on alone because the snapshot could not be parked
+    uint64_t prefix_wait_park_failed = 0;   // creators whose snapshot could not be parked
+    uint64_t prefix_wait_ended = 0;         // waits that are over (hit, takeover, timeout, unshared, cancelled)
+    double   prefix_wait_s = 0, prefix_wait_max_s = 0;   // time spent held back: sum and longest
     // Sampled tokens (temperature > 0) by where the candidates came from: the backend's candidate pool (computed on
     // the GPU, a small readback) or the whole row of logits read back to the host. Greedy tokens are in neither.
     uint64_t sampled_candidates = 0, sampled_full_row = 0;
@@ -341,6 +348,7 @@ public:
     std::shared_future<GenResult> generate(CtxId id, std::vector<Token> prompt, GenParams params = {});
 
     void cancel(CtxId id);
+    int  drop_snapshots();           // evicts every parked prefix snapshot (tests; memory pressure); returns how many
     void pause(CtxId id);
     void resume(CtxId id);
 
@@ -368,7 +376,8 @@ private:
     void append(Ctx & c, Token t);
     int  alloc_seq();
     bool evict_snapshot();
-    void park_snapshot(Ctx & c);
+    bool park_snapshot(Ctx & c);     // false: not parked (no free sequence, or none are kept)
+    void pfx_wait_end(Ctx & c);
     bool try_reuse(Ctx & c, const std::vector<Token> & prompt);
     void rotate();                           // who is on the GPU for the next step (rotate_quantum_s > 0)
     void tier_flush(Ctx & c);                // add what the host tier did to the context's sequence since the last call to its account
@@ -402,6 +411,10 @@ private:
     std::atomic<CtxId> next_id_{1};
     double row_ms_ = 0;                     // smoothed time per row of a step
     uint64_t tick_ = 0;
+    bool pfx_wait_ = false;                 // HOUSHO_PREFIX_WAIT (see step())
+    double pfx_wait_max_s_ = 60;            // HOUSHO_PREFIX_WAIT_MAX_S
+    uint64_t snap_gen_ = 0;                 // counts parked snapshots
+    std::map<std::pair<uint64_t, int>, Clock::time_point> pfx_failed_;   // prefixes whose snapshot could not be parked, and when
     std::shared_ptr<std::atomic<int64_t>> cells_;
     Clock::time_point t0_;
     Stats st_;

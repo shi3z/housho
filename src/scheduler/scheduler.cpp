@@ -74,7 +74,12 @@ struct Scheduler::Ctx {
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
     uint64_t pfx_key = 0;                   // HOUSHO_PREFIX_WAIT: hash and length of the prefix this context evaluates for a snapshot
     int pfx_len = 0;
-    bool pfx_waited = false;
+    bool pfx_waited = false;                // it is (or was) held back for a prefix in flight
+    bool pfx_alone = false;                 // it waited too long, or the snapshot cannot be parked: not held back again
+    Clock::time_point pfx_since;            //   since when
+    uint64_t pfx_gen = 0;                   // Scheduler::snap_gen_ when the parked snapshots were last tried for it
+    std::shared_ptr<const std::vector<Token>> pfx_toks;   // creator: the prefix itself (waiters compare token for token)
+    std::shared_ptr<const std::vector<Token>> pfx_same;   // waiter: the creator's prefix it has been compared with
     int logits_item = -1;                   // index in the current batch
     uint64_t last_served = 0;
     // row selection (RowPol): set by plan_rows() for the pass being built, and what it keeps between passes
@@ -131,6 +136,8 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     }
     t0_ = Clock::now();
     st_.kv_free = eng_.kv_free_positions();
+    if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT")) pfx_wait_ = std::atoi(e) != 0;
+    if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_MAX_S")) pfx_wait_max_s_ = std::atof(e);
     // HOUSHO_PREFILL_POLICY (unset or "fixed": the rule of SchedConfig, nothing changes). All of them only decide how
     // many prompt rows a step carries and in which order prompts get them; what a context evaluates does not change.
     //   decode_first:<rows>                       with contexts decoding, at most <rows> prompt rows per step (128)
@@ -513,13 +520,25 @@ void Scheduler::release(CtxId id) {
     });
 }
 
-void Scheduler::park_snapshot(Ctx & c) {
+bool Scheduler::park_snapshot(Ctx & c) {
     for (const auto & s : snaps_) {
-        if (s->len == c.len && s->tail == c.tail) return;      // already parked
+        if (s->len == c.len && s->tail == c.tail) return true; // already parked
     }
-    if (cfg_.max_snapshots <= 0) return;                         // none are kept (and the loop below would not end)
+    if (cfg_.max_snapshots <= 0) return false;                   // none are kept (and the loop below would not end)
     while ((int) snaps_.size() >= cfg_.max_snapshots && evict_snapshot()) {}
-    if (free_seqs_.empty()) return;                             // no room: skip, the prompt still runs
+    if (pfx_wait_) {
+        // the same tokens are parked already (a waiter that went on alone, a second creator after a pause): one is enough
+        const std::vector<Token> mine = collect(c);
+        uint64_t h = 0;
+        for (Token t : mine) h = mix(h, t);
+        for (const auto & s : snaps_) {
+            if (s->len != c.len || s->hash != h) continue;
+            Ctx tmp;
+            tmp.tail = s->tail, tmp.len = s->len;
+            if (collect(tmp) == mine) return true;
+        }
+    }
+    if (free_seqs_.empty()) return false;                       // no room: skip, the prompt still runs
     auto s = std::make_unique<Snapshot>();
     s->seq = *free_seqs_.rbegin();                              // far from the contexts, which fill ids from 0
     free_seqs_.erase(std::prev(free_seqs_.end()));
@@ -534,6 +553,8 @@ void Scheduler::park_snapshot(Ctx & c) {
     s->hash = h;
     s->last_use = ++tick_;
     snaps_.push_back(std::move(s));
+    ++snap_gen_;
+    return true;
 }
 
 // Longest parked snapshot whose history is a proper prefix of `prompt`: copy it into the (empty) context.
@@ -590,6 +611,7 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
                 st_.snapshot_misses++;
             }
         }
+        c.pfx_gen = snap_gen_;
         c.pending.erase(c.pending.begin(), c.pending.begin() + c.pend_i);
         c.pend_i = 0;
         c.pending.insert(c.pending.end(), prompt.begin(), prompt.end());
@@ -621,6 +643,10 @@ void Scheduler::cancel(CtxId id) {
         auto it = ctxs_.find(id);
         if (it != ctxs_.end() && it->second->job) finish(*it->second, StopReason::Cancelled);
     });
+}
+
+int Scheduler::drop_snapshots() {
+    return call([this] { int n = 0; while (evict_snapshot()) ++n; return n; });
 }
 
 void Scheduler::pause(CtxId id)  { call([this, id] { auto it = ctxs_.find(id); if (it != ctxs_.end()) it->second->paused = true; }); }
@@ -688,6 +714,13 @@ std::vector<StepRecord> Scheduler::drain_trace() {
     return out;
 }
 
+void Scheduler::pfx_wait_end(Ctx & c) {
+    const double w = seconds_since(c.pfx_since);
+    st_.prefix_wait_s += w;
+    st_.prefix_wait_max_s = std::max(st_.prefix_wait_max_s, w);
+    st_.prefix_wait_ended++;
+}
+
 void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     Job & j = *c.job;
     j.r.reason = why;
@@ -704,7 +737,8 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     // recurrent state starts leaving at once, beside the next steps, instead of when a step needs the buffer
     if (cfg_.state_evict_idle && eng_.state_seats() > 0 && st_.parked_now > 0 && eng_.state_free() == 0) { eng_.evict_state(c.seq); st_.idle_state_evictions++; }
     j.promise.set_value(std::move(j.r));
-    c.pfx_len = 0, c.pfx_waited = false;
+    if (c.pfx_waited && !j.admitted) pfx_wait_end(c);          // cancelled (or failed) while it was held back
+    c.pfx_len = 0, c.pfx_waited = c.pfx_alone = false, c.pfx_toks.reset(), c.pfx_same.reset();
     c.job.reset();
 }
 
@@ -1131,39 +1165,80 @@ bool Scheduler::step() {
             if (c.job->admitted) running += c.paused ? 0 : 1;
             else if (!c.paused) waiting.push_back(&c);
         }
-        // HOUSHO_PREFIX_WAIT=1 (default 0): a new context whose prompt starts with a prefix that another context is
-        // evaluating right now for a snapshot (GenParams::cache_prefix) is not admitted until that snapshot is parked;
-        // it then starts from the snapshot (try_reuse: a fork, pages shared, copy on write) exactly as if it had been
-        // submitted later. Without it, contexts submitted together each evaluate the whole prefix. Of several such
-        // contexts waiting in one pass the first is admitted and evaluates the prefix.
-        static const bool prefix_wait = [] { const char * e = std::getenv("HOUSHO_PREFIX_WAIT"); return e && std::atoi(e) != 0; }();
-        if (prefix_wait && !waiting.empty()) {
-            std::set<std::pair<uint64_t, int>> in_flight;
+        // HOUSHO_PREFIX_WAIT=1 (default 0), single-flight evaluation of a shared prefix: a new context whose prompt starts
+        // with a prefix that another context is evaluating right now for a snapshot (GenParams::cache_prefix) is not
+        // admitted until that snapshot is parked; it then starts from the snapshot (try_reuse: a fork, pages shared, copy
+        // on write) exactly as if it had been submitted later. Without it, contexts submitted together each evaluate
+        // the whole prefix.
+        //   key       the exact token sequence from position 0 (only empty contexts take part; a hash finds the creator,
+        //             the tokens are then compared one by one, and try_reuse compares them again with the snapshot).
+        //             One scheduler serves one model, so the model is part of the key by construction.
+        //   creator   the first such context of a pass. If it ends before the snapshot exists (cancelled, error, token
+        //             limit inside the prefix), is paused or is set aside for memory, it no longer counts as in flight
+        //             and the oldest waiter becomes the creator in the next pass (prefix_wait_takeovers).
+        //   bounded   a waiter held longer than HOUSHO_PREFIX_WAIT_MAX_S (60) goes on alone (prefix_wait_timeouts); when
+        //             a snapshot could not be parked (no free sequence, max_snapshots 0) the waiters of that prefix all go
+        //             at once, as without the switch, and the prefix is not waited for again for 5 s
+        //             (prefix_wait_unshared) - otherwise they would evaluate it one after another.
+        if (pfx_wait_ && !waiting.empty()) {
+            const auto now = Clock::now();
+            std::map<std::pair<uint64_t, int>, const Ctx *> in_flight;
             for (auto & kv : ctxs_) {
                 const Ctx & o = *kv.second;
-                if (o.job && o.job->admitted && o.snapshot_at > 0 && o.pfx_len == o.snapshot_at) in_flight.insert({o.pfx_key, o.pfx_len});
+                if (o.job && o.job->admitted && !o.paused && !o.mem_wait && o.snapshot_at > 0 && o.pfx_len == o.snapshot_at && o.pfx_toks) in_flight.insert({{o.pfx_key, o.pfx_len}, &o});
             }
+            for (auto it = pfx_failed_.begin(); it != pfx_failed_.end();) it = std::chrono::duration<double>(now - it->second).count() > 5.0 ? pfx_failed_.erase(it) : std::next(it);
+            std::sort(waiting.begin(), waiting.end(), [](const Ctx * a, const Ctx * b) { return a->job->t_submit < b->job->t_submit; });
             std::vector<Ctx *> go;
             for (Ctx * c : waiting) {
-                if (c->len != 0 || c->pend_i != 0 || c->snapshot_at <= 0 || (int) c->pending.size() <= c->snapshot_at) { go.push_back(c); continue; }
-                if (try_reuse(*c, c->pending)) {
-                    c->job->r.n_prompt_cached = c->len;
-                    st_.snapshot_hits++, st_.snapshot_misses -= st_.snapshot_misses > 0 ? 1 : 0, st_.prefix_wait_hits++;
-                    st_.cached_tokens += c->len;
-                    if (c->acct) c->acct->cached_tokens += (uint64_t) c->len;
-                    c->pending.erase(c->pending.begin(), c->pending.begin() + c->len);
-                    if (c->snapshot_at <= c->len) c->snapshot_at = -1;
-                    go.push_back(c);
-                    continue;
+                if (c->pfx_alone || c->len != 0 || c->pend_i != 0 || c->snapshot_at <= 0 || (int) c->pending.size() <= c->snapshot_at) { go.push_back(c); continue; }
+                if (c->pfx_len != c->snapshot_at || !c->pfx_toks) {
+                    uint64_t h = 0;
+                    for (int i = 0; i < c->snapshot_at; ++i) h = mix(h, c->pending[(size_t) i]);
+                    c->pfx_key = h, c->pfx_len = c->snapshot_at;
+                    c->pfx_toks = std::make_shared<const std::vector<Token>>(c->pending.begin(), c->pending.begin() + c->snapshot_at);
                 }
-                uint64_t h = 0;
-                for (int i = 0; i < c->snapshot_at; ++i) h = mix(h, c->pending[(size_t) i]);
-                c->pfx_key = h, c->pfx_len = c->snapshot_at;
-                if (in_flight.count({h, c->pfx_len})) {
-                    if (!c->pfx_waited) c->pfx_waited = true, st_.prefix_waits++;
+                const std::pair<uint64_t, int> key{c->pfx_key, c->pfx_len};
+                const auto f = in_flight.find(key);
+                bool hold = false;
+                if (f != in_flight.end()) {
+                    const Ctx & l = *f->second;
+                    if (c->pfx_same != l.pfx_toks && *c->pfx_toks == *l.pfx_toks) c->pfx_same = l.pfx_toks;
+                    hold = c->pfx_same == l.pfx_toks;           // same hash, other tokens: not the same prefix, it goes on its own
+                }
+                if (hold && pfx_failed_.count(key)) {
+                    hold = false, c->pfx_alone = true;
+                    st_.prefix_wait_unshared++;
+                } else if (hold && c->pfx_waited && pfx_wait_max_s_ > 0 && std::chrono::duration<double>(now - c->pfx_since).count() > pfx_wait_max_s_) {
+                    hold = false, c->pfx_alone = true;
+                    st_.prefix_wait_timeouts++;
+                }
+                if (hold) {
+                    // (the parked snapshots are not tried while it is held: a shorter one would be taken, the context
+                    // would no longer be empty and could not start from the one it waits for)
+                    if (!c->pfx_waited) c->pfx_waited = true, c->pfx_since = now, st_.prefix_waits++;
                     continue;                                   // stays unadmitted; looked at again in the next pass
                 }
-                in_flight.insert({h, c->pfx_len});
+                bool reused = false;
+                if (c->pfx_gen != snap_gen_) {                  // a snapshot was parked since this one was last looked at
+                    c->pfx_gen = snap_gen_;
+                    if (try_reuse(*c, c->pending)) {
+                        reused = true;
+                        c->job->r.n_prompt_cached = c->len;
+                        st_.snapshot_hits++, st_.snapshot_misses -= st_.snapshot_misses > 0 ? 1 : 0;
+                        if (c->pfx_waited && c->len >= c->snapshot_at) st_.prefix_wait_hits++;
+                        st_.cached_tokens += c->len;
+                        if (c->acct) c->acct->cached_tokens += (uint64_t) c->len;
+                        c->pending.erase(c->pending.begin(), c->pending.begin() + c->len);
+                        if (c->snapshot_at <= c->len) c->snapshot_at = -1;
+                        c->pfx_len = 0, c->pfx_toks.reset();    // (a shorter snapshot: it evaluates the rest itself and parks it, but is not a creator others wait for)
+                    }
+                }
+                if (c->pfx_waited) {
+                    if (!reused && f == in_flight.end() && !pfx_failed_.count(key)) st_.prefix_wait_takeovers++;
+                    pfx_wait_end(*c), c->pfx_waited = false;
+                }
+                if (!reused && f == in_flight.end()) in_flight.insert({key, c});   // the creator for the ones behind it in this pass
                 go.push_back(c);
             }
             waiting.swap(go);
@@ -1566,9 +1641,11 @@ bool Scheduler::step() {
         c.touch = t_hist;
         if (c.snapshot_at == c.len) {
             const auto t_snap = Clock::now();
-            park_snapshot(c);
+            const bool parked = park_snapshot(c);
             st_.snapshot_copy_s += seconds_since(t_snap);
+            if (!parked && pfx_wait_ && c.pfx_len == c.snapshot_at) pfx_failed_[{c.pfx_key, c.pfx_len}] = Clock::now(), st_.prefix_wait_park_failed++;
             c.snapshot_at = -1;
+            c.pfx_toks.reset();
         }
     }
     st_.prefill_tokens += n_prefill;
