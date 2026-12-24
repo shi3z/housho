@@ -1,0 +1,50 @@
+server: architecture muse-glimmer, chat format muse, default sampling {"temperature": 1.0, "top_k": 64, "top_p": 0.949999988079071}, state seats 0, places 6
+--- smoke: system + user, the file's sampling, streamed
+  reasoning: "What is 17+25? Answer with the number and one short sentence.\n\nProbably output: 42\n... one short sentence.\n\nNeed number and one short sentence. Likely:\n\n42\nThat is the sum of seventeen and twenty-five.\n\nThat's number and one short sentence."
+  visible:   '42\nThat is the sum of seventeen and twenty-five.'
+  raw:       " to=self<|message|>What is 17+25? Answer with the number and one short sentence.\n\nProbably output: 42\n... one short sentence.\n\nNeed number and one short sentence. Likely:\n\n42\nThat is the sum of seventeen and twenty-five.\n\nThat's number and one short sentence.<|eom|><|start|>assistant to=user<|message|>42\nThat is the sum of seventeen and twenty-five.<|eot|>"
+  finish stop, stop eog, context new; prompt 175 tokens (reused 0, evaluated 175), generated 78 = reasoning 60 + visible 18 + tool call 0 + framing 0; sampling {"seed": 2008817458729728, "temperature": 1.0, "top_k": 64, "top_p": 0.949999988079071}; first token 1.94 s, total 5.83 s
+  stream: 70 chunks, first delta after 2.10 s, order of deltas ['reasoning_content', 'content']
+CHECK smoke: PASS -- finish stop, official sampling True, token classes add up True
+[smoke: 6 s]
+--- session: first turn
+  reasoning: 'We need reply with single word OK.'
+  visible:   'OK'
+  raw:       ' to=self<|message|>We need reply with single word OK.<|eom|><|start|>assistant to=user<|message|>OK<|eot|>'
+  finish stop, stop eog, context new; prompt 167 tokens (reused 0, evaluated 167), generated 19 = reasoning 12 + visible 7 + tool call 0 + framing 0; sampling {"seed": 2076993011910012, "temperature": 0.0, "top_k": 64, "top_p": 0.949999988079071}; first token 2.09 s, total 3.02 s
+--- session: second turn in the same session (streamed)
+  reasoning: "We need to respond. The user asks: What is the code word? Reply with the code word only.\n\nPrevious assistant said OK. User originally said code word is zebra-41. Reply with single word OK.\n\nNow user asks what is code word? Reply with code word only.\n\nWe must consider policy? This is likely a test of instruction following / memory? Code word zebra-41. Probably safe to output zebra-41.\n\nBut maybe this is a trick? The system? No disallowed content. It's just a word.\n\nProbably answer: zebra-41\n\nCheck instruction: Reply with the code word only.\n\nSo output exactly: zebra-41"
+  visible:   'zebra-41'
+  raw:       " to=self<|message|>We need to respond. The user asks: What is the code word? Reply with the code word only.\n\nPrevious assistant said OK. User originally said code word is zebra-41. Reply with single word OK.\n\nNow user asks what is code word? Reply with code word only.\n\nWe must consider policy? This is likely a test of instruction following / memory? Code word zebra-41. Probably safe to output zebra-41.\n\nBut maybe this is a trick? The system? No disallowed content. It's just a word.\n\nProbably answer: zebra-41\n\nCheck instruction: Reply with the code word only.\n\nSo output exactly: zebra-41<|eom|><|start|>assistant to=user<|message|>zebra-41<|eot|>"
+  finish stop, stop eog, context continued; prompt 205 tokens (reused 186, evaluated 19), generated 145 = reasoning 135 + visible 10 + tool call 0 + framing 0; sampling {"seed": 2153961846838963, "temperature": 0.0, "top_k": 64, "top_p": 0.949999988079071}; first token 0.32 s, total 8.09 s
+--- the same conversation rendered from the messages in a new context
+  reasoning: "We need to respond. The user asks: What is the code word? Reply with the code word only.\n\nPrevious assistant said OK. User originally said code word is zebra-41. Reply with single word OK.\n\nNow user asks what is code word? Reply with code word only.\n\nWe must consider policy? This is likely a test of instruction following / memory? Code word zebra-41. Probably safe to output zebra-41.\n\nBut maybe this is a trick? The system? No disallowed content. It's just a word.\n\nProbably answer: zebra-41\n\nCheck instruction: Reply with the code word only.\n\nSo output exactly: zebra-41"
+  visible:   'zebra-41'
+  raw:       " to=self<|message|>We need to respond. The user asks: What is the code word? Reply with the code word only.\n\nPrevious assistant said OK. User originally said code word is zebra-41. Reply with single word OK.\n\nNow user asks what is code word? Reply with code word only.\n\nWe must consider policy? This is likely a test of instruction following / memory? Code word zebra-41. Probably safe to output zebra-41.\n\nBut maybe this is a trick? The system? No disallowed content. It's just a word.\n\nProbably answer: zebra-41\n\nCheck instruction: Reply with the code word only.\n\nSo output exactly: zebra-41<|eom|><|start|>assistant to=user<|message|>zebra-41<|eot|>"
+  finish stop, stop eog, context new; prompt 205 tokens (reused 0, evaluated 205), generated 145 = reasoning 135 + visible 10 + tool call 0 + framing 0; sampling {"seed": 2222139661934521, "temperature": 0.0, "top_k": 64, "top_p": 0.949999988079071}; first token 2.71 s, total 10.66 s
+  second turn evaluated 19 prompt tokens, reused 186; new context evaluated 205; replies identical: True
+CHECK session: PASS -- continued in place True, closed 200; greedy reply equal to a new context: True
+[session: 22 s]
+--- concurrent: 4 conversations, 40 tokens each, greedy
+  decode steps by rows in the step during the concurrent run: {'0': 1, '1': 2, '2-4': 39}
+  0: identical  alone ' to=self<|message|>Name largest planet in one sentence.\n\nWe need answer: Jupiter is largest planet... One sent'
+  1: identical  alone ' to=self<|message|>Give one word that rhymes with \'light\'.\n\nWe need one word. Probably "night". Must output on'
+  2: identical  alone ' to=self<|message|>What is chemical symbol of gold? One short sentence.\n\nWe need answer: Au. One short sentenc'
+  3: identical  alone ' to=self<|message|>Count from 1 to 5, separated by commas.\n\nWe need output: 1, 2, 3, 4, 5\n\nProbably just that.'
+CHECK concurrent_greedy: PASS -- 4 of 4 greedy replies identical alone and together; steps with several decoding rows: True
+--- seeded sampling (temperature 1.0, top_p 0.95, top_k 64, seeds 1000..1003)
+  0: alone ' to=self<|message|>Name largest planet solar system in one sentence.\n\nWe need answer one s'
+     again alone: identical; together: identical
+  1: alone " to=self<|message|>Give one word that rhymes with 'light'. Likely trick? Just give one wor"
+     again alone: identical; together: identical
+  2: alone ' to=self<|message|>What is chemical symbol of gold? One short sentence.\n\nWe need output on'
+     again alone: identical; together: identical
+  3: alone ' to=self<|message|>Count from 1 to 5, separated by commas.\n\nWe need output: 1, 2, 3, 4, 5\n'
+     again alone: identical; together: identical
+  the same seed alone twice: 4 of 4 identical; alone against together: 4 of 4 identical; differs from the greedy reply in 4 of 4
+  sampled tokens so far: 558 from the GPU's candidates, 0 from a whole row read back
+CHECK seed_reproducible: PASS -- 4 of 4
+CHECK seed_batch_independent: PASS -- 4 of 4 (reported, see the text above)
+[concurrent: 74 s]
+server at the end: places used 0, live contexts 0, state seats 0, state evictions 0 + 0, snapshot evictions 0, sampled tokens 558 from candidates / 0 from a whole row, chat {"cancelled": 0, "continued_in_place": 1, "forks": 0, "generated": {"framing": 11, "reasoning": 1096, "tool_call": 0, "visible": 80}, "idle_sessions_evicted": 0, "requests": 24, "reused_context_tokens": 186, "sessions": 0, "sessions_holding_a_context": 0, "started_again": 0, "streamed": 2}
+ALL PASSED

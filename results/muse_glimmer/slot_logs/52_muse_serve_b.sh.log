@@ -1,0 +1,60 @@
+gpu before: 83, 1410 MHz, 427 MiB
+server up after 4 s; gpu: 81, 1410 MHz, 18845 MiB
+server: architecture muse-glimmer, chat format muse, default sampling {"temperature": 1.0, "top_k": 64, "top_p": 0.949999988079071}, state seats 0, places 6
+  cancel sent after 12 chunks: HTTP 200
+--- cancel by request: finish cancelled, 15 of at most 600 tokens generated, stream ended 0.05 s after the cancel, stop reason callback
+--- the cancelled session, next request
+  reasoning: 'Reply with single word READY.\n\nWe need output READY'
+  visible:   'READY'
+  raw:       ' to=self<|message|>Reply with single word READY.\n\nWe need output READY<|eom|><|start|>assistant to=user<|message|>READY<|eot|>'
+  finish stop, stop eog, context new; prompt 160 tokens (reused 0, evaluated 160), generated 23 = reasoning 16 + visible 7 + tool call 0 + framing 0; sampling {"seed": 2077638042043288, "temperature": 1.0, "top_k": 64, "top_p": 0.949999988079071}; first token 1.82 s, total 2.89 s
+--- cancel by closing the connection after 12 chunks: generation stopped and its place free again after 2.96 s; places used 0 (before the check 0), live contexts 0
+CHECK cancel: PASS -- by request True, by disconnect True
+[cancel: 8 s]
+--- fork: the parent session's first turn
+  reasoning: 'Remember two facts: box is blue and key is under mat. Reply with single word OK.\n\nWe need reply OK only.'
+  visible:   'OK'
+  raw:       ' to=self<|message|>Remember two facts: box is blue and key is under mat. Reply with single word OK.\n\nWe need reply OK only.<|eom|><|start|>assistant to=user<|message|>OK<|eot|>'
+  finish stop, stop eog, context new; prompt 175 tokens (reused 0, evaluated 175), generated 36 = reasoning 29 + visible 7 + tool call 0 + framing 0; sampling {"seed": 2222779431250901, "temperature": 0.0, "top_k": 64, "top_p": 0.949999988079071}; first token 2.07 s, total 3.84 s
+--- fork: the child (forked from the parent, asks about the key)
+  reasoning: 'We need answer where is key? Four words at most. Fact: key is under the mat. So "Under the mat" = 3 words.'
+  visible:   'Under the mat'
+  raw:       ' to=self<|message|>We need answer where is key? Four words at most. Fact: key is under the mat. So "Under the mat" = 3 words.<|eom|><|start|>assistant to=user<|message|>Under the mat<|eot|>'
+  finish stop, stop eog, context continued; prompt 227 tokens (reused 211, evaluated 16), generated 44 = reasoning 35 + visible 9 + tool call 0 + framing 0; sampling {"seed": 1736799130770763, "temperature": 0.0, "top_k": 64, "top_p": 0.949999988079071}; first token 0.30 s, total 2.53 s
+--- fork: the parent goes on (asks about the box)
+  reasoning: 'We need answer: blue. One word.'
+  visible:   'blue'
+  raw:       ' to=self<|message|>We need answer: blue. One word.<|eom|><|start|>assistant to=user<|message|>blue<|eot|>'
+  finish stop, stop eog, context continued; prompt 226 tokens (reused 211, evaluated 15), generated 20 = reasoning 13 + visible 7 + tool call 0 + framing 0; sampling {"seed": 1804971386773270, "temperature": 0.0, "top_k": 64, "top_p": 0.949999988079071}; first token 0.23 s, total 1.24 s
+--- reference: the child's question asked in an unforked session with the same first turn
+  reasoning: 'We need answer where is key? Four words at most. Fact: key is under the mat. So "Under the mat" = 3 words.'
+  visible:   'Under the mat'
+  raw:       ' to=self<|message|>We need answer where is key? Four words at most. Fact: key is under the mat. So "Under the mat" = 3 words.<|eom|><|start|>assistant to=user<|message|>Under the mat<|eot|>'
+  finish stop, stop eog, context continued; prompt 227 tokens (reused 211, evaluated 16), generated 44 = reasoning 35 + visible 9 + tool call 0 + framing 0; sampling {"seed": 1950112187275832, "temperature": 0.0, "top_k": 64, "top_p": 0.949999988079071}; first token 0.31 s, total 2.60 s
+  scheduler forks 0 -> 1; child reused 211 tokens of the parent's context and evaluated 16; parent afterwards reused 211, evaluated 15
+  greedy: first turn equal in the reference session: True; forked child equal to the unforked reference: True
+CHECK fork: PASS -- fork mechanics True, child's tokens equal to an unforked session True
+[fork: 14 s]
+--- tools: agent session in /home/shi3z/git/housho-muse/results/muse_glimmer/serve/52_muse_serve_b/muse_tools__q02gwpg (53 s)
+  t=32.3s exit 0: "cd '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/52_muse_serve_b/muse_tools__q02gwpg/' && find . \\( -name .git -o -name __pycache__ -o -name node_modu"
+      -> 'numbers.txt\n'
+  t=36.7s exit 0: "test -f '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/52_muse_serve_b/muse_tools__q02gwpg/numbers.txt' && head -c 4000000 -- '/home/shi3z/git/housho-m"
+      -> '12\n30\n8\n'
+  t=43.9s exit 0: 'mkdir -p "$(dirname \'/home/shi3z/git/housho-muse/results/muse_glimmer/serve/52_muse_serve_b/muse_tools__q02gwpg/sum.txt\')" && : > \'/home/shi3z/git/housho-muse/r'
+      -> ''
+  t=44.0s exit 0: "printf %s 'NTAK' | base64 -d >> '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/52_muse_serve_b/muse_tools__q02gwpg/sum.txt'"
+      -> ''
+  t=48.7s exit 0: "test -f '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/52_muse_serve_b/muse_tools__q02gwpg/sum.txt' && head -c 4000000 -- '/home/shi3z/git/housho-muse/"
+      -> '50\n'
+  result: {"status": "done", "turns": 5, "tool_calls": 4, "generated_tokens": 275, "think_tokens": 24, "visible_tokens": 54, "call_tokens": 192, "lead_prompt_tokens": 1805, "lead_cached_tokens": 0, "cutoffs": 0}
+  final text: 'Sum verified: numbers.txt contains 12 + 30 + 8 = **50**, written to sum.txt and read back as `50`.'
+  sum.txt: '50' (expected '50')
+CHECK tools: PASS -- status done, 5 commands, sum.txt '50'
+[tools: 53 s]
+server at the end: places used 0, live contexts 0, state seats 0, state evictions 0 + 0, snapshot evictions 0, sampled tokens 329 from candidates / 0 from a whole row, chat {"cancelled": 2, "continued_in_place": 3, "forks": 1, "generated": {"framing": 0, "reasoning": 186, "tool_call": 0, "visible": 46}, "idle_sessions_evicted": 0, "requests": 8, "reused_context_tokens": 633, "sessions": 0, "sessions_holding_a_context": 0, "started_again": 0, "streamed": 2}
+ALL PASSED
+check exit 0
+--- server log (tail)
+housho-serve: 8 sequences x 8192 tokens, 6 places for sessions, listening on 127.0.0.1:8188
+housho-serve: signal 15, ledger written for 0 session(s)
+gpu after: 82, 1410 MHz, 427 MiB
