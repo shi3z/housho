@@ -1,0 +1,11 @@
+reference: 16 ids
+  [PASS] two contexts generated ()
+  [PASS] context A continues ()
+  [PASS] fork C continues ()
+  [PASS] context B continues ()
+  [PASS] new context D generates ()
+  [PASS] reference run: no shortage, snapshot parked
+exhaustion: 4 ids, 2 snapshots (HOUSHO_SEQ_ALLOC_OLD set)
+  [PASS] two contexts generated ()
+state: 3 contexts, 1 parked snapshot(s), 4 ids, fork just issued
+about to create with ids exhausted

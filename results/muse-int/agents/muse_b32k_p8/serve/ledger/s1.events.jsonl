@@ -1,0 +1,2 @@
+{"unix_ms":1798141018554,"t":1694.381,"agent":1,"turn":13,"event":"compaction","reason":"budget","evaluated":9354,"reused":0,"context_len_before":32006,"context_len_after":9354,"context_budget":32000}
+{"unix_ms":1798141064556,"t":1740.383,"agent":1,"turn":14,"event":"end","context_len_max":32006,"turns_since_progress":11}

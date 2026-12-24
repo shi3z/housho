@@ -1,0 +1,2 @@
+  ERROR: cudaMalloc: out of memory
+FAILED (1)

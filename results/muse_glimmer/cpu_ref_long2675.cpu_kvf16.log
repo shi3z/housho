@@ -1,0 +1,10 @@
+muse_ref_check: 2675 tokens, 2675 per call, K/V rows float16, 8 threads
+forward: 1372.8 s
+MuseRef vs reference B                                     positions  2675  top-1  99.8879 %  top-5 set  99.1028 %  |dlogit| over shared top-20: max 1.455876 (pos 2420) mean 0.0049309
+    argmax differs at (position, reference top1 - top2): (1102, 0.0017) (1883, 0.1479) (2410, 0.0070)
+  positions inside the first window                        positions  2048  top-1  99.9023 %  top-5 set  99.0234 %  |dlogit| over shared top-20: max 0.690516 (pos 1882) mean 0.0045809
+    argmax differs at (position, reference top1 - top2): (1102, 0.0017) (1883, 0.1479)
+  positions beyond the window                              positions   627  top-1  99.8405 %  top-5 set  99.3620 %  |dlogit| over shared top-20: max 1.455876 (pos 2420) mean 0.0060746
+    argmax differs at (position, reference top1 - top2): (2410, 0.0070)
+MuseRef vs reference B                                     all 202048 logits of the last position: max |d| 0.048757  mean |d| 0.0035319  argmax 328 / 328
+NOTE: argmax differs at 3 positions

@@ -1,0 +1,27 @@
+start 2026-12-24T17:34:17+09:00 gpu 52, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== cap_2048_ring0: --layers 4 --mode cap --ctx 2048 --ring 0
+EXIT cap_2048_ring0 0 2026-12-24T17:34:22+09:00 gpu 54, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65979 MiB
+CAP ring=0 ctx=2048: 606 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 109051904 B per sequence (50.781 MiB per 1,000 positions); GPU bytes in use at the end 66112716800; arithmetic: non-ring 109051904 B, ring 109051904 B per sequence
+MUSE_KV_RING_CHECK cap ok
+=== cap_2048_ring1: --layers 4 --mode cap --ctx 2048 --ring 1
+EXIT cap_2048_ring1 0 2026-12-24T17:34:27+09:00 gpu 55, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65983 MiB
+CAP ring=1 ctx=2048: 588 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 109051904 B per sequence (50.781 MiB per 1,000 positions); GPU bytes in use at the end 64124223488; arithmetic: non-ring 109051904 B, ring 109051904 B per sequence
+MUSE_KV_RING_CHECK cap ok
+=== cap_8192_ring0: --layers 4 --mode cap --ctx 8192 --ring 0
+EXIT cap_8192_ring0 0 2026-12-24T17:34:42+09:00 gpu 59, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65979 MiB
+CAP ring=0 ctx=8192: 151 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 436207616 B per sequence (50.781 MiB per 1,000 positions); GPU bytes in use at the end 66112716800; arithmetic: non-ring 436207616 B, ring 190840832 B per sequence
+MUSE_KV_RING_CHECK cap ok
+=== cap_8192_ring1: --layers 4 --mode cap --ctx 8192 --ring 1
+EXIT cap_8192_ring1 0 2026-12-24T17:34:58+09:00 gpu 63, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65979 MiB
+CAP ring=1 ctx=8192: 336 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 190840832 B per sequence (22.217 MiB per 1,000 positions); GPU bytes in use at the end 64134447104; arithmetic: non-ring 436207616 B, ring 190840832 B per sequence
+MUSE_KV_RING_CHECK cap ok
+=== cap_32768_ring0: --layers 4 --mode cap --ctx 32768 --ring 0
+EXIT cap_32768_ring0 0 2026-12-24T17:36:19+09:00 gpu 81, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65979 MiB
+CAP ring=0 ctx=32768: 37 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 1744830464 B per sequence (50.781 MiB per 1,000 positions); GPU bytes in use at the end 66112716800; arithmetic: non-ring 1744830464 B, ring 517996544 B per sequence
+MUSE_KV_RING_CHECK cap ok
+=== cap_32768_ring1: --layers 4 --mode cap --ctx 32768 --ring 1
+EXIT cap_32768_ring1 0 2026-12-24T17:37:49+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65985 MiB
+CAP ring=1 ctx=32768: 124 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 517996544 B per sequence (15.076 MiB per 1,000 positions); GPU bytes in use at the end 64609845248; arithmetic: non-ring 1744830464 B, ring 517996544 B per sequence
+MUSE_KV_RING_CHECK cap ok
+end 2026-12-24T17:37:49+09:00 gpu 83, 1410 MHz, 427 MiB

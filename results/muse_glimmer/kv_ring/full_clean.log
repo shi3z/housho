@@ -1,0 +1,12 @@
+muse_kv_ring_check --mode clean --layers -1; GPU before: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+clean A     3800 tokens, hashes of positions 1500 .. 3799 written (91 s so far)
+clean B     5200 tokens, hashes of positions 3000 .. 5199 written (224 s so far)
+clean C     4800 tokens, hashes of positions 2600 .. 4799 written (346 s so far)
+clean M0    2330 tokens, hashes of positions 2250 .. 2329 written (401 s so far)
+clean M1    2330 tokens, hashes of positions 2250 .. 2329 written (454 s so far)
+clean M2    2330 tokens, hashes of positions 2250 .. 2329 written (508 s so far)
+clean M3    2330 tokens, hashes of positions 2250 .. 2329 written (561 s so far)
+CLEAN layers=-1: 7 sequences, 23120 rows, rows with NaN/Inf 0
+GPU after: 83, 1365 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK clean ok

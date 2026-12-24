@@ -4,7 +4,9 @@ The agents run in housho-serve; this side only executes the commands they ask fo
 returns the output. `run_session` is synchronous, `run_session_async` is for harnesses whose environment API is
 asynchronous (Harbor). Commands of parallel agents of one session are executed concurrently."""
 import asyncio
+import concurrent.futures
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -63,7 +65,13 @@ async def run_session_async(base, instruction, execute, deadline_s=None, progres
     called about once a minute so that a harness that cancels this coroutine still has the accounting.
     sandbox_op is `async def (op, sandbox, command, timeout_s)`, as in run_session."""
     loop = asyncio.get_running_loop()
-    call = lambda *a, **k: loop.run_in_executor(None, lambda: _call(base, *a, **k))
+    # Threads of this session only. The long poll below parks one thread for up to 20 s at a time; on asyncio's
+    # default executor (min(32, cores + 4) threads for the whole process) 28 or more live sessions would leave no
+    # thread for anybody's POST /result. Threads are started on demand: an idle session holds one.
+    # HOUSHO_CLIENT_THREADS=0 restores the shared default executor.
+    nthreads = int(os.environ.get("HOUSHO_CLIENT_THREADS", "4"))
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=nthreads, thread_name_prefix="housho-session") if nthreads > 0 else None
+    call = lambda *a, **k: loop.run_in_executor(pool, lambda: _call(base, *a, **k))
     sid = (await call("POST", "/v1/sessions", dict(options, instruction=instruction)))["id"]
     t0 = time.time()
     last_progress = t0
@@ -100,4 +108,8 @@ async def run_session_async(base, instruction, execute, deadline_s=None, progres
     finally:
         for t in running:
             t.cancel()
-        await loop.run_in_executor(None, close_session, base, sid)
+        try:
+            await loop.run_in_executor(pool, close_session, base, sid)
+        finally:
+            if pool is not None:
+                pool.shutdown(wait=False)       # a poll still in flight ends by itself (wait=20) and its thread with it

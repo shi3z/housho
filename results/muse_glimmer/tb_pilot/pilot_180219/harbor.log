@@ -1,0 +1,24 @@
+LiteLLM could not resolve model 'housho/muse-glimmer-1.5-30b-int4-q4_k'; passing it unchanged to the agent. For an OpenAI-compatible endpoint, use openai/<model-id> with OPENAI_API_KEY and OPENAI_BASE_URL. Use --api-format if supported, or --api-key-name and --base-url to override the connection.
+LiteLLM could not resolve model 'housho/muse-glimmer-1.5-30b-int4-q4_k'; passing it unchanged to the agent. For an OpenAI-compatible endpoint, use openai/<model-id> with OPENAI_API_KEY and OPENAI_BASE_URL. Use --api-format if supported, or --api-key-name and --base-url to override the connection.
+  1/1 Mean: 1.000 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 0:09:07 0:00:00
+terminal-bench • housho • housho/muse-glimmer-1.5-30b-int4-q4_k
+┏━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━┓
+┃ Trials ┃ Exceptions ┃  Mean ┃
+┡━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━┩
+│      1 │          0 │ 1.000 │
+└────────┴────────────┴───────┘
+
+┏━━━━━━━━┳━━━━━━━┓
+┃ Reward ┃ Count ┃
+┡━━━━━━━━╇━━━━━━━┩
+│ 1.0    │     1 │
+└────────┴───────┘
+
+Job Info
+Total runtime: 9m 7s
+Results written to results/muse_glimmer/tb_pilot/pilot_180219/harbor/result.json
+Inspect results by running `harbor view 
+results/muse_glimmer/tb_pilot/pilot_180219`
+Share results by running `harbor upload 
+results/muse_glimmer/tb_pilot/pilot_180219/harbor`
+

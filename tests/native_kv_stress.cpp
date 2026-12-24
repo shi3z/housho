@@ -35,14 +35,14 @@ using namespace housho::native::cuda;
 int main(int argc, char ** argv) {
     if (argc < 2) return 2;
     setvbuf(stdout, nullptr, _IOLBF, 0);
-    int ops = 2000, host = 1, S = 8, maxlen = 512, pool_ctx = 3, abort_ops = 1, sync_every = 0, layers = -1;
+    int ops = 2000, host = 1, S = 8, maxlen = 512, pool_ctx = 3, abort_ops = 1, sync_every = 0, layers = -1, disk = 0, poison = 0;   // --poison 1: the tested engine's unwritten positional rows hold NaN
     unsigned seed = 1;
     for (int i = 2; i + 1 < argc; i += 2) {
         const std::string a = argv[i];
         const int v = atoi(argv[i + 1]);
         if (a == "--ops") ops = v; else if (a == "--seed") seed = (unsigned) v; else if (a == "--host") host = v; else if (a == "--slots") S = v;
-        else if (a == "--maxlen") maxlen = v; else if (a == "--pool-contexts") pool_ctx = v; else if (a == "--abort") abort_ops = v;
-        else if (a == "--sync-every") sync_every = v; else if (a == "--layers") layers = v; else return 2;
+        else if (a == "--maxlen") maxlen = v; else if (a == "--pool-contexts") pool_ctx = v; else if (a == "--abort") abort_ops = v; else if (a == "--disk") disk = v;
+        else if (a == "--poison") poison = v; else if (a == "--sync-every") sync_every = v; else if (a == "--layers") layers = v; else return 2;
     }
     long refused = 0, steps = 0, mismatches = 0, forks = 0, releases = 0, evicts = 0, prefetches = 0, aborts = 0;
     int op = 0;
@@ -58,9 +58,18 @@ int main(int argc, char ** argv) {
         ro.max_outputs = 4;
         ro.n_layers = layers;      // the real checkpoint with its first layers only is enough for memory checks and much smaller
         EngineOptions to = ro;
+        to.kv_poison = poison != 0;
         if (host) {
             to.kv_pages = pool_ctx * per + 6;        // a step of three slots fits; all slots together do not
             to.kv_host_pages = S * per + 16;
+        }
+        if (host && disk) {                          // --disk 1: host memory for about two contexts only, the rest on a file
+            // --disk 1: host memory for about two contexts, a file for all. --disk 2: host memory for one context and
+            // a file for only half of the slots, so that both lower tiers run full and evictions find no room.
+            to.kv_host_pages = disk >= 2 ? per + 2 : 2 * per + 4;
+            to.kv_disk_pages = disk >= 2 ? (S / 2) * per : S * per + 16;
+            const char * dp = getenv("HOUSHO_KV_DISK_PATH");
+            to.kv_disk_path = dp ? dp : "/var/tmp/housho-kv-stress.pages";
         }
         QwenGpu ref(g, ro), tst(g, to);
         const int V = ref.config().n_vocab;

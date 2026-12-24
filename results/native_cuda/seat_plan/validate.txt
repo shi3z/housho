@@ -1,0 +1,58 @@
+
+== real27_c1.5 (SIMULATED vs measured)
+  gpu_busy_s                     measured     3034.98  SIMULATED     2840.46    -6.4 %  
+  steps                          measured    23278.00  SIMULATED    23578.00     1.3 %  
+  step_ms                        measured      130.38  SIMULATED      120.47    -7.6 %  
+  rows_per_step_time_weighted    measured       15.63  SIMULATED       16.67     6.6 %  sessions in a step, weighted by step time (the 15.6)
+  decoding_rows_per_step         measured       11.87  SIMULATED       11.67    -1.6 %  
+  generated_tokens               measured   275981.00  SIMULATED   275981.00     0.0 %  
+  prompt_tokens_evaluated        measured   978170.00  SIMULATED   977323.00    -0.1 %  
+  tok_s_busy                     measured       90.93  SIMULATED       97.16     6.8 %  
+  tok_s_wall                     measured       81.31  SIMULATED       85.93     5.7 %  simulated wall + the measured 359 s without steps
+  last_session_end_s             measured     3047.37  SIMULATED     2851.24    -6.4 %  the measured sessions ended at their time limits
+
+== real27_c1.7 (SIMULATED vs measured)
+  gpu_busy_s                     measured     3034.98  SIMULATED     3033.87    -0.0 %  
+  steps                          measured    23278.00  SIMULATED    23523.00     1.1 %  
+  step_ms                        measured      130.38  SIMULATED      128.97    -1.1 %  
+  rows_per_step_time_weighted    measured       15.63  SIMULATED       16.83     7.7 %  sessions in a step, weighted by step time (the 15.6)
+  decoding_rows_per_step         measured       11.87  SIMULATED       11.70    -1.4 %  
+  generated_tokens               measured   275981.00  SIMULATED   275981.00     0.0 %  
+  prompt_tokens_evaluated        measured   978170.00  SIMULATED   977323.00    -0.1 %  
+  tok_s_busy                     measured       90.93  SIMULATED       90.97     0.0 %  
+  tok_s_wall                     measured       81.31  SIMULATED       81.04    -0.3 %  simulated wall + the measured 359 s without steps
+  last_session_end_s             measured     3047.37  SIMULATED     3045.31    -0.1 %  the measured sessions ended at their time limits
+
+== real27_c1.9 (SIMULATED vs measured)
+  gpu_busy_s                     measured     3034.98  SIMULATED     3228.54     6.4 %  
+  steps                          measured    23278.00  SIMULATED    23502.00     1.0 %  
+  step_ms                        measured      130.38  SIMULATED      137.37     5.4 %  
+  rows_per_step_time_weighted    measured       15.63  SIMULATED       16.96     8.5 %  sessions in a step, weighted by step time (the 15.6)
+  decoding_rows_per_step         measured       11.87  SIMULATED       11.71    -1.3 %  
+  generated_tokens               measured   275981.00  SIMULATED   275981.00     0.0 %  
+  prompt_tokens_evaluated        measured   978170.00  SIMULATED   977323.00    -0.1 %  
+  tok_s_busy                     measured       90.93  SIMULATED       85.48    -6.0 %  
+  tok_s_wall                     measured       81.31  SIMULATED       76.72    -5.6 %  simulated wall + the measured 359 s without steps
+  last_session_end_s             measured     3047.37  SIMULATED     3237.06     6.2 %  the measured sessions ended at their time limits
+
+== synthetic256_seats32_today (SIMULATED vs measured)
+  tok_s                          measured      158.78  SIMULATED      169.05     6.5 %  the measured run has an unexplained 13.7 ms per step (sched_sim README)
+  steps                          measured     1773.00  SIMULATED     1767.00    -0.3 %  
+  decoding_rows_per_step         measured       28.40  SIMULATED       28.40    -0.0 %  
+  state_evictions                measured     1341.00  SIMULATED     1107.00   -17.4 %  
+  state_reloads                  measured     1126.00  SIMULATED      883.00   -21.6 %  
+  rotations                      measured      112.00  SIMULATED      115.00     2.7 %  
+  parks                          measured     1102.00  SIMULATED     1107.00     0.5 %  
+  park_wait_max_s                measured      135.00  SIMULATED      117.46   -13.0 %  
+  seats_blocking                 measured       18.00  SIMULATED       16.00   -11.1 %  steps in which the incoming context waited 2 s for a free buffer
+
+== synthetic256_seats32_today_idle (SIMULATED vs measured)
+  tok_s                          measured      158.78  SIMULATED      170.15     7.2 %  the measured run has an unexplained 13.7 ms per step (sched_sim README)
+  steps                          measured     1773.00  SIMULATED     1704.00    -3.9 %  
+  decoding_rows_per_step         measured       28.40  SIMULATED       29.44     3.7 %  
+  state_evictions                measured     1341.00  SIMULATED     1386.00     3.4 %  
+  state_reloads                  measured     1126.00  SIMULATED     1162.00     3.2 %  
+  rotations                      measured      112.00  SIMULATED      145.00    29.5 %  
+  parks                          measured     1102.00  SIMULATED     1137.00     3.2 %  
+  park_wait_max_s                measured      135.00  SIMULATED      117.59   -12.9 %  
+  seats_blocking                 measured       18.00  SIMULATED        0.00  -100.0 %  steps in which the incoming context waited 2 s for a free buffer

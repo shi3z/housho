@@ -1,0 +1,3 @@
+slots 8 maxlen 512 host tier on; tested pool 33 pages (3 contexts), reference pool 80 pages; vocab 248320
+RESULT ops 2000 steps 1107 refused 0 mismatches 0 forks 91 releases 180 evict_calls 241 prefetch_calls 182 aborts 52 | kv evictions 217 (by pressure 0) restores 175 pages_to_host 393 pages_to_gpu 411 pages_hit 91 pages_kept 149
+PASSED

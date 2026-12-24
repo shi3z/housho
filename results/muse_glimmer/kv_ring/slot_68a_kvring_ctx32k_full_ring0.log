@@ -1,0 +1,10 @@
+start 2026-12-24T18:55:54+09:00 gpu 70, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== ctx32k_full_ring0: --mode ctx --ring 0 --ctx 32768 --budget 1080 --tag full
+EXIT ctx32k_full_ring0 0 2026-12-24T19:12:55+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 17619 MiB
+    2048 positions: last chunk 19.51 s, 1-row step 91.3 ms; the sequence holds 32 global + 0 local pages = 109051904 B (53248 B per position); GPU 84, 1410 MHz, 17619 MiB
+    8192 positions: last chunk 32.14 s, 1-row step 141.2 ms; the sequence holds 128 global + 0 local pages = 436207616 B (53248 B per position); GPU 84, 1275 MHz, 17619 MiB
+  STOPPED at 28672 positions: the time budget of 1080 s would be exceeded
+CTX layers=-1 tag=full: ring 0 written; the other mode's file is not there yet, nothing compared
+MUSE_KV_RING_CHECK ctx ok
+end 2026-12-24T19:12:55+09:00 gpu 83, 1410 MHz, 427 MiB

@@ -1,4 +1,5 @@
 #include "housho/native/gguf.h"
+#include "housho/native/q4k.h"
 
 #include <cstring>
 #include <stdexcept>
@@ -311,6 +312,7 @@ bool can_dequantize(GType t) {
     switch (t) {
         case GType::F32: case GType::F16: case GType::BF16: case GType::Q8_0:
         case GType::Q6_K: case GType::IQ4_NL: case GType::IQ4_XS: case GType::IQ3_S:
+        case GType::Q4_K:
             return true;
         default:
             return false;
@@ -450,6 +452,10 @@ void dequantize(const GTensor & t, uint64_t first, uint64_t count, float * out) 
             }
             return;
         }
+        case GType::Q4_K:
+            if (first % 256 || count % 256) throw std::runtime_error("gguf: Q4_K range must be whole blocks");
+            q4k_dequant_row(t.data + first / 256 * 144, count, out);
+            return;
         default:
             throw std::runtime_error(std::string("gguf: dequantization of ") + gtype_name(t.type) + " is not implemented yet");
     }

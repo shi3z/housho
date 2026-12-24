@@ -1,0 +1,8 @@
+start 2026-12-24T18:22:36+09:00 gpu 76, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== gen_full_ring0: --mode gen --ring 0 --steps 5700 --tag full
+EXIT gen_full_ring0 0 2026-12-24T18:32:33+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 16087 MiB
+gen: ring off, -1 layers: 5700 greedy 1-row steps from position 600 to 6300 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 103.1 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 16087 MiB
+GEN layers=-1 tag=full: ring 0 written; the other mode's file is not there yet, nothing compared
+MUSE_KV_RING_CHECK gen ok
+end 2026-12-24T18:32:33+09:00 gpu 83, 1410 MHz, 427 MiB

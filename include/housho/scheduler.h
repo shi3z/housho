@@ -18,12 +18,14 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
 #include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
 #include <random>
+#include <map>
 #include <set>
 #include <string>
 #include <thread>
@@ -58,6 +60,9 @@ struct GenParams {
     std::vector<Token> forced;       // teacher forcing: emit these tokens instead of sampling
     int      capture_topk = 0;       // > 0: keep the k largest logits of every position; < 0: keep all logits (ids empty)
     int      cache_prefix = 0;       // park a reusable snapshot after this many tokens of the prompt (0: none)
+    // Measurement tag only (nothing is scheduled by it): the prompt rows of this job evaluate again what the context
+    // had evaluated before (the agent's compaction rebuild). Their step time is counted in Stats::prefill_again_*.
+    bool     prefill_again = false;
     std::function<bool(Token)> on_token;   // scheduler thread; return false to stop
     std::function<void()> on_scheduled;    // scheduler thread; the job entered a batch for the first time
 };
@@ -74,6 +79,15 @@ struct GenResult {
     std::vector<float> itl_ms;       // inter-token latencies after the first token
     std::vector<StepCapture> capture;
 };
+
+// The host side of sampling, as the scheduler applies it (for tests of the distribution; the scheduler itself calls
+// the same code). Order: the top_k largest logits (ties: the lower token id first), softmax with the temperature over
+// those, then the smallest prefix whose probability reaches top_p; one draw from the generator. This is the order
+// of Muse Glimmer's official sampler (executorch examples/models/muse-glimmer/runtime/engine/sampling.h).
+// sample_logits: from a whole row. sample_candidates: from a pool that holds at least the top_k largest logits, in
+// any order (Engine::candidates, which refuses a top_k larger than its pool; the scheduler then reads the row).
+Token sample_logits(const float * logits, int n_vocab, const GenParams & p, std::mt19937_64 & rng);
+Token sample_candidates(const std::vector<Token> & ids, const std::vector<float> & vals, const GenParams & p, std::mt19937_64 & rng);
 
 struct SchedConfig {
     int sample_threads = 8;          // threads that scan logits after a step
@@ -109,6 +123,24 @@ struct SchedConfig {
     //      generating earlier and the evaluated runs are long. Results per context do not depend on the policy.
     int   prefill_policy = 0;
     float prefill_age_s  = 60;
+    // Rotation under memory pressure (engines with a host tier). 0 (default): off; a context that does not fit beside
+    // the running ones waits until one of them ends its turn, however long that takes.
+    // > 0: the contexts that fit on the GPU together run for this long, then the one that has run longest gives its
+    // place to the one that has waited longest (first come, first served; a context that finishes a turn and comes
+    // back queues again). Only as many leave as the incoming one needs, so the others go on without a pause; the
+    // outgoing pages are copied to the host and the incoming ones back beside the running steps, and the incoming
+    // context joins when its pages have room. Nothing is evaluated again: positions, recurrent state and the
+    // sampler of a context that waits stay as they are.
+    float rotate_quantum_s  = 0;
+    // The quantum as generated tokens: a running context has had its turn when it has generated this many tokens
+    // since it got its place (0: time only). Either one switches rotation on; with both, whichever comes first.
+    int   rotate_quantum_tokens = 0;
+    // A waiting context that has waited this long gets a place even if no running context has had its quantum
+    // (0: four quanta). With W contexts waiting ahead of it a context waits about W quanta at most.
+    float rotate_max_wait_s = 0;
+    // State seats (Engine::state_seats() > 0): a context whose job ends while others wait for a seat sends its recurrent
+    // state to host memory at once (asynchronously) instead of when a step needs the buffer. false: the latter.
+    bool  state_evict_idle = false;
 };
 
 // Where a context lives, for the agent control block.
@@ -131,6 +163,17 @@ struct StepRecord {
     int    n_runs = 1;               // runs of consecutive sequence ids in the batch (each is a forward pass)
 };
 
+// Fixed log-scale histogram of waits (no per-job storage). Bucket 0: below 10 ms; buckets 1..14: between consecutive
+// edges; bucket 15: 300 s and more. edges() returns the kBuckets - 1 edges in seconds (10 ms ... 300 s, constant ratio).
+struct WaitHist {
+    static constexpr int kBuckets = 16;
+    uint64_t n[kBuckets] = {};
+    uint64_t count = 0;
+    double   sum_s = 0, max_s = 0;
+    void add(double s);
+    static const double * edges();
+};
+
 struct Stats {
     uint64_t steps = 0;
     uint64_t decode_tokens = 0;      // generated tokens
@@ -138,6 +181,33 @@ struct Stats {
     uint64_t cached_tokens = 0;      // prompt tokens served from prefix snapshots or forks
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
+    uint64_t prefix_waits = 0, prefix_wait_hits = 0;   // HOUSHO_PREFIX_WAIT: jobs held for a prefix in flight; of them started from its snapshot
+    // Agent tiers (always counted; HOUSHO_AGENT_TIERS=1 also uses them to choose what leaves the GPU, see step()).
+    //   0 RUNNING   a job that takes part in passes
+    //   1 READY     a job that waits: for admission, for memory, for a prefix in flight, for a place
+    //   2 BLOCKED   no job (its caller runs a tool), idle for less than HOUSHO_TIER_DORMANT_S; or paused
+    //   3 DORMANT   no job for HOUSHO_TIER_DORMANT_S (60) or longer
+    //   4 FINISHED  released (a count; the context no longer exists)
+    int      tier_now[4] = {0, 0, 0, 0};   // contexts in each state at the last pass or stats call
+    uint64_t tier_finished = 0;
+    uint64_t tier_transitions[5][5] = {};   // [from][to], counted when a pass or a stats call sees the change
+    uint64_t tier_evictions_dormant = 0;    // HOUSHO_AGENT_TIERS: contexts sent to the host tier by state at that moment
+    uint64_t tier_evictions_blocked = 0;
+    uint64_t tier_evictions_forced = 0;     //   of them although protected (a job had waited HOUSHO_TIER_MAX_WAIT_S for memory)
+    uint64_t tier_kept_soon = 0;            // candidates passed over: expected back within HOUSHO_TIER_SOON_S
+    uint64_t tier_kept_fresh = 0;           // candidates passed over: resident for less than HOUSHO_TIER_MIN_RESIDENT_S, or not yet in a pass
+    uint64_t tier_restores = 0;             // jobs submitted to a context that the tiers had sent away
+    uint64_t tier_restores_soon = 0;        //   of them within 5 s of its eviction (thrashing if this is not small)
+    double   tier_mem_wait_max_s = 0;       // longest time a job was held back for memory (any policy)
+    uint64_t prefix_wait_takeovers = 0;     //   of them became the creator because the creator ended, paused or ran out of memory
+    uint64_t prefix_wait_timeouts = 0;      //   of them went on alone after HOUSHO_PREFIX_WAIT_MAX_S
+    uint64_t prefix_wait_unshared = 0;      //   of them went on alone because the snapshot could not be parked
+    uint64_t prefix_wait_park_failed = 0;   // creators whose snapshot could not be parked
+    uint64_t prefix_wait_ended = 0;         // waits that are over (hit, takeover, timeout, unshared, cancelled)
+    double   prefix_wait_s = 0, prefix_wait_max_s = 0;   // time spent held back: sum and longest
+    // Sampled tokens (temperature > 0) by where the candidates came from: the backend's candidate pool (computed on
+    // the GPU, a small readback) or the whole row of logits read back to the host. Greedy tokens are in neither.
+    uint64_t sampled_candidates = 0, sampled_full_row = 0;
     int      width = 0;              // admission width in force (0: unlimited)
     int      waiting_jobs = 0;       // jobs held outside the batch by admission control
     double   fit_a_ms = 0, fit_b_ms = 0;   // fitted step time = a + b * decoding agents
@@ -154,10 +224,93 @@ struct Stats {
     int      mem_waiting = 0;        // contexts set aside right now
     uint64_t mem_defers = 0;         // times a prompt was held back before its first token because the pool could not hold all of it
     int      mem_deferred = 0;       // prompts held back right now
+    // rotation (rotate_quantum_s > 0)
+    uint64_t parks = 0;              // times a context was made to wait for a place (on arrival or by rotation)
+    uint64_t rotations = 0;          // times running contexts were moved out for a waiting one
+    uint64_t rotated_out = 0;        // contexts moved out by rotations
+    uint64_t seat_state_evictions = 0, idle_state_evictions = 0;   // state seats: states sent out alone at a rotation / when a job ended
+    uint64_t seats_blocking = 0;     // incoming contexts seated without their pages having room yet (the step then waits)
+    double   park_wait_s = 0;        // total time contexts waited for a place
+    double   park_wait_max_s = 0;    // longest single wait
+    int      parked_now = 0;
+    // Row selection (HOUSHO_DECODE_BATCH, HOUSHO_STEP_BUDGET_MS, HOUSHO_SCHED_AGING; all zero while they are off).
+    // A runnable context: has an admitted job with something to evaluate and is not paused, parked or held for memory.
+    uint64_t rows_sat_out = 0;       // times a runnable context was left out of a pass
+    uint64_t rows_forced = 0;        // times one was taken beyond the cap or the budget because it had waited HOUSHO_SCHED_MAX_WAIT_S
+    uint64_t service_gap_max_steps = 0;   // most passes in a row that left a runnable context out
+    double   service_gap_max_s = 0;  // longest time from the pass that last carried a runnable context (or its admission) to the start of the next that did
+    double   step_cost_scale = 0;    // HOUSHO_STEP_BUDGET_MS: measured / predicted step time, smoothed
     int      live_contexts = 0;      // excluding parked snapshots
     int      parked_snapshots = 0;
     int64_t  cells_unique = 0;       // KV cells in use (tokens held by at least one context)
     int64_t  cells_logical = 0;      // sum of context lengths (what independent caches would hold)
+
+    // ---- time split (counters only: nothing is scheduled by them; steady clock) ----
+    // Step kinds. Every step is exactly one of the three, so the counts sum to `steps` and the times to `busy_s`
+    // (the time inside Engine::decode, as busy_s; a refused pass is counted with the rows it carried).
+    uint64_t pure_decode_steps = 0;  double pure_decode_step_s = 0;    // decoding rows only
+    uint64_t mixed_steps = 0;        double mixed_step_s = 0;          // decoding rows and prompt rows
+    uint64_t mixed_decode_rows = 0;                                    // decoding rows carried by the mixed steps
+    uint64_t prefill_only_steps = 0; double prefill_only_step_s = 0;   // prompt rows only
+    // Prompt rows of jobs tagged GenParams::prefill_again (compaction rebuilds), counted like prefill_rows.
+    uint64_t prefill_again_rows = 0;
+    // Row share: step time x rows of the kind / all rows of the step. This is an ATTRIBUTION RULE, not a measurement
+    // of GPU time per kind: a step has one duration and the rows of a pass are not timed apart. The prompt shares
+    // cover mixed and prefill-only steps, decode_row_share_s covers the mixed steps only, so that
+    // pure_decode_step_s + decode_row_share_s + prefill_new_row_share_s + prefill_again_row_share_s = busy_s.
+    double   prefill_again_row_share_s = 0, prefill_new_row_share_s = 0, decode_row_share_s = 0;
+    // Steps and their time by the number of decoding rows: [0, 1, 2-4, 5-8, 9-16, 17-32, 33+].
+    static constexpr int kRowBuckets = 7;
+    uint64_t rows_hist_steps[kRowBuckets] = {};
+    double   rows_hist_s[kRowBuckets] = {};
+    // Host time of the scheduler thread, none of it inside busy_s and none of it overlapping another of these:
+    double   step_plan_s = 0;        // step(): from its entry to the decode call (admission, rotation, defragmentation, building the batch), also of calls that found nothing to run
+    double   rotate_s = 0;           //   of it: rotate()
+    double   defrag_s = 0;           //   of it: defragment() (relocation_s is the part that moved a sequence)
+    double   post_step_s = 0;        // step(): after the decode call (accounts, history, sampling, logit readback, on_token callbacks, snapshots)
+    double   snapshot_copy_s = 0;    //   of it: park_snapshot() (host side; the backend applies the copy lazily in the next pass)
+    double   cmd_s = 0;              // loop(): executing queued commands (create, generate with prefix reuse, release, stats, ...)
+    // ---- parts of post_step_s (counters only; committed together with post_step_s, so a refused pass adds to none) ----
+    // PARTITION of post_step_s: four consecutive sections of the scheduler thread, wall time:
+    //   post_step_s = post_account_s + post_history_s + token_choice_s + token_deliver_s + rest
+    // (rest: the clock reads between the sections; time_parts_json() gives it as post_rest_s).
+    double   post_account_s = 0;     // accounts of the owners, host tier flush, smoothed row cost
+    double   post_history_s = 0;     // tokens of the pass appended to the histories, prefix snapshots (snapshot_copy_s is inside)
+    double   token_choice_s = 0;     // choosing the next token of every row that asked for one (below)
+    double   token_deliver_s = 0;    // on_logits() per row: captures, stop conditions, on_token callbacks, finishing jobs (below)
+    // Inside token_choice_s. choice_candidates_s is on the scheduler thread. The others are SUMS OVER THE SAMPLING
+    // THREADS (SchedConfig::sample_threads; one thread when fewer than 4 rows ask): they are parts of
+    // choice_thread_s, the summed time of the threads' loops, and are below token_choice_s only when one thread ran.
+    //   choice_thread_s = choice_argmax_s + choice_logits_s + host_sample_s + loop overhead
+    double   choice_candidates_s = 0; uint64_t choice_candidates_calls = 0;  // Engine::candidates (the first call of a step blocks on the one readback of all rows)
+    double   choice_argmax_s = 0;     uint64_t choice_argmax_calls = 0;      // Engine::argmax (native engine: a host array read; the readback was inside decode, in busy_s)
+    double   choice_logits_s = 0;     uint64_t choice_logits_calls = 0;      // Engine::logits for a whole-vocabulary scan (blocks on one readback per row)
+    double   host_sample_s = 0;      // sampling on the host once the data is there: recent tokens, penalty, top-k, top-p, draw (candidates or whole vocabulary)
+    double   choice_thread_s = 0;
+    // Rows by the path their token came from; the four sum to the rows that asked for logits:
+    uint64_t choice_greedy_rows = 0;     // Engine::argmax gave it (no logits on the host)
+    uint64_t choice_candidate_rows = 0;  // sampled from the GPU's candidates
+    uint64_t choice_full_scan_rows = 0;  // whole vocabulary on the host (capture_topk, top_k above the candidates, penalty fallback, no GPU choice)
+    uint64_t choice_forced_rows = 0;     // forced token: nothing chosen
+    // Inside token_deliver_s (scheduler thread only, so these PARTITION it with token_process_s as the remainder):
+    //   token_deliver_s = deliver_logits_s + capture_s + deliver_sample_s + callback_s + finish_s + token_process_s
+    double   deliver_logits_s = 0;   uint64_t deliver_logits_calls = 0;   // Engine::logits for captures (a readback unless the choice already read the row)
+    double   capture_s = 0;          uint64_t capture_rows = 0;           // capture_topk: copy or partial sort of the whole vocabulary (tests, probes)
+    double   deliver_sample_s = 0;   uint64_t deliver_full_scan_rows = 0; // token still unchosen at delivery: whole-vocabulary scan
+    double   callback_s = 0;         uint64_t callback_calls = 0;         // inside GenParams::on_token (agent code: think and answer budgets, runtime budget)
+    double   finish_s = 0;           uint64_t finishes = 0;               // finish() of jobs that ended on this token (result handed to the waiting thread)
+    // token_process_s (derived in time_parts_json): the scheduler's own per-token work: forced tokens, end-of-generation
+    // and stop-token checks, max_tokens, latency records. Detokenisation is not here: callers do it on their own threads.
+    // Idle: the scheduler thread asleep on its condition variable because step() had nothing to run.
+    // idle_s = idle_no_job_s + idle_blocked_s; idle_blocked_s = the three reasons below. The reason is taken when the
+    // wait starts (first that applies, in this order): a job is parked without a seat; a job waits for KV memory
+    // (set aside or deferred); otherwise (jobs exist but are paused or not admitted).
+    double   idle_s = 0, idle_no_job_s = 0, idle_blocked_s = 0;
+    double   idle_blocked_seat_s = 0, idle_blocked_kv_s = 0, idle_blocked_other_s = 0;
+    uint64_t idle_waits = 0;
+    // Waits per job: submit -> first batch that carried it; one stay without a seat (recorded when the seat is given);
+    // submit -> first generated token.
+    WaitHist queue_wait, park_wait, ttft;
 };
 
 // Measured cost of the contexts of one owner (an agent, a branch, a probe). The scheduler is the only writer; any
@@ -185,6 +338,11 @@ struct Account {
     std::shared_ptr<Account> group;
 };
 
+// The parts of post_step_s above and the step planning parts as flat JSON, with the derived remainders
+// (post_rest_s, token_process_s, plan_rest_s = step_plan_s - rotate_s - defrag_s). One place for the key names:
+// /v1/stats of housho-serve and the test outputs print this.
+std::string time_parts_json(const Stats & s);
+
 class Scheduler {
 public:
     Scheduler(Engine & engine, const SchedConfig & cfg = {});
@@ -207,10 +365,11 @@ public:
     std::shared_future<GenResult> generate(CtxId id, std::vector<Token> prompt, GenParams params = {});
 
     void cancel(CtxId id);
+    int  drop_snapshots();           // evicts every parked prefix snapshot (tests; memory pressure); returns how many
     void pause(CtxId id);
     void resume(CtxId id);
 
-    int length(CtxId id);                       // tokens of the logical history (evaluated + pending)
+    int length(CtxId id);                       // tokens of the logical history (evaluated + pending); 0 if there is no such context
     CtxInfo info(CtxId id, bool with_state_bytes = false);
     std::vector<Token> history(CtxId id);       // the logical history itself
 
@@ -234,8 +393,10 @@ private:
     void append(Ctx & c, Token t);
     int  alloc_seq();
     bool evict_snapshot();
-    void park_snapshot(Ctx & c);
+    bool park_snapshot(Ctx & c);     // false: not parked (no free sequence, or none are kept)
+    void pfx_wait_end(Ctx & c);
     bool try_reuse(Ctx & c, const std::vector<Token> & prompt);
+    void rotate();                           // who is on the GPU for the next step (rotate_quantum_s > 0)
     void tier_flush(Ctx & c);                // add what the host tier did to the context's sequence since the last call to its account
     std::vector<Token> collect(const Ctx & c) const;
     Ctx & at(CtxId id);
@@ -267,12 +428,51 @@ private:
     std::atomic<CtxId> next_id_{1};
     double row_ms_ = 0;                     // smoothed time per row of a step
     uint64_t tick_ = 0;
+    bool tiers_ = false;                    // HOUSHO_AGENT_TIERS
+    double tier_dormant_s_ = 60, tier_soon_s_ = 2, tier_min_resident_s_ = 10, tier_max_wait_s_ = 30;
+    int  tier_state(const Ctx & c, Clock::time_point now) const;
+    void tier_update(Clock::time_point now);
+    void tier_place(Clock::time_point now, int64_t submit_need);   // submit_need > 0: positions a job being submitted needs
+    bool pfx_wait_ = false;                 // HOUSHO_PREFIX_WAIT (see step())
+    double pfx_wait_max_s_ = 60;            // HOUSHO_PREFIX_WAIT_MAX_S
+    uint64_t snap_gen_ = 0;                 // counts parked snapshots
+    std::map<std::pair<uint64_t, int>, Clock::time_point> pfx_failed_;   // prefixes whose snapshot could not be parked, and when
     std::shared_ptr<std::atomic<int64_t>> cells_;
     Clock::time_point t0_;
     Stats st_;
 
     std::mutex trace_mu_;
     std::vector<StepRecord> trace_;
+
+    // Experiments, off unless the environment asks (read once in the constructor; see the top of scheduler.cpp):
+    // HOUSHO_PREFILL_POLICY chooses how many prompt rows a step with decoding contexts carries, HOUSHO_STEP_LOG
+    // writes one line per step. Unset, no line of step() behaves differently.
+    enum PolKind { PolFixed = 0, PolDecodeFirst, PolPrefillFirst, PolSplit, PolStepTarget, PolAdaptive };
+    struct PrefillPol { int kind = PolFixed; double p1 = 0, p2 = 0, p3 = 0; };
+    PrefillPol pol_;
+    double pol_c_ms_ = 1.3;          // smoothed cost of one prompt row (ms), from steps with at least 64 of them
+    double pol_gen_ = 300;           // smoothed tokens generated per finished job
+    int    pol_since_prefill_ = 1 << 20;   // steps since the last one that carried prompt rows
+    int    pol_prefill_only_run_ = 0;      // consecutive steps in which decoding contexts sat out
+    void   pol_cost(double & a_ms, double & b_ms, double & c_ms) const;   // step ms = a + b * decoding rows + c * prompt rows
+    std::FILE * step_log_ = nullptr;
+
+    // Row selection for models whose sequences are cheap to keep (docs/muse-scheduler.md), off unless the environment
+    // asks (read once in the constructor). It decides WHICH runnable contexts a pass carries and how many prompt rows;
+    // what a context evaluates, and in which order, does not change. See the top of scheduler.cpp for the switches.
+    struct RowPol {
+        bool   on = false;
+        int    decode_batch = 0;         // HOUSHO_DECODE_BATCH: most decoding rows of a pass (0: all)
+        double budget_ms = 0;            // HOUSHO_STEP_BUDGET_MS: predicted time a pass may take (0: no budget)
+        bool   aging = false;            // HOUSHO_SCHED_AGING: decoding rows and prompts in one order, longest wait first
+        double max_wait_s = 10;          // HOUSHO_SCHED_MAX_WAIT_S: a context that waited this long is taken regardless (0: no bound)
+        double a_ms = 26, b_ms = 0.61, g_ms = 0.036;   // HOUSHO_STEP_COST=a:b:g  ms = a + b * rows + g * sum(position of a row) / 1000
+        double scale = 1;                // measured / predicted, smoothed (throttling, another kernel)
+        int    prompt_rows = -1;         // budget mode: prompt rows of the pass being planned (-1: no limit from the plan)
+    };
+    RowPol rp_;
+    bool rp_skip_once_ = false;
+    void plan_rows(const std::vector<Ctx *> & by_seq);
 };
 
 }  // namespace housho

@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 
 namespace housho::native::cuda {
@@ -55,6 +56,19 @@ struct KvTierStats {
     long auto_evictions = 0;                    // sequences evicted by allocation pressure
     size_t bytes_to_host = 0, bytes_to_gpu = 0;
     int host_pages_in_use = 0;
+    // Transfer timing (measured with CUDA events on the two streams and a host clock; poll() collects what has completed).
+    //   xfer_s        time the transfer stream spent in copies between GPU and pinned host memory (start to end of each
+    //                 batch, taken on the transfer stream after its wait for the compute stream)
+    //   stall_s       time the compute stream had to wait for a copy to the GPU that a step needed (use())
+    //   host_wait_s   time the calling thread was blocked until a GPU page came free (a copy to the host still running)
+    // Copies that ran while neither of the two waits was pending overlapped with computation.
+    double xfer_s = 0, stall_s = 0, host_wait_s = 0;
+    long xfer_batches = 0, stalls = 0, host_waits = 0;
+    // Disk tier (off unless enable_disk was called): pages that left pinned host memory for a file and came back.
+    long pages_to_disk = 0, pages_from_disk = 0, host_copies_dropped = 0;
+    size_t bytes_to_disk = 0, bytes_from_disk = 0;
+    double disk_write_s = 0, disk_read_s = 0;
+    int disk_pages_in_use = 0;
 };
 
 class KvManager {
@@ -62,8 +76,64 @@ class KvManager {
     // xfer_stream: a cudaStream_t for transfers (may be null when host_pages == 0)
     KvManager(int n_attn, int kv_width, int idx_width, int n_pages, int n_slots, int max_positions, int page_len = 64, int host_pages = 0, void * xfer_stream = nullptr);
     ~KvManager();
+    // Test only: fill the whole pool now, and every page handed out by alloc() from here on, with 0xff bytes (float16 NaN).
+    // A kernel that uses a row nobody has written then changes the logits. Pages that come back from the host are not touched.
+    void set_poison(bool on);
     KvManager(const KvManager &) = delete;
+    bool poison_ = false;
+    long poisoned_pages_ = 0;
     KvManager & operator=(const KvManager &) = delete;
+
+    // ---- Window pool (off unless set_window(w > 0); with it off nothing below changes anything) ----------------
+    // For planes whose rows are read only inside a sliding window: position p reads the rows s with 0 <= p - s < w.
+    // A sequence of length n (its next position is n) therefore needs rows s >= n - (w - 1) and nothing older, ever
+    // again: sequences only grow (there is no truncation; see below).
+    //
+    // Ownership. The owners of a page are the sequence slots whose page list holds its handle: live sequences and
+    // parked snapshots alike (a snapshot is a fork into a slot that is not stepped). ref_[h] counts them.
+    //   * trim(slot) drops THIS slot's reference to every leading page whose 64 positions are all older than
+    //     length(slot) - (w - 1). The page straddling the window boundary stays until all its positions are out.
+    //   * A page is given back to the free list when its last reference is dropped, and only then. Trimming never
+    //     writes into a page and never moves rows: "reuse" is the allocator handing a freed page to a later
+    //     append. A page that any slot still references (a fork that has not advanced, a snapshot) is untouched.
+    //   * fork(src, dst) copies the page list and the trim point: a child at the same length shares exactly the
+    //     pages the parent still holds. Each side's later trims drop its own references only.
+    //   * A snapshot at length n holds the pages covering [n - (w - 1), n) and nothing older: all a sequence
+    //     restored from it can ever read in these planes. Forking an already-trimmed sequence is therefore valid.
+    //   * Copy on write is unchanged: only the partial last page is ever written, and append() gives the writer a
+    //     private copy when the page is shared. Full pages are immutable for as long as they are referenced.
+    //   * Host tier: the page list of a slot holds only pages it still needs, so evict() / restore() move only
+    //     those. Dropping the last reference to a page in transfer goes through the same path as release():
+    //     the GPU page is parked in pending_ until the event of the transfer (or of the kernels enqueued so far)
+    //     has completed, and only then joins the free list.
+    //   * Truncation: a slot cannot be shortened (this class has no such operation, and after a trim it could not
+    //     be offered: the rows below the trim point are gone for this slot). Going back to a shorter length is
+    //     done by forking a snapshot taken at that length, which holds its own references.
+    //   * Page table on the device: entries of pages a slot does not hold are -1 (set by trim() and release()), so
+    //     a debug kernel can verify that a step reads held pages only (strict table; see set_strict_table).
+    void set_window(int window);        // call before the first append; implies set_strict_table(true)
+    int window() const { return window_; }
+    // Drops the slot's references to the pages wholly older than its window (see above). Call after the kernels of
+    // the step that advanced the slot have been enqueued: frees are ordered behind them (stream order / events).
+    void trim(int slot);
+    // Entries of the device page table that the slot does not hold are kept at -1 (release() clears them).
+    void set_strict_table(bool on) { strict_ = on; }
+    // Test only: besides set_poison, a GPU page is filled with 0xff (float16 NaN) the moment its last reference is
+    // dropped (ordered after the kernels enqueued so far). Reading a freed page then shows as NaN at once.
+    void set_poison_on_free(bool on) { poison_free_ = on; }
+    int first_page(int slot) const { return base_[(size_t) slot]; }                 // logical pages trimmed away
+    int slot_pages(int slot) const { return (int) pages_[(size_t) slot].size(); }   // pages the slot references
+    long trim_refs_dropped() const { return trim_refs_; }       // references dropped by trim()
+    long trim_pages_freed() const { return trim_freed_; }       // of those, the last reference: the page became free
+    // Reuse, measured: GPU pages that a trim freed and that were handed out again (to an append, a private copy or a
+    // restore), and of those the ones that went to another slot than the one whose trim freed them.
+    long trim_pages_reused() const { return trim_reused_; }
+    long trim_pages_reused_by_other() const { return trim_reused_other_; }
+    int pages_referenced() const;                               // distinct pages (handles) referenced by any slot, on any tier
+    int pages_shared_total() const;                             // distinct pages referenced by two or more slots
+    long refs_total() const;                                    // references of all slots (a page shared by n slots counts n times)
+    int pages_free() const { return (int) free_.size(); }
+    int pages_pending() const { return (int) pending_.size(); }
 
     const KvPoolDev & dev() const { return dev_; }
     int length(int slot) const { return len_[slot]; }
@@ -73,6 +143,10 @@ class KvManager {
     // dst must be empty. The two slots then share every page of src.
     void fork(int src, int dst);
     void release(int slot);
+    // Every page the slot shares with another sequence gets a private copy on the GPU (as the copy on write of
+    // append() does for the last page). For load tests: many independent long sequences made from one evaluated
+    // sequence, at the cost of a copy instead of an evaluation. Other sequences may be evicted for it.
+    void privatize(int slot);
 
     // Host tier
     bool tiered() const { return host_pages_ > 0; }
@@ -87,7 +161,9 @@ class KvManager {
     // A page in transfer is never given to another handle and never read or written by a step: GPU pages leave
     // through `pending_` (freed when their event has completed) and a step only touches pages that use() has
     // brought to GPU_RESIDENT.
-    enum PageState : char { NO_PAGE = 0, GPU_RESIDENT, EVICTING, HOST_RESIDENT, RESTORING };
+    //   HOST_RESIDENT -> DISK_RESIDENT  host memory was full: the page was written to the file (synchronously) and its
+    //                                  host page given to another; it returns through HOST_RESIDENT (read back) only
+    enum PageState : char { NO_PAGE = 0, GPU_RESIDENT, EVICTING, HOST_RESIDENT, RESTORING, DISK_RESIDENT };
     PageState state(int handle) const;
 
     // A step declares its sequences first: none of them can be chosen as a victim while the step is prepared.
@@ -104,10 +180,24 @@ class KvManager {
     // the sequence is resident afterwards.
     bool restore(int slot, bool may_evict = false);
     bool resident(int slot) const { return resident_[slot]; }
+    // restore(slot, false), but only if the free GPU pages suffice right now: never waits for a copy to the host to
+    // finish and never evicts. For bringing a sequence back beside running steps.
+    bool restore_if_free(int slot);
+    // Third tier: a file of disk_pages pages (unlinked at once; O_DIRECT where the file system allows it). When
+    // pinned host memory is full, the page that has been there longest is written to it. Throws if it cannot be opened.
+    void enable_disk(const char * path, int disk_pages);
+    bool disk() const { return fd_ >= 0; }
+    void poll();              // collect the timings of transfers that have completed
     const KvTierStats & tier_stats() const { return ts_; }
     const KvSlotStats & slot_stats(int slot) const { return slot_stats_[(size_t) slot]; }
     int pages_reclaimable(const std::vector<int> * keep = nullptr) const;   // GPU pages that eviction of other sequences could free
     int room_for(const std::vector<int> & slots) const;   // pages a step with these sequences can allocate
+
+    // Tests only, without the host tier, synchronous: the rows of the pages a slot holds, as stored, to a file and back
+    // into an empty slot of a pool of the same shape (a long evaluation can then continue in another process). Bytes
+    // are copied; nothing is computed.
+    void save_slot(int slot, FILE * f) const;
+    void load_slot(int slot, FILE * f);
 
     // Invariants of the page bookkeeping; throws std::logic_error naming the first one that does not hold. For tests.
     void check() const;
@@ -126,18 +216,32 @@ class KvManager {
     void page_out(int h, Out & o);     // the page has no resident user left: copy to the host if needed, give the GPU page back later
     void finish_out(Out & o);
     void drop_user(int h, Out & o);    // a resident sequence stops using the page
+    bool make_host_room(bool drained = false);   // drained: the transfer stream has just been synchronized    // host memory is full: drop a redundant host copy, or write the oldest host page to the file
+    bool load_from_disk(int h);   // false: no host page can be made free   // DISK_RESIDENT -> HOST_RESIDENT (synchronous read)
+    void note_host(int h);
+    void free_disk_of(int h);
     int alloc();              // a handle with a GPU page
     int alloc_gpu(bool may_evict = true);
     void pend(int gpu, Ev * ev, int handle = -1, long seq = 0);
     void unref(int h);
     void set_table(int slot, int logical, int page);
+    void clear_table(int slot, int first, int n);    // entries first .. first + n - 1 of the slot become -1
     void reap(bool wait);
     void * host_ptr(int hp) const;
 
     KvPoolDev dev_;
     int n_pages_, n_slots_, host_pages_ = 0;
     std::vector<int> ref_, free_, len_;       // ref_: per handle; free_: free GPU pages
-    std::vector<std::vector<int>> pages_;     // per slot: handles
+    // per slot: handles of the logical pages base_[slot], base_[slot] + 1, ... (base_ is 0 unless the pool has a
+    // window and the slot was trimmed: every walk over a slot's pages sees held pages only)
+    std::vector<std::vector<int>> pages_;
+    std::vector<int> base_;
+    int window_ = 0;
+    bool strict_ = false, poison_free_ = false;
+    long trim_refs_ = 0, trim_freed_ = 0, trim_reused_ = 0, trim_reused_other_ = 0;
+    std::vector<int> trim_mark_;              // window pool only, per GPU page: 1 + the slot whose trim freed it (0: not freed by a trim)
+    int cur_slot_ = -1;                       // the slot the current allocation is for (statistics only)
+    std::vector<int> minus_;                  // -1s, for clear_table
     // handles (without the host tier a handle is its GPU page)
     std::vector<int> gpu_, host_, users_, free_handles_, free_host_;
     std::vector<long> restore_seq_;           // per handle: transfer that brings it to the GPU (0: none pending)
@@ -154,6 +258,19 @@ class KvManager {
     long step_ = 0, clock_ = 0, seq_ = 0, awaited_ = 0;
     int protect_ = -1;                        // the sequence being restored: never a victim of its own allocations
     KvTierStats ts_;
+    // disk tier
+    int fd_ = -1, disk_pages_ = 0;
+    std::vector<int> disk_, free_disk_;       // per handle: page of the file (-1: none); free pages of the file
+    std::vector<long> host_stamp_;            // per handle: when it got its host page (order of host_fifo_)
+    std::vector<std::pair<int, long>> host_fifo_;   // handles in the order they got a host page (stale entries are skipped)
+    size_t fifo_head_ = 0;
+    // handles read back from the file on their way to the GPU: once there, their host page is a third copy and is
+    // given up before any page is written to the file
+    std::vector<std::pair<int, long>> from_disk_;
+    long stamp_ = 0;
+    struct Timed { void * a; void * b; int kind; };   // kind 0: a transfer batch, 1: a stall of the compute stream
+    std::vector<Timed> timers_;
+    void * timed_event(void * stream);
     std::vector<KvSlotStats> slot_stats_;
     long cow_ = 0;
     size_t bytes_ = 0, page_bytes_ = 0;

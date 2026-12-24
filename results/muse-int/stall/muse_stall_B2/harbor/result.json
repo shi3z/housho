@@ -1,0 +1,54 @@
+{
+    "schema_version": 1,
+    "id": "0b4cab76-7070-4142-897b-06a6593bf820",
+    "started_at": "2026-12-25T02:44:47.465429",
+    "updated_at": "2026-12-25T03:14:37.513117",
+    "finished_at": "2026-12-25T03:14:37.513117",
+    "n_total_trials": 8,
+    "stats": {
+        "n_completed_trials": 8,
+        "n_errored_trials": 2,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "housho__housho/muse-glimmer-1.5-30b-int4-q4_k__terminal-bench": {
+                "n_trials": 8,
+                "n_errors": 2,
+                "metrics": [
+                    {
+                        "mean": 0.5
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "custom-memory-heap-crash__JMwuh3S",
+                            "fix-ocaml-gc__NaA3NDg",
+                            "mailman__B56a6pr",
+                            "rstan-to-pystan__JsL4wDC"
+                        ],
+                        "0.0": [
+                            "dna-assembly__qD7hNJJ",
+                            "install-windows-3.11__VhdXHJv",
+                            "large-scale-text-editing__Hz2nH25",
+                            "qemu-startup__6gCpmAz"
+                        ]
+                    }
+                },
+                "exception_stats": {
+                    "AgentTimeoutError": [
+                        "large-scale-text-editing__Hz2nH25",
+                        "qemu-startup__6gCpmAz"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": 297659,
+        "n_cache_tokens": 21735,
+        "n_output_tokens": 112067,
+        "cost_usd": 0.0
+    }
+}

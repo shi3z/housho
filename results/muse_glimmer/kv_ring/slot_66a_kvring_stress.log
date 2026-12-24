@@ -1,0 +1,24 @@
+start 2026-12-24T17:12:15+09:00 gpu 80, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== stress_w200_s2: --layers 4 --mode stress --ring 1 --window 200 --ops 4000 --seed 2
+EXIT stress_w200_s2 0 2026-12-24T17:16:10+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 6115 MiB
+STRESS ring=1 window=200 layers=4 seed=2: 4000 operations, 92877 rows, 240 checkpoints (clean recomputations), 2985 positions verified, 0 different, 0 rows with NaN/Inf; 4001 invariant checks; pages leaked: no; 233 s
+MUSE_KV_RING_CHECK stress ok
+=== stress_w200_ring0_s4: --layers 4 --mode stress --ring 0 --window 200 --ops 1200 --seed 4
+EXIT stress_w200_ring0_s4 0 2026-12-24T17:17:38+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 6115 MiB
+STRESS ring=0 window=200 layers=4 seed=4: 1200 operations, 27624 rows, 104 checkpoints (clean recomputations), 1403 positions verified, 0 different, 0 rows with NaN/Inf; 1201 invariant checks; pages leaked: no; 87 s
+MUSE_KV_RING_CHECK stress ok
+--- negative controls: each of the three must end FAILED / EXCEPTION
+=== counts: --layers 4 --mode stress --ring 1 --window 200 --ops 300 --seed 1 --fault counts
+EXIT counts 1 2026-12-24T17:17:39+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 427 MiB
+muse-glimmer: FAULT INJECTION 'early': local pages are freed while still in the window
+muse_kv_ring_check: EXCEPTION: after create: slot 8 at length 250 holds 4 global and 2 local pages, expected 4 and 4
+=== early: --layers 4 --mode stress --ring 1 --window 200 --ops 300 --seed 1 --fault early
+EXIT early 1 2026-12-24T17:17:41+09:00 gpu 83, 1395 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 427 MiB
+muse-glimmer: FAULT INJECTION 'early': local pages are freed while still in the window
+muse_kv_ring_check: EXCEPTION: muse kv check: the step would read 0 global and 2 local page-table entries that are not held pages
+=== stale: --layers 4 --mode stress --ring 1 --window 200 --ops 300 --seed 1 --fault stale
+EXIT stale 1 2026-12-24T17:17:44+09:00 gpu 82, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 6115 MiB
+muse-glimmer: FAULT INJECTION 'stale': local pages are freed while still in the window
+muse_kv_ring_check: EXCEPTION: argmax: an illegal memory access was encountered
+end 2026-12-24T17:17:44+09:00 gpu 82, 1410 MHz, 427 MiB

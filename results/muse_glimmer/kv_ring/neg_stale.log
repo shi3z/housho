@@ -1,0 +1,8 @@
+muse_kv_ring_check --mode stress --layers 4; GPU before: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse-glimmer: TEST WINDOW 200 for the sliding layers: the values are NOT the model's
+muse-glimmer: FAULT INJECTION 'stale': local pages are freed while still in the window
+muse-glimmer: KV ring on: global pool 172 pages x 13 planes, local pool 88 pages x 39 planes (window 200, at most 5 local pages per sequence between steps); host pages 688 / 352
+muse-glimmer: TEST WINDOW 200 for the sliding layers: the values are NOT the model's
+stress: ring ON, window 200, 4 layers, 32 slots, 300 operations, seed 1; pool 109 pages (+ host 436); longest sequence 700
+start: ring on; global pool 172 pages of 851968 B (free 172, pending 0, referenced 0); local pool 88 pages of 2555904 B (free 88, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 0
+muse_kv_ring_check: EXCEPTION: argmax: an illegal memory access was encountered

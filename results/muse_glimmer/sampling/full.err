@@ -1,0 +1,2 @@
+sampled tokens: 0 from the GPU's candidates, 160 from a whole row of logits
+160 tokens in 8.73 s: 18.3 tok/s (4 jobs, temperature 1.00, top_p 0.95, top_k 64, penalty 1.00, gpu sampling off)

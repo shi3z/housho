@@ -1,0 +1,17 @@
+start 2026-12-24T16:44:17+09:00 gpu 82, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== reuse: --layers 4 --mode reuse
+EXIT reuse 0 2026-12-24T16:46:32+09:00 gpu 83, 1395 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 7123 MiB
+REUSE layers=4: 6 agents to 6448 positions each (38688 rows) in a local pool of 208 pages without a host tier (their page lists needed 606 pages over the run); trims freed 408 pages, 404 of them were allocated again, 404 by another agent than the one that freed them; 2688 positions compared with clean executions, 0 different, 0 rows with NaN/Inf; 198 invariant checks; 134 s
+MUSE_KV_RING_CHECK reuse ok
+=== gen_t4: --layers 4 --mode gen --ring 2 --steps 6000 --tag t4
+EXIT gen_t4 0 2026-12-24T16:48:43+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 3335 MiB
+gen: ring off, 4 layers: 6000 greedy 1-row steps from position 600 to 6600 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 10.8 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 3335 MiB
+gen: ring ON, 4 layers: 6000 greedy 1-row steps from position 600 to 6600 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 10.6 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 3139 MiB
+GEN layers=4 tag=t4: ring off 6000 entries, ring on 6000 entries, 6000 in both (last: g6599): logits hashes equal 6000 / 6000, greedy tokens equal 6000 / 6000
+MUSE_KV_RING_CHECK gen ok
+=== matrix_ring1_v3: --layers 4 --mode matrix --ring 1 --many 16
+EXIT matrix_ring1_v3 0 2026-12-24T16:49:49+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 6053 MiB
+MATRIX ring=1 layers=4: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+MUSE_KV_RING_CHECK matrix ok
+end 2026-12-24T16:49:49+09:00 gpu 83, 1410 MHz, 427 MiB

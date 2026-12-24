@@ -1,0 +1,13 @@
+state buffers: reference 4, tested 2; state 5.2 MiB
+A (slot 0): 20 tokens                                      rows 20 logits equal | free buffers 1, resident 0:gpu 1:- 2:- 3:-
+B (slot 1): 20 tokens                                      rows 20 logits equal | free buffers 0, resident 0:gpu 1:gpu 2:- 3:-
+fork 0 -> 2: C shares A's buffer; free buffers 0
+step of B and C; A outside, shares C's buffer              rows 2 logits equal | free buffers 0, resident 0:host 1:gpu 2:gpu 3:-
+step of A and B (A comes back from the host)               rows 2 logits equal | free buffers 0, resident 0:gpu 1:gpu 2:host 3:-
+step of C and A                                            rows 2 logits equal | free buffers 0, resident 0:gpu 1:host 2:gpu 3:-
+release 0, fork 2 -> 3, fork 2 -> 0: three slots on one buffer; free buffers 1
+step of B and D; A and C outside, both share D's           rows 2 logits equal | free buffers 0, resident 0:host 1:gpu 2:host 3:gpu
+step of A and C                                            rows 2 logits equal | free buffers 0, resident 0:gpu 1:host 2:gpu 3:host
+step of D and B                                            rows 2 logits equal | free buffers 0, resident 0:host 1:gpu 2:host 3:gpu
+tested engine: state evictions 9, reloads 7, private copies 0, forks 3
+PASSED: 8 steps, 0 with different logits

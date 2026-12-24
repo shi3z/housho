@@ -1,0 +1,15 @@
+batch 8, context 1024, 1400 measured steps; 232 KV pages
+VRAM allocated by the engine:
+  compute workspace                               1.493 GiB
+  positional pages (K, V, indexer keys) + tables    0.382 GiB
+  recurrent state, GPU buffers (float16 matrices)    0.458 GiB
+  weights: expert matrices                       55.444 GiB
+  weights: other layer weights                    3.666 GiB
+  weights: output projection and head mixer       0.747 GiB
+  weights: router (float32)                       0.234 GiB
+  total allocated by the engine                  62.424 GiB
+prefill of 1024 tokens: 1.1 s (938 tok/s)
+TOKENS steps 1400 decoded 11200 tok_s 188.0 tokens_hash 2c89628b794a089c vary 0
+GRAPHSTATS {"captures":0,"reuses":0,"launches":0,"evictions":0,"cached":0,"cached_max":0,"capture_ms_mean":0.000,"capture_s":0.0000,"launch_ms_mean":0.000,"vram_mib":0.0,"nodes":0,"reuse_rate":0.0000}
+SPLIT mode dispatch stream 1 batch 8 context 1024 steps 1400 ms_per_step 42.545 host_enqueue_ms 19.582 wait_ms 22.962 graph_nodes 0 logits_hash 9dfdc5ed72951936
+RESULT batch 8 context 1024 steps 1400 ms_per_step 42.545 tok_s 188.0 h2d_bytes_per_step 33816 kv_pages_free 40

@@ -1,0 +1,16 @@
+{"unix_ms":1798119443594,"t":181.260,"agent":1,"turn":6,"event":"compaction","reason":"budget","evaluated":3682,"reused":2415,"context_len_before":10489,"context_len_after":6097,"context_budget":12000}
+{"unix_ms":1798119668928,"t":406.594,"agent":1,"turn":8,"event":"progress","kind":"file_change","turns_since_progress":7}
+{"unix_ms":1798119669219,"t":406.884,"agent":1,"turn":8,"event":"progress","kind":"file_change","turns_since_progress":0}
+{"unix_ms":1798119825267,"t":562.932,"agent":1,"turn":11,"event":"compaction","reason":"budget","evaluated":4761,"reused":2415,"context_len_before":13154,"context_len_after":7176,"context_budget":12000}
+{"unix_ms":1798119936065,"t":673.731,"agent":1,"turn":13,"event":"progress","kind":"test_outcome","turns_since_progress":5}
+{"unix_ms":1798120001865,"t":739.530,"agent":1,"turn":14,"event":"progress","kind":"file_change","turns_since_progress":1}
+{"unix_ms":1798120029218,"t":766.884,"agent":1,"turn":15,"event":"progress","kind":"file_change","turns_since_progress":1}
+{"unix_ms":1798120036356,"t":774.021,"agent":1,"turn":15,"event":"compaction","reason":"budget","evaluated":5479,"reused":2415,"context_len_before":11997,"context_len_after":7894,"context_budget":12000}
+{"unix_ms":1798120205013,"t":942.678,"agent":1,"turn":18,"event":"progress","kind":"test_outcome","turns_since_progress":3}
+{"unix_ms":1798120258693,"t":996.358,"agent":1,"turn":19,"event":"compaction","reason":"budget","evaluated":5641,"reused":2415,"context_len_before":12127,"context_len_after":8056,"context_budget":12000}
+{"unix_ms":1798120456260,"t":1193.926,"agent":1,"turn":22,"event":"compaction","reason":"budget","evaluated":5183,"reused":2415,"context_len_before":11465,"context_len_after":7598,"context_budget":12000}
+{"unix_ms":1798120608700,"t":1346.365,"agent":1,"turn":27,"event":"compaction","reason":"budget","evaluated":5486,"reused":2415,"context_len_before":11699,"context_len_after":7901,"context_budget":12000}
+{"unix_ms":1798120787400,"t":1525.066,"agent":1,"turn":29,"event":"stall","answered":"rebuild","context_len":10332,"pending_chars":112,"notice_chars":894,"turns_since_progress":12,"context_budget":18000}
+{"unix_ms":1798120795655,"t":1533.321,"agent":1,"turn":29,"event":"compaction","reason":"stall","evaluated":5983,"reused":2415,"context_len_before":10332,"context_len_after":8398,"context_budget":18000}
+{"unix_ms":1798121016305,"t":1753.970,"agent":1,"turn":38,"event":"compaction","reason":"budget","evaluated":6126,"reused":2415,"context_len_before":19381,"context_len_after":8541,"context_budget":18000}
+{"unix_ms":1798121063901,"t":1801.567,"agent":1,"turn":40,"event":"end","context_len_max":19381,"turns_since_progress":10}

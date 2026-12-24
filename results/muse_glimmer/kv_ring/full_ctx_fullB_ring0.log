@@ -1,0 +1,17 @@
+muse_kv_ring_check --mode ctx --layers -1; GPU before: 68, 1410 MHz, 427 MiB (temperature, clock, memory used)
+ctx: ring off, -1 layers, to 32768 positions; loaded in 1.5 s
+  compute workspace                               0.282 GiB
+  positional pages (K, V float16) + tables        1.879 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  16.053 GiB
+  continuing from 16384 positions (state read from /tmp/claude-1000/s/361883821474/scratchpad/kvring/state/ctx_state_ring0.bin)
+   32768 positions: last chunk 53.09 s, 1-row step 283.9 ms; the sequence holds 512 global + 0 local pages = 1744830464 B (53248 B per position); GPU 84, 1395 MHz, 17619 MiB
+  usage: ring off; global pool 592 pages of 3407872 B (free 80, pending 0, referenced 512); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 1744830464
+  ring off: 24 entries, rows with NaN/Inf 0, 719 s
+CTX layers=-1 tag=fullB: ring 0 written; the other mode's file is not there yet, nothing compared
+GPU after: 83, 1395 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK ctx ok

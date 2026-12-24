@@ -1,0 +1,86 @@
+{
+ "steps": 5328,
+ "all_steps": {
+  "a_ms": -18.63563686544218,
+  "b_ms_per_decode_row": 3.9009508549681122,
+  "c_ms_per_prompt_row": 1.208250068611058,
+  "r2": 0.9270985402485102,
+  "rmse_ms": 90.75323000220251,
+  "n": 5328
+ },
+ "pure_decode_steps": {
+  "a_ms": 32.33498309207304,
+  "b_ms_per_decode_row": 1.486036937271567,
+  "r2": 0.8384665402325604,
+  "rmse_ms": 5.58308516818533,
+  "n": 4746
+ },
+ "prefill_only_steps": null,
+ "time_by_kind": {
+  "pure decode": {
+   "steps": 4746,
+   "s": 305.38533,
+   "share": 0.3451251326871544
+  },
+  "mixed": {
+   "steps": 564,
+   "s": 569.7090400000001,
+   "share": 0.643845295460235
+  },
+  "prefill only": {
+   "steps": 18,
+   "s": 9.759559999999999,
+   "share": 0.011029571852610746
+  }
+ },
+ "decode_rows_hist": [
+  {
+   "decode_rows": "0",
+   "steps": 18,
+   "time_share": 0.011029571852610746
+  },
+  {
+   "decode_rows": "1",
+   "steps": 202,
+   "time_share": 0.02968972517305766
+  },
+  {
+   "decode_rows": "2-4",
+   "steps": 387,
+   "time_share": 0.023816925353995995
+  },
+  {
+   "decode_rows": "5-8",
+   "steps": 91,
+   "time_share": 0.003963795470739447
+  },
+  {
+   "decode_rows": "9-16",
+   "steps": 286,
+   "time_share": 0.024110759162249525
+  },
+  {
+   "decode_rows": "17-32",
+   "steps": 4344,
+   "time_share": 0.9073892229873466
+  },
+  {
+   "decode_rows": "33-64",
+   "steps": 0,
+   "time_share": 0.0
+  },
+  {
+   "decode_rows": "65-128",
+   "steps": 0,
+   "time_share": 0.0
+  },
+  {
+   "decode_rows": "129+",
+   "steps": 0,
+   "time_share": 0.0
+  }
+ ],
+ "mean_decode_rows_time_weighted": 22.329033742326263,
+ "mean_decode_rows_per_step": 21.506193693693692,
+ "post_step_ms_mean": 0.19059872372372372
+}

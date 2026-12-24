@@ -1,0 +1,38 @@
+start 2026-12-24T22:17:24+09:00 gpu 64, 1410 MHz, 427 MiB
+34ff0517d3fece42c58fb1029a510e488c8800b1225815aa3d2fe0b6114c67cb  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v3
+after cooling: 2026-12-24T22:17:24+09:00 gpu 64, 1410 MHz, 427 MiB
+trace_replay exit 0 2026-12-24T22:32:13+09:00 gpu 84, 1410 MHz, 427 MiB
+trace_replay: load_default_p32, 27 sessions (1 copies), system prefix 2152, seqs 33, n_batch 1024, state seats 0, prefill_chunk 1024, tool scale 1
+     60 s: 27 sessions running, 11 turns done, 3080 generated, 84 C, 1200 MHz
+    120 s: 27 sessions running, 46 turns done, 8587 generated, 84 C, 915 MHz
+    180 s: 27 sessions running, 80 turns done, 17362 generated, 84 C, 870 MHz
+    240 s: 27 sessions running, 116 turns done, 28556 generated, 84 C, 885 MHz
+    300 s: 27 sessions running, 136 turns done, 38283 generated, 84 C, 1125 MHz
+    360 s: 27 sessions running, 172 turns done, 46268 generated, 84 C, 810 MHz
+    420 s: 27 sessions running, 183 turns done, 52281 generated, 84 C, 885 MHz
+    480 s: 27 sessions running, 210 turns done, 67516 generated, 84 C, 735 MHz
+    540 s: 27 sessions running, 230 turns done, 72111 generated, 84 C, 795 MHz
+    600 s: 27 sessions running, 248 turns done, 79457 generated, 84 C, 870 MHz
+    660 s: 27 sessions running, 268 turns done, 87412 generated, 84 C, 765 MHz
+    720 s: 27 sessions running, 289 turns done, 95557 generated, 84 C, 1140 MHz
+    780 s: 27 sessions running, 302 turns done, 101210 generated, 84 C, 1020 MHz
+    840 s: 24 sessions running, 321 turns done, 107913 generated, 84 C, 855 MHz
+RESULT policy fixed sessions 27 turns 345/754 errors 0 wall_s 886.4 generated_tok_s 129.67 prompt_tok_s 501.57 total_tok_s 631.24 gpu_busy_share 0.998 mean_decode_rows 22.33 ms_per_step 166.1 steps 5328 pure_decode/mixed/prefill_only 4746/564/18 ttft_s p50 1.94 p95 37.47 p99 39.74 tpot_ms p50 173.3 p95 277.3 p99 354.8 itl_ms p50 71.0 p95 1311.8 p99 1583.7 max 1923 completion_s p50 851 max 885 hash 002924c0b3674749 temp_c 64->84 max 85 clock_mhz 1410->1410 min 555 throttled 1.000
+0
+39a_int_replay_r1_ring0: 27 sessions (replicate 1), turns 345 of 754 in the trace (time limit 840 s), errors 0, compactions 29
+  wall 886 s; generated 114930 = 129.7 tok/s wall (129.9 while busy); prompt rows evaluated 444572 = 501.6 tok/s wall; prompt rows per generated token 3.87; GPU busy share 0.998
+  steps 5328, 166.1 ms per step; decoding rows per step, time-weighted 22.33
+  decoding rows histogram (rows: steps, share of step time): 0: 18, 1.1 %; 1: 202, 3.0 %; 2-4: 387, 2.4 %; 5-8: 91, 0.4 %; 9-16: 286, 2.4 %; 17-32: 4344, 90.7 %; 33+: 0, 0.0 %
+  step kinds (share of busy time): pure decode 34.5 % (4746 steps), mixed 64.4 % (564), prefill only 1.1 % (18)
+  row shares of busy time: decode rows 324 s, new prompt rows 382 s, rebuild prompt rows 180 s
+  wall split: busy 885 s, plan 0.1 s, post-step 1.0 s, idle no job 0 s, idle blocked 0.0 s (kv 0.0); mem_waits 0
+  ttft_s: p50 1.94 p95 37.47 p99 39.74 max 39.9 s (n 345)
+  tpot_ms: p50 173.25 p95 277.26 p99 354.83 max 370.1 ms (n 345)
+  itl_ms: p50 70.98 p95 1311.77 p99 1583.72 max 1922.5 ms (n 114585)
+  GPU: 64 -> 84 C (max 85), clock 1410 -> 1410 MHz (min 555), throttled fraction 1.000, process memory 69714 MiB
+  engine memory: {"auto_evictions": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "evictions": 0, "host_pages_in_use": 0, "host_pinned_bytes": 0, "kv_tiered": false, "page_bytes": 3407872, "pages_dropped": 0, "pages_hit": 0, "pages_kept": 0, "pages_to_gpu": 0, "pages_to_host": 0, "restores": 0}
+all 5328 steps: t = -18.64 + 3.901 * D + 1.2083 * P ms  (R2 0.927, rmse 90.8 ms)
+pure decode steps (4746): t = 32.33 + 1.486 * D ms  (R2 0.838, rmse 5.6 ms)
+time by step kind: pure decode 34.5 % (4746 steps), mixed 64.4 % (564 steps), prefill only 1.1 % (18 steps)
+decoding rows per step, time-weighted mean 22.33 (per step 21.51); histogram (rows: steps, time share): 0: 18, 1.1 %; 1: 202, 3.0 %; 2-4: 387, 2.4 %; 5-8: 91, 0.4 %; 9-16: 286, 2.4 %; 17-32: 4344, 90.7 %
+end 2026-12-24T22:32:13+09:00 gpu 84, 1410 MHz, 427 MiB

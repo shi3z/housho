@@ -1,0 +1,10 @@
+muse_kv_ring_check --mode gen --layers 4; GPU before: 74, 1410 MHz, 427 MiB (temperature, clock, memory used)
+  ring off: 1000 steps, length 1600, 7.6 ms per step so far
+  ring off: 2000 steps, length 2600, 8.4 ms per step so far
+  ring off: 3000 steps, length 3600, 8.9 ms per step so far
+gen: ring off, 4 layers: 3000 greedy 1-row steps from position 600 to 3600 (the window boundary of the first position passes 2,048 x k: 1 crossings of a multiple of the window); 8.9 ms per step; rows with NaN/Inf 0; GPU 83, 1410 MHz, 3183 MiB
+  usage: ring off; global pool 78 pages of 3407872 B (free 21, pending 0, referenced 57); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 194248704
+muse-glimmer: FAULT INJECTION 'stale': local pages are freed while still in the window
+muse-glimmer: KV ring on: global pool 59 pages x 13 planes, local pool 50 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+  ring ON: 1000 steps, length 1600, 7.8 ms per step so far
+muse_kv_ring_check: EXCEPTION: decode: token id out of range

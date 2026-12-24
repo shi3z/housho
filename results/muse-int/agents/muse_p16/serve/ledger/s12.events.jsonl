@@ -1,0 +1,13 @@
+{"unix_ms":1798122705479,"t":470.555,"agent":1,"turn":5,"event":"compaction","reason":"budget","evaluated":3025,"reused":2415,"context_len_before":11001,"context_len_after":5440,"context_budget":12000}
+{"unix_ms":1798123228522,"t":993.598,"agent":1,"turn":9,"event":"progress","kind":"file_change","turns_since_progress":8}
+{"unix_ms":1798123228794,"t":993.870,"agent":1,"turn":9,"event":"progress","kind":"file_change","turns_since_progress":0}
+{"unix_ms":1798123242936,"t":1008.012,"agent":1,"turn":9,"event":"compaction","reason":"budget","evaluated":3932,"reused":2415,"context_len_before":13181,"context_len_after":6347,"context_budget":12000}
+{"unix_ms":1798123358052,"t":1123.128,"agent":1,"turn":12,"event":"progress","kind":"file_change","turns_since_progress":3}
+{"unix_ms":1798123567668,"t":1332.744,"agent":1,"turn":16,"event":"compaction","reason":"budget","evaluated":4650,"reused":2415,"context_len_before":11281,"context_len_after":7065,"context_budget":12000}
+{"unix_ms":1798123918306,"t":1683.382,"agent":1,"turn":22,"event":"compaction","reason":"budget","evaluated":3855,"reused":2415,"context_len_before":11717,"context_len_after":6270,"context_budget":12000}
+{"unix_ms":1798124060684,"t":1825.760,"agent":1,"turn":23,"event":"stall","answered":"rebuild","context_len":6672,"pending_chars":4419,"notice_chars":895,"turns_since_progress":12,"context_budget":18000}
+{"unix_ms":1798124067254,"t":1832.330,"agent":1,"turn":23,"event":"compaction","reason":"stall","evaluated":4721,"reused":2415,"context_len_before":6672,"context_len_after":7136,"context_budget":18000}
+{"unix_ms":1798124335511,"t":2100.587,"agent":1,"turn":29,"event":"compaction","reason":"budget","evaluated":4793,"reused":2415,"context_len_before":19475,"context_len_after":7208,"context_budget":18000}
+{"unix_ms":1798124597992,"t":2363.068,"agent":1,"turn":35,"event":"stall","answered":"rebuild","context_len":11986,"pending_chars":2470,"notice_chars":896,"turns_since_progress":12,"context_budget":24000}
+{"unix_ms":1798124605144,"t":2370.220,"agent":1,"turn":35,"event":"compaction","reason":"stall","evaluated":5816,"reused":2415,"context_len_before":11986,"context_len_after":8231,"context_budget":24000}
+{"unix_ms":1798124832391,"t":2597.467,"agent":1,"turn":42,"event":"end","context_len_max":19475,"turns_since_progress":6}

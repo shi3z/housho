@@ -1,4 +1,5 @@
 #include "housho/native/cuda/moe.h"
+#include "housho/native/cuda/stream.h"
 
 #include "housho/native/layout.h"
 
@@ -55,6 +56,27 @@ __global__ void moe_router(const float * wt, const float * x, int T, int d, int 
         for (int j = 0; j < kRouterTokens; ++j) a[j] += w * (double) xp[j][i];
     }
     for (int j = 0; j < kRouterTokens; ++j)
+        if (t0 + j < T) part[((size_t) seg * T + t0 + j) * ne + e] = a[j];
+}
+
+// HOUSHO_ROUTER_NT=auto: the same kernel with NT (1, 2, 4) token slots per block instead of 8, for steps of fewer than
+// 8 tokens: moe_router evaluates 8 slots per block whatever T (slots beyond T repeat a token and are not stored). A
+// token's accumulator sees the same operations in the same order, so the sums are bit-identical.
+template <int NT>
+__global__ void moe_router_nt(const float * wt, const float * x, int T, int d, int ne, double * part) {
+    const int e = threadIdx.x, t0 = blockIdx.x * NT, seg = blockIdx.y;
+    const float * xp[NT];
+    double a[NT];
+    for (int j = 0; j < NT; ++j) {
+        xp[j] = x + (size_t) (t0 + j < T ? t0 + j : t0) * d;
+        a[j] = 0.0;
+    }
+    const int i1 = (int) ((long) (seg + 1) * d / kRouterSegs);
+    for (int i = (int) ((long) seg * d / kRouterSegs); i < i1; ++i) {
+        const double w = wt[(size_t) i * ne + e];
+        for (int j = 0; j < NT; ++j) a[j] += w * (double) xp[j][i];
+    }
+    for (int j = 0; j < NT; ++j)
         if (t0 + j < T) part[((size_t) seg * T + t0 + j) * ne + e] = a[j];
 }
 
@@ -140,6 +162,37 @@ __global__ void moe_group(const int * sel_e, int T, int k, int ne, int * pair_to
             ++j;
         }
     for (int gi = 0; gi * gmax < c; ++gi) groups[goff[e] + gi] = ExpertGroup{e, off[e] + gi * gmax, min(gmax, c - gi * gmax)};
+}
+
+// HOUSHO_MOE_GROUP_SCAN=1: moe_group with the two running sums over the experts (pair offsets, group offsets) computed by
+// all threads (a scan inside each warp, then the totals of the warps before) instead of by thread 0 alone. Integers:
+// the layout is the same. Needs ne to be a multiple of 32.
+__global__ void moe_group_scan(const int * sel_e, int T, int k, int ne, int * pair_token, int * pair_of, ExpertGroup * groups, int * n_groups, int gmax) {
+    __shared__ int wc[32];
+    __shared__ int wg[32];
+    const int e = threadIdx.x, P = T * k, lane = e & 31, w = e >> 5;
+    int c = 0;
+    for (int q = 0; q < P; ++q) c += sel_e[q] == e;
+    const int g = (c + gmax - 1) / gmax;
+    int ic = c, ig = g;                                          // inclusive sums over the lanes of the warp
+    for (int dlt = 1; dlt < 32; dlt <<= 1) {
+        const int vc = __shfl_up_sync(0xffffffffu, ic, dlt), vg = __shfl_up_sync(0xffffffffu, ig, dlt);
+        if (lane >= dlt) ic += vc, ig += vg;
+    }
+    if (lane == 31) wc[w] = ic, wg[w] = ig;
+    __syncthreads();
+    int off = ic - c, goff = ig - g;
+    for (int j = 0; j < w; ++j) off += wc[j], goff += wg[j];
+    if (e == ne - 1) *n_groups = goff + g;
+    if (c == 0) return;
+    int j = 0;
+    for (int q = 0; q < P; ++q)
+        if (sel_e[q] == e) {
+            pair_token[off + j] = q / k;
+            pair_of[q] = off + j;
+            ++j;
+        }
+    for (int gi = 0; gi * gmax < c; ++gi) groups[goff + gi] = ExpertGroup{e, off + gi * gmax, min(gmax, c - gi * gmax)};
 }
 
 constexpr int kTileA = 288, kTileB = 272, kSuperB = 8 * kTileB + 32;
@@ -642,6 +695,7 @@ void set_moe_group(int n) { g_moe_group = n == 16 ? 16 : 8; }
 static bool g_moe_stats_on = false;
 static MoeStats g_moe_stats;
 void moe_stats_enable(bool on) { g_moe_stats_on = on; }
+bool moe_measuring() { return g_moe_prof_on || g_moe_stats_on; }   // measurements that read back inside a step
 MoeStats moe_stats_take() { MoeStats r = g_moe_stats; g_moe_stats = MoeStats(); return r; }
 
 void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int T, float * d_y) {
@@ -651,20 +705,28 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     const size_t nx = (size_t) T * w.d, nh = (size_t) P * w.nf;
     {
         Tick t(0);
-        to_half<<<(unsigned) ((nx + 255) / 256), 256>>>(d_x, (__half *) s.xh, nx);
+        to_half<<<(unsigned) ((nx + 255) / 256), 256, 0, hs()>>>(d_x, (__half *) s.xh, nx);
     }
     {
         Tick t(1);
-        moe_router<<<dim3((T + kRouterTokens - 1) / kRouterTokens, kRouterSegs), w.ne>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
-        moe_router_sum<<<(unsigned) (((size_t) T * w.ne + 255) / 256), 256>>>(s.router_part, T, w.ne, s.logits);
+        static const bool nt_auto = [] { const char * e = getenv("HOUSHO_ROUTER_NT"); return e && !strcmp(e, "auto"); }();
+        if (nt_auto && T == 1) moe_router_nt<1><<<dim3(1, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        else if (nt_auto && T == 2) moe_router_nt<2><<<dim3(1, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        else if (nt_auto && T <= 4) moe_router_nt<4><<<dim3(1, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        else
+        moe_router<<<dim3((T + kRouterTokens - 1) / kRouterTokens, kRouterSegs), w.ne, 0, hs()>>>(w.router_t, d_x, T, w.d, w.ne, s.router_part);
+        moe_router_sum<<<(unsigned) (((size_t) T * w.ne + 255) / 256), 256, 0, hs()>>>(s.router_part, T, w.ne, s.logits);
     }
     {
         Tick t(2);
-        moe_topk<<<T, w.ne>>>(s.logits, w.ne, w.k, s.sel_e, s.sel_w, s.margin);
+        moe_topk<<<T, w.ne, 0, hs()>>>(s.logits, w.ne, w.k, s.sel_e, s.sel_w, s.margin);
     }
     {
         Tick t(3);
-        moe_group<<<1, w.ne>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
+        static const bool scan = [] { const char * e = getenv("HOUSHO_MOE_GROUP_SCAN"); return e && atoi(e) != 0; }();
+        if (scan && w.ne % 32 == 0 && w.ne <= 1024) moe_group_scan<<<1, w.ne, 0, hs()>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
+        else
+        moe_group<<<1, w.ne, 0, hs()>>>(s.sel_e, T, w.k, w.ne, s.pair_token, s.pair_of, s.groups, s.n_groups, moe_group_max());
     }
     if (g_moe_stats_on) {                                        // measurement only: one readback per layer and step
         cudaDeviceSynchronize();
@@ -690,10 +752,10 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     auto expert = [&](const ExpertMat & m, const void * xh, const int * index, float * y) {
         const dim3 grid(groups, (m.rows / 16 + kExpertTiles - 1) / kExpertTiles);
-        if (m.kind == 2) moe_expert_q8<<<grid, kExpertWarps * 32>>>(m.tiles, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
-        else if (m.kind == 3) moe_expert_iq3<<<grid, kExpertWarps * 32>>>(m.tiles, m.grid, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
-        else if (m.kind == 0) moe_expert<0><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
-        else moe_expert<1><<<grid, kExpertWarps * 32>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        if (m.kind == 2) moe_expert_q8<<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else if (m.kind == 3) moe_expert_iq3<<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, m.grid, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else if (m.kind == 0) moe_expert<0><<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
+        else moe_expert<1><<<grid, kExpertWarps * 32, 0, hs()>>>(m.tiles, m.lut, (const __half *) xh, index, s.groups, s.n_groups, y, m.rows, m.cols, kExpertTiles);
     };
     {
         Tick t(4);
@@ -702,7 +764,7 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     {
         Tick t(5);
-        moe_act<<<(unsigned) ((nh + 255) / 256), 256>>>(s.up, s.gate, (__half *) s.hh, nh);
+        moe_act<<<(unsigned) ((nh + 255) / 256), 256, 0, hs()>>>(s.up, s.gate, (__half *) s.hh, nh);
     }
     {
         Tick t(6);
@@ -710,7 +772,7 @@ void moe_forward(const MoeWeights & w, MoeWorkspace & s, const float * d_x, int 
     }
     {
         Tick t(7);
-        moe_reduce<<<dim3((w.d + 255) / 256, T), 256>>>(s.dn, s.pair_of, s.sel_w, w.k, w.d, d_y);
+        moe_reduce<<<dim3((w.d + 255) / 256, T), 256, 0, hs()>>>(s.dn, s.pair_of, s.sel_w, w.k, w.d, d_y);
     }
     ck(cudaGetLastError(), "moe_forward");
 }

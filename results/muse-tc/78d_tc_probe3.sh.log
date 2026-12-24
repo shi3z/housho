@@ -1,0 +1,158 @@
+start 2026-12-24T18:49:50+09:00 gpu 83, 1410 MHz, 427 MiB
+e4bfd70ac0af047fba18ddcb0458db6cb85d64c8e68d31d63aa4e12ccede913f  /tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_gemm_bench.v16
+after waiting: 2026-12-24T18:52:10+09:00 gpu 68, 1410 MHz, 427 MiB
+
+==== stream: delivery of the weights by read pattern (no arithmetic; an upper bound for few tokens)
+  [gpu 68, 1410 MHz, 923 MiB after waiting 0 s for <= 68 C]
+  19968 x 6656 (ffn_up, ffn_gate)  [gpu 68, 1410 MHz, 923 MiB]
+     1 warps per row tile ( 1248 warps):  stored blocks 0.0744 ms   1004 GB/s  | tile layout, 4-byte loads 0.0487 ms   1449 GB/s  | tile layout, 16-byte loads 0.0477 ms   1479 GB/s
+     2 warps per row tile ( 2496 warps):  stored blocks 0.0641 ms   1166 GB/s  | tile layout, 4-byte loads 0.0439 ms   1608 GB/s  | tile layout, 16-byte loads 0.0468 ms   1509 GB/s
+     4 warps per row tile ( 4992 warps):  stored blocks 0.0627 ms   1193 GB/s  | tile layout, 4-byte loads 0.0460 ms   1536 GB/s  | tile layout, 16-byte loads 0.0465 ms   1519 GB/s
+     8 warps per row tile ( 9984 warps):  stored blocks 0.0660 ms   1132 GB/s  | tile layout, 4-byte loads 0.0471 ms   1499 GB/s  | tile layout, 16-byte loads 0.0472 ms   1496 GB/s
+    16 warps per row tile (19968 warps):  stored blocks 0.0555 ms   1346 GB/s  | tile layout, 4-byte loads 0.0475 ms   1488 GB/s  | tile layout, 16-byte loads 0.0464 ms   1521 GB/s
+  6656 x 19968 (ffn_down)  [gpu 69, 1410 MHz, 923 MiB]
+     1 warps per row tile (  416 warps):  stored blocks 0.1284 ms    582 GB/s  | tile layout, 4-byte loads 0.0755 ms    935 GB/s  | tile layout, 16-byte loads 0.0677 ms   1043 GB/s
+     2 warps per row tile (  832 warps):  stored blocks 0.0838 ms    893 GB/s  | tile layout, 4-byte loads 0.0535 ms   1320 GB/s  | tile layout, 16-byte loads 0.0518 ms   1362 GB/s
+     4 warps per row tile ( 1664 warps):  stored blocks 0.0694 ms   1077 GB/s  | tile layout, 4-byte loads 0.0468 ms   1508 GB/s  | tile layout, 16-byte loads 0.0476 ms   1482 GB/s
+     8 warps per row tile ( 3328 warps):  stored blocks 0.0617 ms   1212 GB/s  | tile layout, 4-byte loads 0.0449 ms   1572 GB/s  | tile layout, 16-byte loads 0.0468 ms   1510 GB/s
+    16 warps per row tile ( 6656 warps):  stored blocks 0.0705 ms   1060 GB/s  | tile layout, 4-byte loads 0.0463 ms   1524 GB/s  | tile layout, 16-byte loads 0.0473 ms   1492 GB/s
+  4096 x 6656 (attn_q, attn_gate)  [gpu 69, 1410 MHz, 923 MiB]
+     1 warps per row tile (  256 warps):  stored blocks 0.0213 ms    720 GB/s  | tile layout, 4-byte loads 0.0138 ms   1049 GB/s  | tile layout, 16-byte loads 0.0130 ms   1118 GB/s
+     2 warps per row tile (  512 warps):  stored blocks 0.0148 ms   1036 GB/s  | tile layout, 4-byte loads 0.0108 ms   1336 GB/s  | tile layout, 16-byte loads 0.0108 ms   1344 GB/s
+     4 warps per row tile ( 1024 warps):  stored blocks 0.0126 ms   1213 GB/s  | tile layout, 4-byte loads 0.0100 ms   1441 GB/s  | tile layout, 16-byte loads 0.0098 ms   1482 GB/s
+     8 warps per row tile ( 2048 warps):  stored blocks 0.0133 ms   1151 GB/s  | tile layout, 4-byte loads 0.0099 ms   1469 GB/s  | tile layout, 16-byte loads 0.0098 ms   1477 GB/s
+    16 warps per row tile ( 4096 warps):  stored blocks 0.0135 ms   1132 GB/s  | tile layout, 4-byte loads 0.0101 ms   1440 GB/s  | tile layout, 16-byte loads 0.0103 ms   1410 GB/s
+  6656 x 4096 (attn_output)  [gpu 69, 1410 MHz, 923 MiB]
+     1 warps per row tile (  416 warps):  stored blocks 0.0171 ms    895 GB/s  | tile layout, 4-byte loads 0.0117 ms   1240 GB/s  | tile layout, 16-byte loads 0.0109 ms   1324 GB/s
+     2 warps per row tile (  832 warps):  stored blocks 0.0146 ms   1051 GB/s  | tile layout, 4-byte loads 0.0102 ms   1421 GB/s  | tile layout, 16-byte loads 0.0099 ms   1460 GB/s
+     4 warps per row tile ( 1664 warps):  stored blocks 0.0147 ms   1040 GB/s  | tile layout, 4-byte loads 0.0095 ms   1528 GB/s  | tile layout, 16-byte loads 0.0096 ms   1505 GB/s
+     8 warps per row tile ( 3328 warps):  stored blocks 0.0149 ms   1029 GB/s  | tile layout, 4-byte loads 0.0096 ms   1508 GB/s  | tile layout, 16-byte loads 0.0098 ms   1484 GB/s
+    16 warps per row tile ( 6656 warps):  stored blocks 0.0149 ms   1028 GB/s  | tile layout, 4-byte loads 0.0100 ms   1452 GB/s  | tile layout, 16-byte loads 0.0099 ms   1469 GB/s
+  [gpu 69, 1410 MHz, 923 MiB]
+gpu at start: 68, 1410 MHz, 861 MiB (temperature C, SM clock, memory used on the device incl. other processes)
+
+==== blk.0.ffn_up.weight: Q4_K [6656 -> 19968], 74.8 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 70.6 MB (stored blocks 74.8 MB), built on the GPU in 0.30 ms
+  column segments of the tc sum for this row length: 1 (of 26 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.007 T32 0.008 T64 0.010 T128 0.014 T256 0.022 T512 0.035 T1024 0.063
+  accuracy against float64 (159744 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.404e-07 max 1.944e-06
+    tc        vs float32 activations: rms 2.069e-04 max 9.712e-04 | vs float16-rounded activations: rms 1.080e-07 max 8.905e-07
+    cublas16  vs float32 activations: rms 2.954e-04 max 1.403e-03 | vs float16-rounded activations: rms 2.103e-04 max 9.461e-04
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.084e-04, max abs 6.123e-04 (result rms 0.503)
+  [gpu 68, 1410 MHz, 1457 MiB after waiting 5 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.1718      1.55     435.2       1  yes
+  scalar               2     0.1869      2.84     400.1       1  yes
+  scalar               4     0.2496      4.26     299.6       1  yes
+  scalar               8     0.4712      4.51     158.7       1  yes
+  scalar              16     0.9079      4.68     164.7       2  yes
+  scalar              32     1.7586      4.84     170.0       4  yes
+  scalar              64     3.3913      5.02     176.4       8  yes
+  scalar             128     6.6541      5.11     179.8      16  yes
+  scalar             256    13.0054      5.23     183.9      32  yes
+  scalar             512    25.5892      5.32     187.0      64  yes
+  scalar            1024    76.4668      3.56     125.1     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1457 MiB, after 72, 1395 MHz, 1457 MiB]
+  cublas16             1     0.1691      1.57    1572.2       1  NO: 1 of 1 rows differ
+  cublas16             2     0.1712      3.11    1552.6       1  NO: 2 of 2 rows differ
+  cublas16             4     0.1735      6.13    1532.2       1  NO: 4 of 4 rows differ
+  cublas16             8     0.1763     12.07    1508.2       1  NO: 8 of 8 rows differ
+  cublas16            16     0.1810     23.50    1468.8       1  NO: 16 of 16 rows differ
+  cublas16            32     0.1771     48.02    1500.6       1  NO: 32 of 32 rows differ
+  cublas16            64     0.1799     94.58    1477.9       1  NO: 64 of 64 rows differ
+  cublas16           128     0.1971    172.65    1348.8       1  NO: 128 of 128 rows differ
+  cublas16           256     0.3145    216.36     845.2       1  yes
+  cublas16           512     0.5596    243.19     475.0       1  NO: 512 of 512 rows differ
+  cublas16          1024     1.2372    220.01     214.9       1  yes
+  [cublas16: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1005 MHz, 1457 MiB]
+  big/nb8/w8/a        64     0.2951     57.65     253.3       1  yes
+  big/nb8/w8/a       128     0.4538     74.97     329.5       2  yes
+  big/nb8/w8/a       256     0.8749     77.78     341.8       4  yes
+  big/nb8/w8/a       512     1.6909     80.49     353.7       8  yes
+  big/nb8/w8/a      1024     3.2720     83.19     365.6      16  yes
+  [big/nb8/w8/a: gpu before 70, 1350 MHz, 1457 MiB, after 71, 1320 MHz, 1457 MiB]
+  big/nb8/w12/a       64     0.1749     97.27     427.5       1  yes
+  big/nb8/w12/a      128     0.3379    100.69     442.5       2  yes
+  big/nb8/w12/a      256     0.6692    101.68     446.8       4  yes
+  big/nb8/w12/a      512     1.3482    100.95     443.6       8  yes
+  big/nb8/w12/a     1024     2.6604    102.31     449.6      16  yes
+  [big/nb8/w12/a: gpu before 70, 1380 MHz, 1457 MiB, after 71, 1290 MHz, 1457 MiB]
+  big/nb8/w16         64     0.2534     67.15     295.1       1  yes
+  big/nb8/w16        128     0.4900     69.43     305.1       2  yes
+  big/nb8/w16        256     0.7407     91.87     403.7       4  yes
+  big/nb8/w16        512     1.4775     92.12     404.8       8  yes
+  big/nb8/w16       1024     2.9141     93.41     410.5      16  yes
+  [big/nb8/w16: gpu before 70, 1380 MHz, 1457 MiB, after 72, 1350 MHz, 1457 MiB]
+  big/nb8/w16/a       64     0.2231     76.24     335.1       1  yes
+  big/nb8/w16/a      128     0.4336     78.46     344.8       2  yes
+  big/nb8/w16/a      256     0.6540    104.05     457.3       4  yes
+  big/nb8/w16/a      512     1.3173    103.31     454.0       8  yes
+  big/nb8/w16/a     1024     2.6079    104.37     458.7      16  yes
+  [big/nb8/w16/a: gpu before 71, 1395 MHz, 1457 MiB, after 73, 1320 MHz, 1457 MiB]
+  big/nb4/w8/a        32     0.1767     48.14     423.1       1  yes
+  big/nb4/w8/a        64     0.2682     63.44     557.6       2  yes
+  [big/nb4/w8/a: gpu before 70, 1380 MHz, 1457 MiB, after 72, 1395 MHz, 1457 MiB]
+  big/nb4/w16/a       32     0.1553     54.77     481.3       1  yes
+  big/nb4/w16/a       64     0.2934     57.97     509.5       2  yes
+  [big/nb4/w16/a: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  big2/nb8/w8         64     0.2655     64.07     281.6       1  yes
+  big2/nb8/w8        128     0.5109     66.60     292.7       2  yes
+  big2/nb8/w8        256     0.7689     88.50     388.9       4  yes
+  big2/nb8/w8        512     1.5313     88.88     390.6       8  yes
+  big2/nb8/w8       1024     3.0274     89.91     395.1      16  yes
+  [big2/nb8/w8: gpu before 70, 1410 MHz, 1457 MiB, after 72, 1365 MHz, 1457 MiB]
+  big2/nb8/w8/a       64     0.2504     67.93     298.5       1  yes
+  big2/nb8/w8/a      128     0.4860     70.01     307.7       2  yes
+  big2/nb8/w8/a      256     0.7331     92.83     407.9       4  yes
+  big2/nb8/w8/a      512     1.4428     94.33     414.5       8  yes
+  big2/nb8/w8/a     1024     2.8811     94.47     415.2      16  yes
+  [big2/nb8/w8/a: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1365 MHz, 1457 MiB]
+  big2/nb8/w10/a      64     0.2840     59.91     263.3       1  yes
+  big2/nb8/w10/a     128     0.5464     62.28     273.7       2  yes
+  big2/nb8/w10/a     256     0.8180     83.19     365.6       4  yes
+  big2/nb8/w10/a     512     1.3604    100.04     439.6       8  yes
+  big2/nb8/w10/a    1024     2.7303     99.70     438.1      16  yes
+  [big2/nb8/w10/a: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1365 MHz, 1457 MiB]
+  big/nb8/w20/a       64     0.2561     66.44     292.0       1  yes
+  big/nb8/w20/a      128     0.4930     69.01     303.3       2  yes
+  big/nb8/w20/a      256     0.7375     92.27     405.5       4  yes
+  big/nb8/w20/a      512     1.2382    109.92     483.0       8  yes
+  big/nb8/w20/a     1024     2.4817    109.68     482.0      16  yes
+  [big/nb8/w20/a: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1335 MHz, 1457 MiB]
+  big/nb8/w16/a/2bar    64     0.2281     74.59     327.8       1  yes
+  big/nb8/w16/a/2bar   128     0.4400     77.33     339.8       2  yes
+  big/nb8/w16/a/2bar   256     0.6626    102.69     451.3       4  yes
+  big/nb8/w16/a/2bar   512     1.3250    102.71     451.4       8  yes
+  big/nb8/w16/a/2bar  1024     2.6324    103.40     454.4      16  yes
+  [big/nb8/w16/a/2bar: gpu before 71, 1380 MHz, 1457 MiB, after 73, 1320 MHz, 1457 MiB]
+  big/nb8/w16 -dec   256     0.4865    139.87     614.7       4  (timing experiment)
+  big/nb8/w16 -dec   512     0.9646    141.08     620.0       8  (timing experiment)
+  big/nb8/w16 -dec  1024     1.9487    139.68     613.8      16  (timing experiment)
+  [big/nb8/w16 -dec: gpu before 71, 1380 MHz, 1457 MiB, after 72, 1275 MHz, 1457 MiB]
+  big/nb8/w16 -xl    256     0.5168    131.68     578.7       4  (timing experiment)
+  big/nb8/w16 -xl    512     1.0109    134.63     591.7       8  (timing experiment)
+  big/nb8/w16 -xl   1024     2.0530    132.58     582.6      16  (timing experiment)
+  [big/nb8/w16 -xl: gpu before 71, 1365 MHz, 1457 MiB, after 73, 1320 MHz, 1457 MiB]
+  big/nb8/w16 -cp    256     0.5353    127.11     558.6       4  (timing experiment)
+  big/nb8/w16 -cp    512     1.0656    127.72     561.3       8  (timing experiment)
+  big/nb8/w16 -cp   1024     2.1077    129.14     567.5      16  (timing experiment)
+  [big/nb8/w16 -cp: gpu before 71, 1380 MHz, 1457 MiB, after 73, 1350 MHz, 1457 MiB]
+  big/nb8/w16/a -cp   256     0.4504    151.10     664.0       4  (timing experiment)
+  big/nb8/w16/a -cp   512     0.8927    152.45     670.0       8  (timing experiment)
+  big/nb8/w16/a -cp  1024     1.7651    154.21     677.7      16  (timing experiment)
+  [big/nb8/w16/a -cp: gpu before 72, 1395 MHz, 1457 MiB, after 74, 1350 MHz, 1457 MiB]
+  big/nb8/w16 -dec-xl-cp   256     0.3579    190.14     835.6       4  (timing experiment)
+  big/nb8/w16 -dec-xl-cp   512     0.7031    193.56     850.6       8  (timing experiment)
+  big/nb8/w16 -dec-xl-cp  1024     1.3808    197.13     866.3      16  (timing experiment)
+  [big/nb8/w16 -dec-xl-cp: gpu before 72, 1395 MHz, 1457 MiB, after 75, 1380 MHz, 1457 MiB]
+  big/nb8/w8 -dec-xl-cp   256     0.3704    183.74     807.4       4  (timing experiment)
+  big/nb8/w8 -dec-xl-cp   512     0.7284    186.85     821.1       8  (timing experiment)
+  big/nb8/w8 -dec-xl-cp  1024     1.4371    189.40     832.3      16  (timing experiment)
+  [big/nb8/w8 -dec-xl-cp: gpu before 72, 1395 MHz, 1457 MiB, after 74, 1395 MHz, 1457 MiB]
+  [gpu at the end of the matrix: 72, 1395 MHz, 1457 MiB]
+
+MUSE_GEMM_BENCH OK (0 failures)
+EXIT 0
+end 2026-12-24T18:52:23+09:00 gpu 71, 1410 MHz, 427 MiB

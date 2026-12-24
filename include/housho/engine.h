@@ -20,6 +20,8 @@ struct llama_vocab;
 
 namespace housho {
 
+class ChatFormat;
+
 struct EngineConfig {
     std::string model_path;
     int  n_ctx        = 65536;   // KV cells: shared by all sequences when kv_unified, split evenly otherwise
@@ -44,7 +46,21 @@ public:
     int n_ctx_seq() const;                       // cells one sequence may use
     bool is_eog(Token t) const;
 
+    // add_special: the text is the beginning of a sequence; a vocabulary that asks for a begin-of-text token (Muse
+    // Glimmer) gets it in front, unless the text already starts with it. Callers tokenize a sequence in fragments, so
+    // the default is false; the chat format of such a model writes the token into the system turn as text.
     std::vector<Token> tokenize(const std::string & text, bool add_special = false, bool parse_special = true) const;
+    // The model family: `general.architecture` of the file, its chat format (housho/chat_format.h) and the sampling
+    // that is the default for the family: Muse Glimmer's is what its file recommends (`general.sampling.*`:
+    // temperature 1.0, top_p 0.95, top_k 64); the old model's is what the runtime always used (greedy, top_p 1,
+    // top_k 64), whatever its file says.
+    const std::string & architecture() const { return arch_; }
+    const ChatFormat & chat() const { return *chat_; }
+    struct Sampling {
+        float temperature = 0.0f, top_p = 1.0f;
+        int top_k = 64;
+    };
+    Sampling default_sampling() const { return sampling_; }
     std::string piece(Token t, bool special = true) const;
     std::string detokenize(const std::vector<Token> & toks, bool special = true) const;
 
@@ -80,6 +96,38 @@ public:
     bool kv_fits(const std::vector<int> & seqs, const std::vector<int> & new_positions) const;
     bool kv_tiered() const;                  // positional pages can go to host memory and come back
     void prefetch(int seq);                  // native engine with a host tier: bring a sequence's state back ahead of its step
+    bool prefetch_if_free(int seq);          // the same, only into GPU pages that are free now (no eviction, no wait); false: not done
+    void evict(int seq);                     // host tier: the sequence's pages and state start leaving the GPU (asynchronous)
+    // VCM3 (HOUSHO_STATE_SEATS=n, native engine): only n recurrent states are on the GPU at once, the sequences are
+    // logical. state_seats() is n (0: every sequence has its state on the GPU, as before): a step may hold at most n
+    // distinct sequences. evict_state() sends one state to pinned host memory and leaves the positional pages.
+    int  state_seats() const;
+    int  state_free() const;                 // state buffers nobody holds now
+    void evict_state(int seq);
+    // Load tests only, and only while no generation is running: every positional page the sequence shares with
+    // another gets a private copy (a GPU copy, no evaluation).
+    void privatize(int seq);
+    std::string transfer_report() const;     // JSON: transfer timing and disk tier counters (native engine)
+    // JSON, flat keys, cumulative since the engine started (take differences); "{}" when the backend has none.
+    // Counters only: no synchronisation is added for any of them; a time is what the host thread saw around a call
+    // that blocks anyway. Scheduler::stats() says where these lie in the scheduler's own split (scheduler.h).
+    //   Inside Engine::decode (subsets of the scheduler's busy_s):
+    //     engine_enqueue_s        host time of the step up to its last launch; of it engine_host_prep_s (preparing the
+    //                             input uploads), graph_capture_s and graph_launch_s
+    //     engine_readback_s       host time blocked in the step's one readback = the wait for the GPU to finish the
+    //                             step plus the copy of argmax_readback_bytes (4 bytes per output row)
+    //     h2d_input_bytes         embedding rows and indexes uploaded by the steps
+    //     argmax_readbacks/_bytes the greedy choice of every output row, one copy per step
+    //     kv_host_wait_s, kv_compute_stall_s, state_sync_wait_s   transfer waits (see transfer_report)
+    //   After Engine::decode (inside the scheduler's post_step_s):
+    //     candidates_readbacks/_bytes/_s   sampling candidates of all output rows, one copy per step that samples
+    //     logits_readbacks/_bytes/_s       whole-vocabulary rows read by Engine::logits (one copy per row)
+    //   Transfers between GPU and host tier (asynchronous, on the transfer stream; counts and bytes):
+    //     state_to_host_count/_bytes, state_to_gpu_count/_bytes, kv_to_host_pages/_bytes, kv_to_gpu_pages/_bytes,
+    //     xfer_stream_s (time the transfer stream spent copying; overlaps computation)
+    //   Step graphs (process-wide): graph_captures, graph_reuses, graph_launches, graph_evictions, graph_cached,
+    //     graph_cached_max, graph_capture_s, graph_launch_s, graph_vram_bytes
+    std::string io_report() const;
     // What moved between the GPU and the host tier for one sequence slot, cumulative since the engine started
     // (never reset: take differences). Zeros when the backend has no host tier. Measurement only.
     struct SeqTier {
@@ -104,6 +152,9 @@ private:
     Batch * batch_ = nullptr;
     struct Native;
     Native * native_ = nullptr;
+    std::string arch_;
+    ChatFormat * chat_ = nullptr;        // owned
+    Sampling sampling_;
 };
 
 }  // namespace housho

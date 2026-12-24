@@ -1,0 +1,11 @@
+start 2026-12-24T21:06:55+09:00 gpu 56, 1410 MHz, 427 MiB
+fc94e9e6337a3b5d5fc0beb52b90c2aadf5b0568ea9868d8d8dc78f07e3edfbb  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_kv_ring_check.v2
+=== ident: --mode ident
+EXIT ident 0 2026-12-24T21:07:24+09:00 gpu 63, 1410 MHz, 427 MiB
+IDENT layers=-1: 7270 / 7270 positions bit-identical between ring off and ring on (all 202,048 logits each); rows with NaN/Inf 0 + 0
+MUSE_KV_RING_CHECK ident ok
+=== clean: --mode clean --many 4
+EXIT clean 0 2026-12-24T21:07:43+09:00 gpu 69, 1410 MHz, 427 MiB
+CLEAN layers=-1: 7 sequences, 23120 rows, rows with NaN/Inf 0
+MUSE_KV_RING_CHECK clean ok
+end 2026-12-24T21:07:43+09:00 gpu 69, 1410 MHz, 427 MiB

@@ -1,0 +1,1174 @@
+start 2026-12-24T19:12:55+09:00 gpu 83, 1410 MHz, 427 MiB
+38ad2cf991ccd0d3cb314c5cc38b5e2a3124f44c2ea15e3eee0a2c7f7f8c9ebf  /tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_gemm_bench.v21
+after waiting: 2026-12-24T19:15:15+09:00 gpu 68, 1410 MHz, 427 MiB
+gpu at start: 68, 1410 MHz, 861 MiB (temperature C, SM clock, memory used on the device incl. other processes)
+
+==== blk.0.ffn_up.weight: Q4_K [6656 -> 19968], 74.8 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 70.6 MB (stored blocks 74.8 MB), built on the GPU in 0.32 ms
+  column segments of the tc sum for this row length: 1 (of 26 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.007 T32 0.008 T64 0.010 T128 0.014 T256 0.022 T512 0.035 T1024 0.063
+  accuracy against float64 (159744 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.404e-07 max 1.944e-06
+    tc        vs float32 activations: rms 2.069e-04 max 9.712e-04 | vs float16-rounded activations: rms 1.080e-07 max 8.905e-07
+    cublas16  vs float32 activations: rms 2.954e-04 max 1.403e-03 | vs float16-rounded activations: rms 2.103e-04 max 9.461e-04
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.084e-04, max abs 6.123e-04 (result rms 0.503)
+  [gpu 68, 1410 MHz, 1457 MiB after waiting 5 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.1726      1.54     433.2       1  yes
+  scalar               2     0.1875      2.84     398.7       1  yes
+  scalar               4     0.2507      4.24     298.2       1  yes
+  scalar               8     0.4731      4.49     158.0       1  yes
+  scalar              16     0.9110      4.67     164.1       2  yes
+  scalar              32     1.7630      4.82     169.6       4  yes
+  scalar              64     3.4037      5.00     175.7       8  yes
+  scalar             128     6.6568      5.11     179.7      16  yes
+  scalar             256    12.9873      5.24     184.2      32  yes
+  scalar             512    25.7310      5.29     185.9      64  yes
+  scalar            1024    76.5968      3.55     124.9     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1457 MiB, after 72, 1395 MHz, 1457 MiB]
+  cublas16             1     0.1692      1.57    1571.1       1  NO: 1 of 1 rows differ
+  cublas16             2     0.1704      3.12    1559.5       1  NO: 2 of 2 rows differ
+  cublas16             4     0.1728      6.15    1538.7       1  NO: 4 of 4 rows differ
+  cublas16             8     0.1758     12.10    1512.3       1  NO: 8 of 8 rows differ
+  cublas16            16     0.1807     23.54    1471.0       1  NO: 16 of 16 rows differ
+  cublas16            32     0.1767     48.14    1504.5       1  NO: 32 of 32 rows differ
+  cublas16            64     0.1802     94.43    1475.4       1  NO: 64 of 64 rows differ
+  cublas16           128     0.1969    172.80    1350.0       1  NO: 128 of 128 rows differ
+  cublas16           256     0.3125    217.75     850.6       1  yes
+  cublas16           512     0.5585    243.66     475.9       1  NO: 512 of 512 rows differ
+  cublas16          1024     1.2351    220.38     215.2       1  yes
+  [cublas16: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1200 MHz, 1457 MiB]
+  d/nb1/pf0            1     0.1105      2.41     676.7       1  yes
+  d/nb1/pf0            2     0.1135      4.68     658.7       1  yes
+  d/nb1/pf0            4     0.1209      8.80     618.5       1  yes
+  d/nb1/pf0            8     0.1267     16.78     589.8       1  yes
+  d/nb1/pf0           16     0.3136     13.56     476.7       2  yes
+  d/nb1/pf0           32     0.4877     17.44     613.2       4  yes
+  d/nb1/pf0           64     0.8201     20.74     729.3       8  yes
+  [d/nb1/pf0: gpu before 70, 1350 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  d/nb1/pf1            1     0.0946      2.81     790.1       1  yes
+  d/nb1/pf1            2     0.0987      5.39     757.3       1  yes
+  d/nb1/pf1            4     0.1065      9.98     701.8       1  yes
+  d/nb1/pf1            8     0.1151     18.47     649.3       1  yes
+  d/nb1/pf1           16     0.2747     15.48     544.3       2  yes
+  d/nb1/pf1           32     0.4519     18.82     661.7       4  yes
+  d/nb1/pf1           64     0.8292     20.52     721.3       8  yes
+  [d/nb1/pf1: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  d/nb1/pf2            1     0.0882      3.01     847.2       1  yes
+  d/nb1/pf2            2     0.0920      5.78     812.4       1  yes
+  d/nb1/pf2            4     0.0992     10.72     753.5       1  yes
+  d/nb1/pf2            8     0.1090     19.52     686.1       1  yes
+  d/nb1/pf2           16     0.2077     20.48     719.9       2  yes
+  d/nb1/pf2           32     0.4056     20.97     737.2       4  yes
+  d/nb1/pf2           64     0.7975     21.33     749.9       8  yes
+  [d/nb1/pf2: gpu before 70, 1395 MHz, 1457 MiB, after 72, 1380 MHz, 1457 MiB]
+  d/nb1/pf4            1     0.1313      2.02     569.3       1  yes
+  d/nb1/pf4            2     0.1336      3.98     559.6       1  yes
+  d/nb1/pf4            4     0.1403      7.58     532.7       1  yes
+  d/nb1/pf4            8     0.1511     14.08     494.9       1  yes
+  d/nb1/pf4           16     0.2257     18.84     662.4       2  yes
+  d/nb1/pf4           32     0.4390     19.38     681.2       4  yes
+  d/nb1/pf4           64     0.8628     19.72     693.2       8  yes
+  [d/nb1/pf4: gpu before 70, 1395 MHz, 1457 MiB, after 72, 1380 MHz, 1457 MiB]
+  terms/nb1/w2         1     0.1142      2.33     654.7       1  yes
+  terms/nb1/w2         2     0.1174      4.53     636.7       1  yes
+  terms/nb1/w2         4     0.1223      8.70     611.5       1  yes
+  terms/nb1/w2         8     0.1379     15.43     542.3       1  yes
+  terms/nb1/w2        16     0.2653     16.03     563.6       2  yes
+  [terms/nb1/w2: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  terms/nb2/w2         8     0.1738     12.23     430.1       1  yes
+  terms/nb2/w2        16     0.2024     21.02     369.5       1  yes
+  terms/nb2/w2        32     0.3589     23.70     416.7       2  yes
+  [terms/nb2/w2: gpu before 70, 1410 MHz, 1457 MiB, after 70, 1410 MHz, 1457 MiB]
+  terms/nb1/w2/a       1     0.0972      2.74     769.2       1  yes
+  terms/nb1/w2/a       2     0.0994      5.35     752.4       1  yes
+  terms/nb1/w2/a       4     0.1108      9.60     675.0       1  yes
+  terms/nb1/w2/a       8     0.1519     14.00     492.2       1  yes
+  terms/nb1/w2/a      16     0.2853     14.91     524.1       2  yes
+  terms/nb1/w2/a      32     0.5835     14.58     512.5       4  yes
+  terms/nb1/w2/a      64     1.1860     14.34     504.3       8  yes
+  [terms/nb1/w2/a: gpu before 70, 1410 MHz, 1457 MiB, after 72, 1380 MHz, 1457 MiB]
+  terms/nb2/w2/a       8     0.1370     15.52     545.7       1  yes
+  terms/nb2/w2/a      16     0.1541     27.59     485.0       1  yes
+  terms/nb2/w2/a      32     0.3009     28.27     497.0       2  yes
+  terms/nb2/w2/a      64     0.6172     27.56     484.5       4  yes
+  terms/nb2/w2/a     128     1.2739     26.71     469.5       8  yes
+  [terms/nb2/w2/a: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1350 MHz, 1457 MiB]
+  terms/nb1/w4         1     0.0951      2.79     786.0       1  yes
+  terms/nb1/w4         2     0.0982      5.41     761.0       1  yes
+  terms/nb1/w4         4     0.1048     10.14     713.2       1  yes
+  terms/nb1/w4         8     0.1157     18.38     646.1       1  yes
+  terms/nb1/w4        16     0.2198     19.35     680.3       2  yes
+  [terms/nb1/w4: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  terms/nb2/w4         8     0.1555     13.68     480.8       1  yes
+  terms/nb2/w4        16     0.2477     17.17     301.8       1  yes
+  terms/nb2/w4        32     0.4913     17.31     304.3       2  yes
+  [terms/nb2/w4: gpu before 70, 1410 MHz, 1457 MiB, after 70, 1410 MHz, 1457 MiB]
+  terms/nb1/w4/a       1     0.0723      3.68    1033.7       1  yes
+  terms/nb1/w4/a       2     0.0741      7.18    1009.0       1  yes
+  terms/nb1/w4/a       4     0.0772     13.77     968.5       1  yes
+  terms/nb1/w4/a       8     0.0843     25.22     886.8       1  yes
+  terms/nb1/w4/a      16     0.1628     26.12     918.2       2  yes
+  terms/nb1/w4/a      32     0.3356     25.35     891.1       4  yes
+  terms/nb1/w4/a      64     0.6818     24.95     877.1       8  yes
+  [terms/nb1/w4/a: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1215 MHz, 1457 MiB]
+  terms/nb2/w4/a       8     0.1612     13.19     463.8       1  yes
+  terms/nb2/w4/a      16     0.2425     17.54     308.2       1  yes
+  terms/nb2/w4/a      32     0.4745     17.92     315.1       2  yes
+  terms/nb2/w4/a      64     0.9383     18.13     318.7       4  yes
+  terms/nb2/w4/a     128     1.8554     18.34     322.3       8  yes
+  [terms/nb2/w4/a: gpu before 70, 1350 MHz, 1457 MiB, after 72, 1410 MHz, 1457 MiB]
+  terms/nb1/w6         1     0.0971      2.74     770.2       1  yes
+  terms/nb1/w6         2     0.1002      5.31     746.4       1  yes
+  terms/nb1/w6         4     0.1065      9.98     702.1       1  yes
+  terms/nb1/w6         8     0.1170     18.17     638.7       1  yes
+  terms/nb1/w6        16     0.2189     19.43     683.2       2  yes
+  [terms/nb1/w6: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  terms/nb2/w6         8     0.1399     15.20     534.3       1  yes
+  terms/nb2/w6        16     0.1630     26.10     458.7       1  yes
+  terms/nb2/w6        32     0.3157     26.95     473.7       2  yes
+  [terms/nb2/w6: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  terms/nb1/w6/a       1     0.0751      3.54     994.9       1  yes
+  terms/nb1/w6/a       2     0.0766      6.94     975.4       1  yes
+  terms/nb1/w6/a       4     0.0802     13.26     932.0       1  yes
+  terms/nb1/w6/a       8     0.0867     24.54     862.7       1  yes
+  terms/nb1/w6/a      16     0.1746     24.35     856.2       2  yes
+  terms/nb1/w6/a      32     0.3649     23.31     819.5       4  yes
+  terms/nb1/w6/a      64     0.7070     24.06     845.9       8  yes
+  [terms/nb1/w6/a: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1335 MHz, 1457 MiB]
+  terms/nb2/w6/a       8     0.1040     20.44     718.6       1  yes
+  terms/nb2/w6/a      16     0.1220     34.87     613.0       1  yes
+  terms/nb2/w6/a      32     0.2306     36.88     648.3       2  yes
+  terms/nb2/w6/a      64     0.4519     37.64     661.7       4  yes
+  terms/nb2/w6/a     128     0.9848     34.55     607.3       8  yes
+  [terms/nb2/w6/a: gpu before 70, 1380 MHz, 1457 MiB, after 71, 1335 MHz, 1457 MiB]
+  terms/nb1/w13        1     0.1221      2.18     612.5       1  yes
+  terms/nb1/w13        2     0.1253      4.24     596.6       1  yes
+  terms/nb1/w13        4     0.1310      8.12     570.8       1  yes
+  terms/nb1/w13        8     0.1424     14.93     524.8       1  yes
+  terms/nb1/w13       16     0.2641     16.10     566.1       2  yes
+  [terms/nb1/w13: gpu before 70, 1380 MHz, 1457 MiB, after 70, 1395 MHz, 1457 MiB]
+  terms/nb2/w13        8     0.1642     12.95     455.2       1  yes
+  terms/nb2/w13       16     0.1972     21.57     379.1       1  yes
+  terms/nb2/w13       32     0.3622     23.48     412.8       2  yes
+  [terms/nb2/w13: gpu before 70, 1395 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  terms/nb1/w13/a      1     0.1052      2.53     710.5       1  yes
+  terms/nb1/w13/a      2     0.1058      5.03     706.9       1  yes
+  terms/nb1/w13/a      4     0.1066      9.98     701.4       1  yes
+  terms/nb1/w13/a      8     0.1100     19.33     679.6       1  yes
+  terms/nb1/w13/a     16     0.2058     20.67     726.6       2  yes
+  terms/nb1/w13/a     32     0.3942     21.58     758.5       4  yes
+  terms/nb1/w13/a     64     0.7726     22.02     774.1       8  yes
+  [terms/nb1/w13/a: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1365 MHz, 1457 MiB]
+  terms/nb2/w13/a      8     0.1291     16.47     579.2       1  yes
+  terms/nb2/w13/a     16     0.1730     24.58     432.1       1  yes
+  terms/nb2/w13/a     32     0.3175     26.79     471.0       2  yes
+  terms/nb2/w13/a     64     0.6114     27.82     489.1       4  yes
+  terms/nb2/w13/a    128     1.2126     28.06     493.2       8  yes
+  [terms/nb2/w13/a: gpu before 70, 1395 MHz, 1457 MiB, after 72, 1365 MHz, 1457 MiB]
+  terms/nb1/w16        1     0.1215      2.19     615.4       1  yes
+  terms/nb1/w16        2     0.1246      4.27     599.8       1  yes
+  terms/nb1/w16        4     0.1307      8.14     572.1       1  yes
+  terms/nb1/w16        8     0.1408     15.10     530.8       1  yes
+  terms/nb1/w16       16     0.2651     16.04     563.9       2  yes
+  [terms/nb1/w16: gpu before 71, 1395 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  terms/nb2/w16        8     0.1588     13.39     470.7       1  yes
+  terms/nb2/w16       16     0.1926     22.08     388.1       1  yes
+  terms/nb2/w16       32     0.3636     23.40     411.3       2  yes
+  [terms/nb2/w16: gpu before 70, 1410 MHz, 1457 MiB, after 71, 1410 MHz, 1457 MiB]
+  terms/nb1/w16/a      1     0.1044      2.55     716.2       1  yes
+  terms/nb1/w16/a      2     0.1049      5.07     712.6       1  yes
+  terms/nb1/w16/a      4     0.1049     10.14     712.7       1  yes
+  terms/nb1/w16/a      8     0.1092     19.46     684.3       1  yes
+  terms/nb1/w16/a     16     0.2036     20.89     734.3       2  yes
+  terms/nb1/w16/a     32     0.3913     21.74     764.3       4  yes
+  terms/nb1/w16/a     64     0.7853     21.66     761.6       8  yes
+  [terms/nb1/w16/a: gpu before 70, 1410 MHz, 1457 MiB, after 72, 1365 MHz, 1457 MiB]
+  terms/nb2/w16/a      8     0.1285     16.55     581.8       1  yes
+  terms/nb2/w16/a     16     0.1712     24.85     436.8       1  yes
+  terms/nb2/w16/a     32     0.3177     26.77     470.6       2  yes
+  terms/nb2/w16/a     64     0.6248     27.23     478.6       4  yes
+  terms/nb2/w16/a    128     1.2583     27.04     475.3       8  yes
+  [terms/nb2/w16/a: gpu before 70, 1395 MHz, 1457 MiB, after 72, 1365 MHz, 1457 MiB]
+  sp/nb1/pf1/S2        1     0.1183      2.25     631.7       1  yes
+  sp/nb1/pf1/S2        2     0.1232      4.32     606.9       1  yes
+  sp/nb1/pf1/S2        4     0.1329      8.00     562.4       1  yes
+  sp/nb1/pf1/S2        8     0.1475     14.42     506.9       1  yes
+  sp/nb1/pf1/S2       16     0.2186     19.46     684.1       2  yes
+  sp/nb1/pf1/S2       32     0.4212     20.20     710.1       4  yes
+  sp/nb1/pf1/S2       64     0.8259     20.60     724.1       8  yes
+  [sp/nb1/pf1/S2: gpu before 71, 1395 MHz, 1457 MiB, after 71, 1380 MHz, 1457 MiB]
+  sp/nb1/pf2/S2        1     0.0963      2.76     776.3       1  yes
+  sp/nb1/pf2/S2        2     0.0988      5.38     756.9       1  yes
+  sp/nb1/pf2/S2        4     0.1047     10.15     713.8       1  yes
+  sp/nb1/pf2/S2        8     0.1147     18.54     651.7       1  yes
+  sp/nb1/pf2/S2       16     0.2143     19.85     697.8       2  yes
+  sp/nb1/pf2/S2       32     0.4151     20.49     720.4       4  yes
+  sp/nb1/pf2/S2       64     0.8201     20.74     729.2       8  yes
+  [sp/nb1/pf2/S2: gpu before 70, 1395 MHz, 1457 MiB, after 72, 1320 MHz, 1457 MiB]
+  sp/nb2/pf1/S2        8     0.1590     13.37     470.2       1  yes
+  sp/nb2/pf1/S2       16     0.1465     29.03     510.4       1  yes
+  sp/nb2/pf1/S2       32     0.2768     30.73     540.1       2  yes
+  sp/nb2/pf1/S2       64     0.5394     31.54     554.4       4  yes
+  sp/nb2/pf1/S2      128     1.0734     31.70     557.2       8  yes
+  [sp/nb2/pf1/S2: gpu before 71, 1380 MHz, 1457 MiB, after 72, 1380 MHz, 1457 MiB]
+  sp/nb4/pf1/S2       16     0.1791     23.74     417.3       1  yes
+  sp/nb4/pf1/S2       32     0.2212     38.46     338.0       1  yes
+  sp/nb4/pf1/S2       64     0.4295     39.61     348.1       2  yes
+  sp/nb4/pf1/S2      128     0.8376     40.62     357.0       4  yes
+  sp/nb4/pf1/S2      256     1.6746     40.64     357.2       8  yes
+  [sp/nb4/pf1/S2: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1395 MHz, 1457 MiB]
+  sp/nb8/pf1/S2       32     0.2661     31.96     280.9       1  yes
+  sp/nb8/pf1/S2       64     0.3459     49.19     216.1       1  yes
+  sp/nb8/pf1/S2      128     0.6789     50.12     220.2       2  yes
+  sp/nb8/pf1/S2      256     1.3434     50.65     222.6       4  yes
+  sp/nb8/pf1/S2      512     2.6692     50.99     224.1       8  yes
+  sp/nb8/pf1/S2     1024     5.2213     52.13     229.1      16  yes
+  [sp/nb8/pf1/S2: gpu before 71, 1395 MHz, 1457 MiB, after 73, 1395 MHz, 1457 MiB]
+  d/nb2/pf1            8     0.1175     18.10     636.2       1  yes
+  d/nb2/pf1           16     0.1392     30.55     537.0       1  yes
+  d/nb2/pf1           32     0.3132     27.16     477.4       2  yes
+  d/nb2/pf1           64     0.5287     32.18     565.7       4  yes
+  d/nb2/pf1          128     1.0389     32.75     575.7       8  yes
+  [d/nb2/pf1: gpu before 71, 1395 MHz, 1457 MiB, after 73, 1380 MHz, 1457 MiB]
+  d/nb2/pf2            8     0.1300     16.36     575.2       1  yes
+  d/nb2/pf2           16     0.1546     27.51     483.6       1  yes
+  d/nb2/pf2           32     0.2997     28.38     498.9       2  yes
+  d/nb2/pf2           64     0.5832     29.17     512.7       4  yes
+  d/nb2/pf2          128     1.1394     29.86     524.9       8  yes
+  [d/nb2/pf2: gpu before 71, 1395 MHz, 1457 MiB, after 73, 1395 MHz, 1457 MiB]
+  d/nb4/pf1           16     0.1590     26.74     470.1       1  yes
+  d/nb4/pf1           32     0.2111     40.30     354.2       1  yes
+  d/nb4/pf1           64     0.3968     42.87     376.8       2  yes
+  d/nb4/pf1          128     0.7782     43.72     384.3       4  yes
+  d/nb4/pf1          256     1.5256     44.60     392.0       8  yes
+  [d/nb4/pf1: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1380 MHz, 1457 MiB]
+  d/nb4/pf2           16     0.2643     16.09     282.9       1  yes
+  d/nb4/pf2           32     0.3001     28.34     249.1       1  yes
+  d/nb4/pf2           64     0.4514     37.69     331.3       2  yes
+  d/nb4/pf2          128     0.8970     37.93     333.4       4  yes
+  d/nb4/pf2          256     1.7942     37.93     333.3       8  yes
+  [d/nb4/pf2: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1410 MHz, 1457 MiB]
+  s1/nb4/pf1          32     0.1810     46.99     413.0       1  yes
+  s1/nb4/pf1          64     0.2836     59.98     527.1       2  yes
+  s1/nb4/pf1         128     0.5106     66.64     585.7       4  yes
+  s1/nb4/pf1         256     1.0159     66.98     588.7       8  yes
+  [s1/nb4/pf1: gpu before 71, 1410 MHz, 1457 MiB, after 72, 1320 MHz, 1457 MiB]
+  s2/nb4/pf1          32     0.2306     36.89     324.2       1  yes
+  s2/nb4/pf1          64     0.3433     49.56     435.6       2  yes
+  s2/nb4/pf1         128     0.6797     50.05     439.9       4  yes
+  s2/nb4/pf1         256     1.3536     50.27     441.8       8  yes
+  [s2/nb4/pf1: gpu before 71, 1380 MHz, 1457 MiB, after 73, 1395 MHz, 1457 MiB]
+  d/nb8/pf0           32     0.3209     26.51     233.0       1  yes
+  d/nb8/pf0           64     0.4302     39.54     173.8       1  yes
+  d/nb8/pf0          128     0.6369     53.43     234.8       2  yes
+  d/nb8/pf0          256     1.2615     53.94     237.1       4  yes
+  d/nb8/pf0          512     2.4991     54.46     239.3       8  yes
+  d/nb8/pf0         1024     4.9012     55.54     244.1      16  yes
+  [d/nb8/pf0: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1395 MHz, 1457 MiB]
+  d/nb8/pf1           32     0.3333     25.52     224.3       1  yes
+  d/nb8/pf1           64     0.4375     38.89     170.9       1  yes
+  d/nb8/pf1          128     0.6545     51.98     228.4       2  yes
+  d/nb8/pf1          256     1.2963     52.49     230.7       4  yes
+  d/nb8/pf1          512     2.5804     52.74     231.8       8  yes
+  d/nb8/pf1         1024     5.0164     54.26     238.5      16  yes
+  [d/nb8/pf1: gpu before 71, 1395 MHz, 1457 MiB, after 73, 1410 MHz, 1457 MiB]
+  s1/nb8/pf1          32     0.2997     28.38     249.5       1  yes
+  s1/nb8/pf1          64     0.3056     55.66     244.6       1  yes
+  s1/nb8/pf1         128     0.4570     74.46     327.2       2  yes
+  s1/nb8/pf1         256     0.9053     75.17     330.3       4  yes
+  s1/nb8/pf1         512     1.8034     75.47     331.6       8  yes
+  s1/nb8/pf1        1024     3.6223     75.14     330.2      16  yes
+  [s1/nb8/pf1: gpu before 72, 1410 MHz, 1457 MiB, after 74, 1380 MHz, 1457 MiB]
+  s2/nb8/pf1          32     0.3022     28.15     247.4       1  yes
+  s2/nb8/pf1          64     0.3073     55.36     243.3       1  yes
+  s2/nb8/pf1         128     0.4589     74.14     325.8       2  yes
+  s2/nb8/pf1         256     0.8990     75.69     332.6       4  yes
+  s2/nb8/pf1         512     1.8083     75.26     330.7       8  yes
+  s2/nb8/pf1        1024     3.6049     75.51     331.8      16  yes
+  [s2/nb8/pf1: gpu before 72, 1395 MHz, 1457 MiB, after 74, 1380 MHz, 1457 MiB]
+  d/nb16/pf1          64     0.6517     26.11     114.7       1  yes
+  d/nb16/pf1         128     0.8667     39.26      86.3       1  yes
+  d/nb16/pf1         256     1.2981     52.42     115.2       2  yes
+  d/nb16/pf1         512     2.6137     52.07     114.4       4  yes
+  d/nb16/pf1        1024     5.2740     51.61     113.4       8  yes
+  [d/nb16/pf1: gpu before 72, 1395 MHz, 1457 MiB, after 73, 1410 MHz, 1457 MiB]
+  s2/nb16/pf1         64     0.4854     35.05     154.0       1  yes
+  s2/nb16/pf1        128     0.5119     66.47     146.0       1  yes
+  s2/nb16/pf1        256     0.7703     88.34     194.1       2  yes
+  s2/nb16/pf1        512     1.5407     88.34     194.1       4  yes
+  s2/nb16/pf1       1024     3.1065     87.62     192.5       8  yes
+  [s2/nb16/pf1: gpu before 72, 1410 MHz, 1457 MiB, after 74, 1365 MHz, 1457 MiB]
+  big/nb4/w8          16     0.1782     23.87     419.6       1  yes
+  big/nb4/w8          32     0.1742     48.82     429.1       1  yes
+  big/nb4/w8          64     0.2584     65.83     578.6       2  yes
+  big/nb4/w8         128     0.5083     66.93     588.3       4  yes
+  big/nb4/w8         256     1.0094     67.41     592.5       8  yes
+  [big/nb4/w8: gpu before 72, 1395 MHz, 1457 MiB, after 74, 1290 MHz, 1457 MiB]
+  big/nb8/w8          32     0.2466     34.50     303.2       1  yes
+  big/nb8/w8          64     0.2344     72.58     319.0       1  yes
+  big/nb8/w8         128     0.3480     97.78     429.7       2  yes
+  big/nb8/w8         256     0.6881     98.90     434.6       4  yes
+  big/nb8/w8         512     1.3912     97.83     429.9       8  yes
+  big/nb8/w8        1024     2.7718     98.20     431.6      16  yes
+  [big/nb8/w8: gpu before 72, 1380 MHz, 1457 MiB, after 74, 1320 MHz, 1457 MiB]
+  big/nb8/w12         32     0.1836     46.33     407.2       1  yes
+  big/nb8/w12         64     0.1682    101.12     444.4       1  yes
+  big/nb8/w12        128     0.3258    104.43     458.9       2  yes
+  big/nb8/w12        256     0.6694    101.65     446.7       4  yes
+  big/nb8/w12        512     1.3105    103.85     456.4       8  yes
+  big/nb8/w12       1024     2.5788    105.55     463.8      16  yes
+  [big/nb8/w12: gpu before 72, 1380 MHz, 1457 MiB, after 75, 1335 MHz, 1457 MiB]
+  big/nb8/w16         32     0.2229     38.16     335.4       1  yes
+  big/nb8/w16         64     0.2159     78.79     346.3       1  yes
+  big/nb8/w16        128     0.4229     80.46     353.6       2  yes
+  big/nb8/w16        256     0.6317    107.71     473.4       4  yes
+  big/nb8/w16        512     1.2650    107.59     472.8       8  yes
+  big/nb8/w16       1024     2.5424    107.06     470.5      16  yes
+  [big/nb8/w16: gpu before 72, 1380 MHz, 1457 MiB, after 74, 1275 MHz, 1457 MiB]
+  big/nb4/w8/a        16     0.1543     27.56     484.4       1  yes
+  big/nb4/w8/a        32     0.1498     56.80     499.2       1  yes
+  big/nb4/w8/a        64     0.2218     76.70     674.1       2  yes
+  big/nb4/w8/a       128     0.4351     78.19     687.2       4  yes
+  big/nb4/w8/a       256     0.9286     73.28     644.0       8  yes
+  [big/nb4/w8/a: gpu before 72, 1365 MHz, 1457 MiB, after 74, 1230 MHz, 1457 MiB]
+  big/nb8/w8/a        32     0.2274     37.40     328.7       1  yes
+  big/nb8/w8/a        64     0.2123     80.12     352.1       1  yes
+  big/nb8/w8/a       128     0.3117    109.16     479.7       2  yes
+  big/nb8/w8/a       256     0.6160    110.46     485.4       4  yes
+  big/nb8/w8/a       512     1.2765    106.61     468.5       8  yes
+  big/nb8/w8/a      1024     2.5022    108.78     478.0      16  yes
+  [big/nb8/w8/a: gpu before 72, 1365 MHz, 1457 MiB, after 75, 1260 MHz, 1457 MiB]
+  big/nb8/w12/a       32     0.1730     49.16     432.1       1  yes
+  big/nb8/w12/a       64     0.1564    108.77     478.0       1  yes
+  big/nb8/w12/a      128     0.2988    113.85     500.3       2  yes
+  big/nb8/w12/a      256     0.5891    115.51     507.6       4  yes
+  big/nb8/w12/a      512     1.2147    112.04     492.4       8  yes
+  big/nb8/w12/a     1024     2.3857    114.10     501.4      16  yes
+  [big/nb8/w12/a: gpu before 72, 1380 MHz, 1457 MiB, after 75, 1290 MHz, 1457 MiB]
+  big/nb8/w16/a       32     0.1931     44.05     387.1       1  yes
+  big/nb8/w16/a       64     0.1867     91.13     400.5       1  yes
+  big/nb8/w16/a      128     0.3640     93.47     410.7       2  yes
+  big/nb8/w16/a      256     0.5496    123.82     544.1       4  yes
+  big/nb8/w16/a      512     1.1084    122.78     539.6       8  yes
+  big/nb8/w16/a     1024     2.1801    124.85     548.7      16  yes
+  [big/nb8/w16/a: gpu before 73, 1380 MHz, 1457 MiB, after 73, 1290 MHz, 1457 MiB]
+  terms/nb1/w1/a/rp     1     0.1026      2.59     688.0       1  yes
+  terms/nb1/w1/a/rp     2     0.1061      5.01     665.6       1  yes
+  terms/nb1/w1/a/rp     4     0.1097      9.70     643.9       1  yes
+  terms/nb1/w1/a/rp     8     0.1142     18.62     618.3       1  yes
+  terms/nb1/w1/a/rp    16     0.1907     22.31     740.7       2  yes
+  terms/nb1/w1/a/rp    32     0.3232     26.32     873.9       4  yes
+  terms/nb1/w1/a/rp    64     0.6103     27.87     925.5       8  yes
+  [terms/nb1/w1/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 74, 1290 MHz, 1457 MiB]
+  terms/nb2/w1/a/rp     8     0.1769     12.02     399.2       1  yes
+  terms/nb2/w1/a/rp    16     0.2114     20.12     334.1       1  yes
+  terms/nb2/w1/a/rp    32     0.4115     20.67     343.2       2  yes
+  terms/nb2/w1/a/rp    64     0.8074     21.07     349.8       4  yes
+  terms/nb2/w1/a/rp   128     1.5219     22.36     371.1       8  yes
+  [terms/nb2/w1/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 74, 1410 MHz, 1457 MiB]
+  terms/nb1/w2/a/rp     1     0.0775      3.43     911.4       1  yes
+  terms/nb1/w2/a/rp     2     0.0795      6.68     887.7       1  yes
+  terms/nb1/w2/a/rp     4     0.0816     13.02     864.8       1  yes
+  terms/nb1/w2/a/rp     8     0.0951     22.36     742.5       1  yes
+  terms/nb1/w2/a/rp    16     0.1897     22.42     744.3       2  yes
+  terms/nb1/w2/a/rp    32     0.3962     21.47     712.9       4  yes
+  terms/nb1/w2/a/rp    64     0.8103     20.99     697.1       8  yes
+  [terms/nb1/w2/a/rp: gpu before 73, 1410 MHz, 1457 MiB, after 74, 1350 MHz, 1457 MiB]
+  terms/nb2/w2/a/rp     8     0.1164     18.27     606.6       1  yes
+  terms/nb2/w2/a/rp    16     0.1345     31.61     524.8       1  yes
+  terms/nb2/w2/a/rp    32     0.2476     34.35     570.3       2  yes
+  terms/nb2/w2/a/rp    64     0.4487     37.92     629.5       4  yes
+  terms/nb2/w2/a/rp   128     0.8787     38.72     642.9       8  yes
+  [terms/nb2/w2/a/rp: gpu before 72, 1395 MHz, 1457 MiB, after 74, 1365 MHz, 1457 MiB]
+  terms/nb1/w4/a/rp     1     0.0621      4.28    1136.2       1  yes
+  terms/nb1/w4/a/rp     2     0.0634      8.38    1113.2       1  yes
+  terms/nb1/w4/a/rp     4     0.0659     16.14    1071.7       1  yes
+  terms/nb1/w4/a/rp     8     0.0678     31.36    1041.3       1  yes
+  terms/nb1/w4/a/rp    16     0.1300     32.72    1086.5       2  yes
+  terms/nb1/w4/a/rp    32     0.2499     34.04    1130.3       4  yes
+  terms/nb1/w4/a/rp    64     0.4817     35.32    1172.7       8  yes
+  [terms/nb1/w4/a/rp: gpu before 73, 1395 MHz, 1457 MiB, after 75, 1230 MHz, 1457 MiB]
+  terms/nb2/w4/a/rp     8     0.0913     23.28     773.1       1  yes
+  terms/nb2/w4/a/rp    16     0.1904     22.34     370.9       1  yes
+  terms/nb2/w4/a/rp    32     0.3599     23.63     392.3       2  yes
+  terms/nb2/w4/a/rp    64     0.6992     24.33     403.9       4  yes
+  terms/nb2/w4/a/rp   128     1.3776     24.70     410.0       8  yes
+  [terms/nb2/w4/a/rp: gpu before 72, 1365 MHz, 1457 MiB, after 75, 1380 MHz, 1457 MiB]
+  terms/nb1/w6/a/rp     1     0.0645      4.12    1094.6       1  yes
+  terms/nb1/w6/a/rp     2     0.0664      8.01    1063.7       1  yes
+  terms/nb1/w6/a/rp     4     0.0693     15.34    1018.4       1  yes
+  terms/nb1/w6/a/rp     8     0.0726     29.30     972.8       1  yes
+  terms/nb1/w6/a/rp    16     0.1340     31.74    1053.8       2  yes
+  terms/nb1/w6/a/rp    32     0.2533     33.58    1115.0       4  yes
+  terms/nb1/w6/a/rp    64     0.4929     34.51    1146.0       8  yes
+  [terms/nb1/w6/a/rp: gpu before 73, 1395 MHz, 1457 MiB, after 74, 1260 MHz, 1457 MiB]
+  terms/nb2/w6/a/rp     8     0.0884     24.06     798.9       1  yes
+  terms/nb2/w6/a/rp    16     0.1023     41.56     689.9       1  yes
+  terms/nb2/w6/a/rp    32     0.1892     44.96     746.4       2  yes
+  terms/nb2/w6/a/rp    64     0.3685     46.17     766.4       4  yes
+  terms/nb2/w6/a/rp   128     0.7373     46.15     766.1       8  yes
+  [terms/nb2/w6/a/rp: gpu before 73, 1365 MHz, 1457 MiB, after 74, 1230 MHz, 1457 MiB]
+  terms/nb1/w13/a/rp     1     0.0698      3.81    1011.4       1  yes
+  terms/nb1/w13/a/rp     2     0.0704      7.55    1002.7       1  yes
+  terms/nb1/w13/a/rp     4     0.0749     14.20     942.7       1  yes
+  terms/nb1/w13/a/rp     8     0.0787     27.01     896.9       1  yes
+  terms/nb1/w13/a/rp    16     0.1395     30.48    1012.0       2  yes
+  terms/nb1/w13/a/rp    32     0.2583     32.93    1093.5       4  yes
+  terms/nb1/w13/a/rp    64     0.4971     34.22    1136.2       8  yes
+  [terms/nb1/w13/a/rp: gpu before 73, 1365 MHz, 1457 MiB, after 73, 1305 MHz, 1457 MiB]
+  terms/nb2/w13/a/rp     8     0.1147     18.55     615.8       1  yes
+  terms/nb2/w13/a/rp    16     0.1648     25.81     428.4       1  yes
+  terms/nb2/w13/a/rp    32     0.2934     29.00     481.4       2  yes
+  terms/nb2/w13/a/rp    64     0.5681     29.95     497.2       4  yes
+  terms/nb2/w13/a/rp   128     1.1104     30.64     508.7       8  yes
+  [terms/nb2/w13/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 74, 1335 MHz, 1457 MiB]
+  terms/nb1/w16/a/rp     1     0.0938      2.83     753.0       1  yes
+  terms/nb1/w16/a/rp     2     0.0944      5.63     747.9       1  yes
+  terms/nb1/w16/a/rp     4     0.0927     11.46     761.3       1  yes
+  terms/nb1/w16/a/rp     8     0.0934     22.78     756.3       1  yes
+  terms/nb1/w16/a/rp    16     0.1745     24.38     809.3       2  yes
+  terms/nb1/w16/a/rp    32     0.3336     25.50     846.7       4  yes
+  terms/nb1/w16/a/rp    64     0.6501     26.17     868.9       8  yes
+  [terms/nb1/w16/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 74, 1335 MHz, 1457 MiB]
+  terms/nb2/w16/a/rp     8     0.1155     18.42     611.5       1  yes
+  terms/nb2/w16/a/rp    16     0.1620     26.25     435.8       1  yes
+  terms/nb2/w16/a/rp    32     0.2952     28.82     478.4       2  yes
+  terms/nb2/w16/a/rp    64     0.5747     29.60     491.4       4  yes
+  terms/nb2/w16/a/rp   128     1.1536     29.50     489.7       8  yes
+  [terms/nb2/w16/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 75, 1350 MHz, 1457 MiB]
+  big/nb4/w8/a/rp     16     0.1459     29.14     483.8       1  yes
+  big/nb4/w8/a/rp     32     0.1414     60.14     499.2       1  yes
+  big/nb4/w8/a/rp     64     0.2098     81.10     673.2       2  yes
+  big/nb4/w8/a/rp    128     0.4108     82.82     687.4       4  yes
+  big/nb4/w8/a/rp    256     0.8216     82.82     687.5       8  yes
+  [big/nb4/w8/a/rp: gpu before 73, 1395 MHz, 1457 MiB, after 74, 1335 MHz, 1457 MiB]
+  big/nb8/w8/a/rp     32     0.2180     39.02     323.9       1  yes
+  big/nb8/w8/a/rp     64     0.2009     84.70     351.5       1  yes
+  big/nb8/w8/a/rp    128     0.2990    113.78     472.2       2  yes
+  big/nb8/w8/a/rp    256     0.6040    112.66     467.6       4  yes
+  big/nb8/w8/a/rp    512     1.2104    112.44     466.7       8  yes
+  big/nb8/w8/a/rp   1024     2.3980    113.51     471.1      16  yes
+  [big/nb8/w8/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 75, 1320 MHz, 1457 MiB]
+  big/nb8/w12/a/rp    32     0.1551     54.84     455.2       1  yes
+  big/nb8/w12/a/rp    64     0.1382    123.10     510.9       1  yes
+  big/nb8/w12/a/rp   128     0.2631    129.33     536.8       2  yes
+  big/nb8/w12/a/rp   256     0.5187    131.19     544.5       4  yes
+  big/nb8/w12/a/rp   512     1.0814    125.85     522.3       8  yes
+  big/nb8/w12/a/rp  1024     2.1191    128.45     533.1      16  yes
+  [big/nb8/w12/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 76, 1260 MHz, 1457 MiB]
+  big/nb8/w16/a/rp    32     0.1731     49.15     408.0       1  yes
+  big/nb8/w16/a/rp    64     0.1679    101.32     420.5       1  yes
+  big/nb8/w16/a/rp   128     0.3256    104.51     433.8       2  yes
+  big/nb8/w16/a/rp   256     0.4887    139.24     577.9       4  yes
+  big/nb8/w16/a/rp   512     1.0029    135.70     563.2       8  yes
+  big/nb8/w16/a/rp  1024     1.9694    138.21     573.6      16  yes
+  [big/nb8/w16/a/rp: gpu before 73, 1380 MHz, 1457 MiB, after 75, 1200 MHz, 1457 MiB]
+  d/nb1/pf2/rp         1     0.0771      3.45     916.4       1  yes
+  d/nb1/pf2/rp         2     0.0796      6.68     887.1       1  yes
+  d/nb1/pf2/rp         4     0.0863     12.32     817.8       1  yes
+  d/nb1/pf2/rp         8     0.0971     21.90     727.0       1  yes
+  d/nb1/pf2/rp        16     0.1830     23.24     771.7       2  yes
+  d/nb1/pf2/rp        32     0.3522     24.15     801.9       4  yes
+  d/nb1/pf2/rp        64     0.6862     24.79     823.2       8  yes
+  [d/nb1/pf2/rp: gpu before 73, 1395 MHz, 1457 MiB, after 74, 1350 MHz, 1457 MiB]
+  d/nb2/pf1/rp         8     0.1041     20.42     678.0       1  yes
+  d/nb2/pf1/rp        16     0.1259     33.78     560.8       1  yes
+  d/nb2/pf1/rp        32     0.2424     35.10     582.7       2  yes
+  d/nb2/pf1/rp        64     0.4714     36.09     599.2       4  yes
+  d/nb2/pf1/rp       128     0.9292     36.62     607.9       8  yes
+  [d/nb2/pf1/rp: gpu before 73, 1395 MHz, 1457 MiB, after 75, 1380 MHz, 1457 MiB]
+  d/nb4/pf2/rp        16     0.2509     16.95     281.4       1  yes
+  d/nb4/pf2/rp        32     0.2839     29.96     248.7       1  yes
+  d/nb4/pf2/rp        64     0.4345     39.15     325.0       2  yes
+  d/nb4/pf2/rp       128     0.8669     39.25     325.8       4  yes
+  d/nb4/pf2/rp       256     1.7409     39.09     324.5       8  yes
+  [d/nb4/pf2/rp: gpu before 74, 1395 MHz, 1457 MiB, after 75, 1410 MHz, 1457 MiB]
+  s2/nb4/pf1/rp       32     0.1979     42.99     356.9       1  yes
+  s2/nb4/pf1/rp       64     0.2946     57.75     479.4       2  yes
+  s2/nb4/pf1/rp      128     0.5832     58.34     484.3       4  yes
+  s2/nb4/pf1/rp      256     1.1753     57.90     480.6       8  yes
+  [s2/nb4/pf1/rp: gpu before 74, 1410 MHz, 1457 MiB, after 76, 1395 MHz, 1457 MiB]
+  d/nb8/pf1/rp        32     0.3163     26.89     223.2       1  yes
+  d/nb8/pf1/rp        64     0.4249     40.03     166.2       1  yes
+  d/nb8/pf1/rp       128     0.6275     54.22     225.0       2  yes
+  d/nb8/pf1/rp       256     1.2473     54.56     226.4       4  yes
+  d/nb8/pf1/rp       512     2.4796     54.89     227.8       8  yes
+  d/nb8/pf1/rp      1024     4.9428     55.07     228.6      16  yes
+  [d/nb8/pf1/rp: gpu before 74, 1395 MHz, 1457 MiB, after 76, 1410 MHz, 1457 MiB]
+  s2/nb8/pf1/rp       32     0.2681     31.72     263.3       1  yes
+  s2/nb8/pf1/rp       64     0.2735     62.20     258.2       1  yes
+  s2/nb8/pf1/rp      128     0.4094     83.11     344.9       2  yes
+  s2/nb8/pf1/rp      256     0.8108     83.93     348.3       4  yes
+  s2/nb8/pf1/rp      512     1.6276     83.62     347.1       8  yes
+  s2/nb8/pf1/rp     1024     3.2440     83.91     348.2      16  yes
+  [s2/nb8/pf1/rp: gpu before 74, 1410 MHz, 1457 MiB, after 75, 1365 MHz, 1457 MiB]
+  d/nb16/pf1/rp       64     0.6332     26.87     111.5       1  yes
+  d/nb16/pf1/rp      128     0.8448     40.28      83.6       1  yes
+  d/nb16/pf1/rp      256     1.2732     53.45     110.9       2  yes
+  d/nb16/pf1/rp      512     2.5669     53.02     110.0       4  yes
+  d/nb16/pf1/rp     1024     5.2002     52.34     108.6       8  yes
+  [d/nb16/pf1/rp: gpu before 74, 1395 MHz, 1457 MiB, after 75, 1410 MHz, 1457 MiB]
+  s2/nb16/pf1/rp      64     0.4399     38.67     160.5       1  yes
+  s2/nb16/pf1/rp     128     0.4692     72.52     150.5       1  yes
+  s2/nb16/pf1/rp     256     0.7031     96.79     200.9       2  yes
+  s2/nb16/pf1/rp     512     1.4215     95.74     198.7       4  yes
+  s2/nb16/pf1/rp    1024     2.8230     96.42     200.1       8  yes
+  [s2/nb16/pf1/rp: gpu before 74, 1410 MHz, 1457 MiB, after 75, 1350 MHz, 1457 MiB]
+  d/nb1/pf0      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf2      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf4      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w2   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w2   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w2/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w2/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w4   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w4   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w4/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w4/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w6   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w6   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w6/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w6/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w13  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w13  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w13/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w13/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w16  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w16  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w16/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w16/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb2/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb2/pf2      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb4/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb4/pf2      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s1/nb4/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb4/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb8/pf0      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb8/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s1/nb8/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb8/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb16/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb16/pf1    other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb4/w8     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w8     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w12    other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w16    other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb4/w8/a   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w8/a   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w12/a  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w16/a  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w1/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w1/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w2/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w2/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w4/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w4/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w6/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w6/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w13/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w13/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w16/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w16/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb4/w8/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w8/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w12/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w16/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf2/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb2/pf1/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb4/pf2/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb4/pf1/rp  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb8/pf1/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb8/pf1/rp  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb16/pf1/rp  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb16/pf1/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  [gpu at the end of the matrix: 74, 1410 MHz, 1457 MiB]
+
+==== blk.0.ffn_down.weight: Q4_K [19968 -> 6656], 74.8 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 70.6 MB (stored blocks 74.8 MB), built on the GPU in 0.21 ms
+  column segments of the tc sum for this row length: 1 (of 78 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.008 T16 0.009 T32 0.012 T64 0.018 T128 0.029 T256 0.049 T512 0.091 T1024 0.177
+  accuracy against float64 (53248 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 3.010e-07 max 4.832e-06
+    tc        vs float32 activations: rms 2.059e-04 max 2.707e-03 | vs float16-rounded activations: rms 1.715e-07 max 5.074e-06
+    cublas16  vs float32 activations: rms 2.940e-04 max 5.722e-03 | vs float16-rounded activations: rms 2.099e-04 max 4.356e-03
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.085e-04, max abs 5.330e-03 (result rms 0.871)
+  [gpu 68, 1410 MHz, 1535 MiB after waiting 35 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.1619      1.64     461.8       1  yes
+  scalar               2     0.1714      3.10     436.3       1  yes
+  scalar               4     0.2426      4.38     308.2       1  yes
+  scalar               8     0.4761      4.47     157.0       1  yes
+  scalar              16     0.8667      4.91     172.5       2  yes
+  scalar              32     1.6185      5.26     184.8       4  yes
+  scalar              64     3.1190      5.45     191.8       8  yes
+  scalar             128     5.9727      5.70     200.3      16  yes
+  scalar             256    12.4607      5.46     192.0      32  yes
+  scalar             512    35.5465      3.83     134.6      64  yes
+  scalar            1024    76.3602      3.56     125.3     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1535 MiB, after 73, 1380 MHz, 1535 MiB]
+  cublas16             1     0.1653      1.61    1608.4       1  NO: 1 of 1 rows differ
+  cublas16             2     0.1668      3.19    1594.0       1  NO: 2 of 2 rows differ
+  cublas16             4     0.1679      6.33    1583.4       1  NO: 4 of 4 rows differ
+  cublas16             8     0.1693     12.56    1570.5       1  NO: 8 of 8 rows differ
+  cublas16            16     0.1720     24.72    1545.1       1  NO: 16 of 16 rows differ
+  cublas16            32     0.1754     48.49    1515.3       1  NO: 32 of 32 rows differ
+  cublas16            64     0.1812     93.91    1467.3       1  NO: 64 of 64 rows differ
+  cublas16           128     0.2044    166.45    1300.4       1  NO: 128 of 128 rows differ
+  cublas16           256     0.3033    224.35     876.4       1  NO: 256 of 256 rows differ
+  cublas16           512     0.5685    239.38     467.5       1  NO: 512 of 512 rows differ
+  cublas16          1024     1.2928    210.55     205.6       1  yes
+  [cublas16: gpu before 71, 1395 MHz, 1535 MiB, after 73, 1245 MHz, 1535 MiB]
+  d/nb1/pf0            1     0.2464      1.08     303.4       1  yes
+  d/nb1/pf0            2     0.2735      1.94     273.4       1  yes
+  d/nb1/pf0            4     0.2868      3.71     260.7       1  yes
+  d/nb1/pf0            8     0.3028      7.02     246.9       1  yes
+  d/nb1/pf0           16     0.2822     15.07     529.9       2  yes
+  d/nb1/pf0           32     0.4164     20.43     718.2       4  yes
+  d/nb1/pf0           64     0.8952     19.00     668.1       8  yes
+  [d/nb1/pf0: gpu before 71, 1365 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  d/nb1/pf1            1     0.2172      1.22     344.2       1  yes
+  d/nb1/pf1            2     0.2329      2.28     321.0       1  yes
+  d/nb1/pf1            4     0.2382      4.46     313.8       1  yes
+  d/nb1/pf1            8     0.2486      8.55     300.7       1  yes
+  d/nb1/pf1           16     0.2454     17.33     609.4       2  yes
+  d/nb1/pf1           32     0.4080     20.85     733.0       4  yes
+  d/nb1/pf1           64     0.9261     18.37     645.8       8  yes
+  [d/nb1/pf1: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  d/nb1/pf2            1     0.1418      1.87     527.2       1  yes
+  d/nb1/pf2            2     0.1425      3.73     524.8       1  yes
+  d/nb1/pf2            4     0.1496      7.11     499.7       1  yes
+  d/nb1/pf2            8     0.1593     13.35     469.3       1  yes
+  d/nb1/pf2           16     0.2065     20.60     724.2       2  yes
+  d/nb1/pf2           32     0.4084     20.83     732.2       4  yes
+  d/nb1/pf2           64     0.8000     21.27     747.6       8  yes
+  [d/nb1/pf2: gpu before 71, 1410 MHz, 1535 MiB, after 73, 1410 MHz, 1535 MiB]
+  d/nb1/pf4            1     0.1540      1.73     485.5       1  yes
+  d/nb1/pf4            2     0.1546      3.44     483.5       1  yes
+  d/nb1/pf4            4     0.1584      6.71     471.9       1  yes
+  d/nb1/pf4            8     0.1663     12.79     449.6       1  yes
+  d/nb1/pf4           16     0.2120     20.06     705.1       2  yes
+  d/nb1/pf4           32     0.4119     20.65     726.1       4  yes
+  d/nb1/pf4           64     0.8186     20.78     730.6       8  yes
+  [d/nb1/pf4: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1395 MHz, 1535 MiB]
+  terms/nb1/w2         1     0.1129      2.35     662.2       1  yes
+  terms/nb1/w2         2     0.1167      4.56     640.6       1  yes
+  terms/nb1/w2         4     0.1221      8.71     612.4       1  yes
+  terms/nb1/w2         8     0.1315     16.17     568.5       1  yes
+  terms/nb1/w2        16     0.2526     16.84     592.0       2  yes
+  [terms/nb1/w2: gpu before 71, 1395 MHz, 1535 MiB, after 71, 1410 MHz, 1535 MiB]
+  terms/nb2/w2         8     0.2790      7.62     267.9       1  yes
+  terms/nb2/w2        16     0.3620     11.75     206.5       1  yes
+  terms/nb2/w2        32     0.7246     11.74     206.3       2  yes
+  [terms/nb2/w2: gpu before 70, 1410 MHz, 1535 MiB, after 71, 1410 MHz, 1535 MiB]
+  terms/nb1/w2/a       1     0.1053      2.52     709.9       1  yes
+  terms/nb1/w2/a       2     0.1059      5.02     706.1       1  yes
+  terms/nb1/w2/a       4     0.1065      9.98     701.9       1  yes
+  terms/nb1/w2/a       8     0.1116     19.05     669.6       1  yes
+  terms/nb1/w2/a      16     0.2179     19.52     686.3       2  yes
+  terms/nb1/w2/a      32     0.4356     19.53     686.5       4  yes
+  terms/nb1/w2/a      64     0.8799     19.33     679.7       8  yes
+  [terms/nb1/w2/a: gpu before 70, 1410 MHz, 1535 MiB, after 72, 1350 MHz, 1535 MiB]
+  terms/nb2/w2/a       8     0.2688      7.91     278.2       1  yes
+  terms/nb2/w2/a      16     0.3418     12.44     218.8       1  yes
+  terms/nb2/w2/a      32     0.6888     12.35     217.1       2  yes
+  terms/nb2/w2/a      64     1.3511     12.59     221.3       4  yes
+  terms/nb2/w2/a     128     2.6742     12.72     223.6       8  yes
+  [terms/nb2/w2/a: gpu before 71, 1395 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  terms/nb1/w4         1     0.1000      2.66     747.9       1  yes
+  terms/nb1/w4         2     0.1033      5.15     724.1       1  yes
+  terms/nb1/w4         4     0.1109      9.59     674.4       1  yes
+  terms/nb1/w4         8     0.1495     14.22     500.1       1  yes
+  terms/nb1/w4        16     0.2857     14.89     523.3       2  yes
+  [terms/nb1/w4: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  terms/nb2/w4         8     0.1699     12.51     439.9       1  yes
+  terms/nb2/w4        16     0.2063     20.61     362.3       1  yes
+  terms/nb2/w4        32     0.4074     20.88     367.0       2  yes
+  [terms/nb2/w4: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  terms/nb1/w4/a       1     0.0888      2.99     842.3       1  yes
+  terms/nb1/w4/a       2     0.0915      5.81     817.1       1  yes
+  terms/nb1/w4/a       4     0.1030     10.32     725.7       1  yes
+  terms/nb1/w4/a       8     0.1591     13.37     470.0       1  yes
+  terms/nb1/w4/a      16     0.3050     13.94     490.2       2  yes
+  terms/nb1/w4/a      32     0.5950     14.30     502.6       4  yes
+  terms/nb1/w4/a      64     1.1652     14.60     513.3       8  yes
+  [terms/nb1/w4/a: gpu before 71, 1410 MHz, 1535 MiB, after 73, 1380 MHz, 1535 MiB]
+  terms/nb2/w4/a       8     0.1635     13.01     457.3       1  yes
+  terms/nb2/w4/a      16     0.1981     21.47     377.5       1  yes
+  terms/nb2/w4/a      32     0.3894     21.84     384.0       2  yes
+  terms/nb2/w4/a      64     0.7697     22.10     388.5       4  yes
+  terms/nb2/w4/a     128     1.4993     22.69     398.9       8  yes
+  [terms/nb2/w4/a: gpu before 71, 1395 MHz, 1535 MiB, after 73, 1410 MHz, 1535 MiB]
+  terms/nb1/w6         1     0.0984      2.70     759.6       1  yes
+  terms/nb1/w6         2     0.1037      5.13     721.2       1  yes
+  terms/nb1/w6         4     0.1187      8.96     629.7       1  yes
+  terms/nb1/w6         8     0.1545     13.76     483.8       1  yes
+  terms/nb1/w6        16     0.3008     14.14     497.1       2  yes
+  [terms/nb1/w6: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  terms/nb2/w6         8     0.1526     13.94     489.9       1  yes
+  terms/nb2/w6        16     0.2143     19.85     348.9       1  yes
+  terms/nb2/w6        32     0.4270     19.92     350.2       2  yes
+  [terms/nb2/w6: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  terms/nb1/w6/a       1     0.0829      3.20     901.4       1  yes
+  terms/nb1/w6/a       2     0.0929      5.72     804.9       1  yes
+  terms/nb1/w6/a       4     0.1173      9.07     637.6       1  yes
+  terms/nb1/w6/a       8     0.1660     12.81     450.4       1  yes
+  terms/nb1/w6/a      16     0.3239     13.13     461.7       2  yes
+  terms/nb1/w6/a      32     0.6369     13.35     469.5       4  yes
+  terms/nb1/w6/a      64     1.2422     13.69     481.5       8  yes
+  [terms/nb1/w6/a: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1395 MHz, 1535 MiB]
+  terms/nb2/w6/a       8     0.1333     15.95     560.7       1  yes
+  terms/nb2/w6/a      16     0.2055     20.70     363.8       1  yes
+  terms/nb2/w6/a      32     0.3919     21.70     381.5       2  yes
+  terms/nb2/w6/a      64     0.7566     22.48     395.2       4  yes
+  terms/nb2/w6/a     128     1.4916     22.81     401.0       8  yes
+  [terms/nb2/w6/a: gpu before 71, 1395 MHz, 1535 MiB, after 72, 1380 MHz, 1535 MiB]
+  terms/nb1/w13        1     0.1072      2.48     697.6       1  yes
+  terms/nb1/w13        2     0.1098      4.84     680.7       1  yes
+  terms/nb1/w13        4     0.1164      9.13     642.2       1  yes
+  terms/nb1/w13        8     0.1275     16.68     586.3       1  yes
+  terms/nb1/w13       16     0.2402     17.71     622.6       2  yes
+  [terms/nb1/w13: gpu before 71, 1395 MHz, 1535 MiB, after 72, 1395 MHz, 1535 MiB]
+  terms/nb2/w13        8     0.1469     14.47     508.9       1  yes
+  terms/nb2/w13       16     0.1889     22.52     395.8       1  yes
+  terms/nb2/w13       32     0.3527     24.12     423.9       2  yes
+  [terms/nb2/w13: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  terms/nb1/w13/a      1     0.0949      2.80     787.6       1  yes
+  terms/nb1/w13/a      2     0.0948      5.61     788.7       1  yes
+  terms/nb1/w13/a      4     0.0973     10.93     768.4       1  yes
+  terms/nb1/w13/a      8     0.1129     18.83     661.9       1  yes
+  terms/nb1/w13/a     16     0.2079     20.46     719.1       2  yes
+  terms/nb1/w13/a     32     0.3852     22.08     776.3       4  yes
+  terms/nb1/w13/a     64     0.7589     22.42     788.1       8  yes
+  [terms/nb1/w13/a: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1245 MHz, 1535 MiB]
+  terms/nb2/w13/a      8     0.1298     16.39     576.2       1  yes
+  terms/nb2/w13/a     16     0.1749     24.32     427.5       1  yes
+  terms/nb2/w13/a     32     0.3149     27.01     474.9       2  yes
+  terms/nb2/w13/a     64     0.5829     29.19     513.0       4  yes
+  terms/nb2/w13/a    128     1.1609     29.31     515.2       8  yes
+  [terms/nb2/w13/a: gpu before 71, 1365 MHz, 1535 MiB, after 72, 1350 MHz, 1535 MiB]
+  terms/nb1/w16        1     0.1061      2.50     704.5       1  yes
+  terms/nb1/w16        2     0.1092      4.87     684.9       1  yes
+  terms/nb1/w16        4     0.1161      9.15     643.7       1  yes
+  terms/nb1/w16        8     0.1276     16.67     586.1       1  yes
+  terms/nb1/w16       16     0.2406     17.68     621.4       2  yes
+  [terms/nb1/w16: gpu before 71, 1395 MHz, 1535 MiB, after 72, 1395 MHz, 1535 MiB]
+  terms/nb2/w16        8     0.1444     14.73     517.8       1  yes
+  terms/nb2/w16       16     0.1830     23.24     408.5       1  yes
+  terms/nb2/w16       32     0.3423     24.85     436.8       2  yes
+  [terms/nb2/w16: gpu before 71, 1410 MHz, 1535 MiB, after 72, 1410 MHz, 1535 MiB]
+  terms/nb1/w16/a      1     0.0915      2.90     816.8       1  yes
+  terms/nb1/w16/a      2     0.0919      5.78     813.1       1  yes
+  terms/nb1/w16/a      4     0.0935     11.38     799.9       1  yes
+  terms/nb1/w16/a      8     0.1091     19.50     685.4       1  yes
+  terms/nb1/w16/a     16     0.2025     21.01     738.5       2  yes
+  terms/nb1/w16/a     32     0.3751     22.68     797.2       4  yes
+  terms/nb1/w16/a     64     0.7463     22.79     801.4       8  yes
+  [terms/nb1/w16/a: gpu before 71, 1410 MHz, 1535 MiB, after 73, 1230 MHz, 1535 MiB]
+  terms/nb2/w16/a      8     0.1236     17.20     604.7       1  yes
+  terms/nb2/w16/a     16     0.1678     25.34     445.5       1  yes
+  terms/nb2/w16/a     32     0.3008     28.28     497.1       2  yes
+  terms/nb2/w16/a     64     0.5621     30.27     532.0       4  yes
+  terms/nb2/w16/a    128     1.1072     30.73     540.2       8  yes
+  [terms/nb2/w16/a: gpu before 71, 1365 MHz, 1535 MiB, after 73, 1350 MHz, 1535 MiB]
+  sp/nb1/pf1/S6        1     0.1298      2.05     576.1       1  yes
+  sp/nb1/pf1/S6        2     0.1352      3.93     553.1       1  yes
+  sp/nb1/pf1/S6        4     0.1457      7.30     513.3       1  yes
+  sp/nb1/pf1/S6        8     0.1618     13.15     462.2       1  yes
+  sp/nb1/pf1/S6       16     0.2405     17.68     621.7       2  yes
+  sp/nb1/pf1/S6       32     0.4437     19.17     674.0       4  yes
+  sp/nb1/pf1/S6       64     0.8263     20.59     723.8       8  yes
+  [sp/nb1/pf1/S6: gpu before 71, 1395 MHz, 1535 MiB, after 73, 1320 MHz, 1535 MiB]
+  sp/nb1/pf2/S6        1     0.0956      2.78     781.9       1  yes
+  sp/nb1/pf2/S6        2     0.0980      5.43     762.9       1  yes
+  sp/nb1/pf2/S6        4     0.1050     10.13     711.9       1  yes
+  sp/nb1/pf2/S6        8     0.1163     18.29     643.0       1  yes
+  sp/nb1/pf2/S6       16     0.2235     19.03     668.9       2  yes
+  sp/nb1/pf2/S6       32     0.4362     19.50     685.5       4  yes
+  sp/nb1/pf2/S6       64     0.8578     19.83     697.2       8  yes
+  [sp/nb1/pf2/S6: gpu before 71, 1380 MHz, 1535 MiB, after 73, 1335 MHz, 1535 MiB]
+  sp/nb2/pf1/S6        8     0.1291     16.48     579.2       1  yes
+  sp/nb2/pf1/S6       16     0.1467     28.99     509.5       1  yes
+  sp/nb2/pf1/S6       32     0.2849     29.85     524.8       2  yes
+  sp/nb2/pf1/S6       64     0.5573     30.53     536.6       4  yes
+  sp/nb2/pf1/S6      128     1.0992     30.95     544.1       8  yes
+  [sp/nb2/pf1/S6: gpu before 71, 1380 MHz, 1535 MiB, after 73, 1365 MHz, 1535 MiB]
+  sp/nb4/pf1/S6       16     0.1714     24.82     436.2       1  yes
+  sp/nb4/pf1/S6       32     0.2155     39.46     346.9       1  yes
+  sp/nb4/pf1/S6       64     0.4185     40.65     357.3       2  yes
+  sp/nb4/pf1/S6      128     0.8283     41.08     361.0       4  yes
+  sp/nb4/pf1/S6      256     1.6560     41.09     361.2       8  yes
+  [sp/nb4/pf1/S6: gpu before 72, 1395 MHz, 1535 MiB, after 73, 1365 MHz, 1535 MiB]
+  sp/nb8/pf1/S6       32     0.3130     27.18     238.9       1  yes
+  sp/nb8/pf1/S6       64     0.5018     33.90     149.0       1  yes
+  sp/nb8/pf1/S6      128     0.9005     37.78     166.0       2  yes
+  sp/nb8/pf1/S6      256     1.7040     39.94     175.5       4  yes
+  sp/nb8/pf1/S6      512     3.3527     40.59     178.4       8  yes
+  sp/nb8/pf1/S6     1024     6.6374     41.01     180.2      16  yes
+  [sp/nb8/pf1/S6: gpu before 72, 1395 MHz, 1535 MiB, after 74, 1380 MHz, 1535 MiB]
+  d/nb2/pf1            8     0.1730     12.29     432.2       1  yes
+  d/nb2/pf1           16     0.1879     22.64     398.0       1  yes
+  d/nb2/pf1           32     0.2810     30.27     532.0       2  yes
+  d/nb2/pf1           64     0.5354     31.78     558.5       4  yes
+  d/nb2/pf1          128     1.0433     32.61     573.3       8  yes
+  [d/nb2/pf1: gpu before 72, 1395 MHz, 1535 MiB, after 74, 1380 MHz, 1535 MiB]
+  d/nb2/pf2            8     0.2856      7.44     261.7       1  yes
+  d/nb2/pf2           16     0.3515     12.10     212.7       1  yes
+  d/nb2/pf2           32     0.3503     24.28     426.8       2  yes
+  d/nb2/pf2           64     0.7310     23.27     409.1       4  yes
+  d/nb2/pf2          128     1.1406     29.83     524.4       8  yes
+  [d/nb2/pf2: gpu before 72, 1395 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  d/nb4/pf1           16     0.2560     16.61     292.0       1  yes
+  d/nb4/pf1           32     0.2720     31.27     274.9       1  yes
+  d/nb4/pf1           64     0.4045     42.06     369.7       2  yes
+  d/nb4/pf1          128     0.9892     34.39     302.3       4  yes
+  d/nb4/pf1          256     1.5525     43.83     385.2       8  yes
+  [d/nb4/pf1: gpu before 72, 1410 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  d/nb4/pf2           16     0.3958     10.75     188.9       1  yes
+  d/nb4/pf2           32     0.4157     20.46     179.9       1  yes
+  d/nb4/pf2           64     0.4097     41.53     365.0       2  yes
+  d/nb4/pf2          128     0.8496     40.05     352.0       4  yes
+  d/nb4/pf2          256     1.7096     39.80     349.8       8  yes
+  [d/nb4/pf2: gpu before 72, 1410 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  s1/nb4/pf1          32     0.3462     24.57     215.9       1  yes
+  s1/nb4/pf1          64     0.3482     48.86     429.4       2  yes
+  s1/nb4/pf1         128     0.5137     66.24     582.2       4  yes
+  s1/nb4/pf1         256     1.0054     67.68     594.8       8  yes
+  [s1/nb4/pf1: gpu before 72, 1410 MHz, 1535 MiB, after 74, 1380 MHz, 1535 MiB]
+  s2/nb4/pf1          32     0.3362     25.30     222.4       1  yes
+  s2/nb4/pf1          64     0.3372     50.45     443.4       2  yes
+  s2/nb4/pf1         128     0.6680     50.93     447.6       4  yes
+  s2/nb4/pf1         256     1.3206     51.53     452.9       8  yes
+  [s2/nb4/pf1: gpu before 72, 1395 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  d/nb8/pf0           32     0.3138     27.11     238.3       1  yes
+  d/nb8/pf0           64     0.3784     44.96     197.6       1  yes
+  d/nb8/pf0          128     0.6288     54.11     237.8       2  yes
+  d/nb8/pf0          256     1.2417     54.80     240.8       4  yes
+  d/nb8/pf0          512     2.4719     55.06     242.0       8  yes
+  d/nb8/pf0         1024     4.9773     54.69     240.3      16  yes
+  [d/nb8/pf0: gpu before 72, 1410 MHz, 1535 MiB, after 74, 1395 MHz, 1535 MiB]
+  d/nb8/pf1           32     0.3482     24.43     214.7       1  yes
+  d/nb8/pf1           64     0.3961     42.95     188.7       1  yes
+  d/nb8/pf1          128     0.6399     53.17     233.6       2  yes
+  d/nb8/pf1          256     1.2850     52.96     232.7       4  yes
+  d/nb8/pf1          512     2.5556     53.25     234.0       8  yes
+  d/nb8/pf1         1024     5.0705     53.68     235.9      16  yes
+  [d/nb8/pf1: gpu before 73, 1395 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  s1/nb8/pf1          32     0.4406     19.30     169.7       1  yes
+  s1/nb8/pf1          64     0.4501     37.79     166.1       1  yes
+  s1/nb8/pf1         128     0.4525     75.20     330.5       2  yes
+  s1/nb8/pf1         256     0.8947     76.06     334.3       4  yes
+  s1/nb8/pf1         512     1.8011     75.56     332.1       8  yes
+  s1/nb8/pf1        1024     3.6013     75.58     332.2      16  yes
+  [s1/nb8/pf1: gpu before 73, 1410 MHz, 1535 MiB, after 75, 1380 MHz, 1535 MiB]
+  s2/nb8/pf1          32     0.4425     19.22     169.0       1  yes
+  s2/nb8/pf1          64     0.4509     37.73     165.8       1  yes
+  s2/nb8/pf1         128     0.4479     75.97     333.8       2  yes
+  s2/nb8/pf1         256     0.8895     76.50     336.2       4  yes
+  s2/nb8/pf1         512     1.8114     75.13     330.2       8  yes
+  s2/nb8/pf1        1024     3.5687     76.27     335.2      16  yes
+  [s2/nb8/pf1: gpu before 73, 1395 MHz, 1535 MiB, after 75, 1395 MHz, 1535 MiB]
+  d/nb16/pf1          64     0.9126     18.64      81.9       1  yes
+  d/nb16/pf1         128     1.1811     28.81      63.3       1  yes
+  d/nb16/pf1         256     1.1800     57.67     126.7       2  yes
+  d/nb16/pf1         512     2.5046     54.34     119.4       4  yes
+  d/nb16/pf1        1024     5.1037     53.33     117.2       8  yes
+  [d/nb16/pf1: gpu before 73, 1395 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  s2/nb16/pf1         64     0.7220     23.56     103.5       1  yes
+  s2/nb16/pf1        128     0.7578     44.90      98.6       1  yes
+  s2/nb16/pf1        256     0.7654     88.90     195.3       2  yes
+  s2/nb16/pf1        512     1.5555     87.49     192.2       4  yes
+  s2/nb16/pf1       1024     3.1229     87.16     191.5       8  yes
+  [s2/nb16/pf1: gpu before 73, 1410 MHz, 1535 MiB, after 76, 1380 MHz, 1535 MiB]
+  big/nb4/w8          16     0.2542     16.73     294.1       1  yes
+  big/nb4/w8          32     0.2530     33.62     295.5       1  yes
+  big/nb4/w8          64     0.2542     66.92     588.1       2  yes
+  big/nb4/w8         128     0.5010     67.92     596.9       4  yes
+  big/nb4/w8         256     0.9952     68.38     601.0       8  yes
+  [big/nb4/w8: gpu before 73, 1395 MHz, 1535 MiB, after 74, 1335 MHz, 1535 MiB]
+  big/nb8/w8          32     0.3439     24.73     217.4       1  yes
+  big/nb8/w8          64     0.3417     49.78     218.8       1  yes
+  big/nb8/w8         128     0.3419     99.51     437.3       2  yes
+  big/nb8/w8         256     0.6766    100.57     441.9       4  yes
+  big/nb8/w8         512     1.3893     97.96     430.5       8  yes
+  big/nb8/w8        1024     2.8303     96.17     422.6      16  yes
+  [big/nb8/w8: gpu before 73, 1380 MHz, 1535 MiB, after 76, 1350 MHz, 1535 MiB]
+  big/nb8/w12         32     0.4763     17.86     157.0       1  yes
+  big/nb8/w12         64     0.4732     35.95     158.0       1  yes
+  big/nb8/w12        128     0.4738     71.81     315.6       2  yes
+  big/nb8/w12        256     0.9310     73.09     321.2       4  yes
+  big/nb8/w12        512     1.3940     97.63     429.0       8  yes
+  big/nb8/w12       1024     2.8987     93.90     412.7      16  yes
+  [big/nb8/w12: gpu before 74, 1395 MHz, 1535 MiB, after 76, 1365 MHz, 1535 MiB]
+  big/nb8/w16         32     0.6182     13.76     120.9       1  yes
+  big/nb8/w16         64     0.6175     27.55     121.1       1  yes
+  big/nb8/w16        128     0.6124     55.56     244.2       2  yes
+  big/nb8/w16        256     0.6128    111.04     488.0       4  yes
+  big/nb8/w16        512     1.2428    109.51     481.2       8  yes
+  big/nb8/w16       1024     2.5558    106.50     468.0      16  yes
+  [big/nb8/w16: gpu before 73, 1395 MHz, 1535 MiB, after 76, 1350 MHz, 1535 MiB]
+  big/nb4/w8/a        16     0.2170     19.60     344.5       1  yes
+  big/nb4/w8/a        32     0.2161     39.36     346.0       1  yes
+  big/nb4/w8/a        64     0.2173     78.28     688.0       2  yes
+  big/nb4/w8/a       128     0.4275     79.59     699.5       4  yes
+  big/nb4/w8/a       256     0.8473     80.31     705.9       8  yes
+  [big/nb4/w8/a: gpu before 74, 1395 MHz, 1535 MiB, after 75, 1350 MHz, 1535 MiB]
+  big/nb8/w8/a        32     0.3069     27.71     243.6       1  yes
+  big/nb8/w8/a        64     0.3045     55.87     245.5       1  yes
+  big/nb8/w8/a       128     0.3066    110.96     487.6       2  yes
+  big/nb8/w8/a       256     0.6088    111.77     491.2       4  yes
+  big/nb8/w8/a       512     1.2871    105.74     464.7       8  yes
+  big/nb8/w8/a      1024     2.6206    103.87     456.4      16  yes
+  [big/nb8/w8/a: gpu before 74, 1395 MHz, 1535 MiB, after 74, 1260 MHz, 1535 MiB]
+  big/nb8/w12/a       32     0.4383     19.41     170.6       1  yes
+  big/nb8/w12/a       64     0.4318     39.40     173.1       1  yes
+  big/nb8/w12/a      128     0.4350     78.21     343.7       2  yes
+  big/nb8/w12/a      256     0.8612     79.02     347.2       4  yes
+  big/nb8/w12/a      512     1.3066    104.16     457.7       8  yes
+  big/nb8/w12/a     1024     2.7006    100.79     442.9      16  yes
+  [big/nb8/w12/a: gpu before 73, 1365 MHz, 1535 MiB, after 76, 1305 MHz, 1535 MiB]
+  big/nb8/w16/a       32     0.5297     16.06     141.1       1  yes
+  big/nb8/w16/a       64     0.5229     32.53     143.0       1  yes
+  big/nb8/w16/a      128     0.5224     65.12     286.2       2  yes
+  big/nb8/w16/a      256     0.5274    129.02     567.0       4  yes
+  big/nb8/w16/a      512     1.0600    128.39     564.2       8  yes
+  big/nb8/w16/a     1024     2.2626    120.30     528.7      16  yes
+  [big/nb8/w16/a: gpu before 73, 1395 MHz, 1535 MiB, after 76, 1335 MHz, 1535 MiB]
+  terms/nb1/w1/a/rp     1     0.1481      1.80     476.8       1  yes
+  terms/nb1/w1/a/rp     2     0.1590      3.34     444.0       1  yes
+  terms/nb1/w1/a/rp     4     0.1632      6.52     432.7       1  yes
+  terms/nb1/w1/a/rp     8     0.1737     12.25     406.6       1  yes
+  terms/nb1/w1/a/rp    16     0.3412     12.46     413.9       2  yes
+  terms/nb1/w1/a/rp    32     0.6769     12.57     417.2       4  yes
+  terms/nb1/w1/a/rp    64     1.3231     12.86     426.9       8  yes
+  [terms/nb1/w1/a/rp: gpu before 74, 1380 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  terms/nb2/w1/a/rp     8     0.4659      4.56     151.6       1  yes
+  terms/nb2/w1/a/rp    16     0.5681      7.49     124.3       1  yes
+  terms/nb2/w1/a/rp    32     1.1430      7.44     123.5       2  yes
+  terms/nb2/w1/a/rp    64     2.2918      7.42     123.2       4  yes
+  terms/nb2/w1/a/rp   128     4.5303      7.51     124.7       8  yes
+  [terms/nb2/w1/a/rp: gpu before 73, 1410 MHz, 1535 MiB, after 73, 1410 MHz, 1535 MiB]
+  terms/nb1/w2/a/rp     1     0.0823      3.23     857.5       1  yes
+  terms/nb1/w2/a/rp     2     0.0891      5.97     792.3       1  yes
+  terms/nb1/w2/a/rp     4     0.0945     11.25     747.1       1  yes
+  terms/nb1/w2/a/rp     8     0.1008     21.09     700.4       1  yes
+  terms/nb1/w2/a/rp    16     0.2002     21.24     705.4       2  yes
+  terms/nb1/w2/a/rp    32     0.3942     21.58     716.5       4  yes
+  terms/nb1/w2/a/rp    64     0.7888     21.57     716.1       8  yes
+  [terms/nb1/w2/a/rp: gpu before 73, 1410 MHz, 1535 MiB, after 74, 1395 MHz, 1535 MiB]
+  terms/nb2/w2/a/rp     8     0.2555      8.32     276.4       1  yes
+  terms/nb2/w2/a/rp    16     0.3102     13.71     227.6       1  yes
+  terms/nb2/w2/a/rp    32     0.6145     13.84     229.8       2  yes
+  terms/nb2/w2/a/rp    64     1.2215     13.93     231.2       4  yes
+  terms/nb2/w2/a/rp   128     2.4048     14.15     234.9       8  yes
+  [terms/nb2/w2/a/rp: gpu before 73, 1395 MHz, 1535 MiB, after 74, 1410 MHz, 1535 MiB]
+  terms/nb1/w4/a/rp     1     0.0730      3.64     967.1       1  yes
+  terms/nb1/w4/a/rp     2     0.0743      7.16     950.3       1  yes
+  terms/nb1/w4/a/rp     4     0.0764     13.92     924.3       1  yes
+  terms/nb1/w4/a/rp     8     0.1012     21.02     697.8       1  yes
+  terms/nb1/w4/a/rp    16     0.1975     21.53     715.0       2  yes
+  terms/nb1/w4/a/rp    32     0.3886     21.89     726.9       4  yes
+  terms/nb1/w4/a/rp    64     0.7772     21.89     726.8       8  yes
+  [terms/nb1/w4/a/rp: gpu before 73, 1410 MHz, 1535 MiB, after 75, 1290 MHz, 1535 MiB]
+  terms/nb2/w4/a/rp     8     0.1566     13.58     450.8       1  yes
+  terms/nb2/w4/a/rp    16     0.1835     23.18     384.8       1  yes
+  terms/nb2/w4/a/rp    32     0.3595     23.66     392.8       2  yes
+  terms/nb2/w4/a/rp    64     0.7129     23.86     396.2       4  yes
+  terms/nb2/w4/a/rp   128     1.4017     24.27     403.0       8  yes
+  [terms/nb2/w4/a/rp: gpu before 73, 1380 MHz, 1535 MiB, after 75, 1410 MHz, 1535 MiB]
+  terms/nb1/w6/a/rp     1     0.0687      3.87    1028.0       1  yes
+  terms/nb1/w6/a/rp     2     0.0687      7.74    1028.2       1  yes
+  terms/nb1/w6/a/rp     4     0.0734     14.49     962.5       1  yes
+  terms/nb1/w6/a/rp     8     0.1131     18.81     624.4       1  yes
+  terms/nb1/w6/a/rp    16     0.2180     19.51     647.8       2  yes
+  terms/nb1/w6/a/rp    32     0.4225     20.13     668.4       4  yes
+  terms/nb1/w6/a/rp    64     0.8409     20.23     671.7       8  yes
+  [terms/nb1/w6/a/rp: gpu before 74, 1410 MHz, 1535 MiB, after 75, 1305 MHz, 1535 MiB]
+  terms/nb2/w6/a/rp     8     0.1196     17.78     590.4       1  yes
+  terms/nb2/w6/a/rp    16     0.1354     31.40     521.3       1  yes
+  terms/nb2/w6/a/rp    32     0.2536     33.54     556.7       2  yes
+  terms/nb2/w6/a/rp    64     0.4698     36.21     601.1       4  yes
+  terms/nb2/w6/a/rp   128     0.8893     38.26     635.2       8  yes
+  [terms/nb2/w6/a/rp: gpu before 73, 1380 MHz, 1535 MiB, after 75, 1320 MHz, 1535 MiB]
+  terms/nb1/w13/a/rp     1     0.0674      3.95    1047.9       1  yes
+  terms/nb1/w13/a/rp     2     0.0702      7.57    1005.3       1  yes
+  terms/nb1/w13/a/rp     4     0.0711     14.96     993.6       1  yes
+  terms/nb1/w13/a/rp     8     0.0754     28.21     936.6       1  yes
+  terms/nb1/w13/a/rp    16     0.1397     30.45    1011.2       2  yes
+  terms/nb1/w13/a/rp    32     0.2688     31.64    1050.7       4  yes
+  terms/nb1/w13/a/rp    64     0.5178     32.86    1091.0       8  yes
+  [terms/nb1/w13/a/rp: gpu before 74, 1380 MHz, 1535 MiB, after 74, 1170 MHz, 1535 MiB]
+  terms/nb2/w13/a/rp     8     0.1130     18.82     624.8       1  yes
+  terms/nb2/w13/a/rp    16     0.1561     27.24     452.2       1  yes
+  terms/nb2/w13/a/rp    32     0.2774     30.67     509.1       2  yes
+  terms/nb2/w13/a/rp    64     0.5128     33.18     550.8       4  yes
+  terms/nb2/w13/a/rp   128     1.0138     33.56     557.2       8  yes
+  [terms/nb2/w13/a/rp: gpu before 73, 1350 MHz, 1535 MiB, after 75, 1350 MHz, 1535 MiB]
+  terms/nb1/w16/a/rp     1     0.0786      3.38     898.8       1  yes
+  terms/nb1/w16/a/rp     2     0.0830      6.41     851.2       1  yes
+  terms/nb1/w16/a/rp     4     0.0840     12.66     840.4       1  yes
+  terms/nb1/w16/a/rp     8     0.0916     23.22     771.0       1  yes
+  terms/nb1/w16/a/rp    16     0.1685     25.24     838.2       2  yes
+  terms/nb1/w16/a/rp    32     0.3060     27.80     922.9       4  yes
+  terms/nb1/w16/a/rp    64     0.5848     29.09     965.9       8  yes
+  [terms/nb1/w16/a/rp: gpu before 73, 1395 MHz, 1535 MiB, after 75, 1305 MHz, 1535 MiB]
+  terms/nb2/w16/a/rp     8     0.1045     20.35     675.8       1  yes
+  terms/nb2/w16/a/rp    16     0.1538     27.65     459.1       1  yes
+  terms/nb2/w16/a/rp    32     0.2692     31.60     524.7       2  yes
+  terms/nb2/w16/a/rp    64     0.5008     33.97     564.0       4  yes
+  terms/nb2/w16/a/rp   128     0.9851     34.54     573.4       8  yes
+  [terms/nb2/w16/a/rp: gpu before 73, 1380 MHz, 1535 MiB, after 75, 1350 MHz, 1535 MiB]
+  big/nb4/w8/a/rp     16     0.2052     20.73     344.1       1  yes
+  big/nb4/w8/a/rp     32     0.2041     41.68     346.0       1  yes
+  big/nb4/w8/a/rp     64     0.2052     82.89     688.1       2  yes
+  big/nb4/w8/a/rp    128     0.4041     84.21     699.0       4  yes
+  big/nb4/w8/a/rp    256     0.8009     84.97     705.3       8  yes
+  [big/nb4/w8/a/rp: gpu before 73, 1395 MHz, 1535 MiB, after 76, 1350 MHz, 1535 MiB]
+  big/nb8/w8/a/rp     32     0.2958     28.75     238.7       1  yes
+  big/nb8/w8/a/rp     64     0.2934     57.99     240.7       1  yes
+  big/nb8/w8/a/rp    128     0.2935    115.94     481.2       2  yes
+  big/nb8/w8/a/rp    256     0.5804    117.24     486.6       4  yes
+  big/nb8/w8/a/rp    512     1.2042    113.02     469.1       8  yes
+  big/nb8/w8/a/rp   1024     2.4877    109.42     454.1      16  yes
+  [big/nb8/w8/a/rp: gpu before 74, 1395 MHz, 1535 MiB, after 77, 1335 MHz, 1535 MiB]
+  big/nb8/w12/a/rp    32     0.3853     22.07     183.2       1  yes
+  big/nb8/w12/a/rp    64     0.3805     44.71     185.6       1  yes
+  big/nb8/w12/a/rp   128     0.3794     89.67     372.2       2  yes
+  big/nb8/w12/a/rp   256     0.7538     90.28     374.7       4  yes
+  big/nb8/w12/a/rp   512     1.1403    119.35     495.4       8  yes
+  big/nb8/w12/a/rp  1024     2.4214    112.41     466.6      16  yes
+  [big/nb8/w12/a/rp: gpu before 74, 1380 MHz, 1535 MiB, after 77, 1290 MHz, 1535 MiB]
+  big/nb8/w16/a/rp    32     0.4744     17.93     148.8       1  yes
+  big/nb8/w16/a/rp    64     0.4732     35.95     149.2       1  yes
+  big/nb8/w16/a/rp   128     0.4726     72.00     298.8       2  yes
+  big/nb8/w16/a/rp   256     0.4751    143.22     594.4       4  yes
+  big/nb8/w16/a/rp   512     0.9429    144.34     599.1       8  yes
+  big/nb8/w16/a/rp  1024     2.0721    131.36     545.2      16  yes
+  [big/nb8/w16/a/rp: gpu before 75, 1380 MHz, 1535 MiB, after 77, 1305 MHz, 1535 MiB]
+  d/nb1/pf2/rp         1     0.1313      2.02     537.7       1  yes
+  d/nb1/pf2/rp         2     0.1416      3.75     498.5       1  yes
+  d/nb1/pf2/rp         4     0.1467      7.25     481.4       1  yes
+  d/nb1/pf2/rp         8     0.1514     14.05     466.5       1  yes
+  d/nb1/pf2/rp        16     0.1879     22.63     751.5       2  yes
+  d/nb1/pf2/rp        32     0.3609     23.57     782.5       4  yes
+  d/nb1/pf2/rp        64     0.6981     24.37     809.2       8  yes
+  [d/nb1/pf2/rp: gpu before 75, 1380 MHz, 1535 MiB, after 75, 1380 MHz, 1535 MiB]
+  d/nb2/pf1/rp         8     0.1586     13.41     445.3       1  yes
+  d/nb2/pf1/rp        16     0.1756     24.22     402.1       1  yes
+  d/nb2/pf1/rp        32     0.2516     33.81     561.3       2  yes
+  d/nb2/pf1/rp        64     0.4726     36.00     597.7       4  yes
+  d/nb2/pf1/rp       128     0.9258     36.75     610.1       8  yes
+  [d/nb2/pf1/rp: gpu before 74, 1395 MHz, 1535 MiB, after 76, 1395 MHz, 1535 MiB]
+  d/nb4/pf2/rp        16     0.3908     10.88     180.7       1  yes
+  d/nb4/pf2/rp        32     0.4120     20.65     171.4       1  yes
+  d/nb4/pf2/rp        64     0.3860     44.07     365.8       2  yes
+  d/nb4/pf2/rp       128     0.7991     42.58     353.5       4  yes
+  d/nb4/pf2/rp       256     1.6266     41.83     347.3       8  yes
+  [d/nb4/pf2/rp: gpu before 74, 1395 MHz, 1535 MiB, after 76, 1410 MHz, 1535 MiB]
+  s2/nb4/pf1/rp       32     0.2892     29.42     244.2       1  yes
+  s2/nb4/pf1/rp       64     0.2918     58.31     484.0       2  yes
+  s2/nb4/pf1/rp      128     0.5749     59.18     491.2       4  yes
+  s2/nb4/pf1/rp      256     1.1421     59.58     494.6       8  yes
+  [s2/nb4/pf1/rp: gpu before 75, 1410 MHz, 1535 MiB, after 76, 1395 MHz, 1535 MiB]
+  d/nb8/pf1/rp        32     0.3349     25.40     210.8       1  yes
+  d/nb8/pf1/rp        64     0.3825     44.47     184.6       1  yes
+  d/nb8/pf1/rp       128     0.6058     56.16     233.1       2  yes
+  d/nb8/pf1/rp       256     1.2300     55.32     229.6       4  yes
+  d/nb8/pf1/rp       512     2.4390     55.80     231.6       8  yes
+  d/nb8/pf1/rp      1024     4.8681     55.91     232.1      16  yes
+  [d/nb8/pf1/rp: gpu before 74, 1395 MHz, 1535 MiB, after 76, 1410 MHz, 1535 MiB]
+  s2/nb8/pf1/rp       32     0.3969     21.43     177.9       1  yes
+  s2/nb8/pf1/rp       64     0.4032     42.20     175.1       1  yes
+  s2/nb8/pf1/rp      128     0.4050     84.01     348.7       2  yes
+  s2/nb8/pf1/rp      256     0.8022     84.83     352.1       4  yes
+  s2/nb8/pf1/rp      512     1.6284     83.58     346.9       8  yes
+  s2/nb8/pf1/rp     1024     3.2469     83.83     347.9      16  yes
+  [s2/nb8/pf1/rp: gpu before 75, 1410 MHz, 1535 MiB, after 77, 1380 MHz, 1535 MiB]
+  d/nb16/pf1/rp       64     0.9165     18.56      77.0       1  yes
+  d/nb16/pf1/rp      128     1.1835     28.75      59.7       1  yes
+  d/nb16/pf1/rp      256     1.1492     59.21     122.9       2  yes
+  d/nb16/pf1/rp      512     2.4631     55.26     114.7       4  yes
+  d/nb16/pf1/rp     1024     4.9934     54.51     113.1       8  yes
+  [d/nb16/pf1/rp: gpu before 75, 1395 MHz, 1535 MiB, after 77, 1410 MHz, 1535 MiB]
+  s2/nb16/pf1/rp      64     0.6552     25.96     107.8       1  yes
+  s2/nb16/pf1/rp     128     0.6932     49.08     101.8       1  yes
+  s2/nb16/pf1/rp     256     0.7101     95.82     198.9       2  yes
+  s2/nb16/pf1/rp     512     1.4170     96.05     199.3       4  yes
+  s2/nb16/pf1/rp    1024     2.9046     93.71     194.5       8  yes
+  [s2/nb16/pf1/rp: gpu before 75, 1410 MHz, 1535 MiB, after 78, 1350 MHz, 1535 MiB]
+  d/nb1/pf0      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf2      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf4      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w2   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w2   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w2/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w2/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w4   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w4   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w4/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w4/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w6   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w6   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w6/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w6/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w13  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w13  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w13/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w13/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w16  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w16  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w16/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w16/a other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb2/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb2/pf2      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb4/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb4/pf2      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s1/nb4/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb4/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb8/pf0      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb8/pf1      other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s1/nb8/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb8/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb16/pf1     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb16/pf1    other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb4/w8     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w8     other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w12    other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w16    other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb4/w8/a   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w8/a   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w12/a  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w16/a  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w1/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w1/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w2/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w2/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w4/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w4/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w6/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w6/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w13/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w13/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb1/w16/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  terms/nb2/w16/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb4/w8/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w8/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w12/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  big/nb8/w16/a/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb1/pf2/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb2/pf1/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb4/pf2/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb4/pf1/rp  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb8/pf1/rp   other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb8/pf1/rp  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  d/nb16/pf1/rp  other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  s2/nb16/pf1/rp other indexes: reversed batch of 257: 0 tokens differ; scattered 7: 0; scattered 19: 0; 12 tokens alone: 0
+  [gpu at the end of the matrix: 75, 1410 MHz, 1535 MiB]
+
+MUSE_GEMM_BENCH OK (0 failures)
+EXIT 0
+end 2026-12-24T19:16:31+09:00 gpu 74, 1410 MHz, 427 MiB

@@ -1,0 +1,7 @@
+{"unix_ms":1798136214275,"t":51.918,"agent":1,"turn":2,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798136496577,"t":334.220,"agent":1,"turn":13,"event":"stall","answered":"rebuild","context_len":21947,"pending_chars":4805,"notice_chars":835,"turns_since_progress":12,"context_budget":48000}
+{"unix_ms":1798136508396,"t":346.039,"agent":1,"turn":13,"event":"compaction","reason":"stall","evaluated":8032,"reused":2415,"context_len_before":21947,"context_len_after":10447,"context_budget":48000}
+{"unix_ms":1798136539108,"t":376.751,"agent":1,"turn":14,"event":"progress","kind":"test_outcome","turns_since_progress":0}
+{"unix_ms":1798136883819,"t":721.462,"agent":1,"turn":23,"event":"progress","kind":"file_change","turns_since_progress":9}
+{"unix_ms":1798136912717,"t":750.360,"agent":1,"turn":25,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798137178868,"t":1016.511,"agent":1,"turn":28,"event":"end","context_len_max":29395,"turns_since_progress":3}

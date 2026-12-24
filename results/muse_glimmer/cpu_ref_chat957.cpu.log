@@ -1,0 +1,58 @@
+muse_ref_check: 957 tokens, 957 per call, K/V rows float32, 8 threads
+forward: 330.4 s
+MuseRef vs reference B                                     positions   957  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.002270 (pos 895) mean 0.0000168
+MuseRef vs reference B                                     all 202048 logits of the last position: max |d| 0.000098  mean |d| 0.0000095  argmax 328 / 328
+residual after each layer, last position, against the reference: layer  max |d|  |d| / |ref| (RMS)
+  L0  window  9.716e-06  9.463e-07
+  L1  window  1.192e-05  1.418e-06
+  L2  window  1.645e-05  1.805e-06
+  L3  full    1.490e-05  1.708e-06
+  L4  window  1.764e-05  2.079e-06
+  L5  window  1.919e-05  2.153e-06
+  L6  window  1.955e-05  2.082e-06
+  L7  full    2.098e-05  1.964e-06
+  L8  window  2.861e-05  2.011e-06
+  L9  window  2.861e-05  2.047e-06
+  L10 window  3.052e-05  2.013e-06
+  L11 full    3.052e-05  1.985e-06
+  L12 window  3.433e-05  2.002e-06
+  L13 window  3.052e-05  1.875e-06
+  L14 window  3.052e-05  1.774e-06
+  L15 full    2.670e-05  1.652e-06
+  L16 window  3.433e-05  1.650e-06
+  L17 window  2.861e-05  1.495e-06
+  L18 window  2.182e-05  1.498e-06
+  L19 full    2.289e-05  1.379e-06
+  L20 window  6.866e-05  2.209e-06
+  L21 window  8.678e-05  4.349e-06
+  L22 window  1.001e-04  4.745e-06
+  L23 full    1.450e-04  5.083e-06
+  L24 window  1.717e-04  5.183e-06
+  L25 window  2.155e-04  5.236e-06
+  L26 window  2.499e-04  5.126e-06
+  L27 full    2.785e-04  5.667e-06
+  L28 window  3.452e-04  6.596e-06
+  L29 window  3.471e-04  7.164e-06
+  L30 window  3.605e-04  7.145e-06
+  L31 full    3.738e-04  7.007e-06
+  L32 window  3.510e-04  7.511e-06
+  L33 window  2.937e-04  6.851e-06
+  L34 window  2.584e-04  7.152e-06
+  L35 full    2.537e-04  7.466e-06
+  L36 window  1.879e-04  7.355e-06
+  L37 window  1.431e-04  7.484e-06
+  L38 window  1.335e-04  7.433e-06
+  L39 full    1.392e-04  6.986e-06
+  L40 window  1.402e-04  7.234e-06
+  L41 window  1.211e-04  7.229e-06
+  L42 window  1.068e-04  7.675e-06
+  L43 full    1.030e-04  7.494e-06
+  L44 window  1.059e-04  8.223e-06
+  L45 window  1.030e-04  8.103e-06
+  L46 window  1.297e-04  7.935e-06
+  L47 full    1.183e-04  7.350e-06
+  L48 window  1.450e-04  7.028e-06
+  L49 window  1.678e-04  6.576e-06
+  L50 window  2.365e-04  7.281e-06
+  L51 full    3.357e-04  5.117e-06
+greedy continuation (64 tokens, 1.5 s per token): 328 19669 200023 2991 1657 328 12017 26 29711 43910 55561 6988 26 8193 1941 37939 5210 13940 1023 7390 307 9588 75714 1416 1574 2991 2036 1910 4706 1023 26 97147 5453 4243 43 52852 38 22834 8860 4243 26 1402 43 27402 38 2483 583 33301 22990 13666 26 22834 8860 4243 1574 73594 1023 1574 180574 9864 16483 2736 2513 54873

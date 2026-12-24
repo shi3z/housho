@@ -1,0 +1,5 @@
+========= COMPUTE-SANITIZER
+slots 8 maxlen 512 host tier on; tested pool 33 pages (3 contexts), reference pool 80 pages; vocab 248320
+RESULT ops 250 steps 126 refused 0 mismatches 0 forks 17 releases 23 evict_calls 29 prefetch_calls 29 aborts 16 | kv evictions 28 (by pressure 0) restores 19 pages_to_host 42 pages_to_gpu 30 pages_hit 2 pages_kept 5
+PASSED
+========= ERROR SUMMARY: 0 errors
