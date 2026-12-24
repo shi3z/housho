@@ -233,14 +233,17 @@ template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, c
 // [w nb / P, (w + 1) nb / P) and leaves them in shared memory; then warp 0 forms (((0 + u_0) + u_1) + ...) over all
 // super-blocks in ascending order. The terms and the order of the additions are those of q4k_tc with one segment:
 // the same bits. P times as many warps read the matrix at once, and the chain of dependent mma is P times shorter.
-template <int NB> __global__ void q4k_tc_terms(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols) {
-    __shared__ uint32_t lut[256];
+template <int NB, int X> __global__ void q4k_tc_terms(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols) {
+    __shared__ uint32_t lut[X ? 1 : 256];
     extern __shared__ float terms[];    // [nb][lane][NB * 4]
-    for (int i = threadIdx.x; i < 256; i += blockDim.x) {
-        const uint32_t lo = __half_as_ushort(__float2half((float) ((i & 15) - 8))), hi = __half_as_ushort(__float2half((float) ((i >> 4) - 8)));
-        lut[i] = lo | (hi << 16);
+    if (!X) {
+        for (int i = threadIdx.x; i < 256; i += blockDim.x) {
+            const uint32_t lo = __half_as_ushort(__float2half((float) ((i & 15) - 8))), hi = __half_as_ushort(__float2half((float) ((i >> 4) - 8)));
+            lut[i] = lo | (hi << 16);
+        }
+        __syncthreads();
     }
-    __syncthreads();
+    auto cv = [&](uint32_t v) -> uint32_t { return X ? code2a(v) : code2(v, lut); };
     const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5, P = blockDim.x >> 5;
     const int gid = lane >> 2, tid = lane & 3;
     const int nb = cols / 256;
@@ -273,8 +276,8 @@ template <int NB> __global__ void q4k_tc_terms(const uint8_t * W, const __half *
         for (int ch = 0; ch < 8; ++ch) {
             const int xo = b * 64 + (ch >> 1) * 16 + (ch & 1) * 4;
             const uint32_t va = cur[ch], vb = cur[8 + ch];
-            const uint32_t a0 = code2(va, lut), a1 = code2(vb, lut), a2 = code2(va >> 16, lut), a3 = code2(vb >> 16, lut);
-            const uint32_t g0 = code2(va >> 4, lut), g1 = code2(vb >> 4, lut), g2 = code2(va >> 20, lut), g3 = code2(vb >> 20, lut);
+            const uint32_t a0 = cv(va), a1 = cv(vb), a2 = cv(va >> 16), a3 = cv(vb >> 16);
+            const uint32_t g0 = cv(va >> 4), g1 = cv(vb >> 4), g2 = cv(va >> 20), g3 = cv(vb >> 20);
             for (int f = 0; f < NB; ++f) {
                 const u64 x0 = xp[f][xo];
                 mmaf(a0, a1, a2, a3, (uint32_t) x0, (uint32_t) (x0 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
@@ -332,28 +335,60 @@ __device__ __forceinline__ void cp_async_wait_all() { asm volatile("cp.async.wai
 // order = 1: the grid's first index is the token group, so that the blocks of the same rows (all token groups) run
 // side by side and read their rows once from memory, then from the cache. dbg (timing experiments, wrong results):
 // bit 0 no copies of activations, bit 1 no copies of rows, after the first two super-blocks.
-// X (variants): bit 0 the codes become float16 by arithmetic (code2a; same values). Timing experiments with wrong
+// X (variants): bit 0 the codes become float16 by arithmetic (code2a; same values); bit 4 two barriers per
+// super-block instead of one. Timing experiments with wrong
 // results: bit 1 no conversion of the codes, bit 2 one activation load per run of 8 mma, bit 3 no copies at all after
 // the first two super-blocks.
-template <int NB, int WB, int X> __global__ void q4k_tc_big(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S, int order, int dbg) {
-    constexpr int NT = NB * 8, NR = WB * 16;
+// R: row tiles per warp (1 or 2): with 2 a warp owns 32 rows, and an activation load serves two mma.
+template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S, int order, int dbg) {
+    constexpr int NT = NB * 8, NR = WB * 16 * R;
     constexpr int kXs = NT * kStageStride * 8, kWs = NR * 144, kSs = NT * 4;      // bytes of one buffer
-    __shared__ uint32_t lut[256];
+    __shared__ uint32_t lut[(X & 3) ? 1 : 256];
     extern __shared__ __align__(16) unsigned char dynb[];      // 2 x (activations, rows, sums)
     unsigned char * const dyn = dynb;
-    for (int i = threadIdx.x; i < 256; i += WB * 32) {
-        const uint32_t lo = __half_as_ushort(__float2half((float) ((i & 15) - 8))), hi = __half_as_ushort(__float2half((float) ((i >> 4) - 8)));
-        lut[i] = lo | (hi << 16);
-    }
+    if (!(X & 3))
+        for (int i = threadIdx.x; i < 256; i += WB * 32) {
+            const uint32_t lo = __half_as_ushort(__float2half((float) ((i & 15) - 8))), hi = __half_as_ushort(__float2half((float) ((i >> 4) - 8)));
+            lut[i] = lo | (hi << 16);
+        }
     const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
     const int gid = lane >> 2, tid = lane & 3;
     const int nb = cols / 256;
-    const int rowb = (order ? blockIdx.y : blockIdx.x) * NR, row0 = rowb + warp * 16, tok0 = (order ? blockIdx.x : blockIdx.y) * NT;
-    const bool active = row0 < rows;
+    const int rowb = (order ? blockIdx.y : blockIdx.x) * NR, row0 = rowb + warp * 16 * R, tok0 = (order ? blockIdx.x : blockIdx.y) * NT;
     auto cv = [&](uint32_t v) -> uint32_t { return (X & 2) ? v : (X & 1) ? code2a(v) : code2(v, lut); };
+    // the copies of a thread: 2 / R threads per row (9 units of 16 bytes: 5 and 4, or all), kTT threads per token (kXU
+    // units each), one thread per token for the block sum; where the threads do not divide the tokens, a plain loop
+    constexpr int kTT = WB * 32 / NT, kXU = kTT ? 32 / kTT : 0;
+    constexpr bool kFixed = kTT >= 1 && WB * 32 % NT == 0 && 32 % kTT == 0;
+    const int f_part = R == 1 ? (threadIdx.x & 1) : 0;
+    const int f_r = R == 1 ? (threadIdx.x >> 1) : threadIdx.x, f_tok = tok0 + (kFixed ? threadIdx.x / kTT : 0), f_xu = kFixed ? (threadIdx.x % kTT) * kXU : 0;
+    const unsigned char * const f_w = W + (size_t) (rowb + f_r < rows ? rowb + f_r : 0) * nb * 144 + f_part * 80;
+    const unsigned char * const f_x = (const unsigned char *) (xh + (size_t) (f_tok < T ? f_tok : tok0) * cols) + f_xu * 16;
+    const float * const f_s = s0 + (size_t) (tok0 + (int) threadIdx.x < T ? tok0 + threadIdx.x : tok0) * nb;
     auto fetch = [&](int b, int buf) {
         if ((X & 8) && b > 1) return;
         unsigned char * base = dyn + (size_t) buf * (kXs + kWs + kSs);
+        if (!dbg) {
+            const unsigned char * sw = f_w + (size_t) b * 144;
+            unsigned char * dw = base + kXs + f_r * 144 + f_part * 80;
+            for (int u = 0; u < 4; ++u) cp_async16(dw + u * 16, sw + u * 16);
+            if (R == 2) {
+                for (int u = 4; u < 9; ++u) cp_async16(dw + u * 16, sw + u * 16);
+            } else if (!f_part) cp_async16(dw + 64, sw + 64);
+            if (kFixed) {
+                const unsigned char * sx = f_x + (size_t) b * 512;
+                unsigned char * dx = base + (threadIdx.x / kTT) * (kStageStride * 8) + f_xu * 16;
+                for (int u = 0; u < kXU; ++u) cp_async16(dx + u * 16, sx + u * 16);
+            } else {
+                for (int it = threadIdx.x; it < NT * 32; it += WB * 32) {
+                    const int tk = it >> 5, u = it & 31, t = tok0 + tk;
+                    cp_async16(base + tk * (kStageStride * 8) + u * 16, (const unsigned char *) (xh + (size_t) (t < T ? t : tok0) * cols) + (size_t) b * 512 + u * 16);
+                }
+            }
+            if (threadIdx.x < NT) cp_async4(base + kXs + kWs + threadIdx.x * 4, f_s + b);
+            cp_async_commit();
+            return;
+        }
         for (int it = threadIdx.x; it < NT * 32 + NR * 9 + NT; it += WB * 32) {
             if (dbg && b > 1 && ((it < NT * 32) ? (dbg & 1) : it < NT * 32 + NR * 9 ? (dbg & 2) : 0)) continue;
             if (it < NT * 32) {
@@ -370,65 +405,97 @@ template <int NB, int WB, int X> __global__ void q4k_tc_big(const uint8_t * W, c
         cp_async_commit();
     };
     fetch(0, 0);
-    float acc[NB][4];
+    float acc[R][NB][4];
     int b = 0;
     for (int sg = 0; sg < S; ++sg) {
         const int b_end = (int) ((long) (sg + 1) * nb / S);
-        for (int f = 0; f < NB; ++f) acc[f][0] = acc[f][1] = acc[f][2] = acc[f][3] = 0.0f;
+#pragma unroll
+        for (int r = 0; r < R; ++r)
+#pragma unroll
+            for (int f = 0; f < NB; ++f) acc[r][f][0] = acc[r][f][1] = acc[r][f][2] = acc[r][f][3] = 0.0f;
         for (; b < b_end; ++b) {
-            if (b + 1 < nb) {
-                fetch(b + 1, (b + 1) & 1);
-                cp_async_wait_all_but_last();
-            } else cp_async_wait_all();
-            __syncthreads();
-            if (active) {
-                const unsigned char * base = dyn + (size_t) (b & 1) * (kXs + kWs + kSs);
-                const u64 * xs = (const u64 *) base;
-                const uint32_t * pa = (const uint32_t *) (base + kXs) + (warp * 16 + gid) * 36, * pb = pa + 8 * 36;
-                const float * ss = (const float *) (base + kXs + kWs);
-                const float da = __half2float(__ushort_as_half((unsigned short) (pa[0] & 0xffff)));
-                const float ea = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (pa[0] >> 16))), (float) (pa[2] & 63u)), __fmul_rn(8.0f, da));
-                const float db = __half2float(__ushort_as_half((unsigned short) (pb[0] & 0xffff)));
-                const float eb = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (pb[0] >> 16))), (float) (pb[2] & 63u)), __fmul_rn(8.0f, db));
-                float part[NB][4];
-                for (int f = 0; f < NB; ++f) part[f][0] = part[f][1] = part[f][2] = part[f][3] = 0.0f;
+            // this thread's copies of super-block b are there; after the barrier everyone's are, and everyone has left
+            // super-block b - 1, whose buffer takes the copies of b + 1 while b is computed
+            if (X & 16) {       // two barriers per super-block (fewer registers in the build: for 20 warps)
+                if (b + 1 < nb) {
+                    fetch(b + 1, (b + 1) & 1);
+                    cp_async_wait_all_but_last();
+                } else cp_async_wait_all();
+                __syncthreads();
+            } else {
+                cp_async_wait_all();
+                __syncthreads();
+                if (b + 1 < nb) fetch(b + 1, (b + 1) & 1);
+            }
+            if (row0 < rows) {
+            const unsigned char * base = dyn + (size_t) (b & 1) * (kXs + kWs + kSs);
+            const u64 * xs = (const u64 *) base;
+            const float * ss = (const float *) (base + kXs + kWs);
+            const uint32_t * pa[R];
+            float da[R], ea[R], db[R], eb[R], part[R][NB][4];
+#pragma unroll
+            for (int r = 0; r < R; ++r) {
+                pa[r] = (const uint32_t *) (base + kXs) + ((warp * R + r) * 16 + gid) * 36;
+                const uint32_t * pb = pa[r] + 8 * 36;
+                da[r] = __half2float(__ushort_as_half((unsigned short) (pa[r][0] & 0xffff)));
+                ea[r] = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (pa[r][0] >> 16))), (float) (pa[r][2] & 63u)), __fmul_rn(8.0f, da[r]));
+                db[r] = __half2float(__ushort_as_half((unsigned short) (pb[0] & 0xffff)));
+                eb[r] = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (pb[0] >> 16))), (float) (pb[2] & 63u)), __fmul_rn(8.0f, db[r]));
+#pragma unroll
+                for (int f = 0; f < NB; ++f) part[r][f][0] = part[r][f][1] = part[r][f][2] = part[r][f][3] = 0.0f;
+            }
 #pragma unroll 1
-                for (int ch = 0; ch < 8; ++ch) {
-                    const int xo = (ch >> 1) * 16 + (ch & 1) * 4 + tid;
-                    const uint32_t va = pa[4 + ch * 4 + tid], vb = pb[4 + ch * 4 + tid];
-                    const uint32_t a0 = cv(va), a1 = cv(vb), a2 = cv(va >> 16), a3 = cv(vb >> 16);
-                    const uint32_t g0 = cv(va >> 4), g1 = cv(vb >> 4), g2 = cv(va >> 20), g3 = cv(vb >> 20);
-                    for (int f = 0; f < NB; ++f) {
-                        const u64 x0 = xs[(((X & 4) ? 0 : f) * 8 + gid) * kStageStride + xo];
-                        mmaf(a0, a1, a2, a3, (uint32_t) x0, (uint32_t) (x0 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
-                    }
-                    for (int f = 0; f < NB; ++f) {
-                        const u64 x1 = xs[(((X & 4) ? 0 : f) * 8 + gid) * kStageStride + xo + 8];
-                        mmaf(g0, g1, g2, g3, (uint32_t) x1, (uint32_t) (x1 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
-                    }
+            for (int ch = 0; ch < 8; ++ch) {
+                const int xo = (ch >> 1) * 16 + (ch & 1) * 4 + tid;
+                uint32_t a[R][4], g[R][4];
+#pragma unroll
+                for (int r = 0; r < R; ++r) {
+                    const uint32_t va = pa[r][4 + ch * 4 + tid], vb = pa[r][8 * 36 + 4 + ch * 4 + tid];
+                    a[r][0] = cv(va), a[r][1] = cv(vb), a[r][2] = cv(va >> 16), a[r][3] = cv(vb >> 16);
+                    g[r][0] = cv(va >> 4), g[r][1] = cv(vb >> 4), g[r][2] = cv(va >> 20), g[r][3] = cv(vb >> 20);
                 }
+#pragma unroll
                 for (int f = 0; f < NB; ++f) {
-                    const float s_0 = ss[f * 8 + 2 * tid], s_1 = ss[f * 8 + 2 * tid + 1];
-                    acc[f][0] = __fadd_rn(acc[f][0], __fmaf_rn(da, part[f][0], -__fmul_rn(ea, s_0)));
-                    acc[f][1] = __fadd_rn(acc[f][1], __fmaf_rn(da, part[f][1], -__fmul_rn(ea, s_1)));
-                    acc[f][2] = __fadd_rn(acc[f][2], __fmaf_rn(db, part[f][2], -__fmul_rn(eb, s_0)));
-                    acc[f][3] = __fadd_rn(acc[f][3], __fmaf_rn(db, part[f][3], -__fmul_rn(eb, s_1)));
+                    const u64 x0 = xs[(((X & 4) ? 0 : f) * 8 + gid) * kStageStride + xo];
+#pragma unroll
+                    for (int r = 0; r < R; ++r) mmaf(a[r][0], a[r][1], a[r][2], a[r][3], (uint32_t) x0, (uint32_t) (x0 >> 32), part[r][f][0], part[r][f][1], part[r][f][2], part[r][f][3]);
+                }
+#pragma unroll
+                for (int f = 0; f < NB; ++f) {
+                    const u64 x1 = xs[(((X & 4) ? 0 : f) * 8 + gid) * kStageStride + xo + 8];
+#pragma unroll
+                    for (int r = 0; r < R; ++r) mmaf(g[r][0], g[r][1], g[r][2], g[r][3], (uint32_t) x1, (uint32_t) (x1 >> 32), part[r][f][0], part[r][f][1], part[r][f][2], part[r][f][3]);
                 }
             }
-            __syncthreads();
+#pragma unroll
+            for (int f = 0; f < NB; ++f) {
+                const float s_0 = ss[f * 8 + 2 * tid], s_1 = ss[f * 8 + 2 * tid + 1];
+#pragma unroll
+                for (int r = 0; r < R; ++r) {
+                    acc[r][f][0] = __fadd_rn(acc[r][f][0], __fmaf_rn(da[r], part[r][f][0], -__fmul_rn(ea[r], s_0)));
+                    acc[r][f][1] = __fadd_rn(acc[r][f][1], __fmaf_rn(da[r], part[r][f][1], -__fmul_rn(ea[r], s_1)));
+                    acc[r][f][2] = __fadd_rn(acc[r][f][2], __fmaf_rn(db[r], part[r][f][2], -__fmul_rn(eb[r], s_0)));
+                    acc[r][f][3] = __fadd_rn(acc[r][f][3], __fmaf_rn(db[r], part[r][f][3], -__fmul_rn(eb[r], s_1)));
+                }
+            }
+            }
+            if (X & 16) __syncthreads();
         }
-        if (active) {
+#pragma unroll
+        for (int r = 0; r < R; ++r) {
+            if (row0 + r * 16 >= rows) continue;
+#pragma unroll
             for (int f = 0; f < NB; ++f) {
                 const int t0 = tok0 + f * 8 + 2 * tid, t1 = t0 + 1;
                 if (t0 < T) {
-                    float * ya = y + (size_t) t0 * rows + row0 + gid;
-                    ya[0] = sg ? __fadd_rn(ya[0], acc[f][0]) : acc[f][0];
-                    ya[8] = sg ? __fadd_rn(ya[8], acc[f][2]) : acc[f][2];
+                    float * ya = y + (size_t) t0 * rows + row0 + r * 16 + gid;
+                    ya[0] = sg ? __fadd_rn(ya[0], acc[r][f][0]) : acc[r][f][0];
+                    ya[8] = sg ? __fadd_rn(ya[8], acc[r][f][2]) : acc[r][f][2];
                 }
                 if (t1 < T) {
-                    float * yb = y + (size_t) t1 * rows + row0 + gid;
-                    yb[0] = sg ? __fadd_rn(yb[0], acc[f][1]) : acc[f][1];
-                    yb[8] = sg ? __fadd_rn(yb[8], acc[f][3]) : acc[f][3];
+                    float * yb = y + (size_t) t1 * rows + row0 + r * 16 + gid;
+                    yb[0] = sg ? __fadd_rn(yb[0], acc[r][f][1]) : acc[r][f][1];
+                    yb[8] = sg ? __fadd_rn(yb[8], acc[r][f][3]) : acc[r][f][3];
                 }
             }
         }
@@ -552,23 +619,23 @@ void q4k_tc_prep(const float * d_x, int T, TcIn & in) {
     ck(cudaGetLastError(), "q4k_tc_prep launch");
 }
 
-template <int NB, int WB, int X = 0> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S, int order, int dbg) {
-    const unsigned gr = (m.rows + WB * 16 - 1) / (WB * 16), gt = (T + NB * 8 - 1) / (NB * 8);
+template <int NB, int WB, int X = 0, int R = 1> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S, int order, int dbg) {
+    const unsigned gr = (m.rows + WB * 16 * R - 1) / (WB * 16 * R), gt = (T + NB * 8 - 1) / (NB * 8);
     const dim3 grid(order ? gt : gr, order ? gr : gt);
-    const size_t sh = 2 * ((size_t) NB * 8 * kStageStride * 8 + (size_t) WB * 16 * 144 + (size_t) NB * 8 * 4);
+    const size_t sh = 2 * ((size_t) NB * 8 * kStageStride * 8 + (size_t) WB * 16 * R * 144 + (size_t) NB * 8 * 4);
     static bool set = false;
-    if (!set) ck(cudaFuncSetAttribute(q4k_tc_big<NB, WB, X>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
-    q4k_tc_big<NB, WB, X><<<grid, WB * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S, order, dbg);
+    if (!set) ck(cudaFuncSetAttribute(q4k_tc_big<NB, WB, X, R>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
+    q4k_tc_big<NB, WB, X, R><<<grid, WB * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S, order, dbg);
 }
 
-template <int NB> void launch_terms(const Q4KMat & m, const TcIn & in, int T, float * y, int P) {
+template <int NB, int X> void launch_terms(const Q4KMat & m, const TcIn & in, int T, float * y, int P) {
     const int nb = m.cols / 256;
     P = std::max(1, std::min(P, std::min(nb, 32)));
     const dim3 grid(m.rows / 16, (T + NB * 8 - 1) / (NB * 8));
     const size_t sh = (size_t) nb * 32 * NB * 4 * sizeof(float);
     static size_t set = 0;
-    if (sh > set) ck(cudaFuncSetAttribute(q4k_tc_terms<NB>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = sh;
-    q4k_tc_terms<NB><<<grid, P * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols);
+    if (sh > set) ck(cudaFuncSetAttribute(q4k_tc_terms<NB, X>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = sh;
+    q4k_tc_terms<NB, X><<<grid, P * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols);
 }
 
 int q4k_tc_segments_split(int cols) {
@@ -592,14 +659,14 @@ int q4k_tc_segments(int cols) {
 // gives the same bits per (row, token), so this choice is free; the switches below exist for measurements.
 //   HOUSHO_MUSE_TC_BIG=0     without the large tiling (stage 3)
 //   HOUSHO_MUSE_TC_TERMS=0   without the block-term tiling for few tokens
-//   HOUSHO_MUSE_TC_ORDER=0   large tiling with the row blocks as the grid's first index
+//   HOUSHO_MUSE_TC_ORDER=1   large tiling with the token groups as the grid's first index (measured: no gain)
 TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
     TcTiling tl;
     const int tiles = m.rows / 16, nb = m.cols / 256, S = q4k_tc_segments(m.cols);
     const bool few_rows = tiles < 1024 && S > 1;
     auto staged_blocks = [&](int n) { return (long) ((tiles + 7) / 8) * ((T + n * 8 - 1) / (n * 8)); };
     auto flag = [](const char * name, int def) { const char * e = getenv(name); return e && *e ? atoi(e) : def; };
-    static const int big = flag("HOUSHO_MUSE_TC_BIG", 1), terms = flag("HOUSHO_MUSE_TC_TERMS", 1), order = flag("HOUSHO_MUSE_TC_ORDER", 1);
+    static const int big = flag("HOUSHO_MUSE_TC_BIG", 1), terms = flag("HOUSHO_MUSE_TC_TERMS", 1), order = flag("HOUSHO_MUSE_TC_ORDER", 0);
     if (big && T > 16) {
         // the large tiling where its blocks (one per SM: about 140 KB of shared memory) fill the device
         static const int cand[5][2] = {{8, 16}, {8, 12}, {8, 8}, {4, 16}, {4, 8}};
@@ -638,9 +705,11 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
     if (tl.wpb < 1 || S > m.cols / 256 || (tl.split && tl.stage) || (tl.split && S > 32)) throw std::logic_error("q4k_tc_matmul: tiling");
     if (tl.split == 2) {            // block terms by wpb warps per row tile (one segment only)
         if (S != 1 || tl.stage || tl.repacked) throw std::logic_error("q4k_tc_matmul: tiling");
-        switch (tl.nb) {
-            case 1: launch_terms<1>(m, in, T, d_y, tl.wpb); break;
-            case 2: launch_terms<2>(m, in, T, d_y, tl.wpb); break;
+        switch (tl.nb + (tl.var ? 10 : 0)) {
+            case 1: launch_terms<1, 0>(m, in, T, d_y, tl.wpb); break;
+            case 2: launch_terms<2, 0>(m, in, T, d_y, tl.wpb); break;
+            case 11: launch_terms<1, 1>(m, in, T, d_y, tl.wpb); break;
+            case 12: launch_terms<2, 1>(m, in, T, d_y, tl.wpb); break;
             default: throw std::logic_error("q4k_tc_matmul: tiling not built");
         }
         ck(cudaGetLastError(), "q4k_tc_matmul launch");
@@ -648,7 +717,20 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
     }
     if (tl.stage == 3) {            // the large tiling: wpb = 8, 12 or 16
         if (tl.split || tl.repacked) throw std::logic_error("q4k_tc_matmul: tiling");
+        if (tl.rt == 2) {       // two row tiles per warp
+            switch (tl.var * 10000 + tl.nb * 100 + tl.wpb) {
+                case 808: launch_big<8, 8, 0, 2>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+                case 10808: launch_big<8, 8, 1, 2>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+                case 10810: launch_big<8, 10, 1, 2>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+                case 10408: launch_big<4, 8, 1, 2>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+                default: throw std::logic_error("q4k_tc_matmul: tiling not built");
+            }
+            ck(cudaGetLastError(), "q4k_tc_matmul launch");
+            return;
+        }
         switch (tl.var * 10000 + tl.nb * 100 + tl.wpb) {
+            case 10820: launch_big<8, 20, 17>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+            case 170816: launch_big<8, 16, 17>(m, in, T, d_y, S, tl.order, tl.dbg); break;
             case 10408: launch_big<4, 8, 1>(m, in, T, d_y, S, tl.order, tl.dbg); break;
             case 10416: launch_big<4, 16, 1>(m, in, T, d_y, S, tl.order, tl.dbg); break;
             case 10808: launch_big<8, 8, 1>(m, in, T, d_y, S, tl.order, tl.dbg); break;

@@ -70,6 +70,7 @@ struct TcTiling {
     int nb = 0, wpb = 4, stage = 0, split = 0, pf = 1;
     const uint32_t * repacked = nullptr;    // the matrix in the layout of q4k_tc_repack: read instead of the stored blocks
     int order = 0;  // stage 3: 1 = the blocks of the same rows (all token groups) are neighbours in the grid; same bits
+    int rt = 1;     // stage 3: row tiles per warp (1 or 2)
     int var = 0;    // stage 3: 1 = codes to float16 by arithmetic, not by table (same bits); 2, 4, 8 and sums: timing experiments with WRONG results
     int dbg = 0;    // timing experiments with WRONG results: 1 = the activations of the first super-block for all, 2 = the code words of the first super-blocks for all
 };

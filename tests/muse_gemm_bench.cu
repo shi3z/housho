@@ -276,7 +276,14 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         for (int pf : {0, 1, 2, 4}) vars.push_back(tc(1, 4, 0, 0, pf, 0, 1, 64));
         // block terms by several warps per row tile (default arithmetic)
         for (int w : {2, 4, 6, 13, 16})
-            if (w <= cols / 256) vars.push_back(tc(1, w, 0, 2, 1, 0, 1, 16)), vars.push_back(tc(2, w, 0, 2, 1, 0, 8, 32));
+            if (w <= cols / 256) {
+                vars.push_back(tc(1, w, 0, 2, 1, 0, 1, 16)), vars.push_back(tc(2, w, 0, 2, 1, 0, 8, 32));
+                for (int nbv : {1, 2}) {    // codes by arithmetic
+                    Variant v = tc(nbv, w, 0, 2, 1, 0, nbv == 1 ? 1 : 8, nbv == 1 ? 16 : 32);
+                    v.tl.var = 1, v.name += "/a";
+                    vars.push_back(v);
+                }
+            }
         // experimental arithmetic with column segments (other bits; each compared with its own T = 1024 result)
         const int SX = q4k_tc_segments_split(cols);
         if (SX > 1) {
@@ -298,15 +305,16 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         // the large tiling (rows and activations of a super-block in shared memory, asynchronous copies)
         for (int w : {8, 16}) vars.push_back(tc(4, w, 3, 0, 1, 0, 16, 256));
         for (int w : {8, 12, 16}) vars.push_back(tc(8, w, 3, 0, 1, 0, 32, 1024));
-        // the same with the blocks of the same rows as neighbours in the grid (their rows come from the cache)
+        // (the grid order with the blocks of the same rows as neighbours: measured, no gain; TcTiling::order)
+        // the large tiling with the codes converted by arithmetic
         for (int w : {8, 16}) {
-            Variant v = tc(4, w, 3, 0, 1, 0, 64, 256);
-            v.tl.order = 1, v.name += "/tf";
+            Variant v = tc(4, w, 3, 0, 1, 0, 16, 256);
+            v.tl.var = 1, v.name += "/a";
             vars.push_back(v);
         }
         for (int w : {8, 12, 16}) {
-            Variant v = tc(8, w, 3, 0, 1, 0, 128, 1024);
-            v.tl.order = 1, v.name += "/tf";
+            Variant v = tc(8, w, 3, 0, 1, 0, 32, 1024);
+            v.tl.var = 1, v.name += "/a";
             vars.push_back(v);
         }
         // the same tilings reading the repacked layout
@@ -336,6 +344,18 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
             for (int w : {8, 16}) {
                 Variant v = tc(4, w, 3, 0, 1, 0, 32, 64);
                 v.tl.var = 1, v.name += "/a";
+                vars.push_back(v);
+            }
+            // two row tiles per warp; more warps
+            for (int k = 0; k < 4; ++k) {
+                Variant v = tc(8, k == 2 ? 10 : k == 3 ? 20 : 8, 3, 0, 1, 0, 64, 1024);
+                v.tl.var = k > 0, v.tl.rt = k == 3 ? 1 : 2;
+                v.name = std::string(k == 3 ? "big" : "big2") + "/nb8/w" + std::to_string(v.tl.wpb) + (k > 0 ? "/a" : "");
+                vars.push_back(v);
+            }
+            {
+                Variant v = tc(8, 16, 3, 0, 1, 0, 64, 1024);
+                v.tl.var = 17, v.name += "/a/2bar";
                 vars.push_back(v);
             }
             for (int var : {2, 4, 8, 9, 14}) {
