@@ -72,6 +72,9 @@ struct Scheduler::Ctx {
     bool forked = false;
     Engine::SeqTier tier0;                  // host tier counters of its sequence at the last tier_flush
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
+    uint64_t pfx_key = 0;                   // HOUSHO_PREFIX_WAIT: hash and length of the prefix this context evaluates for a snapshot
+    int pfx_len = 0;
+    bool pfx_waited = false;
     int logits_item = -1;                   // index in the current batch
     uint64_t last_served = 0;
     // row selection (RowPol): set by plan_rows() for the pass being built, and what it keeps between passes
@@ -701,6 +704,7 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     // recurrent state starts leaving at once, beside the next steps, instead of when a step needs the buffer
     if (cfg_.state_evict_idle && eng_.state_seats() > 0 && st_.parked_now > 0 && eng_.state_free() == 0) { eng_.evict_state(c.seq); st_.idle_state_evictions++; }
     j.promise.set_value(std::move(j.r));
+    c.pfx_len = 0, c.pfx_waited = false;
     c.job.reset();
 }
 
@@ -1126,6 +1130,43 @@ bool Scheduler::step() {
             if (!c.job) continue;
             if (c.job->admitted) running += c.paused ? 0 : 1;
             else if (!c.paused) waiting.push_back(&c);
+        }
+        // HOUSHO_PREFIX_WAIT=1 (default 0): a new context whose prompt starts with a prefix that another context is
+        // evaluating right now for a snapshot (GenParams::cache_prefix) is not admitted until that snapshot is parked;
+        // it then starts from the snapshot (try_reuse: a fork, pages shared, copy on write) exactly as if it had been
+        // submitted later. Without it, contexts submitted together each evaluate the whole prefix. Of several such
+        // contexts waiting in one pass the first is admitted and evaluates the prefix.
+        static const bool prefix_wait = [] { const char * e = std::getenv("HOUSHO_PREFIX_WAIT"); return e && std::atoi(e) != 0; }();
+        if (prefix_wait && !waiting.empty()) {
+            std::set<std::pair<uint64_t, int>> in_flight;
+            for (auto & kv : ctxs_) {
+                const Ctx & o = *kv.second;
+                if (o.job && o.job->admitted && o.snapshot_at > 0 && o.pfx_len == o.snapshot_at) in_flight.insert({o.pfx_key, o.pfx_len});
+            }
+            std::vector<Ctx *> go;
+            for (Ctx * c : waiting) {
+                if (c->len != 0 || c->pend_i != 0 || c->snapshot_at <= 0 || (int) c->pending.size() <= c->snapshot_at) { go.push_back(c); continue; }
+                if (try_reuse(*c, c->pending)) {
+                    c->job->r.n_prompt_cached = c->len;
+                    st_.snapshot_hits++, st_.snapshot_misses -= st_.snapshot_misses > 0 ? 1 : 0, st_.prefix_wait_hits++;
+                    st_.cached_tokens += c->len;
+                    if (c->acct) c->acct->cached_tokens += (uint64_t) c->len;
+                    c->pending.erase(c->pending.begin(), c->pending.begin() + c->len);
+                    if (c->snapshot_at <= c->len) c->snapshot_at = -1;
+                    go.push_back(c);
+                    continue;
+                }
+                uint64_t h = 0;
+                for (int i = 0; i < c->snapshot_at; ++i) h = mix(h, c->pending[(size_t) i]);
+                c->pfx_key = h, c->pfx_len = c->snapshot_at;
+                if (in_flight.count({h, c->pfx_len})) {
+                    if (!c->pfx_waited) c->pfx_waited = true, st_.prefix_waits++;
+                    continue;                                   // stays unadmitted; looked at again in the next pass
+                }
+                in_flight.insert({h, c->pfx_len});
+                go.push_back(c);
+            }
+            waiting.swap(go);
         }
         if (width <= 0) {
             for (Ctx * c : waiting) c->job->admitted = true, c->touch = t_enter;   // touch: the waiting bound of the row selection counts from admission

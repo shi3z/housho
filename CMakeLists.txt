@@ -195,6 +195,10 @@ add_executable(agent_prompt_golden tests/agent_prompt_golden.cpp)
 target_link_libraries(agent_prompt_golden housho_rt_mock)
 # Row selection of the scheduler (HOUSHO_DECODE_BATCH, HOUSHO_STEP_BUDGET_MS, HOUSHO_SCHED_AGING) on the scripted engine:
 # the same output under every policy, the waiting bound, no starvation. CPU only; the model file for its tokenizer.
+# trace replay on the scripted engine (CPU): scheduler logic only, for switches whose effect is on admission and rows
+add_executable(trace_replay_mock tests/trace_replay.cpp)
+target_include_directories(trace_replay_mock PRIVATE third_party)
+target_link_libraries(trace_replay_mock housho_rt_mock)
 add_executable(sched_policy_test tests/sched_policy_test.cpp)
 target_link_libraries(sched_policy_test housho_rt_mock)
 

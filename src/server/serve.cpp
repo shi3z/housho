@@ -1080,6 +1080,8 @@ int main(int argc, char ** argv) {
         out["seat_state_evictions"] = st.seat_state_evictions;
         out["idle_state_evictions"] = st.idle_state_evictions;
         out["snapshot_misses"] = st.snapshot_misses;
+        out["prefix_waits"] = st.prefix_waits;
+        out["prefix_wait_hits"] = st.prefix_wait_hits;
         out["snapshot_evictions"] = st.snapshot_evictions;
         out["sampled_from_candidates"] = st.sampled_candidates;  // sampled tokens whose candidates were computed on the GPU
         out["sampled_from_full_row"] = st.sampled_full_row;      // ... and those for which the whole row of logits was read back

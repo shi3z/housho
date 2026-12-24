@@ -180,6 +180,7 @@ struct Stats {
     uint64_t cached_tokens = 0;      // prompt tokens served from prefix snapshots or forks
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
+    uint64_t prefix_waits = 0, prefix_wait_hits = 0;   // HOUSHO_PREFIX_WAIT: jobs held for a prefix in flight; of them started from its snapshot
     // Sampled tokens (temperature > 0) by where the candidates came from: the backend's candidate pool (computed on
     // the GPU, a small readback) or the whole row of logits read back to the host. Greedy tokens are in neither.
     uint64_t sampled_candidates = 0, sampled_full_row = 0;
