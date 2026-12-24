@@ -1,1 +1,3 @@
 harbor run: pilot, mode D, 8 concurrent tasks, 1 attempts -> results/muse-int/stall/muse_stall_A1 (housho e7f1b44, 2026-12-25T00:26:50+09:00)
+harbor exit 0
+server args: seqs 48 ctx-per-seq 65536 HOUSHO_NATIVE_BATCH=1024 snapshots 4 --prefill-chunk 1024; session options: {"token_budget":20000,"context_budget":48000,"context_budget_max":48000,"compact_target":0.25,"stable_prefix":true}; env HOUSHO_GDN_CHUNK=unset HOUSHO_ATTN_KERNEL=default HOUSHO_MOE_GROUP=default HOUSHO_NATIVE_KV_GIB=48 HOUSHO_KV_HOST_GIB=0

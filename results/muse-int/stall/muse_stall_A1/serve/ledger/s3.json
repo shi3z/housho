@@ -3,43 +3,43 @@
   {
    "branch_id": "a1",
    "counters": {
-    "answer_tokens": 348.2,
+    "answer_tokens": 1766.6,
     "branches": 0,
-    "compact_evaluated": 0,
-    "compact_reused": 0,
-    "compactions": 0,
+    "compact_evaluated": 8480,
+    "compact_reused": 2415,
+    "compactions": 1,
     "cutoffs": 0,
     "discarded_tokens": 0.0,
-    "generated_tokens": 1116,
+    "generated_tokens": 7875,
     "lesson_tokens": 0,
-    "llm_s": 79.179973421,
+    "llm_s": 628.885507641,
     "pf_fork": 0.0,
     "pf_initial": 105,
     "pf_mem": 0,
-    "pf_other": 122,
+    "pf_other": 465,
     "pf_strip": 0,
-    "pf_tool": 12771,
+    "pf_tool": 37209,
     "probe_fork_s": 0.0,
     "probe_gen_s": 0.0,
     "probe_prompt_tokens": 0,
     "probe_tokens": 0,
     "probes": 0,
-    "prompt_cached_tokens": 2415,
-    "prompt_tokens": 15413,
-    "status": null,
+    "prompt_cached_tokens": 4830,
+    "prompt_tokens": 51089,
+    "status": "done",
     "think_closes": 0,
     "think_strips": 0,
-    "thinking_tokens": 298,
+    "thinking_tokens": 4130,
     "thinking_tokens_discarded": 0,
     "thought_forks": 0,
-    "tool_call_code_tokens": 0.0,
-    "tool_call_tokens": 469.8,
-    "tool_call_tokens_parsed": 755,
-    "tool_calls": 9,
-    "turns": 8,
-    "visible_tokens_parsed": 55
+    "tool_call_code_tokens": 68.9,
+    "tool_call_tokens": 1978.4,
+    "tool_call_tokens_parsed": 3242,
+    "tool_calls": 39,
+    "turns": 35,
+    "visible_tokens_parsed": 468
    },
-   "ended": false,
+   "ended": true,
    "parent": null,
    "role": "lead",
    "scheduler": {
@@ -47,26 +47,26 @@
      "first_step_unix_ms": 1798126016328,
      "fork_inherited_tokens": 0,
      "forks": 0,
-     "generated_tokens": 1278,
-     "gpu_row_share_s": 23.430438215,
-     "gpu_step_s": 88.978108563,
+     "generated_tokens": 7875,
+     "gpu_row_share_s": 125.061574658,
+     "gpu_step_s": 628.635942842,
      "kv_bytes_to_gpu": 0,
      "kv_bytes_to_host": 0,
      "kv_evictions": 0,
      "kv_pages_to_gpu": 0,
      "kv_pages_to_host": 0,
      "kv_restores": 0,
-     "last_step_unix_ms": 1798126109670,
+     "last_step_unix_ms": 1798127073838,
      "mem_defers": 0,
      "mem_waits": 0,
-     "prefill_tokens": 14828,
-     "rows": 16097,
-     "snapshot_cached_tokens": 2415,
+     "prefill_tokens": 46292,
+     "rows": 54132,
+     "snapshot_cached_tokens": 4830,
      "state_bytes_to_gpu": 0,
      "state_bytes_to_host": 0,
      "state_evictions": 0,
      "state_reloads": 0,
-     "steps": 1288
+     "steps": 7905
     },
     "fork_plan": {
      "first_step_unix_ms": null,
@@ -119,7 +119,7 @@
      "steps": 0
     }
    },
-   "t_end_s": null,
+   "t_end_s": 1059.426538246,
    "t_start_s": 0.65444708,
    "task": null
   }
@@ -128,36 +128,36 @@
  "counters_through": {
   "agents": 1,
   "agents_without_counters": 0,
-  "compactions": 0,
-  "tool_calls": 9,
-  "turns": 8
+  "compactions": 1,
+  "tool_calls": 39,
+  "turns": 35
  },
  "created_unix_ms": 1798126013995,
- "ended_unix_ms": null,
- "exec_calls": 9,
- "exec_s": 0.7352376119999999,
- "final": false,
+ "ended_unix_ms": 1798127073939,
+ "exec_calls": 46,
+ "exec_s": 413.793157258,
+ "final": true,
  "generated": {
-  "answer": 348.2,
+  "answer": 1766.6,
   "discarded": 0.0,
   "fork_plan": 0,
   "lesson": 0.0,
   "probe": 0,
-  "thinking": 298.0,
+  "thinking": 4130.0,
   "thinking_in_discarded_turns": 0.0,
-  "tool_call": 469.8,
-  "total": 1278,
-  "unclassified": 162.0
+  "tool_call": 1978.4,
+  "total": 7875,
+  "unclassified": 0.0
  },
  "gpu": {
   "first_step_unix_ms": 1798126016328,
-  "gpu_row_share_s": 23.430438215,
-  "gpu_step_s": 88.978108563,
-  "last_step_unix_ms": 1798126109670,
-  "rows": 16097,
-  "steps": 1288
+  "gpu_row_share_s": 125.061574658,
+  "gpu_step_s": 628.635942842,
+  "last_step_unix_ms": 1798127073838,
+  "rows": 54132,
+  "steps": 7905
  },
- "harness_last_poll_unix_ms": 1798126095071,
+ "harness_last_poll_unix_ms": 1798127057807,
  "kv": {
   "bytes_to_gpu": 0,
   "bytes_to_host": 0,
@@ -178,22 +178,22 @@
   "initial": 105.0,
   "new_information": {
    "memory_lookup": 0.0,
-   "tool_output": 12771.0
+   "tool_output": 37209.0
   },
   "not_evaluated": {
-   "compaction_reused": 0.0,
+   "compaction_reused": 2415.0,
    "fork_inherited": 0,
-   "snapshot_cached": 2415
+   "snapshot_cached": 4830
   },
-  "other": 122.0,
+  "other": 465.0,
   "probe": 0,
   "recomputed": {
-   "compaction_rebuild": 0.0,
+   "compaction_rebuild": 8480.0,
    "fork": 0.0,
    "thinking_strip": 0.0
   },
-  "total": 14828,
-  "unclassified": 1830.0
+  "total": 46292,
+  "unclassified": 33.0
  },
  "probe": {
   "contexts": 0,
@@ -205,12 +205,12 @@
  },
  "queue_s": 0.468,
  "schema": "housho-ledger-1",
- "seq": 48,
+ "seq": 530,
  "server_end": null,
  "session_id": "s3",
  "started_unix_ms": 1798126014463,
- "state": "running",
- "status": null,
+ "state": "done",
+ "status": "done",
  "task_id": "fix-ocaml-gc",
  "thought_fork": {
   "branches": 0,
@@ -221,6 +221,6 @@
   "prefill_tokens": 0
  },
  "trial_id": "fix-ocaml-gc__6B8vU7y",
- "wall_s": 95.225,
- "written_unix_ms": 1798126109688
+ "wall_s": 1059.476,
+ "written_unix_ms": 1798127073939
 }
