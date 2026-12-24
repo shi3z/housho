@@ -102,7 +102,7 @@ MuseGpu::~MuseGpu() {
     q4k_free(head_.out);
     cudaFree(head_.out_norm);
     for (void * f : {(void *) ws_.h, (void *) ws_.q, (void *) ws_.k, (void *) ws_.v, (void *) ws_.gate, (void *) ws_.att, (void *) ws_.br, (void *) ws_.fg, (void *) ws_.fu,
-                     (void *) ws_.inv_freq, (void *) d_embd_raw_, (void *) d_x_, (void *) d_xout_, (void *) d_y_, (void *) d_logits_, (void *) d_slots_, (void *) d_pos_,
+                     (void *) ws_.inv_freq, ws_.tc_d.xh, (void *) ws_.tc_d.s0, ws_.tc_q.xh, (void *) ws_.tc_q.s0, ws_.tc_ff.xh, (void *) ws_.tc_ff.s0, (void *) d_embd_raw_, (void *) d_x_, (void *) d_xout_, (void *) d_y_, (void *) d_logits_, (void *) d_slots_, (void *) d_pos_,
                      (void *) d_want_, (void *) d_argmax_, (void *) d_cand_})
         cudaFree(f);
     if (xfer_) cudaStreamDestroy((cudaStream_t) xfer_);
@@ -143,12 +143,14 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     for (int i = 0; i < R; ++i) kv_->use(run_slot[(size_t) i]); // their pages: on the GPU, transfers awaited
     for (int i = 0; i < T; ++i) kv_->append(slots[(size_t) i]); // the rows of the new positions are writable; page tables are current
     // The pinned staging buffer is not reused before the readback at the end of the step.
+    muse_prof_mark(-1);
     ck(cudaMemcpyAsync(d_embd_raw_, h_embd_, (size_t) T * embd_row_, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_slots_, slots.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_pos_, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     if (n_out > 0 && n_out != T) ck(cudaMemcpyAsync(d_want_, out_rows.data(), (size_t) n_out * 4, cudaMemcpyHostToDevice, hs()), "upload");
     q4k_decode_rows(d_embd_raw_, T, d, ws_.h);
     muse_embed_norm(c_, ws_.h, T, d_x_);
+    muse_prof_mark(kProfEmbed);
     if (trace_) trace_->assign(layers_.size(), {});
     for (size_t l = 0; l < layers_.size(); ++l) {
         muse_layer_forward(layers_[l], c_, ws_, kv_->dev(), d_slots_, d_pos_, d_x_, T);
@@ -163,8 +165,10 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
             launch_take_rows(d_x_, d_want_, n_out, d, d_xout_);
             res = d_xout_;
         }
-        muse_head_forward(head_, c_, res, n_out, d_y_, d_logits_);
+        muse_head_forward(head_, c_, ws_, res, n_out, d_y_, d_logits_);
+        muse_prof_mark(kProfHead);
         launch_argmax(d_logits_, n_out, c_.n_vocab, d_argmax_);
+        muse_prof_mark(kProfArgmax);
     }
     last_n_out_ = n_out;
     cand_ready_ = false;
@@ -177,6 +181,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         if (argmax) argmax->clear();
         ck(cudaStreamSynchronize(hs()), "synchronize");
     }
+    muse_prof_step_end();
     if (logits) {
         logits->resize((size_t) n_out * c_.n_vocab);
         if (n_out) ck(cudaMemcpy(logits->data(), d_logits_, logits->size() * 4, cudaMemcpyDeviceToHost), "logits");
