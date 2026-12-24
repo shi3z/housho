@@ -3,6 +3,7 @@
 #   scripts/run_terminal_bench.sh <model.gguf> <subset: smoke|preliminary|cpu|all> <mode> [concurrent tasks] [attempts]
 # Official task definitions, time limits, resources and verifiers are used unchanged. Results: one Harbor job
 # directory under results/official_benchmarks/terminal_bench/<job>, the server's data next to it.
+# HARBOR_MODEL: the model label Harbor records (default: the old model's label).
 set -u
 MODEL=$1; SUBSET=$2; MODE=$3; N=${4:-4}; K=${5:-1}
 TB=${TB:-$HOME/git/housho-ext/terminal-bench-4.1.0}
@@ -45,7 +46,7 @@ case $SUBSET in
     *) INCLUDE+=(-i "$SUBSET") ;;                # a single task name
 esac
 echo "harbor run: $SUBSET, mode $MODE, $N concurrent tasks, $K attempts -> $OUT/$JOB (housho $(git rev-parse --short HEAD)$(git diff --quiet || echo +local), $(date -Is))" | tee "$OUT/$JOB/command.txt"
-PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m housho/qwen3.8-flash-next-ud-iq4_xs \
+PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m ${HARBOR_MODEL:-housho/qwen3.8-flash-next-ud-iq4_xs} \
     --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} -n "$N" -k "$K" -e docker -y -o "$OUT" --job-name "$JOB/harbor" \
     > "$OUT/$JOB/harbor.log" 2>&1
 echo "harbor exit $?" | tee -a "$OUT/$JOB/command.txt"
