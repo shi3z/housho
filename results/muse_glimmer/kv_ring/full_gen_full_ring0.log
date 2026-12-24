@@ -1,0 +1,12 @@
+muse_kv_ring_check --mode gen --layers -1; GPU before: 76, 1410 MHz, 427 MiB (temperature, clock, memory used)
+  ring off: 1000 steps, length 1600, 73.0 ms per step so far
+  ring off: 2000 steps, length 2600, 85.5 ms per step so far
+  ring off: 3000 steps, length 3600, 91.8 ms per step so far
+  ring off: 4000 steps, length 4600, 96.6 ms per step so far
+  ring off: 5000 steps, length 5600, 100.6 ms per step so far
+gen: ring off, -1 layers: 5700 greedy 1-row steps from position 600 to 6300 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 103.1 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 16087 MiB
+  usage: ring off; global pool 120 pages of 3407872 B (free 21, pending 0, referenced 99); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 337379328
+GEN layers=-1 tag=full: ring 0 written; the other mode's file is not there yet, nothing compared
+GPU after: 84, 1380 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK gen ok

@@ -1,0 +1,2 @@
+SAVELOAD ring=0: 12 entries of the continued run identical to the uninterrupted run (checked on the CPU after the slot; the script's own grep also matched c51200 and c61440)
+SAVELOAD ring=1: 12 entries of the continued run identical to the uninterrupted run (checked on the CPU after the slot; the script's own grep also matched c51200 and c61440)

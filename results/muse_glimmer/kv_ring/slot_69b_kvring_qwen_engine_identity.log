@@ -1,0 +1,17 @@
+start 2026-12-24T20:56:08+09:00 free VRAM 80726 MiB, gpu 61, 1410 MHz, 427 MiB
+df42af6655e4f6bd4af16479d4b711cfc837240d62cc689b1a9ba9106fc94d80  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/vcm3_engine_check
+9d8b8be19d6cccd3c734b1c455c4672fd115cb2fcdaa20fc4f60847edf2d59e9  /home/shi3z/git/housho-fast/build/vcm3_engine_check
+old exit 0 2026-12-24T20:57:25+09:00
+new exit 0 2026-12-24T20:58:39+09:00
+--- old
+VCM3ENGINE_RESULT {"agents":16,"wave":0,"seats":8,"idle_evict":0,"tool_wait_ms":0,"wall_s":13.81,"generated":829,"tok_s":60.02,"prompt_submitted":4456,"prompt_evaluated":4472,"re_evaluated":16,"errors":0,"first_token_wait_max_s":7.94,"state_evictions":20,"state_reloads":16,"state_gib_to_host":1.14,"state_gib_to_gpu":0.92,"state_sync_waits":0,"state_sync_wait_s":0.000,"kv_gib_to_host":0.00,"kv_gib_to_gpu":0.00,"parks":24,"rotations":0,"rotated_out":0,"seat_state_evictions":0,"idle_state_evictions":0,"seats_blocking":0,"park_wait_s":89.4,"park_wait_max_s":6.25}
+VCM3ENGINE_TRANSFER {"xfer_s":0.0000,"xfer_batches":0,"compute_stall_s":0.0000,"compute_stalls":0,"host_wait_s":0.0000,"host_waits":0,"bytes_to_host":0,"bytes_to_gpu":0,"state_bytes_to_host":1228308480,"state_bytes_to_gpu":982646784,"state_evictions":20,"state_reloads":16,"state_sync_waits":0,"state_sync_wait_s":0.0000,"pages_to_disk":0,"pages_from_disk":0,"bytes_to_disk":0,"bytes_from_disk":0,"disk_write_s":0.0000,"disk_read_s":0.0000,"disk_pages_in_use":0,"host_copies_dropped":0,"host_pages_in_use":0}
+VCM3ENGINE_GRAPH {"captures":0,"reuses":0,"launches":0,"evictions":0,"cached_max":0,"capture_s":0.000,"vram_mib":0.0}
+RUN OK
+--- new
+VCM3ENGINE_RESULT {"agents":16,"wave":0,"seats":8,"idle_evict":0,"tool_wait_ms":0,"wall_s":10.29,"generated":829,"tok_s":80.57,"prompt_submitted":4456,"prompt_evaluated":4472,"re_evaluated":16,"errors":0,"first_token_wait_max_s":5.38,"state_evictions":25,"state_reloads":19,"state_gib_to_host":1.43,"state_gib_to_gpu":1.09,"state_sync_waits":0,"state_sync_wait_s":0.000,"kv_gib_to_host":0.00,"kv_gib_to_gpu":0.00,"parks":24,"rotations":0,"rotated_out":0,"seat_state_evictions":0,"idle_state_evictions":0,"seats_blocking":0,"park_wait_s":66.4,"park_wait_max_s":4.69}
+VCM3ENGINE_TRANSFER {"xfer_s":0.0000,"xfer_batches":0,"compute_stall_s":0.0000,"compute_stalls":0,"host_wait_s":0.0000,"host_waits":0,"bytes_to_host":0,"bytes_to_gpu":0,"state_bytes_to_host":1535385600,"state_bytes_to_gpu":1166893056,"state_evictions":25,"state_reloads":19,"state_sync_waits":0,"state_sync_wait_s":0.0000,"pages_to_disk":0,"pages_from_disk":0,"bytes_to_disk":0,"bytes_from_disk":0,"disk_write_s":0.0000,"disk_read_s":0.0000,"disk_pages_in_use":0,"host_copies_dropped":0,"host_pages_in_use":0}
+VCM3ENGINE_GRAPH {"captures":0,"reuses":0,"launches":0,"evictions":0,"cached_max":0,"capture_s":0.000,"vram_mib":0.0}
+RUN OK
+end 2026-12-24T20:58:39+09:00 gpu 57, 1410 MHz, 427 MiB
+ENGINE_IDENTITY OK: 32 agent-turns identical

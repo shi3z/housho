@@ -1,0 +1,2 @@
+ring 0: chunks 17,408 .. 28,672 of the continued (saved / loaded) run identical to the uninterrupted run (12 entries)
+ring 1: chunks 17,408 .. 28,672 of the continued (saved / loaded) run identical to the uninterrupted run (12 entries)

@@ -15,6 +15,6 @@ run() { dir=$1; name=$2; to=$3; shift 3; echo "=== $name: $*"; ( while :; do nvi
 rm -f $K/state/ctx_state_ring?.bin
 run t4 ctx_t4A 200 --layers 4 --mode ctx --ring 2 --ctx 4096 --tag t4A --state $K/state
 run t4 ctx_t4B 200 --layers 4 --mode ctx --ring 2 --ctx 8192 --from 4096 --tag t4B --state $K/state
-for r in 0 1; do grep -E "^(c(5120|6144|7168|8192)|f8192_)" $K/t4/ctx_t4_ring$r.txt > $K/t4/ctx_t4_ring$r.part; n=$(wc -l < $K/t4/ctx_t4B_ring$r.txt); if cmp -s $K/t4/ctx_t4_ring$r.part $K/t4/ctx_t4B_ring$r.txt && [ "$n" = 12 ]; then echo "SAVELOAD ring=$r: $n entries of the continued run identical to the uninterrupted run"; else echo "SAVELOAD ring=$r FAILED ($n entries)"; fi; done
+for r in 0 1; do grep -E "^(c(5120|6144|7168|8192)|f8192_[0-7]) " $K/t4/ctx_t4_ring$r.txt > $K/t4/ctx_t4_ring$r.part; n=$(wc -l < $K/t4/ctx_t4B_ring$r.txt); if cmp -s $K/t4/ctx_t4_ring$r.part $K/t4/ctx_t4B_ring$r.txt && [ "$n" = 12 ]; then echo "SAVELOAD ring=$r: $n entries of the continued run identical to the uninterrupted run"; else echo "SAVELOAD ring=$r FAILED ($n entries)"; fi; done
 rm -f $K/state/ctx_state_ring?.bin
 echo "end $(date -Is) gpu $($Q)"

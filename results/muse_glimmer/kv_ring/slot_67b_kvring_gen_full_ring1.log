@@ -1,0 +1,8 @@
+start 2026-12-24T18:39:55+09:00 gpu 74, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== gen_full_ring1: --mode gen --ring 1 --steps 5700 --tag full
+EXIT gen_full_ring1 0 2026-12-24T18:49:50+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 15903 MiB
+gen: ring ON, -1 layers: 5700 greedy 1-row steps from position 600 to 6300 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 102.8 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 15903 MiB
+GEN layers=-1 tag=full: ring off 5700 entries, ring on 5700 entries, 5700 in both (last: g6299): logits hashes equal 5700 / 5700, greedy tokens equal 5700 / 5700
+MUSE_KV_RING_CHECK gen ok
+end 2026-12-24T18:49:50+09:00 gpu 83, 1410 MHz, 427 MiB
