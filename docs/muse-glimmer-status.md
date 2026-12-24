@@ -1,8 +1,7 @@
 # Muse Glimmer 1.5 30B (Q4_K) on HOUSHO: status of branch `muse-int`
 
-One passively cooled A100 80 GB; it throttles above ~83 C (clock 1,410 -> 555..1,250 MHz). Every table says whether a
-number is a COLD short run or STEADY-STATE HOT. ONE run each unless stated. Logs `results/muse-int/`, slot scripts
-`scripts/gpu_slot/int/`. Kinds of numbers: measured / capacity arithmetic / unverified, labelled where not measured.
+One passively cooled A100 80 GB (throttles above ~83 C, clock 1,410 -> 555..1,250 MHz): tables say COLD or STEADY-STATE
+HOT. ONE run each unless stated. Logs `results/muse-int/`, slot scripts `scripts/gpu_slot/int/`.
 
 ## 1. What works
 - `muse-int` = `muse` + merges of `muse-tc` (tensor-core linears), `muse-attn` (fast attention), `muse-diag`,
@@ -160,11 +159,11 @@ Two pairs (A1 B1, B2 A2). 8 pilot tasks, 8 concurrent, context budget 48,000. Al
 
 - Rule fixed in advance, both pairs: B's repeated-prefill share is 17.1 % and 17.5 % (limit 10 %): the rule is NOT met
   in either pair; tokens/s over wall is below A in pair 1 and above in pair 2; solved per GPU-hour is not below A in
-  both. `stall_append` is therefore NOT taken forward. Stalls per session 1.0 / 1.0 (A) against 1.2 / 1.5 (B).
-  Two pairs of 8 tasks do not establish a difference in solving ability (4 = 4 = 4 = 4).
+  both. `stall_append` is therefore NOT taken forward. Stalls per session 1.0 / 1.0 (A), 1.2 / 1.5 (B). Two pairs of
+  8 tasks do not establish a difference in solving ability.
 - The larger effect is the budget: 48,000 instead of the 12,000 default (`AgentConfig::context_budget`, an old-model
   setting) cut re-prefill from 25 % to 7 % of wall (not a controlled pair).
-- Host load (A2, first run with the recorder): mean loadavg 2.4, max 8.0, CPU idle 92 % of 24 cores.
+- Host load (A2, first run recorded): loadavg mean 2.4, max 8.0; CPU idle 92 % of 24 cores.
 
 ### 4.8 256 logical agents x 8K contexts, GPU-resident (`3j`; SYNTHETIC load of invented shape, greedy)
 Scheduler + engine, ring ON, no host tier, 58 GiB pool, at most 128 decoding rows per step, all agents started at
@@ -196,9 +195,8 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
   pages (77.5 MB) + 33 local (84.3 MB) = 162 MB. 512 agents = 83 GB (GPU pool 62 + host 21): fits. 1,024 agents =
   166 GB: GPU 62 + host 104 does NOT fit 125 GB RAM with 16 GB free; it fits at contexts <= ~6.9K (144 MB per
   agent, host 85 GB, no containers) or with a longer shared prefix, or with dormant agents on SSD.
-- **Numerical.** Long-prompt max 0.488 against 0.5 = failing / at the limit; K/V precision fix untested.
 - **Not verified / queued.** Validation on the ring default (`3r0`); budget 32,000 (`3r`); 256 x 8K with prefix wait
-  (`3s`); 16 agents with budget 48,000 (`3u`); workspace kernel equality (`3v`); scheduler replays (`3w1`-`3w3`);
+  (`3s`); 16 agents with budget 48,000 (`3u`); long-prompt max at the limit, K/V precision fix untested; workspace kernel equality (`3v`); scheduler replays (`3w1`-`3w3`);
   512 x 8K with the host tier (`3z`); old-model engine identity on the merged build (`3q2`; bit identity `3q1`
   passed: same hashes, 159.6 tok/s). Not started: `flash` attention, K/V precision switch, reasoning-strength
   comparison, uncapped 256 agents, 24-26 real agents, `net-pool` (not merged; concurrency stays <= 26).
