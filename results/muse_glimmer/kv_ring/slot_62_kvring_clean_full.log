@@ -1,0 +1,7 @@
+start 2026-12-24T16:02:53+09:00 gpu 83, 1410 MHz, 427 MiB
+f67125943eb68841a85039535169bd0a0cebf1e1300e18a6f248ad26ada91264  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v2
+=== clean: --mode clean --many 4
+EXIT clean 0 2026-12-24T16:12:16+09:00 gpu 83, 1410 MHz, 427 MiB
+CLEAN layers=-1: 7 sequences, 23120 rows, rows with NaN/Inf 0
+MUSE_KV_RING_CHECK clean ok
+end 2026-12-24T16:12:16+09:00 gpu 83, 1410 MHz, 427 MiB

@@ -1,0 +1,23 @@
+start 2026-12-24T15:48:54+09:00 gpu 39, 1410 MHz, 427 MiB
+2bd35ee18e25ed2b355d3dd2c033de5cf1cba7994c3be49841d6a7f561ac522c  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v1
+=== ident: --mode ident
+EXIT ident 0
+IDENT layers=4: 7270 / 7270 positions bit-identical between ring off and ring on (all 202,048 logits each); rows with NaN/Inf 0 + 0
+MUSE_KV_RING_CHECK ident ok
+=== clean: --mode clean --many 16
+EXIT clean 0
+CLEAN layers=4: 19 sequences, 51080 rows, rows with NaN/Inf 0
+MUSE_KV_RING_CHECK clean ok
+=== matrix_ring1: --mode matrix --ring 1 --many 16
+EXIT matrix_ring1 0
+MATRIX ring=1 layers=4: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+MUSE_KV_RING_CHECK matrix ok
+=== matrix_ring0: --mode matrix --ring 0 --many 16
+EXIT matrix_ring0 0
+MATRIX ring=0 layers=4: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+MUSE_KV_RING_CHECK matrix ok
+=== stress_w200: --mode stress --ring 1 --window 200 --ops 800 --seed 1
+EXIT stress_w200 0
+STRESS ring=1 window=200 layers=4 seed=1: 800 operations, 20644 rows, 75 checkpoints (clean recomputations), 808 positions verified, 0 different, 0 rows with NaN/Inf; 801 invariant checks; pages leaked: no; 59 s
+MUSE_KV_RING_CHECK stress ok
+end 2026-12-24T15:53:53+09:00 gpu 83, 1410 MHz, 427 MiB

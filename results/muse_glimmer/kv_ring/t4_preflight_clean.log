@@ -1,0 +1,24 @@
+muse_kv_ring_check --mode clean --layers 4; GPU before: 53, 1410 MHz, 427 MiB (temperature, clock, memory used)
+clean A     3800 tokens, hashes of positions 1500 .. 3799 written (8 s so far)
+clean B     5200 tokens, hashes of positions 3000 .. 5199 written (18 s so far)
+clean C     4800 tokens, hashes of positions 2600 .. 4799 written (27 s so far)
+clean M0    2330 tokens, hashes of positions 2250 .. 2329 written (30 s so far)
+clean M1    2330 tokens, hashes of positions 2250 .. 2329 written (33 s so far)
+clean M2    2330 tokens, hashes of positions 2250 .. 2329 written (36 s so far)
+clean M3    2330 tokens, hashes of positions 2250 .. 2329 written (40 s so far)
+clean M4    2330 tokens, hashes of positions 2250 .. 2329 written (43 s so far)
+clean M5    2330 tokens, hashes of positions 2250 .. 2329 written (46 s so far)
+clean M6    2330 tokens, hashes of positions 2250 .. 2329 written (49 s so far)
+clean M7    2330 tokens, hashes of positions 2250 .. 2329 written (52 s so far)
+clean M8    2330 tokens, hashes of positions 2250 .. 2329 written (55 s so far)
+clean M9    2330 tokens, hashes of positions 2250 .. 2329 written (59 s so far)
+clean M10   2330 tokens, hashes of positions 2250 .. 2329 written (62 s so far)
+clean M11   2330 tokens, hashes of positions 2250 .. 2329 written (65 s so far)
+clean M12   2330 tokens, hashes of positions 2250 .. 2329 written (68 s so far)
+clean M13   2330 tokens, hashes of positions 2250 .. 2329 written (71 s so far)
+clean M14   2330 tokens, hashes of positions 2250 .. 2329 written (74 s so far)
+clean M15   2330 tokens, hashes of positions 2250 .. 2329 written (77 s so far)
+CLEAN layers=4: 19 sequences, 51080 rows, rows with NaN/Inf 0
+GPU after: 76, 1395 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK clean ok
