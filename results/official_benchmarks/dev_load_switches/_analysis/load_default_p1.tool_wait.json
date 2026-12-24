@@ -1,0 +1,333 @@
+{
+ "job": "load_default_p1",
+ "sessions": 2,
+ "trials": 2,
+ "calls": 126,
+ "tool_wait_s": 1017.4,
+ "agent_wall_s": 2066.9,
+ "tool_wait_share_of_agent_wall": 0.492,
+ "all_calls": {
+  "calls": 126,
+  "s": 1017.42,
+  "p50": 0.075,
+  "p90": 1.895,
+  "p99": 254.507,
+  "max": 258.552
+ },
+ "overhead": {
+  "per_call_s": 0.062,
+  "min_s": 0.061,
+  "p50_s": 0.072,
+  "p90_s": 0.077,
+  "p99_s": 0.079,
+  "max_s": 0.079,
+  "n_trivial": 23,
+  "over_1s": 0,
+  "kind": "ESTIMATED",
+  "how": "p10 of dur_s of trivial calls (stat of one file, bare pwd/echo/ls)"
+ },
+ "overhead_total": {
+  "s": 7.8,
+  "share": 0.008,
+  "kind": "ESTIMATED",
+  "how": "sum of min(dur_s, per_call_s)"
+ },
+ "categories": {
+  "file": {
+   "calls": 79,
+   "s": 5.7,
+   "p50": 0.072,
+   "p90": 0.081,
+   "p99": 0.1,
+   "max": 0.1,
+   "share": 0.006,
+   "runtime_calls": 59,
+   "net_of_overhead_s": 0.81
+  },
+  "search": {
+   "calls": 19,
+   "s": 1.48,
+   "p50": 0.076,
+   "p90": 0.098,
+   "p99": 0.099,
+   "max": 0.099,
+   "share": 0.001,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 0.3
+  },
+  "build": {
+   "calls": 0,
+   "s": 0,
+   "p50": null,
+   "p90": null,
+   "p99": null,
+   "max": null,
+   "share": 0.0,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 0
+  },
+  "test": {
+   "calls": 12,
+   "s": 993.68,
+   "p50": 22.765,
+   "p90": 254.507,
+   "p99": 258.552,
+   "max": 258.552,
+   "share": 0.977,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 992.93
+  },
+  "script": {
+   "calls": 3,
+   "s": 0.34,
+   "p50": 0.115,
+   "p90": 0.145,
+   "p99": 0.145,
+   "max": 0.145,
+   "share": 0.0,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 0.15
+  },
+  "network": {
+   "calls": 0,
+   "s": 0,
+   "p50": null,
+   "p90": null,
+   "p99": null,
+   "max": null,
+   "share": 0.0,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 0
+  },
+  "vm": {
+   "calls": 0,
+   "s": 0,
+   "p50": null,
+   "p90": null,
+   "p99": null,
+   "max": null,
+   "share": 0.0,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 0
+  },
+  "sleep": {
+   "calls": 3,
+   "s": 11.34,
+   "p50": 2.363,
+   "p90": 6.712,
+   "p99": 6.712,
+   "max": 6.712,
+   "share": 0.011,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 11.16
+  },
+  "other": {
+   "calls": 10,
+   "s": 4.88,
+   "p50": 0.441,
+   "p90": 1.895,
+   "p99": 1.895,
+   "max": 1.895,
+   "share": 0.005,
+   "runtime_calls": 0,
+   "net_of_overhead_s": 4.26
+  }
+ },
+ "ambiguous": {
+  "calls": 2,
+  "s": 0.3,
+  "share": 0.0
+ },
+ "sleep_requested_s": 8.0,
+ "ended_by": {
+  "harness_timeout": {
+   "calls": 0,
+   "s": 0,
+   "p50": null,
+   "p90": null,
+   "p99": null,
+   "max": null
+  },
+  "session_end": {
+   "calls": 1,
+   "s": 126.28,
+   "p50": 126.276,
+   "p90": 126.276,
+   "p99": 126.276,
+   "max": 126.276
+  },
+  "own_timeout": {
+   "calls": 0,
+   "s": 0,
+   "p50": null,
+   "p90": null,
+   "p99": null,
+   "max": null
+  }
+ },
+ "over_30s": {
+  "calls": 5,
+  "s": 935.99,
+  "p50": 254.486,
+  "p90": 258.552,
+  "p99": 258.552,
+  "max": 258.552
+ },
+ "over_120s": {
+  "calls": 4,
+  "s": 893.82,
+  "p50": 254.507,
+  "p90": 258.552,
+  "p99": 258.552,
+  "max": 258.552
+ },
+ "over_30s_share": 0.92,
+ "over_120s_share": 0.879,
+ "top_1pct": {
+  "calls": 1,
+  "s": 258.6,
+  "share": 0.254
+ },
+ "by_task": {
+  "large-scale-text-editing": {
+   "calls": 11,
+   "s": 93.5,
+   "share": 0.092
+  },
+  "mailman": {
+   "calls": 115,
+   "s": 924.0,
+   "share": 0.908
+  }
+ },
+ "slow_trivial_calls_over_1s_by_task": {},
+ "agents": [
+  {
+   "job": "load_default_p1",
+   "session": "s1",
+   "task": "large-scale-text-editing",
+   "trial": "large-scale-text-editing__XtgE7UH",
+   "status": "done",
+   "timed_out": false,
+   "limit_s": 1200.0,
+   "limit_source": "task.toml",
+   "wall_s": 267.0,
+   "tools_s": 93.459,
+   "model_s": 173.536,
+   "in_gpu_step_s": 173.528,
+   "own_row_share_s": 173.528,
+   "queue_s": 0.0,
+   "exec_calls": 11,
+   "tool_calls": 8,
+   "turns": 9,
+   "reward": "1.0",
+   "tools_share": 0.35,
+   "in_gpu_step_share": 0.65,
+   "wait_gpu_share": 0.0,
+   "model_share": 0.65,
+   "own_gpu_share": 0.65,
+   "shared_gpu_wait_share": 0.0,
+   "other_share": 0.0,
+   "tools_share_of_limit": 0.078
+  },
+  {
+   "job": "load_default_p1",
+   "session": "s2",
+   "task": "mailman",
+   "trial": "mailman__qTraiqT",
+   "status": "cancelled",
+   "timed_out": true,
+   "limit_s": 1800.0,
+   "limit_source": "exception",
+   "wall_s": 1799.938,
+   "tools_s": 923.96,
+   "model_s": 876.728,
+   "in_gpu_step_s": 875.919,
+   "own_row_share_s": 875.919,
+   "queue_s": 0.0,
+   "exec_calls": 115,
+   "tool_calls": 71,
+   "turns": 62,
+   "reward": "0.0",
+   "tools_share": 0.513,
+   "in_gpu_step_share": 0.487,
+   "wait_gpu_share": 0.0,
+   "model_share": 0.487,
+   "own_gpu_share": 0.487,
+   "shared_gpu_wait_share": 0.0,
+   "other_share": 0.0,
+   "tools_share_of_limit": 0.513
+  }
+ ],
+ "agents_summary": {
+  "tools_share_p50": 0.513,
+  "tools_share_max": 0.513,
+  "in_gpu_step_share_p50": 0.65,
+  "wait_gpu_share_p50": 0.0,
+  "model_share_p50": 0.65,
+  "own_gpu_share_p50": 0.65,
+  "shared_gpu_wait_share_p50": 0.0,
+  "wall_s_p50": 1799.938,
+  "timed_out": 1,
+  "timed_out_tools_share_of_limit_p50": 0.513,
+  "timed_out_tools_share_of_limit_max": 0.513,
+  "timed_out_tools_over_10pct_of_limit": 1,
+  "timed_out_tools_s_total": 924.0,
+  "timed_out_limit_s_total": 1800.0
+ },
+ "improvements": {
+  "a_parallel_read_only": {
+   "kind": "ARITHMETIC",
+   "saving_s": 0.39,
+   "saving_pct_of_tool_wait": 0.04,
+   "turns_with_saving": 6,
+   "turns_with_2plus_model_execs": 17,
+   "turns_with_execs": 69,
+   "wait_in_those_turns_s": 3.3,
+   "tool_calls_per_turn": 1.113,
+   "rule": "per turn, runs of consecutive model-issued read-only execs (read_file, list_files, run made only of whitelisted read commands, no redirection to a file, no background, no heredoc): sum - max"
+  },
+  "b_persistent_shell": {
+   "kind": "ESTIMATED x MEASURED",
+   "saving_s": 7.8,
+   "saving_pct_of_tool_wait": 0.77,
+   "per_call_s": 0.062,
+   "calls": 126,
+   "rule": "sum over calls of min(dur_s, per-call overhead); upper bound: a persistent shell still costs something per call"
+  },
+  "c_async_long_calls": {
+   "kind": "ARITHMETIC (upper bound)",
+   "long_calls_30s": 5,
+   "long_calls_s": 936.0,
+   "long_pct_of_tool_wait": 92.0,
+   "followed_by_read_only_turn": 1,
+   "their_s": 258.6,
+   "saving_s": 38.1,
+   "saving_pct_of_tool_wait": 3.75,
+   "long_calls_ended_by_timeout": 0,
+   "their_timeout_s": 0.0,
+   "run_background_calls_today": 0,
+   "rule": "calls >= 30 s (build/test/network/vm/script, last exec of their turn) whose next turn issues only read-only execs; saving <= min(call, next turn's generation time)"
+  },
+  "c2_sleep_waits": {
+   "kind": "MEASURED; the saving is not computable from the logs",
+   "sleep_calls": 3,
+   "sleep_calls_s": 11.3,
+   "pct_of_tool_wait": 1.11,
+   "start_a_background_job_in_the_same_call": 0,
+   "job_already_ended_when_sleep_returned": 0,
+   "their_s": 0,
+   "rule": "calls of category sleep; ended = the output head carries an exit marker written by the awaited job (EXIT...=N / exit=N)"
+  },
+  "e_runtime_bookkeeping": {
+   "kind": "MEASURED sum, ARITHMETIC saving",
+   "stamp_calls": 23,
+   "stamp_s": 1.63,
+   "duplicate_reads": 2,
+   "duplicate_read_s": 0.14,
+   "saving_s": 0.72,
+   "saving_pct_of_tool_wait": 0.07,
+   "rule": "all second reads of a file just read + all stat calls, minus one batched stat call per turn that has any"
+  }
+ }
+}

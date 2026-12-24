@@ -1,0 +1,427 @@
+{
+ "job": "load_default_p1",
+ "complete": true,
+ "notes": [
+  "runnable time from the timeline (1048.6 s) is below busy_s (1049.4 s): clocks or trace incomplete"
+ ],
+ "split_sum_s": 2182.0,
+ "split_sum_pct": 100.0,
+ "split": [
+  {
+   "key": "decode",
+   "label": "decode",
+   "s": 981.4,
+   "pct_wall": 44.98,
+   "kind": "ESTIMATED",
+   "how": "busy_s - c*prefill_tokens, c=1.171 ms/token (E1) +-39 s"
+  },
+  {
+   "key": "prefill_new",
+   "label": "new prefill",
+   "s": 32.0,
+   "pct_wall": 1.47,
+   "kind": "ESTIMATED",
+   "how": "c*prefill_tokens x (1 - ledger share of recomputed tokens) (share 0.470)"
+  },
+  {
+   "key": "prefill_again",
+   "label": "re-prefill after compaction",
+   "s": 36.1,
+   "pct_wall": 1.65,
+   "kind": "ESTIMATED",
+   "how": "c*prefill_tokens x ledger share of compaction_rebuild+thinking_strip+fork (0.530)"
+  },
+  {
+   "key": "transfers",
+   "label": "state and KV transfers (host<->GPU)",
+   "s": 0.0,
+   "pct_wall": 0.0,
+   "kind": "DERIVED",
+   "how": "bytes_to_gpu = bytes_to_host = evictions = restores = 0 -> no host<->GPU transfer took place"
+  },
+  {
+   "key": "idle_all_in_tool",
+   "label": "GPU idle: every live agent waits for a tool",
+   "s": 891.1,
+   "pct_wall": 40.84,
+   "kind": "DERIVED",
+   "how": "timeline of tool calls (session.json trace t, dur_s) over session lives, inside [first step, last step]"
+  },
+  {
+   "key": "idle_startup",
+   "label": "GPU idle: before the first step",
+   "s": 3.9,
+   "pct_wall": 0.18,
+   "kind": "DERIVED",
+   "how": "first_step_unix_ms - time of stats_before.json"
+  },
+  {
+   "key": "idle_teardown",
+   "label": "GPU idle: after the last step (verifier, teardown)",
+   "s": 190.2,
+   "pct_wall": 8.72,
+   "kind": "DERIVED",
+   "how": "time of stats_after.json - last_step_unix_ms (of it 179.2 s until the last verifier finished)"
+  },
+  {
+   "key": "idle_no_session",
+   "label": "GPU idle: no session alive between steps (between trials)",
+   "s": 48.1,
+   "pct_wall": 2.2,
+   "kind": "DERIVED",
+   "how": "timeline: no session between started and ended"
+  },
+  {
+   "key": "other_runtime",
+   "label": "other runtime + scheduler idle with runnable work (not separable)",
+   "s": -0.8,
+   "pct_wall": -0.04,
+   "kind": "DERIVED",
+   "how": "time with >=1 agent alive and not in a tool, minus busy_s: sampling, logit readback, callbacks, tokenising, HTTP, snapshot copies, any wait for a step"
+  }
+ ],
+ "totals": {
+  "wall_s": {
+   "value": 2181.9,
+   "kind": "MEASURED",
+   "how": "uptime_s after - before"
+  },
+  "gpu_busy_s": {
+   "value": 1049.4,
+   "kind": "MEASURED",
+   "how": "busy_s (time inside Engine::decode)"
+  },
+  "gpu_idle_s": {
+   "value": 1132.5,
+   "kind": "DERIVED",
+   "how": "wall - busy_s"
+  },
+  "gpu_idle_share": {
+   "value": 0.519,
+   "kind": "DERIVED",
+   "how": "(wall - busy_s) / wall"
+  },
+  "generated_tokens": {
+   "value": 23464,
+   "kind": "MEASURED",
+   "how": "decode_tokens"
+  },
+  "prefill_tokens": {
+   "value": 58116,
+   "kind": "MEASURED",
+   "how": "prefill_tokens"
+  },
+  "prefill_per_generated": {
+   "value": 2.48,
+   "kind": "DERIVED",
+   "how": "prefill_tokens / decode_tokens"
+  },
+  "steps": {
+   "value": 23508,
+   "kind": "MEASURED",
+   "how": "steps"
+  },
+  "decode_steps": {
+   "value": 23377,
+   "kind": "MEASURED",
+   "how": "decode_steps"
+  },
+  "prefill_only_steps": {
+   "value": 131,
+   "kind": "DERIVED",
+   "how": "steps - decode_steps"
+  },
+  "prefill_only_step_s": {
+   "value": 77.7,
+   "kind": "DERIVED",
+   "how": "busy_s - decode_step_s"
+  },
+  "ms_per_step": {
+   "value": 44.6,
+   "kind": "DERIVED",
+   "how": "busy_s / steps"
+  },
+  "tok_s_wall": {
+   "value": 10.8,
+   "kind": "DERIVED",
+   "how": "decode_tokens / wall"
+  },
+  "tok_s_busy": {
+   "value": 22.4,
+   "kind": "DERIVED",
+   "how": "decode_tokens / busy_s"
+  },
+  "tok_s_in_decode_time": {
+   "value": 23.9,
+   "kind": "ESTIMATED",
+   "how": "decode_tokens / estimated decode time"
+  },
+  "decode_ms_per_decode_step": {
+   "value": 42.0,
+   "kind": "ESTIMATED",
+   "how": "estimated decode time / decode_steps"
+  },
+  "tool_wait_per_agent_sum_s": {
+   "value": 1017.4,
+   "kind": "MEASURED",
+   "how": "sum of session exec_s (overlaps other agents' compute; not in the split)"
+  },
+  "llm_per_agent_sum_s": {
+   "value": 1014.2,
+   "kind": "MEASURED",
+   "how": "sum of agent llm_s (overlapping)"
+  },
+  "rebuild_per_agent_sum_s": {
+   "value": 36.1,
+   "kind": "MEASURED",
+   "how": "sum of agent rebuild_s (overlapping)"
+  },
+  "session_queue_sum_s": {
+   "value": 0.0,
+   "kind": "MEASURED",
+   "how": "sum of ledger queue_s (created -> started)"
+  },
+  "mem_waits": {
+   "value": 0,
+   "kind": "MEASURED",
+   "how": "scheduler mem_waits"
+  },
+  "mem_defers": {
+   "value": 0,
+   "kind": "MEASURED",
+   "how": "scheduler mem_defers"
+  },
+  "snapshot_hits": {
+   "value": 6,
+   "kind": "MEASURED",
+   "how": "snapshot_hits"
+  }
+ },
+ "attribution": {
+  "rule_used": "E1",
+  "decode_s_by_estimate": {
+   "E1 rebuild-calibrated": 981.4,
+   "E2 pure-decode curve": 903.4,
+   "E2 scaled by clock": 904.7
+  },
+  "decode_s_rows_rule_not_used": 301.0,
+  "error_s": 39.0,
+  "c_ms_per_prefill_token_rebuild": 1.171,
+  "pure_decode_fit_ms": {
+   "a": 36.85,
+   "b_per_row": 1.796,
+   "points": [
+    [
+     8,
+     51.6
+    ],
+    [
+     16,
+     65.0
+    ],
+    [
+     32,
+     94.5
+    ]
+   ]
+  },
+  "generate_calls": 87,
+  "decode_rows": 23377,
+  "telemetry_check_share_of_samples_working_without_tokens": 0.027,
+  "prefill_share_of_wall_estimated": 3.12
+ },
+ "decoding_rows": {
+  "mean_time_weighted": {
+   "value": 0.93,
+   "kind": "DERIVED",
+   "how": "batch_time_s / busy_s"
+  },
+  "mean_per_decode_step": {
+   "value": 1.0,
+   "kind": "DERIVED",
+   "how": "(decode_tokens - generate calls) / decode_steps"
+  },
+  "distribution_measured": null,
+  "agents_not_in_tool_mean": {
+   "value": 1.0,
+   "kind": "ESTIMATED",
+   "how": "timeline: mean number of live agents outside a tool call, over the time any is (upper bound of decoding rows: includes agents evaluating a prompt)"
+  },
+  "buckets": [
+   {
+    "rows": "1",
+    "time_share": 1.0,
+    "step_share": 1.0,
+    "kind": "ESTIMATED"
+   }
+  ],
+  "buckets_how": "ESTIMATED from the timeline (agents alive and not in a tool call); step_share weights time by 1/(a+b*rows) of the pure-decode fit. The scheduler keeps no histogram."
+ },
+ "duty_cycle": {
+  "agents": [
+   {
+    "session": "s1",
+    "task": "large-scale-text-editing",
+    "life_s": 267.0,
+    "tool_wait": 0.35,
+    "in_gpu_steps": 0.65,
+    "waiting_for_gpu_or_host": 0.0,
+    "unaccounted": 0.0,
+    "generating_own_tokens_est": 0.642,
+    "own_prefill_est": 0.016,
+    "behind_other_agents_prefill_est": -0.009
+   },
+   {
+    "session": "s2",
+    "task": "mailman",
+    "life_s": 1799.9,
+    "tool_wait": 0.513,
+    "in_gpu_steps": 0.487,
+    "waiting_for_gpu_or_host": 0.0,
+    "unaccounted": -0.0,
+    "generating_own_tokens_est": 0.452,
+    "own_prefill_est": 0.035,
+    "behind_other_agents_prefill_est": -0.001
+   }
+  ],
+  "how": {
+   "tool_wait": "MEASURED exec_s / life",
+   "in_gpu_steps": "MEASURED ledger gpu_step_s / life (a step with a row of the agent is in flight)",
+   "waiting_for_gpu_or_host": "DERIVED (llm_s + rebuild_s - gpu_step_s) / life: inside a model call with no step of its own in flight",
+   "unaccounted": "DERIVED (life - llm_s - rebuild_s - exec_s) / life",
+   "generating_own_tokens_est": "ESTIMATED generated x (estimated decode time / decode_steps) / life",
+   "own_prefill_est": "ESTIMATED own prefill tokens x c / life",
+   "behind_other_agents_prefill_est": "ESTIMATED in_gpu_steps - the two above: its row sits in steps made long by other agents' prompt rows"
+  }
+ },
+ "thermal": {
+  "throttle_share_while_working": {
+   "value": 0.079,
+   "kind": "MEASURED",
+   "how": "telemetry samples with gpu_util >= 50 and throttle != none"
+  },
+  "thermal_share_while_working": {
+   "value": 0.079,
+   "kind": "MEASURED",
+   "how": "same, throttle == sw_thermal"
+  },
+  "throttle_share_all_samples": {
+   "value": 0.039,
+   "kind": "MEASURED",
+   "how": "all samples"
+  },
+  "mean_clock_mhz_while_working": {
+   "value": 1407.9,
+   "kind": "MEASURED",
+   "how": "sm_clock_mhz, gpu_util >= 50"
+  },
+  "full_clock_mhz": {
+   "value": 1410.0,
+   "kind": "MEASURED",
+   "how": "highest sm_clock_mhz in the file"
+  },
+  "mean_temp_c_while_working": {
+   "value": 70.1,
+   "kind": "MEASURED",
+   "how": "temp_c, gpu_util >= 50"
+  }
+ },
+ "what_if_arithmetic_not_measurement": [
+  {
+   "case": "as measured",
+   "tok_s": 10.8,
+   "x_measured": 1.0,
+   "how": "decode_tokens / wall"
+  },
+  {
+   "case": "no GPU idle at all",
+   "tok_s": 22.4,
+   "x_measured": 2.08,
+   "how": "decode_tokens / busy_s"
+  },
+  {
+   "case": "no time with every agent in a tool",
+   "tok_s": 18.2,
+   "x_measured": 1.69,
+   "how": "wall - idle_all_in_tool"
+  },
+  {
+   "case": "no re-prefill",
+   "tok_s": 10.9,
+   "x_measured": 1.02,
+   "how": "wall - re-prefill"
+  },
+  {
+   "case": "no re-prefill and no GPU idle",
+   "tok_s": 23.2,
+   "x_measured": 2.15,
+   "how": "busy_s - re-prefill"
+  },
+  {
+   "case": "no prefill of any kind (decode + idle only)",
+   "tok_s": 11.1,
+   "x_measured": 1.03,
+   "how": "wall - prefill"
+  },
+  {
+   "case": "decode only at the measured rows per step",
+   "tok_s": 23.9,
+   "x_measured": 2.22,
+   "how": "estimated decode time"
+  },
+  {
+   "case": "8 decoding rows, pure decode (51.6 ms/step)",
+   "tok_s": 155.0,
+   "x_measured": 14.42,
+   "how": "rows / step time; no prefill, no idle"
+  },
+  {
+   "case": "8 decoding rows + this job's prefill per token",
+   "tok_s": 106.9,
+   "x_measured": 9.94,
+   "how": "step/rows + 2.48 prefill tokens x c per generated token; no idle"
+  },
+  {
+   "case": "8 decoding rows + this job's prefill and idle share",
+   "tok_s": 51.4,
+   "x_measured": 4.78,
+   "how": "the line above x busy_s / wall"
+  },
+  {
+   "case": "16 decoding rows, pure decode (65.0 ms/step)",
+   "tok_s": 246.2,
+   "x_measured": 22.89,
+   "how": "rows / step time; no prefill, no idle"
+  },
+  {
+   "case": "16 decoding rows + this job's prefill per token",
+   "tok_s": 143.6,
+   "x_measured": 13.35,
+   "how": "step/rows + 2.48 prefill tokens x c per generated token; no idle"
+  },
+  {
+   "case": "16 decoding rows + this job's prefill and idle share",
+   "tok_s": 69.1,
+   "x_measured": 6.42,
+   "how": "the line above x busy_s / wall"
+  },
+  {
+   "case": "32 decoding rows, pure decode (94.5 ms/step)",
+   "tok_s": 338.6,
+   "x_measured": 31.49,
+   "how": "rows / step time; no prefill, no idle"
+  },
+  {
+   "case": "32 decoding rows + this job's prefill per token",
+   "tok_s": 170.8,
+   "x_measured": 15.88,
+   "how": "step/rows + 2.48 prefill tokens x c per generated token; no idle"
+  },
+  {
+   "case": "32 decoding rows + this job's prefill and idle share",
+   "tok_s": 82.2,
+   "x_measured": 7.64,
+   "how": "the line above x busy_s / wall"
+  }
+ ]
+}
