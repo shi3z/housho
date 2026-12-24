@@ -11,7 +11,7 @@
 #include <cstring>
 #include <cstdlib>
 
-#include "housho/native/cuda/model.h"
+#include "housho/native/cuda/gpu_model.h"
 #include "housho/native/tokenizer.h"
 
 #include <algorithm>
@@ -23,12 +23,14 @@
 namespace housho {
 
 using native::cuda::EngineOptions;
-using native::cuda::QwenGpu;
+using native::cuda::GpuModel;
+using native::cuda::GpuModelTraits;
 
 struct Engine::Native {
     native::Gguf gguf;
+    GpuModelTraits traits;               // by general.architecture; throws for an architecture without a native model
     native::Tokenizer tok;
-    std::unique_ptr<QwenGpu> gpu;
+    std::unique_ptr<GpuModel> gpu;
     int max_tokens = 0, page_len = 64;
     int seats = 0;                       // HOUSHO_STATE_SEATS: recurrent states on the GPU at once (0: one per sequence)
     bool kv_check = false;               // HOUSHO_KV_CHECK=1: verify the page bookkeeping after every operation that changes it
@@ -36,7 +38,12 @@ struct Engine::Native {
     std::vector<int32_t> argmax;         // per output row
     mutable std::vector<std::vector<float>> logits; // per output row, read on demand
     std::vector<Token> eog;
-    explicit Native(const std::string & path) : gguf(path), tok(gguf) {}
+    explicit Native(const std::string & path) : gguf(path), traits(runnable(gguf)), tok(gguf) {}
+    static GpuModelTraits runnable(const native::Gguf & g) {
+        GpuModelTraits t = native::cuda::gpu_model_traits(g);
+        if (!t.implemented) throw std::runtime_error("housho: architecture '" + t.architecture + "': the native GPU model is not implemented yet");
+        return t;
+    }
 };
 
 static int env_int(const char * name, int fallback) {
@@ -57,6 +64,10 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     o.max_outputs = std::min(cfg.n_seq_max, n.max_tokens);
     o.n_state_bufs = std::max(std::min(env_int("HOUSHO_STATE_BUFS", cfg.n_seq_max), cfg.n_seq_max), std::min(cfg.n_seq_max, n.max_tokens));
     n.seats = std::max(0, std::min(env_int("HOUSHO_STATE_SEATS", 0), cfg.n_seq_max));
+    if (n.seats > 0 && !n.traits.has_state) {
+        std::fprintf(stderr, "housho: HOUSHO_STATE_SEATS ignored: architecture %s has no recurrent state\n", n.traits.architecture.c_str());
+        n.seats = 0;
+    }
     if (n.seats > 0) {
         // logical sequences and physical state buffers are separate: the scheduler keeps a step within the seats
         o.n_state_bufs = n.seats;
@@ -67,29 +78,31 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     const int per_seq = cfg.kv_unified ? cfg.n_ctx : cfg.n_ctx / std::max(1, cfg.n_seq_max);
     o.max_positions = per_seq;
     // Positional rows come from one pool of pages shared by all sequences (27 KiB per
-    // position). It is sized by a VRAM budget, HOUSHO_NATIVE_KV_GIB (default 8), not by
+    // position for qwen4exp; traits.kv_bytes_per_position). It is sized by a VRAM budget, HOUSHO_NATIVE_KV_GIB (default 8), not by
     // n_seq_max times the longest context: decode() reports "no room" (1) when it is full.
     // One spare page per sequence: a fork that continues inside a shared page copies it.
-    const double page_mib = 27.0 * n.page_len / 1024.0;
+    const double page_mib = (double) n.traits.kv_bytes_per_position / 1024.0 * n.page_len / 1024.0;
     const char * gib = getenv("HOUSHO_NATIVE_KV_GIB");
     const long budget_pages = (long) ((gib ? atof(gib) : 8.0) * 1024.0 / page_mib);
     o.kv_pages = (int) std::min<long>(((long) cfg.n_ctx + n.page_len - 1) / n.page_len + cfg.n_seq_max, budget_pages);
     // host tier for positional pages: HOUSHO_KV_HOST_GIB of pinned host memory (0: off, the default)
-    o.kv_host_pages = (int) ((double) env_int("HOUSHO_KV_HOST_GIB", 0) * 1073741824.0 / ((double) n.page_len * 12 * 2304));
+    o.kv_host_pages = (int) ((double) env_int("HOUSHO_KV_HOST_GIB", 0) * 1073741824.0 / ((double) n.page_len * (double) n.traits.kv_bytes_per_position));
     // disk tier under the host tier: HOUSHO_KV_DISK_GIB of a file at HOUSHO_KV_DISK_PATH (0: off, the default)
-    o.kv_disk_pages = (int) ((double) env_int("HOUSHO_KV_DISK_GIB", 0) * 1073741824.0 / ((double) n.page_len * 12 * 2304));
+    o.kv_disk_pages = (int) ((double) env_int("HOUSHO_KV_DISK_GIB", 0) * 1073741824.0 / ((double) n.page_len * (double) n.traits.kv_bytes_per_position));
     if (o.kv_disk_pages > 0) {
         const char * dp = getenv("HOUSHO_KV_DISK_PATH");
         o.kv_disk_path = dp && *dp ? dp : std::string(getenv("HOME") ? getenv("HOME") : "/var/tmp") + "/.cache/housho-kv-" + std::to_string((long) getpid()) + ".pages";
     }
-    n.gpu.reset(new QwenGpu(n.gguf, o));
+    n.gpu = native::cuda::make_gpu_model(n.gguf, o);
     n.kv_check = env_int("HOUSHO_KV_CHECK", 0) != 0;
     cfg_.n_batch = n.max_tokens;
-    n_vocab_ = n.gpu->config().n_vocab;
-    for (const char * name : {"<|im_end|>", "<|endoftext|>"}) {
+    n_vocab_ = n.gpu->n_vocab();
+    for (const std::string & name : n.traits.eog_tokens) {
         const int32_t id = n.tok.id_of(name);
         if (id >= 0) n.eog.push_back(id);
     }
+    for (int32_t id : n.traits.eog_ids)
+        if (std::find(n.eog.begin(), n.eog.end(), id) == n.eog.end()) n.eog.push_back(id);
     if (n.tok.eos() >= 0 && std::find(n.eog.begin(), n.eog.end(), n.tok.eos()) == n.eog.end()) n.eog.push_back(n.tok.eos());
 }
 
@@ -109,7 +122,7 @@ std::string Engine::detokenize(const std::vector<Token> & toks, bool special) co
 
 int Engine::decode(const std::vector<Item> & items) {
     Native & n = *native_;
-    QwenGpu & gpu = *n.gpu;
+    GpuModel & gpu = *n.gpu;
     if ((int) items.size() > n.max_tokens) return -100;
     if (items.empty()) return 0;
     // The native engine keeps positions itself and wants the tokens of a sequence next to
@@ -259,7 +272,7 @@ bool Engine::candidates(int i, int k, std::vector<Token> * ids, std::vector<floa
     if (!on || i < 0 || i >= (int) n.out_row.size() || n.out_row[i] < 0) return false;
     const int32_t * r = n.gpu->candidates(n.out_row[i], k);
     if (!r) return false;
-    const int cap = housho::native::cuda::QwenGpu::kCandCap;
+    const int cap = GpuModel::kCandCap;
     ids->assign(r + 1, r + 1 + r[0]);
     vals->resize(r[0]);
     std::memcpy(vals->data(), r + 1 + cap, (size_t) r[0] * 4);
@@ -278,7 +291,7 @@ const float * Engine::logits(int i) const {
 }
 
 void Engine::seq_copy(int src, int dst) {
-    QwenGpu & gpu = *native_->gpu;
+    GpuModel & gpu = *native_->gpu;
     if (gpu.position(dst) != 0 || gpu.resident(dst) || gpu.on_host(dst)) gpu.release(dst);
     if (gpu.position(src) == 0) return; // nothing to share yet
     gpu.fork(src, dst);                 // pages and the state snapshot are shared, copied on write
@@ -293,9 +306,9 @@ void Engine::seq_remove(int seq) {
 int Engine::seq_pos_max(int seq) const { return native_->gpu->position(seq) - 1; }
 
 size_t Engine::seq_state_bytes(int seq) const {
-    const QwenGpu & gpu = *native_->gpu;
+    const GpuModel & gpu = *native_->gpu;
     const size_t pages = ((size_t) gpu.position(seq) + native_->page_len - 1) / native_->page_len;
-    return gpu.state_bytes() + pages * gpu.kv().page_bytes();
+    return gpu.state_bytes() + pages * gpu.kv_page_bytes();
 }
 
 std::map<std::string, size_t> Engine::memory_breakdown() const {

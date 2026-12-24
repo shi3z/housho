@@ -103,6 +103,7 @@ add_library(housho_native STATIC
   src/native/layout.cpp
   src/native/qwen38_ref.cpp
   src/native/tokenizer.cpp
+  src/native/muse_config.cpp
 )
 target_include_directories(housho_native PUBLIC include)
 target_compile_options(housho_native PRIVATE -Wall -Wextra -O2)
@@ -148,6 +149,14 @@ target_link_libraries(native_fork_test housho_native)
 add_executable(native_layout_test tests/native_layout_test.cpp)
 target_link_libraries(native_layout_test housho_native)
 
+# Muse Glimmer (GGUF architecture muse-glimmer): Q4_K decoder, configuration and tensor inventory. CPU only.
+add_executable(native_q4k_test tests/native_q4k_test.cpp)
+target_include_directories(native_q4k_test PRIVATE include)
+add_executable(muse_config_check tests/muse_config_check.cpp)
+target_link_libraries(muse_config_check housho_native)
+add_executable(muse_q4k_blocks tests/muse_q4k_blocks.cpp)
+target_link_libraries(muse_q4k_blocks housho_native)
+
 # ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
 include(CheckLanguage)
 check_language(CUDA)
@@ -162,7 +171,8 @@ if(CMAKE_CUDA_COMPILER)
   set_target_properties(native_cuda_n4_grouped_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_link_libraries(native_cuda_n4_grouped_bench housho_native CUDA::cudart)
   # The GPU engine proper: native code, CUDA runtime only.
-  add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu src/native/cuda/agents.cpp)
+  add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu src/native/cuda/agents.cpp
+    src/native/cuda/gpu_model.cpp src/native/cuda/q4k.cu src/native/cuda/muse_model.cu)
   set_target_properties(housho_native_cuda PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_compile_options(housho_native_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
   target_link_libraries(housho_native_cuda PUBLIC housho_native CUDA::cudart)
@@ -248,4 +258,12 @@ if(CMAKE_CUDA_COMPILER)
   target_link_libraries(native_cuda_dense_check housho_native_cuda)
   add_executable(native_cuda_kernel_bench tests/native_cuda_kernel_bench.cu)
   target_link_libraries(native_cuda_kernel_bench housho_native_cuda)
+  # Selection of the model class by general.architecture; makes no CUDA call.
+  add_executable(muse_backend_select tests/muse_backend_select.cpp)
+  target_link_libraries(muse_backend_select housho_native_cuda)
+  # Q4_K kernels against the CPU decoder on real tensors of the Muse file.
+  add_executable(muse_q4k_check tests/muse_q4k_check.cu)
+  set_target_properties(muse_q4k_check PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_compile_options(muse_q4k_check PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
+  target_link_libraries(muse_q4k_check housho_native_cuda)
 endif()

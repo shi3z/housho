@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -63,7 +64,9 @@ int main(int argc, char ** argv) {
         eo.max_positions = L + S + 80;
         eo.kv_pages = (L + 63) / 64 + B * ((S + 16) / 64 + 3) + 16;
         eo.max_outputs = B;
-        QwenGpu gpu(g, eo);
+        // through the selection by architecture (gpu_model.h), as the runtime constructs it
+        std::unique_ptr<GpuModel> model = make_gpu_model(g, eo);
+        QwenGpu & gpu = dynamic_cast<QwenGpu &>(*model);
         std::printf("batch %d, context %d, %d measured steps; %d KV pages\nVRAM allocated by the engine:\n%s", B, L, S, eo.kv_pages, gpu.vram().table().c_str());
         std::vector<int32_t> am;
         if (pre) {                                               // warm-up outside the capture, on another slot
