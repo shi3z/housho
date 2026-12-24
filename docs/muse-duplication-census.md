@@ -62,8 +62,9 @@ Harbor starts trials seconds apart, so real load rarely collides; a synchronized
   evictions, 7.1 GB to the host, throughput 64.8 -> 60.4 tok/s (MEASURED there).
 * MEASURED, `3z` (512 synthetic agents x 8K, 48 GiB pool + host tier, residency rotation, throttled GPU 97 % of the
   run): 512 / 512 agents finished, 183.5 tok/s wall, but 68,017 evictions, 41.9 GB written to the host once and
-  **3,082 GB read back to the device** (1.38 GB/s over 2,233 s): a context that returns is restored whole each time
-  although its host copy is still valid and most of its pages did not change. The largest transfer item found.
+  **3,082 GB read back to the device** (1.38 GB/s over 2,233 s): about 14 uploads of every page the 512
+  contexts hold (65K pages of 3.4 MB; arithmetic), while a page is written to the host about once: the host copy
+  stays valid, the device copy is given up and fetched again at each rotation. The largest transfer item found.
   Time share not separated in that log; the tier A/B (`3zzg`) and a restore-time counter are needed before ranking
   it by GPU time.
 * Aligning the declared prefix to a page boundary would remove the copy and cost 47 more prompt rows per fork:
