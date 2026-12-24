@@ -1,0 +1,1 @@
+muse_kv_ring_check --mode gen --layers 4; GPU before: 74, 1410 MHz, 427 MiB (temperature, clock, memory used)

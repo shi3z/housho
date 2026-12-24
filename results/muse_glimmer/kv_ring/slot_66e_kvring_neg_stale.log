@@ -1,0 +1,3 @@
+start 2026-12-24T18:11:36+09:00 gpu 74, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== stale_gen: --layers 4 --mode gen --ring 2 --steps 3000 --tag stale --fault stale

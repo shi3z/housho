@@ -1,0 +1,22 @@
+muse_kv_ring_check --mode gen --layers 4; GPU before: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+  ring off: 1000 steps, length 1600, 8.8 ms per step so far
+  ring off: 2000 steps, length 2600, 9.5 ms per step so far
+  ring off: 3000 steps, length 3600, 9.9 ms per step so far
+  ring off: 4000 steps, length 4600, 10.2 ms per step so far
+  ring off: 5000 steps, length 5600, 10.5 ms per step so far
+  ring off: 6000 steps, length 6600, 10.8 ms per step so far
+gen: ring off, 4 layers: 6000 greedy 1-row steps from position 600 to 6600 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 10.8 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 3335 MiB
+  usage: ring off; global pool 125 pages of 3407872 B (free 21, pending 0, referenced 104); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 354418688
+muse-glimmer: KV ring on: global pool 106 pages x 13 planes, local pool 50 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+  ring ON: 1000 steps, length 1600, 8.4 ms per step so far
+  ring ON: 2000 steps, length 2600, 9.2 ms per step so far
+  ring ON: 3000 steps, length 3600, 9.7 ms per step so far
+  ring ON: 4000 steps, length 4600, 10.0 ms per step so far
+  ring ON: 5000 steps, length 5600, 10.3 ms per step so far
+  ring ON: 6000 steps, length 6600, 10.6 ms per step so far
+gen: ring ON, 4 layers: 6000 greedy 1-row steps from position 600 to 6600 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 10.6 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 3139 MiB
+  usage: ring on; global pool 106 pages of 851968 B (free 2, pending 0, referenced 104); local pool 50 pages of 2555904 B (free 17, pending 0, referenced 33); trim: 71 references dropped, 71 pages freed, 71 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 172949504
+GEN layers=4 tag=t4: ring off 6000 entries, ring on 6000 entries, 6000 in both (last: g6599): logits hashes equal 6000 / 6000, greedy tokens equal 6000 / 6000
+GPU after: 83, 1380 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK gen ok

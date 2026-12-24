@@ -1,0 +1,9 @@
+muse_kv_ring_check --mode cap --layers 4; GPU before: 52, 1410 MHz, 427 MiB (temperature, clock, memory used)
+one sequence of 2048 positions (evaluated in 3 s, 4 layers): 32 global + 0 local pages = 109051904 B (53248.0 B per position); pool 66112716800 B
+  usage: ring off; global pool 19400 pages of 3407872 B (free 19368, pending 0, referenced 32); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 109051904
+  copy 607 stopped: kv pool: out of pages
+CAP ring=0 ctx=2048: 606 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 109051904 B per sequence (50.781 MiB per 1,000 positions); GPU bytes in use at the end 66112716800; arithmetic: non-ring 109051904 B, ring 109051904 B per sequence
+  usage: ring off; global pool 19400 pages of 3407872 B (free 0, pending 0, referenced 19400); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 19368 + 0; GPU bytes in use 66112716800
+GPU after: 54, 1410 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK cap ok
