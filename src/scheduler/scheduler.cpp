@@ -72,6 +72,14 @@ struct Scheduler::Ctx {
     bool forked = false;
     Engine::SeqTier tier0;                  // host tier counters of its sequence at the last tier_flush
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
+    // agent tiers
+    int tier = 2;                           // state when last looked at (BLOCKED: created, no job yet)
+    Clock::time_point idle_since;           // end of its last job (or its creation)
+    double wait_ema = -1;                   // its tool waits so far, smoothed (s); -1: none seen
+    bool tier_evicted = false;              // sent to the host tier by tier_place() and not asked for since
+    Clock::time_point evicted_at, resident_since, mem_since;
+    bool ran_since_resident = false;        // in a pass since it was created or came back
+    bool mem_held = false;                  // its job is held back for memory right now (mem_since: since when)
     uint64_t pfx_key = 0;                   // HOUSHO_PREFIX_WAIT: hash and length of the prefix this context evaluates for a snapshot
     int pfx_len = 0;
     bool pfx_waited = false;                // it is (or was) held back for a prefix in flight
@@ -137,6 +145,23 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     t0_ = Clock::now();
     st_.kv_free = eng_.kv_free_positions();
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT")) pfx_wait_ = std::atoi(e) != 0;
+    // Agent tiers. HOUSHO_AGENT_TIERS=1 (default 0; needs a host tier): when a job is held back for memory, contexts
+    // WITHOUT a job leave the GPU for host memory ahead of the pass that needs the room, chosen by what they are
+    // expected to do next instead of by the engine's least-recently-used rule:
+    //   first DORMANT contexts (no job for HOUSHO_TIER_DORMANT_S = 60 s), longest idle first;
+    //   then BLOCKED contexts by the time until they are expected back (their smoothed tool wait minus the time
+    //   they have been idle), longest first; one expected back within HOUSHO_TIER_SOON_S (2) stays.
+    // Hysteresis (docs/muse-scheduler.md 3.4): a context that has been resident for less than
+    // HOUSHO_TIER_MIN_RESIDENT_S (10) or has not been in a pass since it came back is not sent away again; at most
+    // one context leaves per waiting job per pass. Bound: when a job has waited HOUSHO_TIER_MAX_WAIT_S (30) for
+    // memory, both protections are ignored for contexts without a job. Contexts with a job never leave this way
+    // (that is rotation, SchedConfig::rotate_quantum_*). Nothing is dropped: host memory only; the disk tier is not
+    // touched by this code.
+    if (const char * e = std::getenv("HOUSHO_AGENT_TIERS")) tiers_ = std::atoi(e) != 0;
+    if (const char * e = std::getenv("HOUSHO_TIER_DORMANT_S")) tier_dormant_s_ = std::atof(e);
+    if (const char * e = std::getenv("HOUSHO_TIER_SOON_S")) tier_soon_s_ = std::atof(e);
+    if (const char * e = std::getenv("HOUSHO_TIER_MIN_RESIDENT_S")) tier_min_resident_s_ = std::atof(e);
+    if (const char * e = std::getenv("HOUSHO_TIER_MAX_WAIT_S")) tier_max_wait_s_ = std::atof(e);
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_MAX_S")) pfx_wait_max_s_ = std::atof(e);
     // HOUSHO_PREFILL_POLICY (unset or "fixed": the rule of SchedConfig, nothing changes). All of them only decide how
     // many prompt rows a step carries and in which order prompts get them; what a context evaluates does not change.
@@ -474,6 +499,7 @@ CtxId Scheduler::create(CtxId parent) {
             fprintf(stderr, "housho: create failed: %s\n", e.what());
             return;
         }
+        c->idle_since = c->resident_since = Clock::now();
         ctxs_[id] = std::move(c);
     });
     return id;
@@ -514,6 +540,7 @@ void Scheduler::release(CtxId id) {
         if (it == ctxs_.end()) return;
         Ctx & c = *it->second;
         if (c.job) finish(c, StopReason::Cancelled);
+        st_.tier_transitions[c.tier][4]++, st_.tier_finished++;
         tier_flush(c);
         drop_seq(c.seq);
         ctxs_.erase(it);
@@ -612,6 +639,21 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
             }
         }
         c.pfx_gen = snap_gen_;
+        {
+            // the tool wait that ends now; a context the tiers sent away is asked for again
+            const auto now = Clock::now();
+            if (c.len > 0) {
+                const double w = std::chrono::duration<double>(now - c.idle_since).count();
+                c.wait_ema = c.wait_ema < 0 ? w : 0.7 * c.wait_ema + 0.3 * w;
+            }
+            if (c.tier_evicted) {
+                c.tier_evicted = false;
+                c.resident_since = now, c.ran_since_resident = false;
+                st_.tier_restores++;
+                if (std::chrono::duration<double>(now - c.evicted_at).count() < 5.0) st_.tier_restores_soon++;
+            }
+            c.mem_held = false;
+        }
         c.pending.erase(c.pending.begin(), c.pending.begin() + c.pend_i);
         c.pend_i = 0;
         c.pending.insert(c.pending.end(), prompt.begin(), prompt.end());
@@ -626,6 +668,13 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         // host tier: the context's pages and state start coming back now, beside the running steps (with rotation the
         // context first gets a place; see rotate())
         // (state seats: only into a state buffer that is free, never by pushing a running sequence's state out)
+        if (tiers_ && eng_.kv_tiered() && cfg_.rotate_quantum_s <= 0) {
+            // the room this job needs (its context if it is away, its prompt, the generation counted for it) is made
+            // by the tiers' choice before the engine has to push out whatever was used longest ago
+            const Engine::SeqTier t = eng_.seq_tier(c.seq);
+            const int64_t want = (t.kv_evictions > t.kv_restores ? c.len : 0) + (int64_t) c.pending.size() + std::max(0, std::min(cfg_.kv_commit_gen >= 0 ? cfg_.kv_commit_gen : INT32_MAX, c.job->p.max_tokens));
+            if (want > eng_.kv_free_positions()) tier_place(Clock::now(), want);
+        }
         if (c.len > 0 && cfg_.rotate_quantum_s <= 0 && (eng_.state_seats() == 0 || eng_.state_free() > 0)) eng_.prefetch(c.seq);
         if (c.pending.empty() && c.job->prefill_only && c.len > 0) {
             finish(c, StopReason::MaxTokens);    // a prompt that a parked snapshot served completely: nothing left to evaluate
@@ -690,6 +739,7 @@ std::vector<Token> Scheduler::history(CtxId id) {
 
 Stats Scheduler::stats() {
     return call([this] {
+        tier_update(Clock::now());
         Stats s = st_;
         s.width = current_width();
         for (const auto & kv : ctxs_) s.waiting_jobs += kv.second->job && !kv.second->job->admitted;
@@ -714,6 +764,77 @@ std::vector<StepRecord> Scheduler::drain_trace() {
     return out;
 }
 
+int Scheduler::tier_state(const Ctx & c, Clock::time_point now) const {
+    if (c.job && !c.paused) return c.job->admitted && !c.parked && !c.mem_wait && !c.mem_deferred ? 0 : 1;
+    if (c.job) return 2;                                        // paused by its caller
+    return std::chrono::duration<double>(now - c.idle_since).count() >= tier_dormant_s_ ? 3 : 2;
+}
+
+void Scheduler::tier_update(Clock::time_point now) {
+    int n[4] = {0, 0, 0, 0};
+    for (auto & kv : ctxs_) {
+        Ctx & c = *kv.second;
+        const int s = tier_state(c, now);
+        if (s != c.tier) st_.tier_transitions[c.tier][s]++, c.tier = s;
+        n[s]++;
+        // held back for memory: since when (the longest such wait is a statistic under every policy)
+        const bool held = c.job && !c.paused && (c.mem_wait || c.mem_deferred);
+        if (held && !c.mem_held) c.mem_held = true, c.mem_since = now;
+        if (c.mem_held) st_.tier_mem_wait_max_s = std::max(st_.tier_mem_wait_max_s, std::chrono::duration<double>(now - c.mem_since).count());
+        if (!held) c.mem_held = false;
+    }
+    for (int i = 0; i < 4; ++i) st_.tier_now[i] = n[i];
+}
+
+// HOUSHO_AGENT_TIERS: room for the jobs that are held back for memory, taken from contexts without a job (see the
+// constructor). Only starts transfers (Engine::evict is asynchronous); the pass that follows is not delayed by it.
+void Scheduler::tier_place(Clock::time_point now, int64_t submit_need) {
+    auto secs = [&](Clock::time_point t) { return std::chrono::duration<double>(now - t).count(); };
+    auto away = [&](const Ctx & c) { const Engine::SeqTier t = eng_.seq_tier(c.seq); return t.kv_evictions > t.kv_restores; };
+    int waiters = submit_need > 0 ? 1 : 0;
+    int64_t need = std::max<int64_t>(0, submit_need);
+    double waited = 0;
+    const int gen_cap = cfg_.kv_commit_gen >= 0 ? cfg_.kv_commit_gen : INT32_MAX;
+    for (auto & kv : ctxs_) {
+        const Ctx & c = *kv.second;
+        if (!c.mem_held) continue;
+        waiters++;
+        need += (int64_t) c.n_pending() + std::max(0, std::min(gen_cap, c.job->p.max_tokens - (int) c.job->r.tokens.size())) + (away(c) ? c.len : 0);
+        waited = std::max(waited, secs(c.mem_since));
+    }
+    if (!waiters) return;                                       // resident by default: nothing moves unless memory is short
+    need -= eng_.kv_free_positions();
+    if (need <= 0) return;
+    const bool force = waited >= tier_max_wait_s_;
+    struct Cand { Ctx * c; double score; bool dormant, forced; };
+    std::vector<Cand> cand;
+    for (auto & kv : ctxs_) {
+        Ctx & c = *kv.second;
+        if (c.job || c.len == 0 || c.tier_evicted || away(c)) continue;
+        const double idle = secs(c.idle_since);
+        const bool dormant = idle >= tier_dormant_s_;
+        const bool fresh = secs(c.resident_since) < tier_min_resident_s_ || !c.ran_since_resident;
+        const double back_in = dormant ? 1e9 + idle : c.wait_ema < 0 ? idle : std::max(0.0, c.wait_ema - idle);
+        const bool soon = !dormant && back_in < tier_soon_s_;
+        if ((fresh || soon) && !force) {
+            (soon ? st_.tier_kept_soon : st_.tier_kept_fresh)++;
+            continue;
+        }
+        cand.push_back({&c, back_in, dormant, fresh || soon});
+    }
+    std::sort(cand.begin(), cand.end(), [](const Cand & a, const Cand & b) { return a.score != b.score ? a.score > b.score : a.c->id < b.c->id; });
+    int out = 0;
+    for (const Cand & v : cand) {
+        if (need <= 0 || (submit_need <= 0 && out >= waiters)) break;   // in a pass: one context leaves per waiting job (at a submission: what it needs)
+        eng_.evict(v.c->seq);
+        v.c->tier_evicted = true, v.c->evicted_at = now;
+        (v.dormant ? st_.tier_evictions_dormant : st_.tier_evictions_blocked)++;
+        if (v.forced) st_.tier_evictions_forced++;
+        need -= v.c->len;
+        out++;
+    }
+}
+
 void Scheduler::pfx_wait_end(Ctx & c) {
     const double w = seconds_since(c.pfx_since);
     st_.prefix_wait_s += w;
@@ -729,6 +850,8 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     if (pol_.kind == PolAdaptive && !j.prefill_only && why != StopReason::Error && why != StopReason::Cancelled) pol_gen_ = 0.95 * pol_gen_ + 0.05 * (double) j.r.tokens.size();
     c.decoding = false;
     c.snapshot_at = -1;
+    c.idle_since = Clock::now();
+    c.mem_held = false;
     c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
     c.has_rng = true;
     c.seated = c.parked = false;            // its place is free; the next job of the context queues again
@@ -1258,6 +1381,8 @@ bool Scheduler::step() {
             }
         }
     }
+    tier_update(t_enter);
+    if (tiers_ && eng_.kv_tiered()) tier_place(t_enter, 0);
     const auto t_rot = Clock::now();
     if (((cfg_.rotate_quantum_s > 0 || cfg_.rotate_quantum_tokens > 0) && eng_.kv_tiered()) || eng_.state_seats() > 0) rotate();
     const auto t_defrag = Clock::now();
@@ -1638,6 +1763,7 @@ bool Scheduler::step() {
         }
         c.pend_i += p.n;
         c.last_served = tick_;
+        c.ran_since_resident = true;
         c.touch = t_hist;
         if (c.snapshot_at == c.len) {
             const auto t_snap = Clock::now();

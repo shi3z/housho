@@ -3,41 +3,41 @@
   {
    "branch_id": "a1",
    "counters": {
-    "answer_tokens": 139.6,
+    "answer_tokens": 653.2,
     "branches": 0,
-    "compact_evaluated": 0,
-    "compact_reused": 0,
-    "compactions": 0,
+    "compact_evaluated": 5993,
+    "compact_reused": 2415,
+    "compactions": 1,
     "cutoffs": 0,
     "discarded_tokens": 0.0,
-    "generated_tokens": 460,
+    "generated_tokens": 3680,
     "lesson_tokens": 0,
-    "llm_s": 34.835922689,
+    "llm_s": 556.8399625480001,
     "pf_fork": 0.0,
     "pf_initial": 86,
     "pf_mem": 0,
-    "pf_other": 34,
+    "pf_other": 210,
     "pf_strip": 0,
-    "pf_tool": 285,
+    "pf_tool": 8240,
     "probe_fork_s": 0.0,
     "probe_gen_s": 0.0,
     "probe_prompt_tokens": 0,
     "probe_tokens": 0,
     "probes": 0,
-    "prompt_cached_tokens": 2415,
-    "prompt_tokens": 2820,
+    "prompt_cached_tokens": 4830,
+    "prompt_tokens": 19359,
     "status": null,
     "think_closes": 0,
     "think_strips": 0,
-    "thinking_tokens": 73,
+    "thinking_tokens": 1016,
     "thinking_tokens_discarded": 0,
     "thought_forks": 0,
     "tool_call_code_tokens": 0.0,
-    "tool_call_tokens": 247.4,
-    "tool_call_tokens_parsed": 354,
-    "tool_calls": 3,
-    "turns": 2,
-    "visible_tokens_parsed": 31
+    "tool_call_tokens": 2010.8,
+    "tool_call_tokens_parsed": 2519,
+    "tool_calls": 14,
+    "turns": 13,
+    "visible_tokens_parsed": 132
    },
    "ended": false,
    "parent": null,
@@ -47,26 +47,26 @@
      "first_step_unix_ms": 1798144139141,
      "fork_inherited_tokens": 0,
      "forks": 0,
-     "generated_tokens": 511,
-     "gpu_row_share_s": 2.618082853,
-     "gpu_step_s": 51.36601474,
+     "generated_tokens": 3764,
+     "gpu_row_share_s": 33.57294799,
+     "gpu_step_s": 570.581681559,
      "kv_bytes_to_gpu": 0,
      "kv_bytes_to_host": 0,
      "kv_evictions": 0,
      "kv_pages_to_gpu": 0,
      "kv_pages_to_host": 0,
      "kv_restores": 0,
-     "last_step_unix_ms": 1798144190437,
+     "last_step_unix_ms": 1798144714836,
      "mem_defers": 0,
      "mem_waits": 0,
-     "prefill_tokens": 1548,
-     "rows": 2056,
-     "snapshot_cached_tokens": 2415,
+     "prefill_tokens": 14758,
+     "rows": 18508,
+     "snapshot_cached_tokens": 4830,
      "state_bytes_to_gpu": 0,
      "state_bytes_to_host": 0,
      "state_evictions": 0,
      "state_reloads": 0,
-     "steps": 513
+     "steps": 3777
     },
     "fork_plan": {
      "first_step_unix_ms": null,
@@ -128,36 +128,36 @@
  "counters_through": {
   "agents": 1,
   "agents_without_counters": 0,
-  "compactions": 0,
-  "tool_calls": 3,
-  "turns": 2
+  "compactions": 1,
+  "tool_calls": 14,
+  "turns": 13
  },
  "created_unix_ms": 1798144136831,
  "ended_unix_ms": null,
- "exec_calls": 3,
- "exec_s": 0.253173423,
+ "exec_calls": 14,
+ "exec_s": 1.1709705769999998,
  "final": false,
  "generated": {
-  "answer": 139.6,
+  "answer": 653.2,
   "discarded": 0.0,
   "fork_plan": 0,
   "lesson": 0.0,
   "probe": 0,
-  "thinking": 73.0,
+  "thinking": 1016.0,
   "thinking_in_discarded_turns": 0.0,
-  "tool_call": 247.4,
-  "total": 511,
-  "unclassified": 51.0
+  "tool_call": 2010.8,
+  "total": 3764,
+  "unclassified": 84.0
  },
  "gpu": {
   "first_step_unix_ms": 1798144139141,
-  "gpu_row_share_s": 2.618082853,
-  "gpu_step_s": 51.36601474,
-  "last_step_unix_ms": 1798144190437,
-  "rows": 2056,
-  "steps": 513
+  "gpu_row_share_s": 33.57294799,
+  "gpu_step_s": 570.581681559,
+  "last_step_unix_ms": 1798144714836,
+  "rows": 18508,
+  "steps": 3777
  },
- "harness_last_poll_unix_ms": 1798144172654,
+ "harness_last_poll_unix_ms": 1798144704423,
  "kv": {
   "bytes_to_gpu": 0,
   "bytes_to_host": 0,
@@ -178,22 +178,22 @@
   "initial": 86.0,
   "new_information": {
    "memory_lookup": 0.0,
-   "tool_output": 285.0
+   "tool_output": 8240.0
   },
   "not_evaluated": {
-   "compaction_reused": 0.0,
+   "compaction_reused": 2415.0,
    "fork_inherited": 0,
-   "snapshot_cached": 2415
+   "snapshot_cached": 4830
   },
-  "other": 34.0,
+  "other": 210.0,
   "probe": 0,
   "recomputed": {
-   "compaction_rebuild": 0.0,
+   "compaction_rebuild": 5993.0,
    "fork": 0.0,
    "thinking_strip": 0.0
   },
-  "total": 1548,
-  "unclassified": 1143.0
+  "total": 14758,
+  "unclassified": 229.0
  },
  "probe": {
   "contexts": 0,
@@ -205,7 +205,7 @@
  },
  "queue_s": 0.133,
  "schema": "housho-ledger-1",
- "seq": 27,
+ "seq": 289,
  "server_end": null,
  "session_id": "s16",
  "started_unix_ms": 1798144136964,
@@ -221,6 +221,6 @@
   "prefill_tokens": 0
  },
  "trial_id": "qemu-startup__ZS9csMT",
- "wall_s": 53.478,
- "written_unix_ms": 1798144190442
+ "wall_s": 578.335,
+ "written_unix_ms": 1798144715299
 }

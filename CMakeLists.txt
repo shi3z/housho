@@ -204,6 +204,8 @@ target_link_libraries(sched_resume_check_mock housho_rt_mock)
 add_executable(prefix_wait_test_mock tests/prefix_wait_test.cpp)
 target_compile_definitions(prefix_wait_test_mock PRIVATE HOUSHO_PWT_MOCK=1)
 target_link_libraries(prefix_wait_test_mock housho_rt_mock)
+add_executable(agent_tier_test tests/agent_tier_test.cpp)
+target_link_libraries(agent_tier_test housho_rt_mock)
 add_executable(sched_policy_test tests/sched_policy_test.cpp)
 target_link_libraries(sched_policy_test housho_rt_mock)
 

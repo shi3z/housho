@@ -1083,6 +1083,18 @@ int main(int argc, char ** argv) {
         out["prefix_waits"] = st.prefix_waits;
         out["prefix_wait_hits"] = st.prefix_wait_hits;
         out["prefix_wait_takeovers"] = st.prefix_wait_takeovers;
+        {
+            static const char * const tn[] = {"running", "ready", "blocked", "dormant", "finished"};
+            json now = json::object(), tr = json::object();
+            for (int i = 0; i < 4; ++i) now[tn[i]] = st.tier_now[i];
+            now["finished"] = st.tier_finished;
+            for (int a = 0; a < 5; ++a)
+                for (int b = 0; b < 5; ++b)
+                    if (st.tier_transitions[a][b]) tr[std::string(tn[a]) + "_to_" + tn[b]] = st.tier_transitions[a][b];
+            out["agent_tiers"] = {{"now", now}, {"transitions", tr}, {"evictions_dormant", st.tier_evictions_dormant}, {"evictions_blocked", st.tier_evictions_blocked},
+                                  {"evictions_forced", st.tier_evictions_forced}, {"kept_soon", st.tier_kept_soon}, {"kept_fresh", st.tier_kept_fresh}, {"restores", st.tier_restores},
+                                  {"restores_within_5s", st.tier_restores_soon}, {"mem_wait_max_s", st.tier_mem_wait_max_s}};
+        }
         out["prefix_wait_timeouts"] = st.prefix_wait_timeouts;
         out["prefix_wait_unshared"] = st.prefix_wait_unshared;
         out["prefix_wait_park_failed"] = st.prefix_wait_park_failed;

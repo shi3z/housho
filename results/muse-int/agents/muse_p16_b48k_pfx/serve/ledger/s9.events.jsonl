@@ -1,0 +1,2 @@
+{"unix_ms":1798144500990,"t":364.026,"agent":1,"turn":12,"event":"stall","answered":"rebuild","context_len":18599,"pending_chars":5064,"notice_chars":860,"turns_since_progress":12,"context_budget":48000}
+{"unix_ms":1798144515432,"t":378.468,"agent":1,"turn":12,"event":"compaction","reason":"stall","evaluated":6414,"reused":2415,"context_len_before":18599,"context_len_after":8829,"context_budget":48000}

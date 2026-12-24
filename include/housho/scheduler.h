@@ -182,6 +182,23 @@ struct Stats {
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
     uint64_t prefix_waits = 0, prefix_wait_hits = 0;   // HOUSHO_PREFIX_WAIT: jobs held for a prefix in flight; of them started from its snapshot
+    // Agent tiers (always counted; HOUSHO_AGENT_TIERS=1 also uses them to choose what leaves the GPU, see step()).
+    //   0 RUNNING   a job that takes part in passes
+    //   1 READY     a job that waits: for admission, for memory, for a prefix in flight, for a place
+    //   2 BLOCKED   no job (its caller runs a tool), idle for less than HOUSHO_TIER_DORMANT_S; or paused
+    //   3 DORMANT   no job for HOUSHO_TIER_DORMANT_S (60) or longer
+    //   4 FINISHED  released (a count; the context no longer exists)
+    int      tier_now[4] = {0, 0, 0, 0};   // contexts in each state at the last pass or stats call
+    uint64_t tier_finished = 0;
+    uint64_t tier_transitions[5][5] = {};   // [from][to], counted when a pass or a stats call sees the change
+    uint64_t tier_evictions_dormant = 0;    // HOUSHO_AGENT_TIERS: contexts sent to the host tier by state at that moment
+    uint64_t tier_evictions_blocked = 0;
+    uint64_t tier_evictions_forced = 0;     //   of them although protected (a job had waited HOUSHO_TIER_MAX_WAIT_S for memory)
+    uint64_t tier_kept_soon = 0;            // candidates passed over: expected back within HOUSHO_TIER_SOON_S
+    uint64_t tier_kept_fresh = 0;           // candidates passed over: resident for less than HOUSHO_TIER_MIN_RESIDENT_S, or not yet in a pass
+    uint64_t tier_restores = 0;             // jobs submitted to a context that the tiers had sent away
+    uint64_t tier_restores_soon = 0;        //   of them within 5 s of its eviction (thrashing if this is not small)
+    double   tier_mem_wait_max_s = 0;       // longest time a job was held back for memory (any policy)
     uint64_t prefix_wait_takeovers = 0;     //   of them became the creator because the creator ended, paused or ran out of memory
     uint64_t prefix_wait_timeouts = 0;      //   of them went on alone after HOUSHO_PREFIX_WAIT_MAX_S
     uint64_t prefix_wait_unshared = 0;      //   of them went on alone because the snapshot could not be parked
@@ -411,6 +428,11 @@ private:
     std::atomic<CtxId> next_id_{1};
     double row_ms_ = 0;                     // smoothed time per row of a step
     uint64_t tick_ = 0;
+    bool tiers_ = false;                    // HOUSHO_AGENT_TIERS
+    double tier_dormant_s_ = 60, tier_soon_s_ = 2, tier_min_resident_s_ = 10, tier_max_wait_s_ = 30;
+    int  tier_state(const Ctx & c, Clock::time_point now) const;
+    void tier_update(Clock::time_point now);
+    void tier_place(Clock::time_point now, int64_t submit_need);   // submit_need > 0: positions a job being submitted needs
     bool pfx_wait_ = false;                 // HOUSHO_PREFIX_WAIT (see step())
     double pfx_wait_max_s_ = 60;            // HOUSHO_PREFIX_WAIT_MAX_S
     uint64_t snap_gen_ = 0;                 // counts parked snapshots
