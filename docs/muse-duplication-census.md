@@ -144,3 +144,29 @@ and the numerical configuration of the engine. In the code:
 | sampling (temperature, top_p, top_k, seed, repeat penalty), `max_tokens`, stop tokens, reasoning strength | do NOT change K/V of the prompt: sampling acts on logits after the pass; reasoning strength is text inside the system prompt and therefore part of the token sequence |
 | batch composition, prefill chunk boundaries | not in the key; that results do not depend on them is what the identity checks measure (replies equal to the uncached run) |
 | API client / tenant | NOT in the key today: every session of a server shares snapshots. A scope field is required before a multi-tenant deployment (programme item 3) |
+
+## 6. Prompt layout audit (prefix-aware harness; append-only step B) - numbers recorded, nothing built
+
+**First prompt.** Rendered order (Muse template, `chat_format.cpp`): model line, knowledge cutoff, `Current date`,
+runtime instructions, tool definitions, reasoning strength, recipients; then the user turn = the task text, with
+nothing of the runtime before it. MEASURED: every session of every run matched the 2,415 system tokens (snapshot
+hits 35 / 1, 17 / 1, ...); first prompts are 2,501-2,854 tokens, i.e. 86-439 task tokens, mean prefix share 2,415
+of 2,977 = 81 % (16-agent run: 6,571 `pf_initial` rows evaluated against 16 x 2,415 served). The common prefix
+already ends exactly where the task-specific text begins; there is no session id, working directory or run id in
+the system turn.
+* Variable item near the front: the date, about 30 tokens from the start (THEORETICAL from the text). It changes
+  once a day: one extra evaluation of 2,415 rows (about 2.5 s) per server per day, plus one per session that
+  rebuilds after midnight. Moving it behind the tool definitions would leave the model's own template order; not
+  done. `HOUSHO_CHAT_DATE` pins it where needed.
+* Sessions with different reasoning strength or tool sets share nothing today although the text is equal up to
+  the differing line (the instructions for tool sets; near the end, after the tools, for reasoning strength). No
+  such mix occurs in the runs; a reasoning-strength comparison run one setting per server start.
+
+**Rebuilt prompt** (`Agent::compact`): system prompt + tools | header, request, activity log (declared prefix with
+`stable_prefix`) | earlier requests, notes, pins, files, notice, working memory, file pages, recent activity. Fixed
+text is already first. MEASURED over the 6 runs with `stable_prefix` (69 rebuilds, 679,554 rows evaluated again):
+the first rebuild of a session can only hit the system prompt (39 rebuilds); of 30 later rebuilds 10 reused the
+stable part, 1,534 tokens each on average, 15,341 in all = 2.3 % of the rebuilt rows, 0.6 % of all prompt rows
+(2.54 M). At a 100 % hit rate (16 snapshots instead of 4, token-boundary fix): 46K rows, **1.8 % of prompt rows**
+(LOG). Below the registered 2 % threshold: nothing built. The earlier analysis on the old model
+(`docs/compaction-without-rebuild.md`) found the same order of size (1.8 %).
