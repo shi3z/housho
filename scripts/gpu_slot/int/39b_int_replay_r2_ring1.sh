@@ -7,7 +7,7 @@
 S=/tmp/claude-1000/s/361883821474/scratchpad; O=$S/int/replay; W=/home/shi3z/git/housho-muse-int
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
-TR=$S/int/bin/trace_replay.v2
+TR=$S/int/bin/trace_replay.v3
 echo "start $(date -Is) gpu $($Q)"; sha256sum $TR
 for i in $(seq 1 60); do [ "$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader)" -le 68 ] && break; sleep 10; done
 echo "after cooling: $(date -Is) gpu $($Q)"

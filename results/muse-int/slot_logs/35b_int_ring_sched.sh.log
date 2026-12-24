@@ -1,0 +1,39 @@
+start 2026-12-24T21:14:10+09:00 gpu 83, 1410 MHz, 427 MiB
+d8508400a8d7cf0502692cfe2a7ac9b17fc20b5ac251dac8e0a559366d3c310a  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v2
+e3f1780246198b700487ccc5a59239f3c872e363eaff670b29fd28c013b9f189  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/housho-serve.v2
+trace_replay ring 0: exit 0 2026-12-24T21:19:03+09:00 gpu 83, 1410 MHz, 427 MiB
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring0.txt:AGENT a1 turns 12/12 completion_s 205.2 generated 3886 ttft_s p50 0.28 p95 7.57 p99 7.57 tpot_ms p50 51.1 p95 97.1 p99 97.1 hash 4ee9e547ec68fe83
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring0.txt:AGENT a2 turns 12/12 completion_s 201.6 generated 3779 ttft_s p50 2.21 p95 8.71 p99 8.71 tpot_ms p50 43.1 p95 138.5 p99 138.5 hash 0bcac4fedece22f2
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring0.txt:AGENT a3 turns 12/12 completion_s 106.8 generated 1719 ttft_s p50 1.87 p95 8.71 p99 8.71 tpot_ms p50 36.9 p95 63.7 p99 63.7 hash 1a11604ff38a2728
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring0.txt:AGENT a4 turns 12/12 completion_s 290.0 generated 6408 ttft_s p50 0.43 p95 8.71 p99 8.71 tpot_ms p50 39.8 p95 70.1 p99 70.1 hash 105361c863e6ff85
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring0.txt:RESULT policy fixed sessions 4 turns 48/48 errors 0 wall_s 290.6 generated_tok_s 54.34 prompt_tok_s 171.54 total_tok_s 225.89 gpu_busy_share 0.999 mean_decode_rows 2.42 ms_per_step 45.2 steps 6425 pure_decode/mixed/prefill_only 6343/69/13 ttft_s p50 0.61 p95 8.71 p99 8.71 tpot_ms p50 40.9 p95 76.4 p99 138.5 itl_ms p50 34.3 p95 37.9 p99 150.1 ma
+trace_replay ring 1: exit 0 2026-12-24T21:23:56+09:00 gpu 83, 1410 MHz, 427 MiB
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring1.txt:AGENT a1 turns 12/12 completion_s 204.3 generated 3886 ttft_s p50 0.27 p95 7.60 p99 7.60 tpot_ms p50 52.7 p95 104.1 p99 104.1 hash 4ee9e547ec68fe83
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring1.txt:AGENT a2 turns 12/12 completion_s 200.7 generated 3779 ttft_s p50 1.96 p95 8.72 p99 8.72 tpot_ms p50 41.1 p95 144.6 p99 144.6 hash 0bcac4fedece22f2
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring1.txt:AGENT a3 turns 12/12 completion_s 108.0 generated 1719 ttft_s p50 1.98 p95 8.72 p99 8.72 tpot_ms p50 36.3 p95 65.1 p99 65.1 hash 1a11604ff38a2728
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring1.txt:AGENT a4 turns 12/12 completion_s 290.3 generated 6408 ttft_s p50 0.46 p95 8.72 p99 8.72 tpot_ms p50 40.3 p95 70.8 p99 70.8 hash 105361c863e6ff85
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring1.txt:RESULT policy fixed sessions 4 turns 48/48 errors 0 wall_s 290.9 generated_tok_s 54.29 prompt_tok_s 171.39 total_tok_s 225.69 gpu_busy_share 0.999 mean_decode_rows 2.42 ms_per_step 45.2 steps 6425 pure_decode/mixed/prefill_only 6343/69/13 ttft_s p50 0.60 p95 8.72 p99 8.72 tpot_ms p50 40.8 p95 84.1 p99 144.6 itl_ms p50 34.7 p95 36.7 p99 147.0 ma
+/tmp/claude-1000/s/361883821474/scratchpad/int/ringsched/replay_ring1.err:muse-glimmer: KV ring on: global pool 5130 pages x 13 planes, local pool 356 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+  session a1: turns 12, generated 3886, prompt 5483, compactions 0: ring off vs on IDENTICAL
+  session a2: turns 12, generated 3779, prompt 21972, compactions 1: ring off vs on IDENTICAL
+  session a3: turns 12, generated 1719, prompt 19926, compactions 1: ring off vs on IDENTICAL
+  session a4: turns 12, generated 6408, prompt 6732, compactions 0: ring off vs on IDENTICAL
+engine memory ring on: {"auto_evictions": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "evictions": 0, "host_pages_in_use": 0, "host_pinned_bytes": 0, "kv_pools": {"global": {"page_bytes": 851968, "pages_free": 4994, "pages_pending": 0, "pages_referenced": 136, "pages_total": 5130}, "local": {"page_bytes": 2555904, "pages_free": 224, "pages_pending": 0, "pages_referenced": 132, "pages_total": 356, "trim_pages_freed": 703, "trim_pages_reused": 658, "trim_pages_reused_by_other": 185}, "ring": true, "window": 2048}, "kv_tiered": false, "page_bytes": 3407872, "pages_dropped": 0, "pages_hit": 0, "pages_kept": 0, "pages_to_gpu": 0, "pages_to_host": 0, "restores": 0}
+RING_SCHED_REPLAY OK: 4 sessions, 48 turns, whole-run hash 0304a08cc90e3c21 / 0304a08cc90e3c21
+---- (b) server with the ring on
+stats at start: {'architecture': 'muse-glimmer', 'kv_free_positions': 22784, 'kv_total_positions': 22784, 'state_seats': 0}
+CHECK smoke: PASS -- finish stop, official sampling True, token classes add up True
+[smoke: 2 s]
+CHECK session: PASS -- continued in place True, closed 200; greedy reply equal to a new context: True
+[session: 8 s]
+CHECK concurrent_greedy: PASS -- 4 of 4 greedy replies identical alone and together; steps with several decoding rows: True
+CHECK seed_reproducible: PASS -- 4 of 4
+CHECK seed_batch_independent: PASS -- 4 of 4 (reported, see the text above)
+[concurrent: 17 s]
+CHECK fork: PASS -- fork mechanics True, child's tokens equal to an unforked session True
+[fork: 5 s]
+serve check exit 0
+stats at end: {'kv_free_positions': 22784, 'kv_total_positions': 22784, 'live_contexts': 0, 'mem_waits': 0, 'decode_tokens': 1352, 'prefill_tokens': 4237}
+housho-serve: 10 sequences x 16384 tokens, 8 places for sessions, listening on 127.0.0.1:8193
+housho-serve: signal 15, ledger written for 0 session(s)
+end 2026-12-24T21:24:31+09:00 gpu 83, 1410 MHz, 427 MiB

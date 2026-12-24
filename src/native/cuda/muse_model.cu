@@ -133,6 +133,9 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
                 dG = std::max(1L, (long) ((double) o.kv_disk_pages * c_.n_layer * (1 - fl) / n_global));
             }
         }
+        // With a local pool that holds the window of every slot plus the headroom of a step, only the global pool can
+        // run out: kv_pages_free() then counts its pages alone.
+        local_covers_all_ = L >= (long) n_slots_ * lps + headroom;
         xfer_ = stream(), xfer_l_ = stream();       // one transfer stream per pool: each manager orders its own copies
         kv_ = new KvManager(n_global, c_.kv_dim(), idx_width_, (int) G, n_slots_, o.max_positions, page_len, (int) hG, xfer_);
         kvl_ = new KvManager(n_local, c_.kv_dim(), idx_width_, (int) L, n_slots_, o.max_positions, page_len, (int) hL, xfer_l_);
@@ -344,8 +347,14 @@ void MuseGpu::kv_check() const {
 int MuseGpu::kv_pages_free() const {
     const int g = kv_->pages_total() - kv_->pages_in_use() + kv_->pages_reclaimable();
     if (!kvl_) return g;
-    // pages of 64 positions that can still be appended: both pools must take them
-    return std::min(g, kvl_->pages_total() - kvl_->pages_in_use() + kvl_->pages_reclaimable());
+    // Pages of 64 positions that can still be appended. A sequence needs a page of the global pool for every 64
+    // positions and of the local pool only for its window: when the local pool was sized for the window of every slot
+    // (plus a step's headroom) it cannot be what runs out, and without a host tier the global count is the answer.
+    // Otherwise (a small budget, explicit pool sizes, or a host tier that lets more sequences exist than fit the
+    // GPU): the smaller of the two, which is what a new or short sequence can take.
+    const int l = kvl_->pages_total() - kvl_->pages_in_use() + kvl_->pages_reclaimable();
+    if (local_covers_all_ && !kvl_->tiered()) return g;
+    return std::min(g, l);
 }
 bool MuseGpu::kv_step_fits(const std::vector<int> & slots, const std::vector<int> & new_positions) const {
     return kv_->step_fits(slots, new_positions) && (!kvl_ || kvl_->step_fits(slots, new_positions));

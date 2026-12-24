@@ -143,6 +143,7 @@ class MuseGpu final : public GpuModel {
     void * xfer_ = nullptr, * xfer_l_ = nullptr;    // transfer streams of the host tier, one per pool
     std::vector<int> plane_;            // per layer: its plane in its pool
     bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK
+    bool local_covers_all_ = false;     // ring: the local pool holds the window of every slot + a step's headroom
     mutable KvTierStats tier_sum_;      // both pools together (kv_tier())
     size_t embd_row_ = 0;               // bytes of a token embedding row as stored
     uint8_t * h_embd_ = nullptr;        // pinned staging [max_tokens][embd_row_]
