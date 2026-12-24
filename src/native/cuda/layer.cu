@@ -1372,5 +1372,20 @@ void gdn_update_bench(int variant, const GdnBenchArgs & a) {
         k_gdn_update<<<dim3(a.Hv, a.n), a.Sd, 0, hs()>>>(a.co, a.alpha, a.beta, a.dt, a.a, a.state, a.stride, a.half, nullptr, a.run_buf, a.Sd, a.Hk, a.Hv, a.o);
     else throw std::runtime_error("gdn_update_bench: no such variant");
 }
+void attn_score_bench(int tile, const AttnScoreBenchArgs & a) {
+    const int per_kv = a.n_head / a.n_head_kv;
+    const float scale = 1.0f / sqrtf((float) a.hd);
+    if (tile && per_kv != 12) throw std::runtime_error("attn_score_bench: the tiled kernels need 12 query heads per key head");
+    if (tile == 8)
+        k_attn_scores_rt<8><<<dim3((a.vis_now + 128 * 8 - 1) / (128 * 8), a.n_head_kv, a.T), 128, (size_t) per_kv * a.hd * sizeof(float), hs()>>>(
+            a.q, a.kv, a.attn_index, a.slots, a.vis, a.nvis, a.max_vis, a.hd, a.n_head, scale, a.sc);
+    else if (tile == 4)
+        k_attn_scores_rt<4><<<dim3((a.vis_now + 128 * 4 - 1) / (128 * 4), a.n_head_kv, a.T), 128, (size_t) per_kv * a.hd * sizeof(float), hs()>>>(
+            a.q, a.kv, a.attn_index, a.slots, a.vis, a.nvis, a.max_vis, a.hd, a.n_head, scale, a.sc);
+    else if (tile == 0)
+        k_attn_scores<<<dim3((a.max_vis + 255) / 256, a.n_head_kv, a.T), 256, (size_t) per_kv * a.hd * sizeof(float), hs()>>>(
+            a.q, a.kv, a.attn_index, a.slots, a.vis, a.nvis, a.max_vis, a.hd, per_kv, a.n_head, scale, a.sc);
+    else throw std::runtime_error("attn_score_bench: no such kernel");
+}
 
 } // namespace housho::native::cuda

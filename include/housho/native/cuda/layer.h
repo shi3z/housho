@@ -188,6 +188,18 @@ struct GdnBenchArgs {
 };
 const char * gdn_update_bench_name(int variant);   // null past the last variant
 void gdn_update_bench(int variant, const GdnBenchArgs & a);
+// Micro-benchmark entry (tests/attn_score_bench.cu): the attention score kernel of one layer alone, launched with the
+// grid, block and shared memory attn_forward uses. tile: 0 = first kernel, 4 = register-tiled (engine default), 8.
+// vis_now: attended positions of the longest row of the step (AttnShape::vis_now). Not called by the engine.
+struct AttnScoreBenchArgs {
+    const float * q;         // [T][n_head][hd]
+    KvPoolDev kv;            // k, table, n_attn, page_len, kv_width (= n_head_kv * hd), max_pages_per_seq
+    int attn_index;
+    const int * slots, * vis, * nvis;   // [T], [T][max_vis], [T]
+    int T, max_vis, vis_now, hd, n_head, n_head_kv;
+    float * sc;              // [T][n_head][max_vis]
+};
+void attn_score_bench(int tile, const AttnScoreBenchArgs & a);
 // Attention score / weighted-sum kernels: 0 = first version, 4 or 8 = register-tiled (same results), default 4.
 void set_attn_kernel(int tile);
 // Measurement of what the attention layers of a step read (off by default; when on, every attention layer waits for the
