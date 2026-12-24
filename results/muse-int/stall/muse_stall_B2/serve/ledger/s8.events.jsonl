@@ -1,3 +1,4 @@
 {"unix_ms":1798134448078,"t":159.053,"agent":1,"turn":5,"event":"progress","kind":"file_change","turns_since_progress":4}
 {"unix_ms":1798134511154,"t":222.129,"agent":1,"turn":8,"event":"progress","kind":"file_change","turns_since_progress":3}
 {"unix_ms":1798134668588,"t":379.563,"agent":1,"turn":11,"event":"progress","kind":"file_change","turns_since_progress":3}
+{"unix_ms":1798135190642,"t":901.617,"agent":1,"turn":21,"event":"end","context_len_max":20689,"turns_since_progress":10}

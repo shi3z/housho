@@ -3,43 +3,43 @@
   {
    "branch_id": "a1",
    "counters": {
-    "answer_tokens": 565.7,
+    "answer_tokens": 1079.8,
     "branches": 0,
     "compact_evaluated": 0,
     "compact_reused": 0,
     "compactions": 0,
-    "cutoffs": 1,
-    "discarded_tokens": 4000.0,
-    "generated_tokens": 8720,
+    "cutoffs": 3,
+    "discarded_tokens": 8019.0,
+    "generated_tokens": 20000,
     "lesson_tokens": 0,
-    "llm_s": 786.6128090020001,
+    "llm_s": 1544.6708045880002,
     "pf_fork": 0.0,
     "pf_initial": 439,
     "pf_mem": 0,
-    "pf_other": 208,
+    "pf_other": 798,
     "pf_strip": 0,
-    "pf_tool": 9071,
+    "pf_tool": 11469,
     "probe_fork_s": 0.0,
     "probe_gen_s": 0.0,
     "probe_prompt_tokens": 0,
     "probe_tokens": 0,
     "probes": 0,
     "prompt_cached_tokens": 2415,
-    "prompt_tokens": 12133,
-    "status": null,
+    "prompt_tokens": 15121,
+    "status": "budget",
     "think_closes": 0,
     "think_strips": 0,
-    "thinking_tokens": 5156,
-    "thinking_tokens_discarded": 4000,
+    "thinking_tokens": 13955,
+    "thinking_tokens_discarded": 8019,
     "thought_forks": 0,
-    "tool_call_code_tokens": 0.0,
-    "tool_call_tokens": 2998.3,
-    "tool_call_tokens_parsed": 3466,
-    "tool_calls": 12,
-    "turns": 13,
-    "visible_tokens_parsed": 86
+    "tool_call_code_tokens": 1149.0,
+    "tool_call_tokens": 4965.2,
+    "tool_call_tokens_parsed": 5866,
+    "tool_calls": 19,
+    "turns": 22,
+    "visible_tokens_parsed": 160
    },
-   "ended": false,
+   "ended": true,
    "parent": null,
    "role": "lead",
    "scheduler": {
@@ -47,26 +47,26 @@
      "first_step_unix_ms": 1798134290890,
      "fork_inherited_tokens": 0,
      "forks": 0,
-     "generated_tokens": 9591,
-     "gpu_row_share_s": 81.308780236,
-     "gpu_step_s": 855.204208953,
+     "generated_tokens": 20000,
+     "gpu_row_share_s": 259.454404584,
+     "gpu_step_s": 1537.005961549,
      "kv_bytes_to_gpu": 0,
      "kv_bytes_to_host": 0,
      "kv_evictions": 0,
      "kv_pages_to_gpu": 0,
      "kv_pages_to_host": 0,
      "kv_restores": 0,
-     "last_step_unix_ms": 1798135165670,
+     "last_step_unix_ms": 1798135855396,
      "mem_defers": 0,
      "mem_waits": 0,
-     "prefill_tokens": 11110,
-     "rows": 20687,
+     "prefill_tokens": 12727,
+     "rows": 32705,
      "snapshot_cached_tokens": 2415,
      "state_bytes_to_gpu": 0,
      "state_bytes_to_host": 0,
      "state_evictions": 0,
      "state_reloads": 0,
-     "steps": 9599
+     "steps": 20008
     },
     "fork_plan": {
      "first_step_unix_ms": null,
@@ -119,7 +119,7 @@
      "steps": 0
     }
    },
-   "t_end_s": null,
+   "t_end_s": 1566.418016028,
    "t_start_s": 0.653567584,
    "task": null
   }
@@ -129,35 +129,35 @@
   "agents": 1,
   "agents_without_counters": 0,
   "compactions": 0,
-  "tool_calls": 12,
-  "turns": 13
+  "tool_calls": 19,
+  "turns": 22
  },
  "created_unix_ms": 1798134288532,
- "ended_unix_ms": null,
- "exec_calls": 12,
- "exec_s": 13.759611936,
- "final": false,
+ "ended_unix_ms": 1798135855491,
+ "exec_calls": 22,
+ "exec_s": 18.768019917,
+ "final": true,
  "generated": {
-  "answer": 565.7,
-  "discarded": 4000.0,
+  "answer": 1079.8,
+  "discarded": 8019.0,
   "fork_plan": 0,
   "lesson": 0.0,
   "probe": 0,
-  "thinking": 5156.0,
-  "thinking_in_discarded_turns": 4000.0,
-  "tool_call": 2998.3,
-  "total": 9591,
-  "unclassified": 871.0
+  "thinking": 13955.0,
+  "thinking_in_discarded_turns": 8019.0,
+  "tool_call": 4965.2,
+  "total": 20000,
+  "unclassified": 0.0
  },
  "gpu": {
   "first_step_unix_ms": 1798134290890,
-  "gpu_row_share_s": 81.308780236,
-  "gpu_step_s": 855.204208953,
-  "last_step_unix_ms": 1798135165670,
-  "rows": 20687,
-  "steps": 9599
+  "gpu_row_share_s": 259.454404584,
+  "gpu_step_s": 1537.005961549,
+  "last_step_unix_ms": 1798135855396,
+  "rows": 32705,
+  "steps": 20008
  },
- "harness_last_poll_unix_ms": 1798135150251,
+ "harness_last_poll_unix_ms": 1798135853334,
  "kv": {
   "bytes_to_gpu": 0,
   "bytes_to_host": 0,
@@ -178,22 +178,22 @@
   "initial": 439.0,
   "new_information": {
    "memory_lookup": 0.0,
-   "tool_output": 9071.0
+   "tool_output": 11469.0
   },
   "not_evaluated": {
    "compaction_reused": 0.0,
    "fork_inherited": 0,
    "snapshot_cached": 2415
   },
-  "other": 208.0,
+  "other": 798.0,
   "probe": 0,
   "recomputed": {
    "compaction_rebuild": 0.0,
    "fork": 0.0,
    "thinking_strip": 0.0
   },
-  "total": 11110,
-  "unclassified": 1392.0
+  "total": 12727,
+  "unclassified": 21.0
  },
  "probe": {
   "contexts": 0,
@@ -205,12 +205,12 @@
  },
  "queue_s": 0.493,
  "schema": "housho-ledger-1",
- "seq": 438,
+ "seq": 783,
  "server_end": null,
  "session_id": "s2",
  "started_unix_ms": 1798134289025,
- "state": "running",
- "status": null,
+ "state": "done",
+ "status": "budget",
  "task_id": "dna-assembly",
  "thought_fork": {
   "branches": 0,
@@ -221,6 +221,6 @@
   "prefill_tokens": 0
  },
  "trial_id": "dna-assembly__qD7hNJJ",
- "wall_s": 876.668,
- "written_unix_ms": 1798135165693
+ "wall_s": 1566.466,
+ "written_unix_ms": 1798135855491
 }
