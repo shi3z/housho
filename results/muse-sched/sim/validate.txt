@@ -1,0 +1,25 @@
+SIMULATED vs MEASURED. 1. Pure decode, synthetic grid (forks, 8 steps per cell, cool): model ms (measured ms, error %)
+  ctx   2048:   27.3 (  27.2,  +0.4)    30.3 (  30.3,  +0.1)    40.6 (  40.5,  +0.1)    58.1 (  58.5,  -0.7)    70.2 (  70.4,  -0.3)   119.0 ( 119.2,  -0.2)
+  ctx   8192:   30.2 (  29.9,  +1.0)    34.2 (  34.0,  +0.5)    46.0 (  45.9,  +0.1)    67.7 (  67.4,  +0.4)    83.7 (  83.4,  +0.4)   142.6 ( 141.9,  +0.5)
+  ctx  32768:   41.8 (  41.2,  +1.3)    49.5 (  48.7,  +1.6)    67.6 (  66.7,  +1.3)   106.2 ( 105.2,  +1.0)   138.0 ( 136.9,  +0.8)   312.5 ( 295.5,  +5.7)
+  ctx  65536:   57.2 (  56.1,  +1.9)    69.9 (  68.3,  +2.4)    96.4 (  94.6,  +1.9)   157.6 ( 155.6,  +1.3)   297.2 ( 321.4,  -7.5)   513.8 ( 480.4,  +7.0)
+  mean |error| 1.6 %, max 7.5 % over 24 cells; without the 3 workspace-fallback cells: mean 0.9 %, max 2.4 %
+2. Prefill of one sequence, chunks at a start position (synthetic): model ms (measured, error %)
+  at      0:   159.6 (  160.5,  -0.6)    309.7 (  309.2,  +0.1)    604.1 (  602.8,  +0.2)   1239.3 ( 1258.5,  -1.5)
+  at   8192:   257.1 (  254.8,  +0.9)    503.1 (  510.0,  -1.3)    988.8 (  982.4,  +0.7)   2074.3 ( 2055.6,  +0.9)
+  at  32768:   483.6 (  495.9,  -2.5)    956.1 (  979.5,  -2.4)   1894.8 ( 1863.7,  +1.7)   3886.3 ( 3783.2,  +2.7)
+  mean |error| 1.3 %, max 2.7 % over 12 cells
+3. Sustained decode, 64 sequences, throttled (independent of the tables; thermal factor = 1410 / clock at the end of the window):
+  error % per window: +8 -11 +14 -5 +2 -7 -2 +1 +0 -4; mean |error| 5.4 %
+4. Trace replays on the real engine (old-model session shapes; GPU throttled from about 40 s on). Thermal factor = 1410 / clock,
+   the clock interpolated between the 14 one-a-minute readings of the run; nothing else is fitted. SIMULATED / MEASURED (error %):
+  39a_r1_ring0, thermal factor following the logged clock (mean 1.57):
+    generated tok/s 117.8 / 129.7 (-9 %); prompt tok/s 453.4 / 501.6 (-10 %); ms/step 178.5 / 166.1 (+7 %); mean decode rows 22.0 / 22.3 (-2 %)
+    turns 327.0 / 345.0 (-5 %); steps 5096.0 / 5328.0 (-4 %); TTFT p50 s 1.8 / 1.9 (-9 %), p95 38.7 / 37.5 (+3 %); TPOT p50 ms 181.1 / 173.3 (+5 %), p95 292.5 / 277.3 (+5 %); busy share 1.0 / 1.0 (+0 %)
+    with one constant factor 1.57 instead: generated 113.6 tok/s, TTFT p95 60.5 s
+    the same load on a cool GPU (thermal 1.0, SIMULATED, no measurement exists): generated 171.2 tok/s, prompt 588.5 tok/s
+  39b_r2_ring1, thermal factor following the logged clock (mean 1.53):
+    generated tok/s 150.9 / 158.1 (-5 %); prompt tok/s 507.5 / 533.4 (-5 %); ms/step 280.5 / 263.7 (+6 %); mean decode rows 47.3 / 47.3 (+0 %)
+    turns 458.0 / 481.0 (-5 %); steps 3170.0 / 3316.0 (-4 %); TTFT p50 s 2.4 / 2.2 (+10 %), p95 46.8 / 45.5 (+3 %); TPOT p50 ms 314.4 / 277.9 (+13 %), p95 557.0 / 545.2 (+2 %); busy share 0.9 / 0.9 (+0 %)
+    with one constant factor 1.53 instead: generated 128.6 tok/s, TTFT p95 115.4 s
+    the same load on a cool GPU (thermal 1.0, SIMULATED, no measurement exists): generated 227.0 tok/s, prompt 754.8 tok/s
