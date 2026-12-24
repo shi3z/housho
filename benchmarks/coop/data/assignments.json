@@ -1,0 +1,390 @@
+{
+ "repository": "https://github.com/ggml-org/llama.cpp",
+ "commit": "15dd768f9eafca0a24d9e2e063876d8034019a57",
+ "assignments": [
+  {
+   "id": 0,
+   "function": "llama_ftype_name",
+   "question": "You are worker 1. Your part: the function `llama_ftype_name`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_ftype_name` as it stands in the index (return type, name, parameter list).",
+   "expect": "const char * llama_ftype_name(enum llama_ftype ftype)"
+  },
+  {
+   "id": 1,
+   "function": "llama_flash_attn_type_name",
+   "question": "You are worker 2. Your part: the function `llama_flash_attn_type_name`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_flash_attn_type_name` as it stands in the index (return type, name, parameter list).",
+   "expect": "const char * llama_flash_attn_type_name(enum llama_flash_attn_type flash_attn_type)"
+  },
+  {
+   "id": 2,
+   "function": "llama_load_mode_name",
+   "question": "You are worker 3. Your part: the function `llama_load_mode_name`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_load_mode_name` as it stands in the index (return type, name, parameter list).",
+   "expect": "const char * llama_load_mode_name(enum llama_load_mode load_mode)"
+  },
+  {
+   "id": 3,
+   "function": "llama_load_mode_from_str",
+   "question": "You are worker 4. Your part: the function `llama_load_mode_from_str`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_load_mode_from_str` as it stands in the index (return type, name, parameter list).",
+   "expect": "enum llama_load_mode llama_load_mode_from_str(const char * str)"
+  },
+  {
+   "id": 4,
+   "function": "llama_version",
+   "question": "You are worker 5. Your part: the function `llama_version`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_version` as it stands in the index (return type, name, parameter list).",
+   "expect": "const char * llama_version(void)"
+  },
+  {
+   "id": 5,
+   "function": "llama_model_default_params",
+   "question": "You are worker 6. Your part: the function `llama_model_default_params`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_default_params` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_model_params llama_model_default_params(void)"
+  },
+  {
+   "id": 6,
+   "function": "llama_context_default_params",
+   "question": "You are worker 7. Your part: the function `llama_context_default_params`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_context_default_params` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_context_params llama_context_default_params(void)"
+  },
+  {
+   "id": 7,
+   "function": "llama_sampler_chain_default_params",
+   "question": "You are worker 8. Your part: the function `llama_sampler_chain_default_params`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_sampler_chain_default_params` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_sampler_chain_params llama_sampler_chain_default_params(void)"
+  },
+  {
+   "id": 8,
+   "function": "llama_model_quantize_default_params",
+   "question": "You are worker 9. Your part: the function `llama_model_quantize_default_params`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_quantize_default_params` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_model_quantize_params llama_model_quantize_default_params(void)"
+  },
+  {
+   "id": 9,
+   "function": "llama_backend_init",
+   "question": "You are worker 10. Your part: the function `llama_backend_init`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_backend_init` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_backend_init(void)"
+  },
+  {
+   "id": 10,
+   "function": "llama_backend_free",
+   "question": "You are worker 11. Your part: the function `llama_backend_free`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_backend_free` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_backend_free(void)"
+  },
+  {
+   "id": 11,
+   "function": "llama_numa_init",
+   "question": "You are worker 12. Your part: the function `llama_numa_init`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_numa_init` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_numa_init(enum ggml_numa_strategy numa)"
+  },
+  {
+   "id": 12,
+   "function": "llama_attach_threadpool",
+   "question": "You are worker 13. Your part: the function `llama_attach_threadpool`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_attach_threadpool` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_attach_threadpool(struct llama_context * ctx, ggml_threadpool_t threadpool, ggml_threadpool_t threadpool_batch)"
+  },
+  {
+   "id": 13,
+   "function": "llama_detach_threadpool",
+   "question": "You are worker 14. Your part: the function `llama_detach_threadpool`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_detach_threadpool` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_detach_threadpool(struct llama_context * ctx)"
+  },
+  {
+   "id": 14,
+   "function": "llama_model_init_from_user",
+   "question": "You are worker 15. Your part: the function `llama_model_init_from_user`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_init_from_user` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_model * llama_model_init_from_user(struct gguf_context * metadata, llama_model_set_tensor_data_t set_tensor_data, void * set_tensor_data_ud, struct llama_model_params params)"
+  },
+  {
+   "id": 15,
+   "function": "llama_model_load_from_file",
+   "question": "You are worker 16. Your part: the function `llama_model_load_from_file`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_load_from_file` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_model * llama_model_load_from_file(const char * path_model, struct llama_model_params params)"
+  },
+  {
+   "id": 16,
+   "function": "llama_model_load_from_file_ptr",
+   "question": "You are worker 17. Your part: the function `llama_model_load_from_file_ptr`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_load_from_file_ptr` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_model * llama_model_load_from_file_ptr(FILE * file, struct llama_model_params params)"
+  },
+  {
+   "id": 17,
+   "function": "llama_model_load_from_splits",
+   "question": "You are worker 18. Your part: the function `llama_model_load_from_splits`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_load_from_splits` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_model * llama_model_load_from_splits(const char ** paths, size_t n_paths, struct llama_model_params params)"
+  },
+  {
+   "id": 18,
+   "function": "llama_model_save_to_file",
+   "question": "You are worker 19. Your part: the function `llama_model_save_to_file`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_save_to_file` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_model_save_to_file(const struct llama_model * model, const char * path_model)"
+  },
+  {
+   "id": 19,
+   "function": "llama_model_free",
+   "question": "You are worker 20. Your part: the function `llama_model_free`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_free` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_model_free(struct llama_model * model)"
+  },
+  {
+   "id": 20,
+   "function": "llama_init_from_model",
+   "question": "You are worker 21. Your part: the function `llama_init_from_model`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_init_from_model` as it stands in the index (return type, name, parameter list).",
+   "expect": "struct llama_context * llama_init_from_model(struct llama_model * model, struct llama_context_params params)"
+  },
+  {
+   "id": 21,
+   "function": "llama_free",
+   "question": "You are worker 22. Your part: the function `llama_free`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_free` as it stands in the index (return type, name, parameter list).",
+   "expect": "void llama_free(struct llama_context * ctx)"
+  },
+  {
+   "id": 22,
+   "function": "llama_time_us",
+   "question": "You are worker 23. Your part: the function `llama_time_us`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_time_us` as it stands in the index (return type, name, parameter list).",
+   "expect": "int64_t llama_time_us(void)"
+  },
+  {
+   "id": 23,
+   "function": "llama_max_devices",
+   "question": "You are worker 24. Your part: the function `llama_max_devices`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_max_devices` as it stands in the index (return type, name, parameter list).",
+   "expect": "size_t llama_max_devices(void)"
+  },
+  {
+   "id": 24,
+   "function": "llama_max_parallel_sequences",
+   "question": "You are worker 25. Your part: the function `llama_max_parallel_sequences`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_max_parallel_sequences` as it stands in the index (return type, name, parameter list).",
+   "expect": "size_t llama_max_parallel_sequences(void)"
+  },
+  {
+   "id": 25,
+   "function": "llama_max_tensor_buft_overrides",
+   "question": "You are worker 26. Your part: the function `llama_max_tensor_buft_overrides`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_max_tensor_buft_overrides` as it stands in the index (return type, name, parameter list).",
+   "expect": "size_t llama_max_tensor_buft_overrides(void)"
+  },
+  {
+   "id": 26,
+   "function": "llama_supports_mmap",
+   "question": "You are worker 27. Your part: the function `llama_supports_mmap`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_supports_mmap` as it stands in the index (return type, name, parameter list).",
+   "expect": "bool llama_supports_mmap(void)"
+  },
+  {
+   "id": 27,
+   "function": "llama_supports_mlock",
+   "question": "You are worker 28. Your part: the function `llama_supports_mlock`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_supports_mlock` as it stands in the index (return type, name, parameter list).",
+   "expect": "bool llama_supports_mlock(void)"
+  },
+  {
+   "id": 28,
+   "function": "llama_supports_gpu_offload",
+   "question": "You are worker 29. Your part: the function `llama_supports_gpu_offload`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_supports_gpu_offload` as it stands in the index (return type, name, parameter list).",
+   "expect": "bool llama_supports_gpu_offload(void)"
+  },
+  {
+   "id": 29,
+   "function": "llama_supports_rpc",
+   "question": "You are worker 30. Your part: the function `llama_supports_rpc`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_supports_rpc` as it stands in the index (return type, name, parameter list).",
+   "expect": "bool llama_supports_rpc(void)"
+  },
+  {
+   "id": 30,
+   "function": "llama_n_ctx",
+   "question": "You are worker 31. Your part: the function `llama_n_ctx`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_n_ctx` as it stands in the index (return type, name, parameter list).",
+   "expect": "uint32_t llama_n_ctx(const struct llama_context * ctx)"
+  },
+  {
+   "id": 31,
+   "function": "llama_n_ctx_seq",
+   "question": "You are worker 32. Your part: the function `llama_n_ctx_seq`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_n_ctx_seq` as it stands in the index (return type, name, parameter list).",
+   "expect": "uint32_t llama_n_ctx_seq(const struct llama_context * ctx)"
+  },
+  {
+   "id": 32,
+   "function": "llama_n_batch",
+   "question": "You are worker 33. Your part: the function `llama_n_batch`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_n_batch` as it stands in the index (return type, name, parameter list).",
+   "expect": "uint32_t llama_n_batch(const struct llama_context * ctx)"
+  },
+  {
+   "id": 33,
+   "function": "llama_n_ubatch",
+   "question": "You are worker 34. Your part: the function `llama_n_ubatch`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_n_ubatch` as it stands in the index (return type, name, parameter list).",
+   "expect": "uint32_t llama_n_ubatch(const struct llama_context * ctx)"
+  },
+  {
+   "id": 34,
+   "function": "llama_n_seq_max",
+   "question": "You are worker 35. Your part: the function `llama_n_seq_max`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_n_seq_max` as it stands in the index (return type, name, parameter list).",
+   "expect": "uint32_t llama_n_seq_max(const struct llama_context * ctx)"
+  },
+  {
+   "id": 35,
+   "function": "llama_n_rs_seq",
+   "question": "You are worker 36. Your part: the function `llama_n_rs_seq`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_n_rs_seq` as it stands in the index (return type, name, parameter list).",
+   "expect": "uint32_t llama_n_rs_seq(const struct llama_context * ctx)"
+  },
+  {
+   "id": 36,
+   "function": "llama_get_model",
+   "question": "You are worker 37. Your part: the function `llama_get_model`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_get_model` as it stands in the index (return type, name, parameter list).",
+   "expect": "const struct llama_model * llama_get_model(const struct llama_context * ctx)"
+  },
+  {
+   "id": 37,
+   "function": "llama_get_memory",
+   "question": "You are worker 38. Your part: the function `llama_get_memory`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_get_memory` as it stands in the index (return type, name, parameter list).",
+   "expect": "llama_memory_t llama_get_memory(const struct llama_context * ctx)"
+  },
+  {
+   "id": 38,
+   "function": "llama_pooling_type",
+   "question": "You are worker 39. Your part: the function `llama_pooling_type`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_pooling_type` as it stands in the index (return type, name, parameter list).",
+   "expect": "enum llama_pooling_type llama_pooling_type(const struct llama_context * ctx)"
+  },
+  {
+   "id": 39,
+   "function": "llama_model_get_vocab",
+   "question": "You are worker 40. Your part: the function `llama_model_get_vocab`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_get_vocab` as it stands in the index (return type, name, parameter list).",
+   "expect": "const struct llama_vocab * llama_model_get_vocab(const struct llama_model * model)"
+  },
+  {
+   "id": 40,
+   "function": "llama_model_rope_type",
+   "question": "You are worker 41. Your part: the function `llama_model_rope_type`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_rope_type` as it stands in the index (return type, name, parameter list).",
+   "expect": "enum llama_rope_type llama_model_rope_type(const struct llama_model * model)"
+  },
+  {
+   "id": 41,
+   "function": "llama_model_n_ctx_train",
+   "question": "You are worker 42. Your part: the function `llama_model_n_ctx_train`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_ctx_train` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_ctx_train(const struct llama_model * model)"
+  },
+  {
+   "id": 42,
+   "function": "llama_model_n_embd",
+   "question": "You are worker 43. Your part: the function `llama_model_n_embd`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_embd` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_embd(const struct llama_model * model)"
+  },
+  {
+   "id": 43,
+   "function": "llama_model_n_embd_inp",
+   "question": "You are worker 44. Your part: the function `llama_model_n_embd_inp`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_embd_inp` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_embd_inp(const struct llama_model * model)"
+  },
+  {
+   "id": 44,
+   "function": "llama_model_n_embd_out",
+   "question": "You are worker 45. Your part: the function `llama_model_n_embd_out`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_embd_out` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_embd_out(const struct llama_model * model)"
+  },
+  {
+   "id": 45,
+   "function": "llama_model_n_embd_nextn",
+   "question": "You are worker 46. Your part: the function `llama_model_n_embd_nextn`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_embd_nextn` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_embd_nextn(const struct llama_model * model)"
+  },
+  {
+   "id": 46,
+   "function": "llama_model_n_layer",
+   "question": "You are worker 47. Your part: the function `llama_model_n_layer`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_layer` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_layer(const struct llama_model * model)"
+  },
+  {
+   "id": 47,
+   "function": "llama_model_n_layer_nextn",
+   "question": "You are worker 48. Your part: the function `llama_model_n_layer_nextn`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_layer_nextn` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_layer_nextn(const struct llama_model * model)"
+  },
+  {
+   "id": 48,
+   "function": "llama_model_n_layer_swa",
+   "question": "You are worker 49. Your part: the function `llama_model_n_layer_swa`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_layer_swa` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_layer_swa(const struct llama_model * model)"
+  },
+  {
+   "id": 49,
+   "function": "llama_model_n_head",
+   "question": "You are worker 50. Your part: the function `llama_model_n_head`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_head` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_head(const struct llama_model * model)"
+  },
+  {
+   "id": 50,
+   "function": "llama_model_n_head_kv",
+   "question": "You are worker 51. Your part: the function `llama_model_n_head_kv`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_head_kv` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_head_kv(const struct llama_model * model)"
+  },
+  {
+   "id": 51,
+   "function": "llama_model_n_swa",
+   "question": "You are worker 52. Your part: the function `llama_model_n_swa`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_swa` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_n_swa(const struct llama_model * model)"
+  },
+  {
+   "id": 52,
+   "function": "llama_model_rope_freq_scale_train",
+   "question": "You are worker 53. Your part: the function `llama_model_rope_freq_scale_train`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_rope_freq_scale_train` as it stands in the index (return type, name, parameter list).",
+   "expect": "float llama_model_rope_freq_scale_train(const struct llama_model * model)"
+  },
+  {
+   "id": 53,
+   "function": "llama_model_n_cls_out",
+   "question": "You are worker 54. Your part: the function `llama_model_n_cls_out`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_n_cls_out` as it stands in the index (return type, name, parameter list).",
+   "expect": "uint32_t llama_model_n_cls_out(const struct llama_model * model)"
+  },
+  {
+   "id": 54,
+   "function": "llama_model_cls_label",
+   "question": "You are worker 55. Your part: the function `llama_model_cls_label`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_cls_label` as it stands in the index (return type, name, parameter list).",
+   "expect": "const char * llama_model_cls_label(const struct llama_model * model, uint32_t i)"
+  },
+  {
+   "id": 55,
+   "function": "llama_vocab_type",
+   "question": "You are worker 56. Your part: the function `llama_vocab_type`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_vocab_type` as it stands in the index (return type, name, parameter list).",
+   "expect": "enum llama_vocab_type llama_vocab_type(const struct llama_vocab * vocab)"
+  },
+  {
+   "id": 56,
+   "function": "llama_vocab_n_tokens",
+   "question": "You are worker 57. Your part: the function `llama_vocab_n_tokens`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_vocab_n_tokens` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_vocab_n_tokens(const struct llama_vocab * vocab)"
+  },
+  {
+   "id": 57,
+   "function": "llama_model_meta_val_str",
+   "question": "You are worker 58. Your part: the function `llama_model_meta_val_str`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_meta_val_str` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_meta_val_str(const struct llama_model * model, const char * key, char * buf, size_t buf_size)"
+  },
+  {
+   "id": 58,
+   "function": "llama_model_meta_count",
+   "question": "You are worker 59. Your part: the function `llama_model_meta_count`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_meta_count` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_meta_count(const struct llama_model * model)"
+  },
+  {
+   "id": 59,
+   "function": "llama_model_meta_key_str",
+   "question": "You are worker 60. Your part: the function `llama_model_meta_key_str`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_meta_key_str` as it stands in the index (return type, name, parameter list).",
+   "expect": "const char * llama_model_meta_key_str(enum llama_model_meta_key key)"
+  },
+  {
+   "id": 60,
+   "function": "llama_model_meta_key_by_index",
+   "question": "You are worker 61. Your part: the function `llama_model_meta_key_by_index`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_meta_key_by_index` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_meta_key_by_index(const struct llama_model * model, int32_t i, char * buf, size_t buf_size)"
+  },
+  {
+   "id": 61,
+   "function": "llama_model_meta_val_str_by_index",
+   "question": "You are worker 62. Your part: the function `llama_model_meta_val_str_by_index`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_meta_val_str_by_index` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_meta_val_str_by_index(const struct llama_model * model, int32_t i, char * buf, size_t buf_size)"
+  },
+  {
+   "id": 62,
+   "function": "llama_model_meta_arr_n",
+   "question": "You are worker 63. Your part: the function `llama_model_meta_arr_n`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_meta_arr_n` as it stands in the index (return type, name, parameter list).",
+   "expect": "int32_t llama_model_meta_arr_n(const struct llama_model * model, const char * key)"
+  },
+  {
+   "id": 63,
+   "function": "llama_model_meta_arr_str",
+   "question": "You are worker 64. Your part: the function `llama_model_meta_arr_str`. From the public C API index in the common material, reply with exactly one line: the declaration of `llama_model_meta_arr_str` as it stands in the index (return type, name, parameter list).",
+   "expect": "const char * llama_model_meta_arr_str(const struct llama_model * model, const char * key, int32_t i)"
+  }
+ ]
+}
