@@ -95,6 +95,25 @@ template <int NT> __device__ __forceinline__ void load_v(const DevArgs & A, cons
         }
     }
 }
+// load_v in two steps, so that a page's loads are under way while the previous page is being added up: fetch issues
+// the thread's 16-byte loads of the page (at most LBV: a block has at least 64 threads, a page 1,024 such units),
+// store writes them to shared memory.
+constexpr int LBV = 16;
+template <int NT> __device__ __forceinline__ void fetch_v(const DevArgs & A, const int * tab, int kvh, int s0, int j0, int j1, uint4 * x) {
+    const __half * src = attn_row(A, tab, A.V, s0 + j0) + (size_t) kvh * HD;
+    const int n = (j1 - j0 + 1) * (HD / 8);
+    for (int b = 0; b < LBV; ++b) {
+        const int ub = threadIdx.x + b * NT;
+        if (ub < n) x[b] = *(const uint4 *) (src + (size_t) (ub / (HD / 8)) * A.kv_width + ub % (HD / 8) * 8);
+    }
+}
+template <int NT> __device__ __forceinline__ void store_v(int j0, int j1, const uint4 * x, __half * Vs) {
+    const int n = (j1 - j0 + 1) * (HD / 8);
+    for (int b = 0; b < LBV; ++b) {
+        const int ub = threadIdx.x + b * NT;
+        if (ub < n) *(uint4 *) (Vs + (j0 + ub / (HD / 8)) * HD + ub % (HD / 8) * 8) = x[b];
+    }
+}
 // The scores of position sl of the page in shared memory for the heads hg .. hg + HPT - 1 of the block.
 template <int HPT> __device__ __forceinline__ void scores(const float * qs, const __half * Kt, int hg, int sl, float scale, float * sc) {
     float a[HPT];
@@ -261,15 +280,23 @@ template <int HPB, int HPT> __global__ void k_attn_sum(DevArgs A, const float * 
     const float * Si = S + ((size_t) t * A.n_head + h0 + hg) * sp_cap + sl;
     float acc0[HPT], acc1[HPT], total = 0.0f;
     for (int x = 0; x < HPT; ++x) acc0[x] = 0.0f, acc1[x] = 0.0f;
+    // The V rows and scores of a page are requested one page ahead (registers), stored and used when their turn comes.
+    uint4 vx[LBV];
+    float sc[HPT];
+    auto ahead = [&](int pg) {
+        const int s0 = pg * PL, j0 = max(lo, s0) - s0, j1 = min(p, s0 + PL - 1) - s0;
+        fetch_v<NT>(A, tab, kvh, s0, j0, j1, vx);
+        if (sl >= j0 && sl <= j1)
+            for (int x = 0; x < HPT; ++x) sc[x] = Si[(size_t) x * sp_cap + (pg - pg0) * PL];
+    };
+    ahead(pg0);
     for (int pg = pg0; pg <= pg1; ++pg) {
         const int s0 = pg * PL, j0 = max(lo, s0) - s0, j1 = min(p, s0 + PL - 1) - s0;
-        __syncthreads();        // the maxima, or the previous page's weights and V rows, have been read
-        load_v<NT>(A, tab, kvh, s0, j0, j1, Vs);
-        if (sl >= j0 && sl <= j1) {
-            float sc[HPT];
-            for (int x = 0; x < HPT; ++x) sc[x] = Si[(size_t) x * sp_cap + (pg - pg0) * PL];
+        __syncthreads();        // the previous page's weights and V rows have been used
+        store_v<NT>(j0, j1, vx, Vs);
+        if (sl >= j0 && sl <= j1)
             for (int x = 0; x < HPT; ++x) w[(hg + x) * PL + sl] = expf(__fsub_rn(sc[x], m[x]));
-        }
+        if (pg < pg1) ahead(pg + 1);
         __syncthreads();
         add_page<HPT>(w, Vs, hg, sl, j0, j1, acc0, acc1, total);
     }
@@ -368,7 +395,8 @@ void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate,
         }
         if (!b) {
             // by the number of rows, from tests/muse_attn_bench.cu
-            if (T <= 8) b = 4, t = 1;
+            if (T <= 2) b = 2, t = 1;
+            else if (T <= 16) b = 4, t = 1;
             else if (T <= 64) b = 8, t = 4;
             else b = 16, t = 8;
         }
@@ -381,14 +409,15 @@ void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate,
     if (!b1) {
         // enough blocks to occupy the SMs, else the fewest instructions per score
         if (tiles >= 432) b1 = 16, t1 = 8;
-        else if (tiles >= 216) b1 = 8, t1 = 4;
-        else b1 = 4, t1 = 2;
+        else b1 = 8, t1 = 4;
     }
-    if (!cp) cp = tiles >= 16384 ? 4 : 1;
+    if (!cp) cp = tiles >= 8192 ? 4 : 1;
     if (!b2) {
-        if (T <= 2) b2 = 1, t2 = 1;
-        else if (T <= 8) b2 = 4, t2 = 1;
-        else if (T <= 64) b2 = 8, t2 = 4;
+        // few rows: many small blocks (the sums of a row are chains over its context: they spread over the SMs
+        // only by head); many rows: the fewest loads and instructions per row
+        if (T <= 2) b2 = 2, t2 = 1;
+        else if (T <= 32) b2 = 4, t2 = 2;
+        else if (T <= 128) b2 = 8, t2 = 4;
         else b2 = 16, t2 = 8;
     }
     w.cp = cp, w.n_chunks = (pages + cp - 1) / cp;

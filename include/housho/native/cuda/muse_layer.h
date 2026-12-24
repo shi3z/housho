@@ -68,6 +68,8 @@ const char * muse_gemm_name(int family);
 // between the launches, no synchronisation added. muse_prof_step_end() is called after the step's readback.
 enum MuseProf {
     kProfEmbed, kProfNorm, kProfPrep, kProfQ, kProfKV, kProfGate, kProfQkPrep, kProfAttn, kProfO, kProfFfnGate, kProfFfnUp, kProfSilu, kProfFfnDown, kProfHead, kProfArgmax,
+    // window (local) layers apart from the full-context (global) ones; K norm + K/V write apart from the Q norm
+    kProfAttnLocal, kProfQPrepLocal, kProfKPrep, kProfKPrepLocal,
     kMuseProfN
 };
 void muse_prof_enable(bool on);

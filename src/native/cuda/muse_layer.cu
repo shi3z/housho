@@ -302,8 +302,9 @@ const double * muse_prof_ms() { return g_prof.ms; }
 long muse_prof_steps() { return g_prof.steps; }
 const char * muse_prof_name(int c) {
     static const char * names[kMuseProfN] = {"embedding (decode rows, norm)", "norms (4 per layer)", "tc input preparation", "attn q product", "attn k, v products", "attn gate product",
-                                             "q/k norm, rotation, K/V write", "attention", "attn o product", "ffn gate product", "ffn up product", "SiLU x up",
-                                             "ffn down product", "head (rows, norm, product, cap)", "argmax"};
+                                             "Q norm, global layers", "attention, global layers", "attn o product", "ffn gate product", "ffn up product", "SiLU x up",
+                                             "ffn down product", "head (rows, norm, product, cap)", "argmax",
+                                             "attention, local layers", "Q norm + RoPE, local layers", "K norm, K/V write, global layers", "K norm + RoPE, K/V write, local"};
     return c >= 0 && c < kMuseProfN ? names[c] : "?";
 }
 const float * muse_tc_stats() { return g_tc_stats; }
@@ -404,9 +405,10 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     const double * inv_freq = w.sliding ? s.inv_freq : nullptr;
     k_qk_prep<<<dim3(H, T), hd / 2, 0, hs()>>>(s.q, H, hd, c.eps, w.q_norm, inv_freq, d_pos, d_slots, nullptr, nullptr, nullptr, kv.table, kv.max_pages_per_seq, kv.n_attn, kv.page_len,
                                                kv.kv_width, w.index);
+    muse_prof_mark(w.sliding ? kProfQPrepLocal : kProfQkPrep);
     k_qk_prep<<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.k, Hkv, hd, c.eps, w.k_norm, inv_freq, d_pos, d_slots, (__half *) kv.k, (__half *) kv.v, s.v, kv.table, kv.max_pages_per_seq,
                                                  kv.n_attn, kv.page_len, kv.kv_width, w.index);
-    muse_prof_mark(kProfQkPrep);
+    muse_prof_mark(w.sliding ? kProfKPrepLocal : kProfKPrep);
     AttnArgs A;
     A.K = (const __half *) kv.k, A.V = (const __half *) kv.v, A.table = kv.table, A.slots = d_slots, A.pos = d_pos;
     A.max_pages = kv.max_pages_per_seq, A.n_attn = kv.n_attn, A.page_len = kv.page_len, A.kv_width = kv.kv_width, A.layer = w.index;
@@ -422,7 +424,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     } else {
         k_attn<<<dim3(H, T), hd, 0, hs()>>>(A, s.q, s.gate, s.att);
     }
-    muse_prof_mark(kProfAttn);
+    muse_prof_mark(w.sliding ? kProfAttnLocal : kProfAttn);
     prep(s, s.att, T, s.tc_q, c.q_dim(), 1);
     muse_prof_mark(kProfPrep);
     matmul(s, w.o, s.att, s.tc_q, T, s.br);

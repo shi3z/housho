@@ -65,6 +65,28 @@ __global__ void k_fill(__half * x, size_t n, unsigned seed) {
     x[i] = __float2half_rn(((float) (z & 0xffffff) / 16777216.0f - 0.5f) * 3.4641f);
 }
 
+__global__ void k_empty(int * x) {
+    if (x && threadIdx.x == 1000000) *x = 0;
+}
+// Reads the K and V rows a row attends to once, 16 bytes per load, into shared memory: one block of 256 threads per
+// (row, K/V head). The time of the K/V read alone, without any arithmetic.
+__global__ void k_kv_read(const __half * K, const __half * V, const int * table, const int * slots, const int * pos, int max_pages, int window, int kv_width, float * sink) {
+    __shared__ uint4 buf[2][1024];
+    const int t = blockIdx.y, kvh = blockIdx.x, p = pos[t], lo = window > 0 ? max(0, p - window + 1) : 0;
+    const int * tab = table + (size_t) slots[t] * max_pages;
+    unsigned acc = 0;
+    for (int pg = lo / 64; pg <= p / 64; ++pg) {
+        const int s0 = pg * 64, j0 = max(lo, s0) - s0, j1 = min(p, s0 + 63) - s0, n = (j1 - j0 + 1) * 16;
+        const size_t base = ((size_t) tab[pg] * 64 + j0) * kv_width + (size_t) kvh * 128;
+        for (int u = threadIdx.x; u < n; u += 256) {
+            const uint4 a = *(const uint4 *) (K + base + (size_t) (u / 16) * kv_width + u % 16 * 8), b = *(const uint4 *) (V + base + (size_t) (u / 16) * kv_width + u % 16 * 8);
+            buf[0][u] = a, buf[1][u] = b;
+            acc += a.x ^ b.w;
+        }
+    }
+    if (threadIdx.x == 0) sink[t * 2 + kvh] = (float) acc;
+}
+
 constexpr int H = 32, HD = 128, HKV = 2, PL = 64, KW = HKV * HD, NSEQ = 64, PPS = 1000, MAXT = 1024;
 
 struct Bench {
@@ -232,6 +254,33 @@ int main(int argc, char ** argv) {
         const double best = fits ? std::min(best_st, best_sc + best_su) : best_st;
         printf(" | %7.2f %7.2f %6.1fx %7.1f | %7.2f%s %s | [%s]\n", best_st * 1e6 / c.rows, fits ? (best_sc + best_su) * 1e6 / c.rows : 0.0, t_ref / best,
                positions * HKV * 2 * HD * 2 / best / 1e9, t_auto * 1e6 / c.rows, same(), need <= ws_default ? "fits" : "does not fit", smi().c_str());
+    }
+
+    {
+        // components that are not arithmetic: a kernel launch, and the K/V read alone
+        CK(cudaDeviceSynchronize());
+        const double t0 = now();
+        for (int i = 0; i < 4000; ++i) k_empty<<<1, 32, 0, hs()>>>(nullptr);
+        const double t1 = now();
+        CK(cudaDeviceSynchronize());
+        const double t2 = now();
+        printf("\nlaunch of an empty kernel: %.2f us of host time per launch, %.2f us per launch until all 4,000 have run\n", (t1 - t0) * 1e6 / 4000, (t2 - t0) * 1e6 / 4000);
+        printf("K/V read alone (every K and V row a row attends to, once, into shared memory; distinct pages per sequence): microseconds per row and layer, GB/s\n");
+        for (int ctx : {2048, 8000, 32000, 64000})
+            for (int D : {1, 8, 32, 64}) {
+                std::vector<int> s, p;
+                for (int i = 0; i < D; ++i) s.push_back(i), p.push_back(ctx - 1);
+                b.rows(s, p);
+                double best = 1e30;
+                for (int rep = 0; rep < 3; ++rep) {
+                    CK(cudaDeviceSynchronize());
+                    const double a0 = now();
+                    k_kv_read<<<dim3(HKV, (unsigned) D), 256, 0, hs()>>>(b.K, b.V, b.table, b.slots, b.pos, PPS, 0, KW, b.out);
+                    CK(cudaDeviceSynchronize());
+                    best = std::min(best, now() - a0);
+                }
+                printf("  ctx %5d rows %2d: %9.2f us  %7.1f GB/s%s", ctx, D, best * 1e6 / D, (double) D * ctx * 1024 / best / 1e9, D == 64 ? "\n" : " |");
+            }
     }
 
     // a row alone, among other rows, and as the last row of chunks of several sizes: the fast kernel as launched by
