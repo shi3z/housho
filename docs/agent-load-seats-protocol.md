@@ -37,3 +37,11 @@ property of this machine, not of the engine); VRAM and host RAM peak; temperatur
 
 Tokens/s of agents that end by the task time limit while waiting are part of the measurement. One run per level:
 differences between levels are described, not ranked.
+
+## Host limit found before the series (2026-12-24)
+
+In `load_default_p32` 5 of 32 trials failed before the agent started: "all predefined address pools have been fully
+subnetted". Harbor creates one Docker network per trial and the daemon's default pools hold about 30. Levels above 32
+agents need `default-address-pools` in the daemon configuration (root, daemon restart). Until then the series runs
+the 32-agent level only; the script stops after a level in which a trial had no network, and such trials are
+reported as not run, neither solved nor failed.

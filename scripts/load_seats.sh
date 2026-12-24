@@ -42,6 +42,8 @@ for N in $LEVELS; do
     # stop rules
     [ -s "$D/stats_after.json" ] || { echo "STOP: no final statistics (server not answering)"; exit 4; }
     grep -qi "decode failed\|out of sequences\|no recurrent state buffer\|terminate called" "$D/serve.log" && { echo "STOP: server error in $JOB"; exit 4; }
+    NF=$(grep -l "address pools have been fully subnetted" "$D"/harbor/*/result.json 2>/dev/null | wc -l)
+    [ "$NF" -gt 0 ] && { echo "STOP: $NF trials had no Docker network (address pools of the daemon exhausted) in $JOB"; exit 6; }
     awk -F, '$3<8 || $4<40 {bad=1} END{exit bad?0:1}' "$D/host.csv" && { echo "STOP: host limit reached in $JOB (memory < 8 GB or disk < 40 GB)"; exit 5; }
 done
 echo LOAD_SEATS_DONE
