@@ -356,6 +356,46 @@ def check_tools(a):
     verdict("tools", res.get("status") == "done" and len(trace) >= 2 and got == "50", f"status {res.get('status')}, {len(trace)} commands, sum.txt {got!r}")
 
 
+def check_thoughtfork(a):
+    """A thought fork in an agent session: the runtime asks for lines of attack, forks the context into branches that share
+    its KV pages, each branch works in a copy of the workspace, one is adopted. Named explicitly; not in the default set."""
+    from housho_client import run_session
+    work = tempfile.mkdtemp(prefix="muse_fork_", dir=a.out)
+    open(os.path.join(work, "README"), "w").write("scratch\n")
+
+    def execute(command, timeout_s):
+        try:
+            p = subprocess.run(["bash", "-c", command], cwd=work, capture_output=True, text=True, timeout=min(timeout_s, 60), errors="replace")
+            return p.returncode, (p.stdout + p.stderr)[-20000:]
+        except subprocess.TimeoutExpired:
+            return 124, "timeout"
+
+    f0 = stats(a.server)
+    t0 = time.time()
+    res, trace = run_session(a.server, "Look at the workspace, then create fork.txt containing the word branch.", execute, deadline_s=a.tools_deadline, workspace=work,
+                             agents=1, memory_tools=False, max_tokens=500, max_turns=8, reasoning=a.tools_reasoning, context_budget=0, run_timeout_s=30,
+                             thought_branches=2, branch_diversify=True, branch_adopt_state=True)
+    f1 = stats(a.server)
+    print(f"--- thought fork: agent session in {work} ({time.time() - t0:.0f} s)")
+    for t in trace:
+        print(f"  t={t['t']:.1f}s exit {t['exit_code']}: {t['command'][:150]!r}")
+    keep = {k: res.get(k) for k in ("status", "turns", "tool_calls", "generated_tokens", "think_tokens", "thought_forks", "branches", "branch_generated", "branch_state_adopted",
+                                    "branch_plans", "branches_stopped", "branches_pruned") if k in res}
+    print(f"  result: {json.dumps(keep)}")
+    print(f"  final text: {str(res.get('final_text', ''))[:300]!r}")
+    print(f"  scheduler forks {f0['forks']} -> {f1['forks']}")
+    got = None
+    try:
+        got = open(os.path.join(work, "fork.txt")).read().strip()
+    except OSError:
+        pass
+    print(f"  fork.txt in the workspace: {got!r}")
+    with open(os.path.join(a.out, "thoughtfork_result.json"), "w") as f:
+        json.dump({"result": res, "trace": trace, "fork_txt": got}, f, indent=1)
+    verdict("thoughtfork", res.get("status") == "done" and (res.get("thought_forks") or 0) >= 1 and f1["forks"] > f0["forks"],
+            f"status {res.get('status')}, thought forks {res.get('thought_forks')}, branches {res.get('branches')}, fork.txt {got!r}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", default="http://127.0.0.1:8188")

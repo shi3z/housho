@@ -78,5 +78,35 @@
   "match": "<tool_output name=\"read_file\">\n50",
   "text": " to=user<|message|>The sum is 50; sum.txt holds it.",
   "end": "<|eot|>"
+ },
+ {
+  "match": "then create fork.txt containing the word branch",
+  "text": " to=self<|message|>Look first.<|eom|><|start|>assistant to=list_dir<|message|><atem:function_calls>\n<atem:invoke name=\"list_dir\">\n<atem:parameter name=\"path\">.</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "<tool_output name=\"list_dir\">",
+  "text": " to=self<|message|>Now write it.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">fork.txt</atem:parameter>\n<atem:parameter name=\"content\">branch</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "[Runtime: before acting, name",
+  "text": "1. Write the file directly with write_file and stop.\n2. Check the directory again, then write the file with write_file.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "you are one of several independent attempts",
+  "text": " to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">fork.txt</atem:parameter>\n<atem:parameter name=\"content\">branch</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote fork.txt",
+  "text": " to=user<|message|>fork.txt is written and holds the word branch.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "your attempt was the one kept",
+  "text": " to=user<|message|>Done: fork.txt exists.",
+  "end": "<|eot|>"
  }
 ]
