@@ -1,0 +1,13 @@
+muse_kv_ring_check --mode gen --layers -1; GPU before: 74, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse-glimmer: KV ring on: global pool 101 pages x 13 planes, local pool 50 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+  ring ON: 1000 steps, length 1600, 71.5 ms per step so far
+  ring ON: 2000 steps, length 2600, 84.3 ms per step so far
+  ring ON: 3000 steps, length 3600, 91.1 ms per step so far
+  ring ON: 4000 steps, length 4600, 96.1 ms per step so far
+  ring ON: 5000 steps, length 5600, 100.2 ms per step so far
+gen: ring ON, -1 layers: 5700 greedy 1-row steps from position 600 to 6300 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 102.8 ms per step; rows with NaN/Inf 0; GPU 84, 1365 MHz, 15903 MiB
+  usage: ring on; global pool 101 pages of 851968 B (free 2, pending 0, referenced 99); local pool 50 pages of 2555904 B (free 17, pending 0, referenced 33); trim: 66 references dropped, 66 pages freed, 66 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 168689664
+GEN layers=-1 tag=full: ring off 5700 entries, ring on 5700 entries, 5700 in both (last: g6299): logits hashes equal 5700 / 5700, greedy tokens equal 5700 / 5700
+GPU after: 84, 1380 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK gen ok

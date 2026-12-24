@@ -1,0 +1,13 @@
+start 2026-12-24T20:39:26+09:00 gpu 71, 1410 MHz, 427 MiB
+4f4db405780e7c984ca8b6e6e589f887615eb17c6c2db9cd4fa82f0a407871a7  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v4
+=== ctx_fullB_ring1: --mode ctx --ring 1 --ctx 32768 --from 16384 --budget 1110 --tag fullB --state /tmp/claude-1000/s/361883821474/scratchpad/kvring/state
+EXIT ctx_fullB_ring1 0 2026-12-24T20:51:24+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 16763 MiB
+   32768 positions: last chunk 52.28 s, 1-row step 280.8 ms; the sequence holds 512 global + 32 local pages = 517996544 B (15808 B per position); GPU 84, 1410 MHz, 16763 MiB
+CTX layers=-1 tag=fullB: ring off 24 entries, ring on 24 entries, 24 in both (last: f32768_7): logits hashes equal 24 / 24, greedy tokens equal 24 / 24
+MUSE_KV_RING_CHECK ctx ok
+total 1144856
+drwxrwxr-x  2 shi3z shi3z      4096 Dec 24 20:16 .
+drwxrwxr-x 10 shi3z shi3z      4096 Dec 24 19:04 ..
+-rw-rw-r--  1 shi3z shi3z 872415272 Dec 24 20:00 ctx_state_ring0.bin
+-rw-rw-r--  1 shi3z shi3z 299892808 Dec 24 20:16 ctx_state_ring1.bin
+end 2026-12-24T20:51:24+09:00 gpu 83, 1410 MHz, 427 MiB

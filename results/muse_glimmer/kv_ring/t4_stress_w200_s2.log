@@ -1,0 +1,34 @@
+muse_kv_ring_check --mode stress --layers 4; GPU before: 79, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse-glimmer: TEST WINDOW 200 for the sliding layers: the values are NOT the model's
+muse-glimmer: KV ring on: global pool 172 pages x 13 planes, local pool 88 pages x 39 planes (window 200, at most 5 local pages per sequence between steps); host pages 688 / 352
+muse-glimmer: TEST WINDOW 200 for the sliding layers: the values are NOT the model's
+stress: ring ON, window 200, 4 layers, 32 slots, 4000 operations, seed 2; pool 109 pages (+ host 436); longest sequence 700
+start: ring on; global pool 172 pages of 851968 B (free 172, pending 0, referenced 0); local pool 88 pages of 2555904 B (free 88, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 0
+  400 operations, 11304 rows, 183 positions verified at 28 checkpoints, 0 different, 19 s
+   : ring on; global pool 172 pages of 851968 B (free 23, pending 32, referenced 127); local pool 88 pages of 2555904 B (free 1, pending 5, referenced 101); trim: 94 references dropped, 50 pages freed, 50 of them allocated again (49 to another sequence); copies on write 37 + 37; GPU bytes in use 309264384
+  800 operations, 21836 rows, 471 positions verified at 53 checkpoints, 0 different, 43 s
+   : ring on; global pool 172 pages of 851968 B (free 7, pending 1, referenced 188); local pool 88 pages of 2555904 B (free 1, pending 0, referenced 109); trim: 225 references dropped, 139 pages freed, 138 of them allocated again (135 to another sequence); copies on write 63 + 63; GPU bytes in use 362086400
+  1200 operations, 30989 rows, 858 positions verified at 79 checkpoints, 0 different, 71 s
+   : ring on; global pool 172 pages of 851968 B (free 28, pending 41, referenced 153); local pool 88 pages of 2555904 B (free 9, pending 18, referenced 100); trim: 331 references dropped, 198 pages freed, 196 of them allocated again (191 to another sequence); copies on write 85 + 85; GPU bytes in use 243662848
+  1600 operations, 36512 rows, 1133 positions verified at 95 checkpoints, 0 different, 89 s
+   : ring on; global pool 172 pages of 851968 B (free 42, pending 18, referenced 156); local pool 88 pages of 2555904 B (free 8, pending 17, referenced 97); trim: 393 references dropped, 241 pages freed, 239 of them allocated again (230 to another sequence); copies on write 99 + 99; GPU bytes in use 256442368
+  2000 operations, 46927 rows, 1437 positions verified at 112 checkpoints, 0 different, 112 s
+   : ring on; global pool 172 pages of 851968 B (free 41, pending 17, referenced 159); local pool 88 pages of 2555904 B (free 9, pending 15, referenced 96); trim: 499 references dropped, 313 pages freed, 305 of them allocated again (286 to another sequence); copies on write 119 + 119; GPU bytes in use 260702208
+  2400 operations, 56484 rows, 1731 positions verified at 137 checkpoints, 0 different, 138 s
+   : ring on; global pool 172 pages of 851968 B (free 3, pending 55, referenced 148); local pool 88 pages of 2555904 B (free 16, pending 5, referenced 89); trim: 613 references dropped, 383 pages freed, 379 of them allocated again (351 to another sequence); copies on write 143 + 143; GPU bytes in use 268369920
+  2800 operations, 64523 rows, 1911 positions verified at 150 checkpoints, 0 different, 153 s
+   : ring on; global pool 172 pages of 851968 B (free 37, pending 24, referenced 147); local pool 88 pages of 2555904 B (free 2, pending 17, referenced 89); trim: 697 references dropped, 428 pages freed, 422 of them allocated again (389 to another sequence); copies on write 160 + 160; GPU bytes in use 270925824
+  3200 operations, 74690 rows, 2235 positions verified at 177 checkpoints, 0 different, 178 s
+   : ring on; global pool 172 pages of 851968 B (free 30, pending 1, referenced 165); local pool 88 pages of 2555904 B (free 3, pending 1, referenced 101); trim: 811 references dropped, 507 pages freed, 507 of them allocated again (469 to another sequence); copies on write 183 + 183; GPU bytes in use 334823424
+  3600 operations, 85070 rows, 2504 positions verified at 203 checkpoints, 0 different, 205 s
+   : ring on; global pool 172 pages of 851968 B (free 51, pending 12, referenced 147); local pool 88 pages of 2555904 B (free 11, pending 15, referenced 100); trim: 938 references dropped, 580 pages freed, 574 of them allocated again (528 to another sequence); copies on write 207 + 207; GPU bytes in use 251330560
+  4000 operations, 92877 rows, 2739 positions verified at 223 checkpoints, 0 different, 224 s
+   : ring on; global pool 172 pages of 851968 B (free 41, pending 34, referenced 155); local pool 88 pages of 2555904 B (free 8, pending 12, referenced 102); trim: 1033 references dropped, 632 pages freed, 624 of them allocated again (571 to another sequence); copies on write 228 + 228; GPU bytes in use 256442368
+end, before the release: ring on; global pool 172 pages of 851968 B (free 41, pending 34, referenced 155); local pool 88 pages of 2555904 B (free 8, pending 12, referenced 102); trim: 1033 references dropped, 632 pages freed, 624 of them allocated again (571 to another sequence); copies on write 228 + 228; GPU bytes in use 256442368
+end: ring on; global pool 172 pages of 851968 B (free 41, pending 131, referenced 0); local pool 88 pages of 2555904 B (free 8, pending 80, referenced 0); trim: 1033 references dropped, 632 pages freed, 624 of them allocated again (571 to another sequence); copies on write 228 + 228; GPU bytes in use 0
+operations: create 82; advance 1512; fork 402; snapshot 228; restore 259; release 337; evict 306; prefetch 259; checkpoint 231; advance (several sequences in a step) 384;
+tiers: 442 evictions (18 by allocation pressure), 421 restores, 1119 pages to the host, 1454 to the GPU, 896 kept, 726 dropped; steps skipped for lack of room 0
+STRESS ring=1 window=200 layers=4 seed=2: 4000 operations, 92877 rows, 240 checkpoints (clean recomputations), 2985 positions verified, 0 different, 0 rows with NaN/Inf; 4001 invariant checks; pages leaked: no; 233 s
+GPU after: 83, 1380 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK stress ok

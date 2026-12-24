@@ -1,0 +1,7 @@
+start 2026-12-24T16:27:09+09:00 gpu 59, 1410 MHz, 427 MiB
+f67125943eb68841a85039535169bd0a0cebf1e1300e18a6f248ad26ada91264  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v2
+=== matrix_ring0: --mode matrix --ring 0 --many 4
+EXIT matrix_ring0 0 2026-12-24T16:35:55+09:00 gpu 82, 1410 MHz, 427 MiB
+MATRIX ring=0 layers=-1: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+MUSE_KV_RING_CHECK matrix ok
+end 2026-12-24T16:35:55+09:00 gpu 82, 1410 MHz, 427 MiB

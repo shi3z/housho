@@ -1,0 +1,7 @@
+muse_kv_ring_check --mode reuse --layers 4; GPU before: 82, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse-glimmer: KV ring on: global pool 672 pages x 13 planes, local pool 208 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+reuse, end: ring on; global pool 672 pages of 851968 B (free 66, pending 0, referenced 606); local pool 208 pages of 2555904 B (free 10, pending 0, referenced 198); trim: 408 references dropped, 408 pages freed, 404 of them allocated again (404 to another sequence); copies on write 0 + 0; GPU bytes in use 1022361600
+REUSE layers=4: 6 agents to 6448 positions each (38688 rows) in a local pool of 208 pages without a host tier (their page lists needed 606 pages over the run); trims freed 408 pages, 404 of them were allocated again, 404 by another agent than the one that freed them; 2688 positions compared with clean executions, 0 different, 0 rows with NaN/Inf; 198 invariant checks; 134 s
+GPU after: 84, 1155 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK reuse ok

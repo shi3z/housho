@@ -137,7 +137,15 @@ class GpuModel {
     virtual bool kv_tiered() const = 0;
     virtual size_t kv_host_bytes() const = 0;
     virtual size_t kv_page_bytes() const = 0;    // bytes of one page of 64 positions (all layers)
+    // Pages of 64 positions (all layers) that can still be appended. A model with several pools (Muse with
+    // HOUSHO_MUSE_KV_RING=1) gives the smallest pool's count: what a new or short sequence can take. (A sequence
+    // longer than the window of the sliding layers needs net pages only in the pool of the full layers.)
     virtual int kv_pages_free() const = 0;
+    // Bytes of positional pages the sequence references now (a page shared with other sequences counts in full).
+    // Default: every position of the sequence in pages of kv_page_bytes().
+    virtual size_t kv_slot_bytes(int slot) const { return ((size_t) position(slot) + 63) / 64 * kv_page_bytes(); }
+    // JSON object describing the pools ("" when there is only the one kv_page_bytes() describes).
+    virtual std::string kv_pools_json() const { return ""; }
 
     // Logits of the row-th output of the last decode (device -> host, synchronous).
     virtual void read_logits(int row, float * dst) = 0;

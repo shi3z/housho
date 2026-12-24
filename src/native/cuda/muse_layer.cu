@@ -212,6 +212,17 @@ __global__ void k_softcap(float * x, size_t n, double scale, double cap) {
     x[i] = (float) (cap * tanh((double) x[i] * scale / cap));
 }
 
+// One thread per token: counts the page-table entries in the token's read range that are not a page of the pool.
+__global__ void k_table_check(const int * table, int max_pages, int page_len, int n_pages, const int * slots, const int * pos, int T, int window, unsigned long long * bad) {
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= T) return;
+    const int p = pos[t], lo = window > 0 ? max(0, p - window + 1) : 0;
+    const int * tab = table + (size_t) slots[t] * max_pages;
+    unsigned long long n = 0;
+    for (int lp = lo / page_len; lp <= p / page_len; ++lp) n += tab[lp] < 0 || tab[lp] >= n_pages;
+    if (n) atomicAdd(bad, n);
+}
+
 void rms(const float * x, int T, int n, float eps, const float * gain, float * out, int add) {
     k_rms<<<T, kNormThreads, 0, hs()>>>(x, n, eps, gain, out, add);
 }
@@ -404,27 +415,27 @@ namespace {
 // The attention part between the projections and the output matrix, for a pool of float16 rows (KT = __half, the
 // engine) or of float32 rows (KT = float, diagnosis: reference attention kernel only).
 template <typename KT>
-void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, bool fast) {
+void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, int plane, bool fast) {
     const int hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv, kvd = c.kv_dim();
     const double * inv_freq = w.sliding ? s.inv_freq : nullptr;
     k_qk_prep<KT><<<dim3(H, T), hd / 2, 0, hs()>>>(s.q, H, hd, c.eps, w.q_norm, inv_freq, d_pos, d_slots, nullptr, nullptr, nullptr, kv.table, kv.max_pages_per_seq, kv.n_attn, kv.page_len,
-                                                   kvd, w.index);
+                                                   kvd, plane);
     muse_prof_mark(w.sliding ? kProfQPrepLocal : kProfQkPrep);
     k_qk_prep<KT><<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.k, Hkv, hd, c.eps, w.k_norm, inv_freq, d_pos, d_slots, (KT *) kv.k, (KT *) kv.v, s.v, kv.table, kv.max_pages_per_seq,
-                                                     kv.n_attn, kv.page_len, kvd, w.index);
+                                                     kv.n_attn, kv.page_len, kvd, plane);
     muse_prof_mark(w.sliding ? kProfKPrepLocal : kProfKPrep);
     const int window = w.sliding ? c.sliding_window : 0;
     const float scale = (float) (1.0 / std::sqrt((double) hd));
     if (fast) {
         MuseAttnArgs F;
         F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
-        F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = w.index;
+        F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = plane;
         F.n_head = H, F.hd = hd, F.per_kv = H / Hkv, F.window = window, F.scale = scale;
         muse_attn_fast(F, s.q, s.gate, s.att, T);
     } else {
         AttnArgs<KT> A;
         A.K = (const KT *) kv.k, A.V = (const KT *) kv.v, A.table = kv.table, A.slots = d_slots, A.pos = d_pos;
-        A.max_pages = kv.max_pages_per_seq, A.n_attn = kv.n_attn, A.page_len = kv.page_len, A.kv_width = kvd, A.layer = w.index;
+        A.max_pages = kv.max_pages_per_seq, A.n_attn = kv.n_attn, A.page_len = kv.page_len, A.kv_width = kvd, A.layer = plane;
         A.n_head = H, A.hd = hd, A.per_kv = H / Hkv, A.window = window, A.scale = scale;
         k_attn<KT><<<dim3(H, T), hd, 0, hs()>>>(A, s.q, s.gate, s.att);
     }
@@ -459,11 +470,12 @@ void diag_count(const std::vector<float> & x, MuseDiagCount & n) {
 } // namespace
 
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T, const MuseLayerW * next,
-                        MuseDiag * diag) {
+                        MuseDiag * diag, int plane) {
     const int d = c.n_embd, hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv;
+    if (plane < 0) plane = w.index;
     if (T > s.max_tokens) throw std::logic_error("muse layer: more tokens than the workspace holds");
     const bool kv_f32 = kv.kv_width == 2 * c.kv_dim();     // diagnosis: a row of float32 values in twice the bytes
-    if ((kv.kv_width != c.kv_dim() && !kv_f32) || w.index >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
+    if ((kv.kv_width != c.kv_dim() && !kv_f32) || plane >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
     // ---- attention
     if (!s.h_ready) rms(d_x, T, d, c.eps, w.attn_norm, s.h, 0);     // else: done with the previous layer's last norm
     s.h_ready = false;
@@ -484,15 +496,15 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         const int kvd = c.kv_dim();
         ck(cudaMemcpyAsync(s.br, s.k, (size_t) T * kvd * 4, cudaMemcpyDeviceToDevice, hs()), "diag copy");
         k_qk_prep<float><<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.br, Hkv, hd, c.eps, w.k_norm, w.sliding ? s.inv_freq : nullptr, d_pos, d_slots, nullptr, nullptr, nullptr, kv.table,
-                                                            kv.max_pages_per_seq, kv.n_attn, kv.page_len, kvd, w.index);
+                                                            kv.max_pages_per_seq, kv.n_attn, kv.page_len, kvd, plane);
         if (diag->k.size() <= (size_t) w.index) diag->k.resize((size_t) w.index + 1), diag->v.resize((size_t) w.index + 1);
         diag_count(diag_rows(*diag, w.index, "k", s.br, T, kvd, diag->dump), diag->k[(size_t) w.index]);
         diag_count(diag_rows(*diag, w.index, "v", s.v, T, kvd, diag->dump), diag->v[(size_t) w.index]);
     }
     if (kv_f32) {
-        attention<float>(w, c, s, kv, d_slots, d_pos, T, false);     // always the reference kernel: the fast kernels read float16 rows
+        attention<float>(w, c, s, kv, d_slots, d_pos, T, plane, false);     // always the reference kernel: the fast kernels read float16 rows
     } else {
-        attention<__half>(w, c, s, kv, d_slots, d_pos, T, muse_attn_mode() != kMuseAttnRef);
+        attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef);
     }
     prep(s, s.att, T, s.tc_q, c.q_dim(), 1);
     muse_prof_mark(kProfPrep);
@@ -528,6 +540,17 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     muse_prof_mark(kProfNorm);
     if (diag && diag->dump) diag_rows(*diag, w.index, "xf", d_x, T, d, true);
     ck(cudaGetLastError(), "muse layer");
+}
+
+long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots, const int * d_pos, int T, int window) {
+    unsigned long long * d_bad = nullptr, bad = 0;
+    ck(cudaMalloc(&d_bad, sizeof(bad)), "cudaMalloc");
+    ck(cudaMemcpyAsync(d_bad, &bad, sizeof(bad), cudaMemcpyHostToDevice, hs()), "upload");
+    k_table_check<<<(T + 127) / 128, 128, 0, hs()>>>(kv.table, kv.max_pages_per_seq, kv.page_len, n_pages, d_slots, d_pos, T, window, d_bad);
+    ck(cudaStreamSynchronize(hs()), "synchronize");
+    ck(cudaMemcpy(&bad, d_bad, sizeof(bad), cudaMemcpyDeviceToHost), "table check");
+    cudaFree(d_bad);
+    return (long) bad;
 }
 
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits) {

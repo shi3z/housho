@@ -303,11 +303,17 @@ std::string Engine::io_report() const {
 std::string Engine::memory_report() const {
     const Native & n = *native_;
     const auto & t = n.gpu->kv_tier();
+    const std::string pools = n.gpu->kv_pools_json();
     char b[512];
     snprintf(b, sizeof b, "{\"kv_tiered\":%s,\"evictions\":%ld,\"auto_evictions\":%ld,\"restores\":%ld,\"pages_to_host\":%ld,\"pages_to_gpu\":%ld,\"pages_dropped\":%ld,"
              "\"pages_kept\":%ld,\"pages_hit\":%ld,\"bytes_to_host\":%zu,\"bytes_to_gpu\":%zu,\"host_pages_in_use\":%d,\"host_pinned_bytes\":%zu,\"page_bytes\":%zu}",
              n.gpu->kv_tiered() ? "true" : "false", t.evictions, t.auto_evictions, t.restores, t.pages_to_host, t.pages_to_gpu, t.pages_dropped, t.pages_kept, t.pages_hit,
              t.bytes_to_host, t.bytes_to_gpu, t.host_pages_in_use, n.gpu->kv_host_bytes(), n.gpu->kv_page_bytes());
+    if (!pools.empty()) {       // several pools: page_bytes above is one page of each together
+        std::string r = b;
+        r.pop_back();
+        return r + ",\"kv_pools\":" + pools + "}";
+    }
     return b;
 }
 bool Engine::kv_tiered() const { return native_->gpu->kv_tiered(); }
@@ -367,8 +373,9 @@ int Engine::seq_pos_max(int seq) const { return native_->gpu->position(seq) - 1;
 
 size_t Engine::seq_state_bytes(int seq) const {
     const GpuModel & gpu = *native_->gpu;
-    const size_t pages = ((size_t) gpu.position(seq) + native_->page_len - 1) / native_->page_len;
-    return gpu.state_bytes() + pages * gpu.kv_page_bytes();
+    // the positional pages the sequence holds (with Muse's ring: every position in the pool of the full layers, the
+    // window in the pool of the sliding layers), not positions times the bytes of a page of all layers
+    return gpu.state_bytes() + gpu.kv_slot_bytes(seq);
 }
 
 std::map<std::string, size_t> Engine::memory_breakdown() const {

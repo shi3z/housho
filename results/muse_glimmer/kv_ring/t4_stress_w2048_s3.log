@@ -1,0 +1,32 @@
+muse_kv_ring_check --mode stress --layers 4; GPU before: 78, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse-glimmer: KV ring on: global pool 2019 pages x 13 planes, local pool 627 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 8076 / 2508
+stress: ring ON, window 2048, 4 layers, 32 slots, 260 operations, seed 3; pool 975 pages (+ host 3900); longest sequence 6244
+start: ring on; global pool 2019 pages of 851968 B (free 2019, pending 0, referenced 0); local pool 627 pages of 2555904 B (free 627, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 0
+  26 operations, 9913 rows, 5 positions verified at 1 checkpoints, 0 different, 13 s
+   : ring on; global pool 2019 pages of 851968 B (free 1843, pending 16, referenced 160); local pool 627 pages of 2555904 B (free 451, pending 16, referenced 160); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 545259520
+  52 operations, 13725 rows, 27 positions verified at 3 checkpoints, 0 different, 21 s
+   : ring on; global pool 2019 pages of 851968 B (free 1779, pending 25, referenced 215); local pool 627 pages of 2555904 B (free 387, pending 25, referenced 215); trim: 17 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 3 + 3; GPU bytes in use 732692480
+  78 operations, 16413 rows, 55 positions verified at 5 checkpoints, 0 different, 29 s
+   : ring on; global pool 2019 pages of 851968 B (free 1734, pending 78, referenced 240); local pool 627 pages of 2555904 B (free 342, pending 87, referenced 231); trim: 33 references dropped, 9 pages freed, 0 of them allocated again (0 to another sequence); copies on write 5 + 5; GPU bytes in use 682426368
+  104 operations, 21539 rows, 156 positions verified at 9 checkpoints, 0 different, 48 s
+   : ring on; global pool 2019 pages of 851968 B (free 1650, pending 79, referenced 323); local pool 627 pages of 2555904 B (free 258, pending 104, referenced 298); trim: 60 references dropped, 25 pages freed, 0 of them allocated again (0 to another sequence); copies on write 10 + 10; GPU bytes in use 924385280
+  130 operations, 26445 rows, 183 positions verified at 10 checkpoints, 0 different, 60 s
+   : ring on; global pool 2019 pages of 851968 B (free 1570, pending 103, referenced 402); local pool 627 pages of 2555904 B (free 178, pending 141, referenced 364); trim: 102 references dropped, 38 pages freed, 0 of them allocated again (0 to another sequence); copies on write 14 + 14; GPU bytes in use 1081999360
+  156 operations, 33702 rows, 242 positions verified at 13 checkpoints, 0 different, 80 s
+   : ring on; global pool 2019 pages of 851968 B (free 1421, pending 106, referenced 516); local pool 627 pages of 2555904 B (free 29, pending 155, referenced 467); trim: 167 references dropped, 49 pages freed, 0 of them allocated again (0 to another sequence); copies on write 18 + 18; GPU bytes in use 1551433728
+  182 operations, 42786 rows, 264 positions verified at 14 checkpoints, 0 different, 98 s
+   : ring on; global pool 2019 pages of 851968 B (free 1254, pending 113, referenced 653); local pool 627 pages of 2555904 B (free 28, pending 55, referenced 545); trim: 242 references dropped, 108 pages freed, 37 of them allocated again (37 to another sequence); copies on write 21 + 21; GPU bytes in use 1945894912
+  208 operations, 48468 rows, 324 positions verified at 15 checkpoints, 0 different, 114 s
+   : ring on; global pool 2019 pages of 851968 B (free 1141, pending 135, referenced 744); local pool 627 pages of 2555904 B (free 6, pending 5, referenced 617); trim: 299 references dropped, 127 pages freed, 121 of them allocated again (120 to another sequence); copies on write 23 + 23; GPU bytes in use 2207449088
+  234 operations, 49651 rows, 342 positions verified at 17 checkpoints, 0 different, 121 s
+   : ring on; global pool 2019 pages of 851968 B (free 1093, pending 317, referenced 683); local pool 627 pages of 2555904 B (free 114, pending 0, referenced 547); trim: 302 references dropped, 130 pages freed, 126 of them allocated again (125 to another sequence); copies on write 23 + 23; GPU bytes in use 1830027264
+  260 operations, 51371 rows, 342 positions verified at 17 checkpoints, 0 different, 124 s
+   : ring on; global pool 2019 pages of 851968 B (free 976, pending 334, referenced 711); local pool 627 pages of 2555904 B (free 37, pending 29, referenced 566); trim: 315 references dropped, 139 pages freed, 129 of them allocated again (128 to another sequence); copies on write 25 + 25; GPU bytes in use 2037907456
+end, before the release: ring on; global pool 2019 pages of 851968 B (free 976, pending 334, referenced 711); local pool 627 pages of 2555904 B (free 37, pending 29, referenced 566); trim: 315 references dropped, 139 pages freed, 129 of them allocated again (128 to another sequence); copies on write 25 + 25; GPU bytes in use 2037907456
+end: ring on; global pool 2019 pages of 851968 B (free 976, pending 1043, referenced 0); local pool 627 pages of 2555904 B (free 37, pending 590, referenced 0); trim: 315 references dropped, 139 pages freed, 129 of them allocated again (128 to another sequence); copies on write 25 + 25; GPU bytes in use 0
+operations: create 13; advance 98; fork 27; snapshot 14; restore 22; release 18; evict 12; prefetch 18; checkpoint 11; advance (several sequences in a step) 27;
+tiers: 24 evictions (0 by allocation pressure), 26 restores, 396 pages to the host, 402 to the GPU, 381 kept, 13 dropped; steps skipped for lack of room 0
+STRESS ring=1 window=2048 layers=4 seed=3: 260 operations, 51371 rows, 47 checkpoints (clean recomputations), 1079 positions verified, 0 different, 0 rows with NaN/Inf; 261 invariant checks; pages leaked: no; 252 s
+GPU after: 83, 1380 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK stress ok

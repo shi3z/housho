@@ -8,16 +8,32 @@
 // block and counted as present). The state methods of GpuModel have the neutral meaning documented in gpu_model.h and
 // are final here.
 //
-// Positional memory, this version: ONE KvManager pool; a row is the float16 K and V of all 52 layers of a position
-// (52 x 2 heads x 128 x 2 (K, V) x 2 B = 53,248 B per position, 3.25 MiB per page of 64 positions), kept for every
-// position of the sequence. The window of the 39 sliding layers is applied as a mask in the attention kernel
-// (attend iff 0 <= p - s < 2,048); the 13 full layers read every position.
-// Later memory optimisation (not in this version): the sliding layers need their rows only for the last 2,048
-// positions. Of the 53,248 B per position, 39 x 1,024 = 39,936 B belong to sliding layers and 13 x 1,024 = 13,312 B to
-// full layers; with two pools (or a trim of the sliding planes) a sequence of n > 2,048 positions would hold
-// 13,312 n + 39,936 x 2,048 B instead of 53,248 n B (at n = 131,072: 1.83 GiB instead of 6.5 GiB).
-// Fork, copy on write, the host and disk tiers and eviction are KvManager's, unchanged: a page is the unit, whatever
-// its planes hold.
+// Positional memory. A row is the float16 K and V of a layer at a position: 2 heads x 128 x 2 (K, V) x 2 B = 1,024 B.
+// The 13 full layers read every position of the sequence; the 39 sliding layers read position s from position p only
+// while 0 <= p - s < 2,048 (the attention kernel applies that range itself).
+//
+// HOUSHO_MUSE_KV_RING=0 (default): ONE KvManager pool; a page holds the rows of all 52 layers of 64 positions
+// (53,248 B per position, 3.25 MiB per page), kept for every position of the sequence.
+//
+// HOUSHO_MUSE_KV_RING=1: TWO KvManager pools with separate page lifetimes.
+//   global pool   13 planes (full layers), 13,312 B per position; a sequence holds a page for all of its positions.
+//                 Exactly the single pool's behaviour (fork, copy on write, host and file tiers).
+//   local pool    39 planes (sliding layers), 39,936 B per position; a window pool (KvManager::set_window, kv.h): after
+//                 every step each stepped sequence drops its references to the pages that lie wholly below
+//                 length - 2,047, so it holds at most ceil(2,047 / 64) + 1 = 33 pages (84 MB) between steps, whatever
+//                 its length ("ring": a bounded live set per sequence, in whole pages; nothing is overwritten in place).
+// Ownership rules (the precise statement is in kv.h): a page belongs to the slots that reference it, live sequences and
+// parked snapshots alike; a trim drops only the trimming slot's reference; the page returns to the free list when the
+// last reference is gone and the kernels and transfers that could touch it have completed; a fork or snapshot copies
+// the page list and trim point of its source, so it holds what a sequence continuing from that length can read and
+// nothing older. Both pools fork, evict and restore together; a slot's length is the same in both.
+// A sequence cannot be shortened in either mode (GpuModel has no such operation): going back means forking a snapshot.
+// The values computed do not depend on the mode: the kernels read the same rows through another page table.
+// Pool sizes with the ring: the byte budget of EngineOptions::kv_pages (pages of all 52 planes) is split so that the
+// number of sequences of HOUSHO_MUSE_KV_REF_CTX positions (default: max_positions) is largest; explicit:
+// HOUSHO_MUSE_KV_LOCAL_PAGES / HOUSHO_MUSE_KV_GLOBAL_PAGES. The host and file tiers are split in the same proportion.
+// Debug: HOUSHO_KV_POISON=1 (unwritten and freed rows are NaN), HOUSHO_MUSE_KV_CHECK=1 (every step first verifies on
+// the device that each page-table entry it will read is a held page, and throws otherwise).
 //
 // The attention kernel streams over the positions (cuda/muse_layer.h): no buffer of the step grows with the context
 // length, so a 1-row step over a long context and a 1,024-row prompt chunk use the same fixed workspace.
@@ -28,6 +44,21 @@
 #include "housho/native/muse.h"
 
 namespace housho::native::cuda {
+
+// Page accounting, measured (not computed). Index 0: the global pool (ring off: the only pool), 1: the local pool.
+struct MuseKvUsage {
+    bool ring = false;
+    int window = 0;
+    size_t page_bytes[2] = {0, 0};
+    int pages_total[2] = {0, 0};
+    int pages_free[2] = {0, 0}, pages_pending[2] = {0, 0};     // GPU pages free now / becoming free when an event completes
+    int pages_referenced[2] = {0, 0};                          // distinct pages referenced by any slot, on any tier
+    long trim_refs_dropped = 0, trim_pages_freed = 0;          // local pool: references dropped by trims; pages they freed
+    long trim_pages_reused = 0, trim_pages_reused_by_other = 0; // of the freed pages: handed out again; to another sequence
+    long copies_on_write[2] = {0, 0};
+    size_t gpu_bytes_in_use() const { return (size_t) (pages_total[0] - pages_free[0] - pages_pending[0]) * page_bytes[0] + (size_t) (pages_total[1] - pages_free[1] - pages_pending[1]) * page_bytes[1]; }
+    size_t bytes_referenced() const { return (size_t) pages_referenced[0] * page_bytes[0] + (size_t) pages_referenced[1] * page_bytes[1]; }
+};
 
 class MuseGpu final : public GpuModel {
   public:
@@ -82,7 +113,18 @@ class MuseGpu final : public GpuModel {
     // holds float32 K/V rows (twice the bytes per position) and attention reads them without a float16 cast.
     // Not a production mode: it exists to separate the effect of the float16 K/V rows from everything else.
     bool kv_f32() const { return kv_f32_; }
-    const KvManager & kv() const { return *kv_; }
+    const KvManager & kv() const { return *kv_; }             // the global pool (ring off: the only pool)
+    const KvManager * kv_local() const { return kvl_; }        // the window pool of the sliding layers; null with the ring off
+    bool kv_ring() const { return kvl_ != nullptr; }
+    MuseKvUsage kv_usage() const;
+    // Bytes of the pages the slot references (a page shared with other slots counts in full), and its page counts.
+    size_t kv_slot_bytes(int slot) const override;
+    std::string kv_pools_json() const override;
+    int kv_slot_pages(int slot, int pool) const;
+    // Tests only (no host tier): a sequence's positional rows to a file and back into an empty slot of a model made
+    // with the same options and ring setting (KvManager::save_slot). Lets a long evaluation continue in another process.
+    void kv_save(int slot, const std::string & path) const;
+    void kv_load(int slot, const std::string & path);
     int kv_idx_width() const { return idx_width_; }     // 0, or 1 when the runtime refused zero-size buffers (see the constructor)
     double load_seconds = 0;
 
@@ -96,8 +138,12 @@ class MuseGpu final : public GpuModel {
     std::vector<MuseLayerW> layers_;
     MuseHeadW head_;
     MuseWs ws_;
-    KvManager * kv_ = nullptr;
-    void * xfer_ = nullptr;             // transfer stream of the host tier
+    KvManager * kv_ = nullptr;          // all planes, or (ring) the planes of the full layers
+    KvManager * kvl_ = nullptr;         // ring: the planes of the sliding layers, a window pool
+    void * xfer_ = nullptr, * xfer_l_ = nullptr;    // transfer streams of the host tier, one per pool
+    std::vector<int> plane_;            // per layer: its plane in its pool
+    bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK
+    mutable KvTierStats tier_sum_;      // both pools together (kv_tier())
     size_t embd_row_ = 0;               // bytes of a token embedding row as stored
     uint8_t * h_embd_ = nullptr;        // pinned staging [max_tokens][embd_row_]
     uint8_t * d_embd_raw_ = nullptr;

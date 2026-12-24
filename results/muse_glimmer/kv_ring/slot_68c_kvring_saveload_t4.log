@@ -1,0 +1,17 @@
+start 2026-12-24T19:43:50+09:00 gpu 73, 1410 MHz, 427 MiB
+4f4db405780e7c984ca8b6e6e589f887615eb17c6c2db9cd4fa82f0a407871a7  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v4
+=== ctx_t4A: --layers 4 --mode ctx --ring 2 --ctx 4096 --tag t4A --state /tmp/claude-1000/s/361883821474/scratchpad/kvring/state
+EXIT ctx_t4A 0 2026-12-24T19:44:03+09:00 gpu 78, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 3395 MiB
+    2048 positions: last chunk 1.49 s, 1-row step 9.5 ms; the sequence holds 32 global + 0 local pages = 109051904 B (53248 B per position); GPU 78, 1395 MHz, 3395 MiB
+    2048 positions: last chunk 1.50 s, 1-row step 9.6 ms; the sequence holds 32 global + 32 local pages = 109051904 B (53248 B per position); GPU 79, 1395 MHz, 3267 MiB
+CTX layers=4 tag=t4A: ring off 12 entries, ring on 12 entries, 12 in both (last: c4096): logits hashes equal 12 / 12, greedy tokens equal 12 / 12
+MUSE_KV_RING_CHECK ctx ok
+=== ctx_t4B: --layers 4 --mode ctx --ring 2 --ctx 8192 --from 4096 --tag t4B --state /tmp/claude-1000/s/361883821474/scratchpad/kvring/state
+EXIT ctx_t4B 0 2026-12-24T19:44:19+09:00 gpu 82, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 3603 MiB
+    8192 positions: last chunk 1.97 s, 1-row step 12.5 ms; the sequence holds 128 global + 0 local pages = 436207616 B (53248 B per position); GPU 82, 1395 MHz, 3603 MiB
+    8192 positions: last chunk 1.99 s, 1-row step 12.7 ms; the sequence holds 128 global + 32 local pages = 190840832 B (23296 B per position); GPU 84, 1395 MHz, 3371 MiB
+CTX layers=4 tag=t4B: ring off 12 entries, ring on 12 entries, 12 in both (last: f8192_7): logits hashes equal 12 / 12, greedy tokens equal 12 / 12
+MUSE_KV_RING_CHECK ctx ok
+SAVELOAD ring=0 FAILED (12 entries)
+SAVELOAD ring=1 FAILED (12 entries)
+end 2026-12-24T19:44:19+09:00 gpu 82, 1410 MHz, 427 MiB
