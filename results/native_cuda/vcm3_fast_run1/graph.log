@@ -1,0 +1,5 @@
+ref_a64 exit 0 "tok_s":191.38 75,1410MHz,427MiB 14:26:56
+seats_a64 exit 0 "tok_s":192.36 78,1410MHz,427MiB 14:29:17
+COMPARE agents 64: 256 agent-turns, 256 differ; prompt evaluated reference 23894 seats 23894; exits 0 0
+STOP: not identical at 64 agents
+VCM3_ENGINE_DONE

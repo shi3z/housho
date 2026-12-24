@@ -1,0 +1,24 @@
+ref_a64 exit 0 "tok_s":202.21 77,1410MHz,427MiB 13:27:51
+seats_a64 exit 0 "tok_s":193.91 83,1410MHz,427MiB 13:30:00
+COMPARE agents 64: 256 agent-turns, 0 differ; prompt evaluated reference 23894 seats 23894; exits 0 0
+ref_a128 exit 0 "tok_s":182.06 83,1410MHz,427MiB 13:33:23
+seats_a128 exit 0 "tok_s":174.19 83,1410MHz,427MiB 13:36:53
+COMPARE agents 128: 512 agent-turns, 0 differ; prompt evaluated reference 47804 seats 47804; exits 0 0
+ref_a256 exit 0 "tok_s":175.80 83,1410MHz,427MiB 13:42:47
+seats_a256 exit 0 "tok_s":168.85 83,1410MHz,427MiB 13:48:54
+COMPARE agents 256: 1024 agent-turns, 0 differ; prompt evaluated reference 95663 seats 95663; exits 0 0
+async_lazy exit 0 "tok_s":202.05 83,1410MHz,427MiB 13:51:31
+async_idle exit 0 "tok_s":203.34 83,1410MHz,427MiB 13:54:09
+sync_lazy exit 0 "tok_s":202.37 83,1410MHz,427MiB 13:56:46
+sync_idle exit 0 "tok_s":203.23 83,1410MHz,427MiB 13:59:22
+async_lazy2 exit 0 "tok_s":207.25 83,1410MHz,427MiB 14:02:01
+COMPARE tokens async_idle vs async_lazy: 0 of 384 differ
+COMPARE tokens sync_lazy vs async_lazy: 0 of 384 differ
+COMPARE tokens sync_idle vs async_lazy: 0 of 384 differ
+COMPARE tokens async_lazy2 vs async_lazy: 0 of 384 differ
+kv_ref exit 0 "tok_s":43.20 83,1410MHz,427MiB 14:06:49
+kv_seats exit 0 "tok_s":42.18 83,1410MHz,427MiB 14:11:50
+COMPARE pages and state, 64 agents: 192 agent-turns, 0 differ; prompt evaluated reference 136212 seats 136212
+kv_state_only exit 0 "tok_s":43.97 83,1410MHz,427MiB 14:16:47
+kv_both exit 0 "tok_s":43.22 83,1410MHz,427MiB 14:21:46
+VCM3_ENGINE_DONE

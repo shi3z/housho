@@ -1,0 +1,13 @@
+== ref_a128: build/vcm3_engine_check /home/shi3z/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf --agents 128 --wave 32 --out results/native_cuda/vcm3_fast_run1/default/ref_a128.agents (gpu before: 83,1410MHz,427MiB)
+agents 128, waves of 32, state seats 0 (0: one state per sequence), state 58.6 MiB, sequences 32
+  gpu memory CUDA0.compute 0.49 GiB
+  gpu memory CUDA0.context 5.26 GiB
+  gpu memory CUDA0.model 60.09 GiB
+VCM3ENGINE_STEPS {"agents":128,"seats":0,"steps":932,"busy_s":138.50,"decoding_per_step_mean":26.92,"decoding_per_decode_step_mean":27.12,"decoding_per_step_max":32,"prompt_rows_per_step_mean":51.3,"step_ms_mean":148.60}
+VCM3ENGINE_RESULT {"agents":128,"wave":32,"seats":0,"idle_evict":0,"tool_wait_ms":0,"wall_s":147.88,"generated":25601,"tok_s":173.13,"prompt_submitted":47420,"prompt_evaluated":47804,"re_evaluated":384,"errors":0,"first_token_wait_max_s":11.38,"state_evictions":0,"state_reloads":0,"state_gib_to_host":0.00,"state_gib_to_gpu":0.00,"state_sync_waits":0,"state_sync_wait_s":0.000,"kv_gib_to_host":0.00,"kv_gib_to_gpu":0.00,"parks":0,"rotations":0,"rotated_out":0,"seat_state_evictions":0,"idle_state_evictions":0,"seats_blocking":0,"park_wait_s":0.0,"park_wait_max_s":0.00}
+VCM3ENGINE_TRANSFER {"xfer_s":0.0000,"xfer_batches":0,"compute_stall_s":0.0000,"compute_stalls":0,"host_wait_s":0.0000,"host_waits":0,"bytes_to_host":0,"bytes_to_gpu":0,"state_bytes_to_host":0,"state_bytes_to_gpu":0,"state_evictions":0,"state_reloads":0,"state_sync_waits":0,"state_sync_wait_s":0.0000,"pages_to_disk":0,"pages_from_disk":0,"bytes_to_disk":0,"bytes_from_disk":0,"disk_write_s":0.0000,"disk_read_s":0.0000,"disk_pages_in_use":0,"host_copies_dropped":0,"host_pages_in_use":0}
+VCM3ENGINE_TIME {"busy_s":138.497,"steps":932,"pure_decode_steps":656,"pure_decode_step_s":61.705,"mixed_steps":269,"mixed_step_s":74.539,"mixed_decode_rows":4844,"prefill_only_steps":7,"prefill_only_step_s":2.253,"prefill_rows":47804,"prefill_again_rows":0,"prefill_again_row_share_s":0.000,"prefill_new_row_share_s":68.238,"decode_row_share_s":8.554,"step_plan_s":0.008,"rotate_s":0.000,"defrag_s":0.001,"post_step_s":9.366,"snapshot_copy_s":0.000,"cmd_s":0.001,"idle_s":0.001,"idle_no_job_s":0.001,"idle_blocked_s":0.000,"idle_blocked_seat_s":0.000,"idle_blocked_kv_s":0.000,"idle_blocked_other_s":0.000,"kv_xfer_wait_s":0.0000,"state_xfer_wait_s":0.0000,"queue_wait_max_s":0.320,"park_wait_hist_max_s":0.000,"ttft_max_s":11.380,"decode_rows_hist_steps":[7,71,34,10,13,797,0],"decode_rows_hist_s":[2.253,23.236,9.813,1.980,2.808,98.407,0.000]}
+VCM3ENGINE_SCHED {"relocations":11}
+VCM3ENGINE_GRAPH {"captures":0,"reuses":0,"launches":0,"evictions":0,"cached_max":0,"capture_s":0.000,"vram_mib":0.0}
+RUN OK
+gpu after: 83,1410MHz,427MiB
