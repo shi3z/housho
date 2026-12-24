@@ -178,6 +178,7 @@ int main(int argc, char ** argv) {
     const int st[][2] = {{1, 1}, {2, 1}, {4, 1}, {4, 2}, {8, 4}, {16, 4}, {16, 8}};
     const int sc[][3] = {{2, 1, 1}, {4, 2, 1}, {8, 4, 1}, {16, 8, 1}, {16, 8, 4}, {16, 16, 4}};
     const int su[][2] = {{1, 1}, {2, 1}, {4, 1}, {4, 2}, {8, 2}, {8, 4}, {16, 4}, {16, 8}};
+    const int fl[][2] = {{2, 1}, {4, 2}, {8, 4}, {16, 8}};
     const size_t ws_default = (size_t) 256 << 20;
     printf("\ntime per row and layer in microseconds; B/T = query heads per block / per thread, @P = pages per block of the score kernel\n"
            "'=' every output bit equal to ref, 'X' not; '-' not run (shape meant for few rows, or the scores do not fit this run's %s MiB workspace)\n"
@@ -188,6 +189,8 @@ int main(int argc, char ** argv) {
     for (auto & x : sc) printf(" %3d/%-2d@%d", x[0], x[1], x[2]);
     printf(" | sums");
     for (auto & x : su) printf(" %5d/%-2d", x[0], x[1]);
+    printf(" | flash (serial form)");
+    for (auto & x : fl) printf(" %3d/%-2d", x[0], x[1]);
     printf(" | best streaming, best scores + sums, x ref, GB/s(once) | as launched by default | gpu\n");
     for (const Case & c : cases) {
         cool_wait(76, 68, 120);
@@ -219,7 +222,7 @@ int main(int argc, char ** argv) {
                 continue;
             }
             MuseAttnPlan pl;
-            pl.split = 0, pl.b1 = x[0], pl.t1 = x[1];
+            pl.family = 0, pl.split = 0, pl.b1 = x[0], pl.t1 = x[1];
             const double t = b.run(c.rows, c.window, &pl, b.h_out);
             printf(" %7.2f%s", t * 1e6 / c.rows, same());
             best_st = std::min(best_st, t);
@@ -231,7 +234,7 @@ int main(int argc, char ** argv) {
                 continue;
             }
             MuseAttnPlan pl;
-            pl.split = 1, pl.b1 = x[0], pl.t1 = x[1], pl.cp = x[2], pl.max_pos = max_pos, pl.only = 1;
+            pl.family = 0, pl.split = 1, pl.b1 = x[0], pl.t1 = x[1], pl.cp = x[2], pl.max_pos = max_pos, pl.only = 1;
             const double t = b.run(c.rows, c.window, &pl, b.h_out);
             printf(" %8.2f", t * 1e6 / c.rows);
             best_sc = std::min(best_sc, t);
@@ -243,13 +246,35 @@ int main(int argc, char ** argv) {
                 continue;
             }
             MuseAttnPlan pl;
-            pl.split = 1, pl.b2 = x[0], pl.t2 = x[1], pl.cp = 4, pl.max_pos = max_pos, pl.only = 2;   // the scores of the last score launch (4 pages per block)
+            pl.family = 0, pl.split = 1, pl.b2 = x[0], pl.t2 = x[1], pl.cp = 4, pl.max_pos = max_pos, pl.only = 2;   // the scores of the last score launch (4 pages per block)
             const double t = b.run(c.rows, c.window, &pl, b.h_out);
             printf(" %7.2f%s", t * 1e6 / c.rows, same());
             best_su = std::min(best_su, t);
         }
+        // flash family: serial form in several shapes, then as launched by default; difference from ref
+        printf(" | flash");
+        double best_fl = 1e30, dmax = 0;
+        for (auto & x : fl) {
+            if (c.rows > 64 && x[0] < 8) {
+                printf(" %8s", "-");
+                continue;
+            }
+            MuseAttnPlan pf;
+            pf.family = 1, pf.split = 0, pf.b1 = x[0], pf.t1 = x[1];
+            const double t = b.run(c.rows, c.window, &pf, b.h_out);
+            printf(" %8.2f", t * 1e6 / c.rows);
+            best_fl = std::min(best_fl, t);
+        }
+        {
+            MuseAttnPlan pf;
+            pf.family = 1, pf.max_pos = max_pos;
+            const double t = b.run(c.rows, c.window, &pf, b.h_out);
+            for (size_t i = 0; i < b.h_out.size(); ++i) dmax = std::max(dmax, (double) std::fabs(b.h_out[i] - b.h_ref[i]));
+            printf(" default %8.2f  max|d| vs ref %.2e", t * 1e6 / c.rows, dmax);
+            best_fl = std::min(best_fl, t);
+        }
         MuseAttnPlan pl;
-        pl.max_pos = max_pos;
+        pl.family = 0, pl.max_pos = max_pos;
         const double t_auto = b.run(c.rows, c.window, &pl, b.h_out);
         const double best = fits ? std::min(best_st, best_sc + best_su) : best_st;
         printf(" | %7.2f %7.2f %6.1fx %7.1f | %7.2f%s %s | [%s]\n", best_st * 1e6 / c.rows, fits ? (best_sc + best_su) * 1e6 / c.rows : 0.0, t_ref / best,
@@ -287,12 +312,17 @@ int main(int argc, char ** argv) {
     // default, with the score workspace (split) and without (streaming). The row keeps its q and gate (row index 0's).
     printf("\nrow invariance of the fast kernel (shapes chosen by the launch from the number of rows):\n");
     const size_t rb = (size_t) H * HD * 4;
-    for (int split : {1, 0})
+    for (int cfg = 0; cfg < 4; ++cfg)
         for (int window : {0, 2048}) {
+            // fast: split, streaming; flash: parallel form, serial form. "base": ref for fast; for flash its serial
+            // form in the shape 16/8 (so the default launch is compared with another form and shape)
+            const int family = cfg / 2, split = 1 - cfg % 2;
+            const char * name = cfg == 0 ? "fast split" : cfg == 1 ? "fast streaming" : cfg == 2 ? "flash parallel" : "flash serial";
             const int ctx = 8000;
             std::vector<float> alone, o, r, sq((size_t) H * HD), sg((size_t) H * HD);
-            MuseAttnPlan pl;
-            pl.split = split, pl.max_pos = ctx - 1;
+            MuseAttnPlan pl, base;
+            pl.family = family, pl.split = split, pl.max_pos = ctx - 1;
+            base.family = 1, base.split = 0, base.b1 = 16, base.t1 = 8;
             b.rows({5}, {ctx - 1});
             b.run(1, window, &pl, alone);
             for (int kind = 0; kind < 2; ++kind)
@@ -308,16 +338,15 @@ int main(int argc, char ** argv) {
                     CK(cudaMemcpy(b.q + (size_t) (n - 1) * H * HD, b.q, rb, cudaMemcpyDeviceToDevice));
                     CK(cudaMemcpy(b.gate + (size_t) (n - 1) * H * HD, b.gate, rb, cudaMemcpyDeviceToDevice));
                     b.run(n, window, &pl, o, 0);
-                    b.run(n, window, nullptr, r, 0);
+                    b.run(n, window, family ? &base : nullptr, r, 0);
                     CK(cudaMemcpy(b.q + (size_t) (n - 1) * H * HD, sq.data(), rb, cudaMemcpyHostToDevice));
                     CK(cudaMemcpy(b.gate + (size_t) (n - 1) * H * HD, sg.data(), rb, cudaMemcpyHostToDevice));
                     const bool same = memcmp(o.data() + (size_t) (n - 1) * H * HD, alone.data(), rb) == 0, all = memcmp(o.data(), r.data(), o.size() * 4) == 0;
                     fail += !same + !all;
-                    printf("  %-9s window %4d: the row alone vs %s %4d %s: %s; all rows, fast vs ref: %s\n", split ? "split" : "streaming", window,
-                           kind == 0 ? "as one of" : "as the last row of a prefill chunk of", n, kind == 0 ? "decode rows" : "rows", same ? "bit-identical" : "DIFFERENT",
-                           all ? "bit-identical" : "DIFFERENT");
+                    printf("  %-14s window %4d: the row alone vs %s %4d %s: %s; all rows vs %s: %s\n", name, window, kind == 0 ? "as one of" : "as the last row of a prefill chunk of", n,
+                           kind == 0 ? "decode rows" : "rows", same ? "bit-identical" : "DIFFERENT", family ? "the flash serial form 16/8" : "ref", all ? "bit-identical" : "DIFFERENT");
                 }
         }
-    printf("\nMUSE_ATTN_BENCH %s  [gpu %s]\n", fail ? "FAILED (outputs differ from ref)" : "DONE (every fast output bit-identical to ref)", smi().c_str());
+    printf("\nMUSE_ATTN_BENCH %s  [gpu %s]\n", fail ? "FAILED (an identity does not hold)" : "DONE (every fast output bit-identical to ref; flash bit-identical within itself)", smi().c_str());
     return fail ? 1 : 0;
 }

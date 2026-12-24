@@ -13,6 +13,6 @@ HOUSHO_MUSE_GEMM=scalar nice -n 10 timeout 330 $BIN $M --ref $R --cpu $S/muse2 -
 echo "EXIT ${PIPESTATUS[0]}"
 HOUSHO_MUSE_GEMM=tc nice -n 10 timeout 180 $BIN $M --ref $R --cpu $S/muse2 --sections pf 2>&1 | tee $S/attn/log/pf_tc_ref.log
 echo "EXIT ${PIPESTATUS[0]}"
-HOUSHO_MUSE_GEMM=tc HOUSHO_MUSE_ATTN=fast HOUSHO_MUSE_NORM=fused nice -n 10 timeout 150 $BIN $M --ref $R --cpu $S/muse2 --sections pf 2>&1 | tee $S/attn/log/pf_tc_fast.log
+HOUSHO_MUSE_GEMM=tc HOUSHO_MUSE_ATTN=fast HOUSHO_MUSE_ATTN_WS_MB=272 HOUSHO_MUSE_NORM=fused nice -n 10 timeout 150 $BIN $M --ref $R --cpu $S/muse2 --sections pf 2>&1 | tee $S/attn/log/pf_tc_fast.log
 echo "EXIT ${PIPESTATUS[0]}"
 echo "end $(date -Is) gpu $($Q)"

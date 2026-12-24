@@ -10,6 +10,6 @@ echo "start $(date -Is) gpu $($Q)"; sha256sum $BIN
 # Muse Glimmer, tc products, fast attention, fused norms: evaluation grid (prompt chunk sizes; decode 1..128 forks at
 # contexts 2,048 .. 65,536) with components. ~24 GiB, < 11 min.
 cool 12
-HOUSHO_MUSE_GEMM=tc HOUSHO_MUSE_ATTN=fast HOUSHO_MUSE_NORM=fused nice -n 10 timeout 560 $BIN $M --ref $R --cpu $S/muse2 --sections grid 2>&1 | tee $S/attn/log/grid_fast_v3.log
+HOUSHO_MUSE_GEMM=tc HOUSHO_MUSE_ATTN=fast HOUSHO_MUSE_ATTN_WS_MB=272 HOUSHO_MUSE_NORM=fused nice -n 10 timeout 560 $BIN $M --ref $R --cpu $S/muse2 --sections grid 2>&1 | tee $S/attn/log/grid_fast_v3.log
 echo "EXIT ${PIPESTATUS[0]}"
 echo "end $(date -Is) gpu $($Q)"

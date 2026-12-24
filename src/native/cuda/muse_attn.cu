@@ -303,6 +303,149 @@ template <int HPB, int HPT> __global__ void k_attn_sum(DevArgs A, const float * 
     finish<HPT>(tots, hg, sl, qat, gate, out, acc0, acc1, total);
 }
 
+// ---- flash family (HOUSHO_MUSE_ATTN=flash): online softmax over pages, segments merged. ANOTHER summation order
+// than ref/fast, so other bits; within the family a row's result is a function of the row's inputs only.
+// The arithmetic of a row and head, with score(s) as above:
+//   segment g = the row's attended positions in the pages g * 8 .. g * 8 + 7 (absolute page index: boundaries at
+//   multiples of 512 positions from position 0, whatever the step, the chunking or the window start)
+//   within a segment, page by page (ascending), from M = -inf, a[i] = 0, t = 0:
+//     mp = max of the page's scores;  Mn = max(M, mp);  f = expf(M - Mn);  a[i] = a[i] * f;  t = t * f;  M = Mn
+//     for the page's positions s ascending:  w = expf(score(s) - M);  a[i] = fma(w, V[s][i], a[i]);  t = t + w
+//   over the segments (ascending), from M = -inf, A[i] = 0, T = 0:
+//     Mn = max(M, m_g);  fa = expf(M - Mn);  fb = expf(m_g - Mn);  A[i] = fma(a_g[i], fb, A[i] * fa);
+//     T = fma(t_g, fb, T * fa);  M = Mn
+//   out[i] = fl32(fl64(A[i] / T) * sigmoid64(gate[i]))
+// Two forms of the same operations in the same order (bit-identical; checked by the benchmark and the model check):
+//   k_flash        one block per (row, HPB heads) walks the segments; no workspace; K and V are read once
+//   k_flash_seg    one block per (row, HPB heads, segment) writes (m_g, t_g, a_g) to the workspace: the segments of
+//   k_flash_merge  a long context run in parallel on all SMs; then one block per (row, 4 heads) merges
+constexpr int SEG = 8;
+constexpr int PW = 2 + HD;      // floats of a partial: m, t, a[128]
+
+// the maxima of the thread's heads over the 64 threads (two warps) of its group
+template <int HPT> __device__ __forceinline__ void group_max(float * red, int hg, int sl, float * v) {
+    for (int x = 0; x < HPT; ++x)
+        for (int o = 16; o > 0; o >>= 1) v[x] = fmaxf(v[x], __shfl_xor_sync(0xffffffffu, v[x], o));
+    if ((sl & 31) == 0)
+        for (int x = 0; x < HPT; ++x) red[(hg + x) * 2 + (sl >> 5)] = v[x];
+    __syncthreads();
+    for (int x = 0; x < HPT; ++x) v[x] = fmaxf(red[(hg + x) * 2], red[(hg + x) * 2 + 1]);
+}
+
+// One segment (pages pa .. pb) for the block's heads: M, a0, a1 (elements sl and sl + 64) per head of the thread,
+// t for head hg + sl (threads sl < HPT).
+template <int HPB, int HPT>
+__device__ __forceinline__ void flash_segment(const DevArgs & A, const int * tab, int kvh, int lo, int p, int pa, int pb, const float * qs, __half * Kt, __half * Vs, float * w, float * red,
+                                              int hg, int sl, float * M, float * a0, float * a1, float & t) {
+    constexpr int NT = HPB / HPT * PL;
+    for (int x = 0; x < HPT; ++x) M[x] = -INFINITY, a0[x] = 0.0f, a1[x] = 0.0f;
+    t = 0.0f;
+    for (int pg = pa; pg <= pb; ++pg) {
+        const int s0 = pg * PL, j0 = max(lo, s0) - s0, j1 = min(p, s0 + PL - 1) - s0;
+        __syncthreads();        // the previous page's weights and V rows have been used
+        load_k<NT>(A, tab, kvh, s0, j0, j1, Kt);
+        load_v<NT>(A, tab, kvh, s0, j0, j1, Vs);
+        __syncthreads();
+        const bool in = sl >= j0 && sl <= j1;
+        float sc[HPT], mp[HPT];
+        if (in) scores<HPT>(qs, Kt, hg, sl, A.scale, sc);
+        for (int x = 0; x < HPT; ++x) mp[x] = in ? sc[x] : -INFINITY;
+        group_max<HPT>(red, hg, sl, mp);
+        for (int x = 0; x < HPT; ++x) {
+            const float Mn = fmaxf(M[x], mp[x]), f = expf(__fsub_rn(M[x], Mn));
+            a0[x] = __fmul_rn(a0[x], f), a1[x] = __fmul_rn(a1[x], f);
+            if (x == sl) t = __fmul_rn(t, f);
+            M[x] = Mn;
+            if (in) w[(hg + x) * PL + sl] = expf(__fsub_rn(sc[x], Mn));
+        }
+        __syncthreads();
+        add_page<HPT>(w, Vs, hg, sl, j0, j1, a0, a1, t);
+    }
+}
+// a segment's partial into the running state
+__device__ __forceinline__ void flash_merge(float & M, float & A0, float & A1, float ms, float a0, float a1) {
+    const float Mn = fmaxf(M, ms), fa = expf(__fsub_rn(M, Mn)), fb = expf(__fsub_rn(ms, Mn));
+    A0 = __fmaf_rn(a0, fb, __fmul_rn(A0, fa));
+    A1 = __fmaf_rn(a1, fb, __fmul_rn(A1, fa));
+    M = Mn;
+}
+__device__ __forceinline__ void flash_merge_t(float M, float & T, float ms, float t) {      // M: before the merge
+    const float Mn = fmaxf(M, ms), fa = expf(__fsub_rn(M, Mn)), fb = expf(__fsub_rn(ms, Mn));
+    T = __fmaf_rn(t, fb, __fmul_rn(T, fa));
+}
+
+template <int HPB, int HPT> __global__ void k_flash(DevArgs A, const float * q, const float * gate, float * out) {
+    constexpr int NT = HPB / HPT * PL;
+    __shared__ float qs[HPB * HD];
+    __shared__ float w[HPB * PL];
+    __shared__ float tots[HPB];
+    __shared__ float red[HPB * 2];
+    __shared__ __align__(16) __half Kt[HD * KS];
+    __shared__ __align__(16) __half Vs[PL * HD];
+    const int t = blockIdx.y, h0 = blockIdx.x * HPB, kvh = h0 / A.per_kv, tid = threadIdx.x;
+    const int sl = tid % PL, hg = tid / PL * HPT;
+    const int p = A.pos[t], lo = A.window > 0 ? max(0, p - A.window + 1) : 0;
+    const int * tab = A.table + (size_t) A.slots[t] * A.max_pages;
+    const size_t qat = ((size_t) t * A.n_head + h0) * HD;
+    for (int e = tid; e < HPB * HD; e += NT) qs[e] = q[qat + e];
+    const int pg0 = lo / PL, pg1 = p / PL;
+    float M[HPT], A0[HPT], A1[HPT], T = 0.0f;
+    for (int x = 0; x < HPT; ++x) M[x] = -INFINITY, A0[x] = 0.0f, A1[x] = 0.0f;
+    for (int sg = pg0 / SEG; sg <= pg1 / SEG; ++sg) {
+        float ms[HPT], a0[HPT], a1[HPT], ts;
+        flash_segment<HPB, HPT>(A, tab, kvh, lo, p, max(pg0, sg * SEG), min(pg1, sg * SEG + SEG - 1), qs, Kt, Vs, w, red, hg, sl, ms, a0, a1, ts);
+        for (int x = 0; x < HPT; ++x) {
+            if (x == sl) flash_merge_t(M[x], T, ms[x], ts);
+            flash_merge(M[x], A0[x], A1[x], ms[x], a0[x], a1[x]);
+        }
+    }
+    finish<HPT>(tots, hg, sl, qat, gate, out, A0, A1, T);
+}
+
+template <int HPB, int HPT> __global__ void k_flash_seg(DevArgs A, const float * q, float * P, int n_seg) {
+    constexpr int NT = HPB / HPT * PL;
+    __shared__ float qs[HPB * HD];
+    __shared__ float w[HPB * PL];
+    __shared__ float red[HPB * 2];
+    __shared__ __align__(16) __half Kt[HD * KS];
+    __shared__ __align__(16) __half Vs[PL * HD];
+    const int t = blockIdx.y, h0 = blockIdx.x * HPB, kvh = h0 / A.per_kv, tid = threadIdx.x;
+    const int sl = tid % PL, hg = tid / PL * HPT;
+    const int p = A.pos[t], lo = A.window > 0 ? max(0, p - A.window + 1) : 0;
+    const int pg0 = lo / PL, pg1 = p / PL, sg = pg0 / SEG + (int) blockIdx.z;
+    if (sg > pg1 / SEG) return;
+    const int * tab = A.table + (size_t) A.slots[t] * A.max_pages;
+    const size_t qat = ((size_t) t * A.n_head + h0) * HD;
+    for (int e = tid; e < HPB * HD; e += NT) qs[e] = q[qat + e];
+    float ms[HPT], a0[HPT], a1[HPT], ts;
+    flash_segment<HPB, HPT>(A, tab, kvh, lo, p, max(pg0, sg * SEG), min(pg1, sg * SEG + SEG - 1), qs, Kt, Vs, w, red, hg, sl, ms, a0, a1, ts);
+    for (int x = 0; x < HPT; ++x) {
+        float * o = P + (((size_t) t * A.n_head + h0 + hg + x) * n_seg + blockIdx.z) * PW;
+        if (sl == 0) o[0] = ms[x];
+        if (sl == x) o[1] = ts;
+        o[2 + sl] = a0[x], o[2 + PL + sl] = a1[x];
+    }
+}
+
+// one block per (row, 4 heads), 256 threads: thread (head, sl) merges the elements sl and sl + 64 of its head
+__global__ void k_flash_merge(DevArgs A, const float * P, int n_seg, const float * gate, float * out) {
+    const int t = blockIdx.y, h = blockIdx.x * 4 + threadIdx.x / PL, sl = threadIdx.x % PL;
+    const int p = A.pos[t], lo = A.window > 0 ? max(0, p - A.window + 1) : 0;
+    const int ns = p / PL / SEG - lo / PL / SEG + 1;
+    const float * in = P + ((size_t) t * A.n_head + h) * n_seg * PW;
+    float M = -INFINITY, A0 = 0.0f, A1 = 0.0f, T = 0.0f;
+    for (int g = 0; g < ns; ++g) {
+        const float * o = in + (size_t) g * PW;
+        const float ms = o[0];
+        flash_merge_t(M, T, ms, o[1]);
+        flash_merge(M, A0, A1, ms, o[2 + sl], o[2 + PL + sl]);
+    }
+    const size_t at = ((size_t) t * A.n_head + h) * HD + sl;
+    const double g0 = 1.0 / (1.0 + exp(-(double) gate[at])), g1 = 1.0 / (1.0 + exp(-(double) gate[at + PL]));
+    out[at] = (float) ((double) __fdiv_rn(A0, T) * g0);
+    out[at + PL] = (float) ((double) __fdiv_rn(A1, T) * g1);
+}
+
 const int kShapes[][2] = {{1, 1}, {2, 1}, {2, 2}, {4, 1}, {4, 2}, {4, 4}, {8, 2}, {8, 4}, {8, 8}, {16, 2}, {16, 4}, {16, 8}, {16, 16}, {0, 0}};
 
 struct SplitWs {
@@ -313,6 +456,8 @@ struct SplitWs {
 template <int HPB, int HPT> void launch(int kind, const DevArgs & A, const SplitWs & w) {
     const unsigned nt = HPB / HPT * PL, bx = (unsigned) (A.n_head / HPB);
     if (kind == 0) k_attn_fast<HPB, HPT><<<dim3(bx, (unsigned) w.T), nt, 0, hs()>>>(A, w.q, w.gate, w.out);
+    else if (kind == 3) k_flash<HPB, HPT><<<dim3(bx, (unsigned) w.T), nt, 0, hs()>>>(A, w.q, w.gate, w.out);
+    else if (kind == 4) k_flash_seg<HPB, HPT><<<dim3(bx, (unsigned) w.T, (unsigned) w.n_chunks), nt, 0, hs()>>>(A, w.q, w.S, w.n_chunks);
     else if (kind == 1) k_attn_scores<HPB, HPT><<<dim3(bx, (unsigned) w.T, (unsigned) w.n_chunks), nt, 0, hs()>>>(A, w.q, w.S, w.mx, w.sp_cap, w.cp, w.n_chunks);
     else k_attn_sum<HPB, HPT><<<dim3(bx, (unsigned) w.T), nt, 0, hs()>>>(A, w.S, w.mx, w.sp_cap, w.n_chunks, w.gate, w.out);
 }
@@ -333,7 +478,7 @@ int env_int(const char * name, int dflt) {
 }
 
 // The score workspace of the split kernels: allocated once, at the first step that uses it, at its full fixed size
-// (HOUSHO_MUSE_ATTN_WS_MB, default 256 MiB, + 1/64 of it for the chunk maxima). Steps whose scores do not fit
+// (HOUSHO_MUSE_ATTN_WS_MB, default 272 MiB: the scores of 1,024 rows over a 2,048-position window, + 1/64 of it for the chunk maxima). Steps whose scores do not fit
 // (rows x 32 heads x positions x 4 B) use the streaming kernel.
 struct ScoreWs {
     float * S = nullptr, * mx = nullptr;
@@ -343,7 +488,7 @@ int g_step_max_pos = -1;
 
 bool ensure_ws() {
     if (g_ws.S) return true;
-    const size_t mb = (size_t) std::max(0, env_int("HOUSHO_MUSE_ATTN_WS_MB", 256));
+    const size_t mb = (size_t) std::max(0, env_int("HOUSHO_MUSE_ATTN_WS_MB", 272));
     if (!mb) return false;
     g_ws.floats = mb * 1048576 / 4;
     if (cudaMalloc(&g_ws.S, g_ws.floats * 4) != cudaSuccess || cudaMalloc(&g_ws.mx, g_ws.floats / PL * 4) != cudaSuccess)
@@ -362,11 +507,13 @@ int muse_attn_mode() {
         const char * e = getenv("HOUSHO_MUSE_ATTN");
         if (!e || !*e || std::string(e) == "ref") return kMuseAttnRef;
         if (std::string(e) == "fast") return kMuseAttnFast;
-        throw std::runtime_error("HOUSHO_MUSE_ATTN: ref or fast expected");
+        if (std::string(e) == "flash") return kMuseAttnFlash;
+        throw std::runtime_error("HOUSHO_MUSE_ATTN: ref, fast or flash expected");
     }();
     return m;
 }
 const char * muse_attn_name(int mode) {
+    if (mode == kMuseAttnFlash) return "flash (EXPERIMENTAL: online softmax by page, 512-position segments merged; other bits than ref)";
     return mode == kMuseAttnFast ? "fast (a page of K/V in shared memory per block of query heads; the ref arithmetic)" : "ref (one block per row and query head)";
 }
 
@@ -384,9 +531,36 @@ void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate,
     SplitWs w{q, gate, out, nullptr, nullptr, 0, 0, 0, T};
     // pages a row of this step can attend to: all up to the largest position, or the window's
     const int pages = pl.max_pos < 0 ? 0 : a.window > 0 ? std::min(pl.max_pos / PL + 1, (a.window + PL - 2) / PL + 1) : pl.max_pos / PL + 1;
-    bool split = pl.split != 0 && pages > 0 && ensure_ws() && (size_t) T * a.n_head * pages * PL <= g_ws.floats;
-    if (pl.split > 0 && !split) throw std::runtime_error("muse_attn_fast: the split kernels were asked for but the scores do not fit the workspace (or the largest position is unknown)");
     const int groups = a.n_head / a.per_kv;
+    if (pl.family < 0) pl.family = muse_attn_mode() == kMuseAttnFlash ? 1 : 0;
+    if (pl.family == 1) {
+        // segments a row can have: its pages lie in at most (pages + 6) / 8 + 1 segments
+        const int n_seg = (pages + SEG - 2) / SEG + 1;
+        bool par = pl.split != 0 && pages > 0 && a.n_head % 4 == 0 && ensure_ws() && (size_t) T * a.n_head * n_seg * PW <= g_ws.floats;
+        if (pl.split > 0 && !par) throw std::runtime_error("muse_attn_fast: the parallel flash form was asked for but its partials do not fit the workspace");
+        if (pl.split < 0 && (T > 64 || n_seg < 2)) par = false;    // many rows fill the GPU without it
+        int b = pl.b1, t = pl.t1;
+        if (!par) {
+            if (!b) {
+                if (T <= 2) b = 2, t = 1;
+                else if (T <= 16) b = 4, t = 2;
+                else if (T <= 64) b = 8, t = 4;
+                else b = 16, t = 8;
+            }
+            launch_shape(b, t, 3, A, w);
+            return;
+        }
+        if (!b) {
+            if ((long) T * groups * n_seg >= 432) b = 16, t = 8;
+            else b = 8, t = 4;
+        }
+        w.S = g_ws.S, w.n_chunks = n_seg;
+        launch_shape(b, t, 4, A, w);
+        k_flash_merge<<<dim3((unsigned) (a.n_head / 4), (unsigned) T), 4 * PL, 0, hs()>>>(A, g_ws.S, n_seg, gate, out);
+        return;
+    }
+    const bool split = pl.split != 0 && pages > 0 && ensure_ws() && (size_t) T * a.n_head * pages * PL <= g_ws.floats;
+    if (pl.split > 0 && !split) throw std::runtime_error("muse_attn_fast: the split kernels were asked for but the scores do not fit the workspace (or the largest position is unknown)");
     if (!split) {
         int b = pl.b1, t = pl.t1;
         if (!b) {

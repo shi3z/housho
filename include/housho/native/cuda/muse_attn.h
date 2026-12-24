@@ -33,8 +33,9 @@ struct MuseAttnArgs {
     float scale = 0;                            // 1 / sqrt(hd)
 };
 
-// HOUSHO_MUSE_ATTN, read once per process: ref (default) or fast. Throws std::runtime_error for another value.
-constexpr int kMuseAttnRef = 0, kMuseAttnFast = 1;
+// HOUSHO_MUSE_ATTN, read once per process: ref (default), fast (the ref arithmetic, bit-identical to ref) or flash
+// (EXPERIMENTAL: another summation order, see muse_attn.cu; bit-identical within itself across batch and chunking). Throws std::runtime_error for another value.
+constexpr int kMuseAttnRef = 0, kMuseAttnFast = 1, kMuseAttnFlash = 2;
 int muse_attn_mode();
 const char * muse_attn_name(int mode);
 
@@ -44,7 +45,7 @@ void muse_attn_ref(const MuseAttnArgs & a, const float * q, const float * gate, 
 //   split   1: scores of the step kept in the score workspace: one kernel computes them (and the maxima) with the
 //              chunks of a row's context in parallel, a second one the weights and sums; 0: the streaming kernel
 //              (both passes in one block, scores computed twice, no workspace); -1: split when the scores fit
-//              (HOUSHO_MUSE_ATTN_SPLIT=0|1 overrides; the workspace is HOUSHO_MUSE_ATTN_WS_MB MiB, default 256)
+//              (HOUSHO_MUSE_ATTN_SPLIT=0|1 overrides; the workspace is HOUSHO_MUSE_ATTN_WS_MB MiB, default 272)
 //   b1, t1  query heads per block / per thread of the streaming kernel or of the score kernel (0: chosen)
 //   b2, t2  the same for the sum kernel (0: chosen)
 //   cp      pages per block of the score kernel (0: chosen)
@@ -52,6 +53,7 @@ void muse_attn_ref(const MuseAttnArgs & a, const float * q, const float * gate, 
 //   only    benchmarks: 1 = only the score kernel, 2 = only the sum kernel (the scores of the last launch)
 struct MuseAttnPlan {
     int split = -1, b1 = 0, t1 = 0, b2 = 0, t2 = 0, cp = 0, max_pos = -1, only = 0;
+    int family = -1;    // 0: the ref arithmetic; 1: flash (split = its parallel form, b1/t1 its shape); -1: by HOUSHO_MUSE_ATTN
 };
 // Needs hd == 128 and page_len == 64 (throws std::logic_error otherwise).
 void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, const MuseAttnPlan & plan = MuseAttnPlan());

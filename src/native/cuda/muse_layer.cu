@@ -415,7 +415,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     A.n_head = H, A.hd = hd, A.per_kv = H / Hkv;
     A.window = w.sliding ? c.sliding_window : 0;
     A.scale = (float) (1.0 / std::sqrt((double) hd));
-    if (muse_attn_mode() == kMuseAttnFast) {
+    if (muse_attn_mode() != kMuseAttnRef) {
         MuseAttnArgs F;
         F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
         F.max_pages = A.max_pages, F.n_attn = A.n_attn, F.page_len = A.page_len, F.kv_width = A.kv_width, F.layer = A.layer;
