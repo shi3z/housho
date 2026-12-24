@@ -684,22 +684,33 @@ TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
     static const int big = flag("HOUSHO_MUSE_TC_BIG", 1), terms = flag("HOUSHO_MUSE_TC_TERMS", 1), order = flag("HOUSHO_MUSE_TC_ORDER", 0);
     static const int arith = flag("HOUSHO_MUSE_TC_ARITH", 1);      // codes to float16 by arithmetic (1) or by table (0): same values
     tl.repacked = m.tiles;      // the tile layout where the matrix has it
-    if (big && T > 16) {
-        // the large tiling where its blocks (one per SM: about 140 KB of shared memory) fill the device
-        static const int cand[4][2] = {{8, 16}, {8, 12}, {8, 8}, {4, 8}};       // (4 token groups, 16 warps: too many registers in the build)
+    if (big && T > 16 && S == 1) {
+        // The large tiling. A block occupies an SM (about 140 KB of shared memory), so the blocks run in waves of
+        // 108; the time of a wave is that of a block. Estimated time = waves x rows x tokens of a block / rate, with
+        // the rates measured at many tokens (TFLOPS; tile layout, codes by arithmetic). Taken if the device is at
+        // least a third full in its last wave or the wave is not the only one.
+        static const struct { int nb, w; double rate; } cand[4] = {{8, 16, 138.0}, {8, 12, 129.0}, {8, 8, 113.0}, {4, 8, 93.0}};
+        double best = 0;
         for (const auto & c : cand) {
-            if (c[0] == 8 && T <= 32) continue;
-            if ((long) ((tiles + c[1] - 1) / c[1]) * ((T + c[0] * 8 - 1) / (c[0] * 8)) >= 100) {
-                tl.nb = c[0], tl.stage = 3, tl.wpb = c[1], tl.order = order, tl.var = arith || m.tiles;
-                return tl;
-            }
+            const long blocks = (long) ((tiles + c.w - 1) / c.w) * ((T + c.nb * 8 - 1) / (c.nb * 8));
+            if (blocks < 36) continue;
+            const double t = (double) ((blocks + 107) / 108) * c.w * c.nb / c.rate;
+            if (best == 0 || t < best) best = t, tl.nb = c.nb, tl.wpb = c.w;
+        }
+        if (best > 0) {
+            tl.stage = 3, tl.order = order, tl.var = arith || m.tiles;
+            return tl;
         }
     }
-    if (terms && S == 1 && T <= 16) {
-        // few tokens: P warps per row tile, about 2,400 warps in all (what the device holds at once)
-        const int P = std::min(std::min(nb, 16), 2400 / tiles);
-        if (P >= 2) {
-            tl.nb = T <= 8 ? 1 : 2, tl.split = 2, tl.wpb = P, tl.var = arith || m.tiles;
+    if (terms && S == 1 && T <= 128) {
+        // Few tokens, or too few rows for the large tiling: P warps per (row tile, token group), each a range of
+        // super-blocks (block terms, added in ascending order by one warp). Measured best: about 5,000 warps for up
+        // to 8 tokens, 6 warps per row tile for more.
+        const int nt = T <= 8 ? 1 : 2;
+        const long groups = (T + nt * 8 - 1) / (nt * 8);
+        const int P = (int) std::max(1L, std::min((long) std::min(nb, 16), T <= 8 ? (5000 + tiles / 2) / tiles : std::max(6L / groups, (2400 + tiles * groups - 1) / (tiles * groups))));
+        if (P >= 2 || m.tiles) {
+            tl.nb = nt, tl.split = 2, tl.wpb = P, tl.var = arith || m.tiles;
             return tl;
         }
     }

@@ -8,7 +8,7 @@ M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 R=/home/shi3z/git/housho-ext/muse-study/ref
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
 cool() { for i in $(seq 1 12); do t=$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "$t" -le 68 ] && break; sleep 10; done; echo "after waiting: $(date -Is) gpu $($Q)"; }
-BIN=$S/tc/bin/muse_cuda_check.tc6
+BIN=$S/tc/bin/muse_cuda_check.tc7
 export HOUSHO_MUSE_GEMM=tc HOUSHO_MUSE_TC_LAYOUT=tile
 rm -f $S/tc/gpu3/core.ok
 echo "start $(date -Is) gpu $($Q)"; sha256sum $BIN

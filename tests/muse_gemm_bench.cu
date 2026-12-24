@@ -175,7 +175,11 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     // one call; x: device float32 [T][cols], pin: its prepared form
     auto call = [&](const Variant & v, const float * x, const TcIn & pin, int T) {
         if (v.kind == 0) q4k_matmul_f32(m, x, T, d_y);
-        else if (v.kind == 2 && v.tl.nb == 0) q4k_tc_matmul(m, pin, T, d_y);      // the production dispatch
+        else if (v.kind == 2 && v.tl.nb == 0) {      // the production dispatch, on the stored blocks or the tile layout
+            Q4KMat mt = m;
+            if (v.tl.repacked) mt.tiles = const_cast<uint32_t *>(v.tl.repacked), mt.blocks = nullptr;
+            q4k_tc_matmul(mt, pin, T, d_y);
+        }
         else if (v.kind == 2) q4k_tc_matmul_tiled(m, pin, T, d_y, v.tl, v.segs);
         else {
             const float one = 1.0f, zero = 0.0f;
@@ -393,6 +397,8 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         Variant v;
         v.kind = 2, v.name = "tc (dispatch)";
         vars.push_back(v);
+        v.tl.repacked = d_rp, v.name = "tc (disp/tile)";
+        vars.push_back(v);
     }
     auto wanted = [](const Variant & v, int T) { return v.kind != 2 || (T >= v.t_min && T <= v.t_max); };
 
@@ -442,18 +448,23 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     printf("  %-16s %5s %10s %9s %9s %7s  %s\n", "variant", "T", "ms", "TFLOPS", "GB/s", "passes", "rows bit-identical to the variant family's T=1024 result");
     for (const Variant & v : vars) {
         const std::string before = smi();
-        for (int T : kTs) {
+        const std::vector<int> Ts = g_quick ? std::vector<int>{1, 2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 1024} : std::vector<int>(std::begin(kTs), std::end(kTs));
+        for (int T : Ts) {
             if (!wanted(v, T)) continue;
             double ms = 0;
             const std::vector<float> y = run_prefix(v, T, &ms);
             const std::vector<float> & full = v.kind == 0 ? full_sc : v.kind == 1 ? full_cb : full_of(v.segs);
             long diff = 0;
             for (int r = 0; r < T; ++r) diff += memcmp(&y[(size_t) r * rows], &full[(size_t) r * rows], (size_t) rows * 4) != 0;
-            const int vnb = v.kind == 2 ? (v.tl.nb ? v.tl.nb : q4k_tc_default_tiling(m, T).nb) : 1;
+            Q4KMat mt = m;
+            if (v.kind == 2 && v.tl.repacked) mt.tiles = const_cast<uint32_t *>(v.tl.repacked);
+            const TcTiling dt = q4k_tc_default_tiling(mt, T);
+            const int vnb = v.kind == 2 ? (v.tl.nb ? v.tl.nb : dt.nb) : 1;
             const long passes = v.kind == 0 ? (T > 8 ? (T + 7) / 8 : 1) : v.kind == 1 ? 1 : (T + vnb * 8 - 1) / (vnb * 8);
             const double bytes = v.kind == 1 ? (double) rows * cols * 2 : (double) (v.tl.repacked ? rp_bytes : m.bytes) * passes;
             printf("  %-16s %5d %10.4f %9.2f %9.1f %7ld  %s", v.name.c_str(), T, ms, 2.0 * rows * cols * T / (ms * 1e-3) / 1e12, bytes / (ms * 1e-3) / 1e9, passes,
                    v.tl.dbg ? "(timing experiment)" : diff ? "NO: " : "yes");
+            if (v.kind == 2 && !v.tl.nb) printf("  [%s nb%d w%d]", dt.stage == 3 ? "big" : dt.split == 2 ? "terms" : dt.stage ? "staged" : "direct", dt.nb, dt.wpb);
             if (diff && !v.tl.dbg) printf("%ld of %d rows differ", diff, T);
             printf("\n");
             if (diff && v.kind != 1 && !v.tl.dbg) printf("  FAIL %s T %d: batch dependence\n", v.name.c_str(), T), ++g_fail;
