@@ -27,7 +27,7 @@ namespace housho::native::cuda {
 struct Q4KMat {
     uint8_t * blocks = nullptr;     // device: [rows][cols / 256] x 144 bytes
     int rows = 0, cols = 0;         // rows = n_out, cols = n_in (GGUF shape [cols, rows])
-    size_t bytes = 0;
+    size_t bytes = 0;               // bytes held on the device
     // optional (q4k_tc_to_tiles): the same codes and scales in the tile layout of the Tensor-Core kernels,
     // [rows / 16][cols / 256] x 2,176 bytes; `blocks` may then be null
     uint32_t * tiles = nullptr;

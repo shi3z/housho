@@ -837,6 +837,7 @@ void q4k_tc_to_tiles(Q4KMat & m, bool keep_stored) {
     if (m.tiles || !m.blocks) return;
     if (m.rows % 16) throw std::logic_error("q4k_tc_to_tiles: rows");
     m.tiles = q4k_tc_repack(m, &m.tile_bytes);
+    m.bytes = (keep_stored ? m.bytes : 0) + m.tile_bytes;      // bytes on the device
     if (keep_stored) return;
     ck(cudaStreamSynchronize(hs()), "synchronize");
     cudaFree(m.blocks);
