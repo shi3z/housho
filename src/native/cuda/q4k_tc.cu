@@ -682,13 +682,15 @@ TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
     auto staged_blocks = [&](int n) { return (long) ((tiles + 7) / 8) * ((T + n * 8 - 1) / (n * 8)); };
     auto flag = [](const char * name, int def) { const char * e = getenv(name); return e && *e ? atoi(e) : def; };
     static const int big = flag("HOUSHO_MUSE_TC_BIG", 1), terms = flag("HOUSHO_MUSE_TC_TERMS", 1), order = flag("HOUSHO_MUSE_TC_ORDER", 0);
+    static const int arith = flag("HOUSHO_MUSE_TC_ARITH", 1);      // codes to float16 by arithmetic (1) or by table (0): same values
+    tl.repacked = m.tiles;      // the tile layout where the matrix has it
     if (big && T > 16) {
         // the large tiling where its blocks (one per SM: about 140 KB of shared memory) fill the device
         static const int cand[4][2] = {{8, 16}, {8, 12}, {8, 8}, {4, 8}};       // (4 token groups, 16 warps: too many registers in the build)
         for (const auto & c : cand) {
             if (c[0] == 8 && T <= 32) continue;
             if ((long) ((tiles + c[1] - 1) / c[1]) * ((T + c[0] * 8 - 1) / (c[0] * 8)) >= 100) {
-                tl.nb = c[0], tl.stage = 3, tl.wpb = c[1], tl.order = order;
+                tl.nb = c[0], tl.stage = 3, tl.wpb = c[1], tl.order = order, tl.var = arith || m.tiles;
                 return tl;
             }
         }
@@ -697,7 +699,7 @@ TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
         // few tokens: P warps per row tile, about 2,400 warps in all (what the device holds at once)
         const int P = std::min(std::min(nb, 16), 2400 / tiles);
         if (P >= 2) {
-            tl.nb = T <= 8 ? 1 : 2, tl.split = 2, tl.wpb = P;
+            tl.nb = T <= 8 ? 1 : 2, tl.split = 2, tl.wpb = P, tl.var = arith || m.tiles;
             return tl;
         }
     }
@@ -717,6 +719,7 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
     if (T < 1) return;
     if (m.rows % 16 || m.cols != in.cols || T > in.max_tokens) throw std::logic_error("q4k_tc_matmul: shape");
     const int S = segments > 0 ? segments : q4k_tc_segments(m.cols);
+    if (!m.blocks && !tl.repacked) throw std::logic_error("q4k_tc_matmul: the matrix has only the tile layout");
     if (tl.wpb < 1 || S > m.cols / 256 || (tl.split && tl.stage) || (tl.split && S > 32)) throw std::logic_error("q4k_tc_matmul: tiling");
     if (tl.split == 2) {            // block terms by wpb warps per row tile (one segment only)
         if (S != 1 || tl.stage) throw std::logic_error("q4k_tc_matmul: tiling");
@@ -807,6 +810,16 @@ uint32_t * q4k_tc_repack(const Q4KMat & m, size_t * bytes) {
     ck(cudaGetLastError(), "q4k_tc_repack launch");
     if (bytes) *bytes = (size_t) n * 4;
     return out;
+}
+
+void q4k_tc_to_tiles(Q4KMat & m, bool keep_stored) {
+    if (m.tiles || !m.blocks) return;
+    if (m.rows % 16) throw std::logic_error("q4k_tc_to_tiles: rows");
+    m.tiles = q4k_tc_repack(m, &m.tile_bytes);
+    if (keep_stored) return;
+    ck(cudaStreamSynchronize(hs()), "synchronize");
+    cudaFree(m.blocks);
+    m.blocks = nullptr;
 }
 
 long q4k_tc_nonuniform(const Q4KMat & m) {

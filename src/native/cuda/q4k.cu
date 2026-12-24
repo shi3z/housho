@@ -159,6 +159,7 @@ Q4KMat q4k_upload(const GTensor & t) {
 
 void q4k_free(Q4KMat & m) {
     if (m.blocks) cudaFree(m.blocks);
+    if (m.tiles) cudaFree(m.tiles);
     m = Q4KMat();
 }
 

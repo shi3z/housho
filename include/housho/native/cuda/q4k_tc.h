@@ -83,6 +83,9 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
 // float32: 544 words per (row tile, super-block) = 4.25 bits per weight (the stored Q4_K blocks: 4.5). Launch only;
 // the caller frees with cudaFree.
 uint32_t * q4k_tc_repack(const Q4KMat & m, size_t * bytes);
+// Gives the matrix the tile layout (m.tiles; the default tilings then read it). keep_stored = false frees the stored
+// blocks (4.25 instead of 4.5 bits per weight on the device); the scalar family cannot run on such a matrix.
+void q4k_tc_to_tiles(Q4KMat & m, bool keep_stored);
 
 // Number of super-blocks that are not of the short form (synchronizes; for load time).
 long q4k_tc_nonuniform(const Q4KMat & m);

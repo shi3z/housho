@@ -264,7 +264,11 @@ MuseLayerW muse_layer_upload(const Gguf & g, const MuseConfig & c, int layer) {
     auto mat = [&](const char * name) {
         Q4KMat m = q4k_upload(g.get(p + name));
         if (muse_gemm_family() == kMuseGemmTc && q4k_tc_nonuniform(m)) throw std::runtime_error(p + name + ": blocks with more than one scale or minimum; HOUSHO_MUSE_GEMM=tc does not apply");
-        w.bytes += m.bytes;
+        // HOUSHO_MUSE_TC_LAYOUT=tile: the layer matrices in the tile layout of the tc kernels instead of the stored
+        // blocks (same codes and scales, reordered at load); =both keeps the stored blocks as well
+        static const std::string layout = getenv("HOUSHO_MUSE_TC_LAYOUT") ? getenv("HOUSHO_MUSE_TC_LAYOUT") : "";
+        if (muse_gemm_family() == kMuseGemmTc && (layout == "tile" || layout == "both")) q4k_tc_to_tiles(m, layout == "both");
+        w.bytes += (m.blocks ? m.bytes : 0) + m.tile_bytes;
         return m;
     };
     w.q = mat("attn_q.weight"), w.k = mat("attn_k.weight"), w.v = mat("attn_v.weight"), w.gate = mat("attn_gate.weight"), w.o = mat("attn_output.weight");
