@@ -53,9 +53,8 @@ Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu`; nothing was buil
   row read in one sliding layer was 33 = 2,162,688 B (bound 33; a step above it is refused); a sequence held at most
   48 local pages (33 + a 1,024-row chunk); the local pool had 84 pages (215 MB) in total for the 65,536-position
   sequence, so older local K/V does not exist on the GPU (992 pages freed, 977 reused). Not a mask over loaded data.
-- Global and local pools are separate `KvManager` objects (capacity, reference counts, eviction, host pages); forks
-  share pages by reference in both. `/v1/stats` -> `memory.kv_pools`: per pool bytes in use, shared / private pages,
-  bytes saved by sharing, copies on write, trims freed / reused, host transfers (pages, bytes, wait times).
+- Global and local pools are separate `KvManager` objects; forks share pages by reference in both. Per-pool numbers
+  (bytes, shared / private pages, sharing savings, trims, host transfers and waits) are in `/v1/stats` `memory.kv_pools`.
 - Cancel / stop / pause and resume (`3p0`, `tests/sched_resume_check.cpp`): token limit, callback stop, cancel while
   decoding, cancel during the prompt, pause: history equal to prompt + uninterrupted reference (1,900 + 400 tokens,
   across position 2,048, 6 background contexts) in all 5 cases, ring off and ring on.
@@ -64,8 +63,7 @@ Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu`; nothing was buil
   tokens (377 / 365); 7.1 GB to the host, 10.6-24.6 GB back; generated tok/s 64.8 -> 61.8 -> 60.4 (hot).
 
 ## 4. Measurements
-### 4.1 One-matrix microbenchmark (from `muse-tc`, not repeated)
-Tensor-core Q4_K product, `ffn_up`, tile layout: 138 TFLOPS at 1,024 tokens, 0.062 ms at 1 token; 119..129 throttled.
+### 4.1 One-matrix microbenchmark (`muse-tc`, not repeated): `ffn_up` 138 TFLOPS at 1,024 tokens, 0.062 ms at 1
 
 ### 4.2 Synthetic whole-model decode grid, COLD (`36a`, `37a`-`37f`; 8 steps per cell, each started at <= 68 C)
 Aggregate tok/s (ms per step); `*` = the clock dropped during the cell. FORKS of one sequence:
@@ -87,15 +85,9 @@ DISTINCT sequences (59 GiB pool; `r` = ring ON because it does not fit without; 
 | 65,536 | 18 (56) | 116 (69) | 167 (96); r 167 | r 206 (155) | r 192 (334) | x (420 GiB without the ring) |
 
 Distinct = forks within 2 % (sharing saves memory, not time). VRAM peak 24.5 GiB (forks), 76.7 GiB (59 GiB pool).
-Components, ms per step (forks):
-
-| cell | linears | attention, 13 full layers | attention, 39 sliding layers | RMSNorm | f16 prep + SiLU | head + argmax | host / launch |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 x 2,048 | 14.4 | 1.1 | 3.4 | 4.0 | 1.7 | 0.7 | 1.1 |
-| 64 x 2,048 | 39.6 | 5.0 | 14.9 | 3.9 | 3.2 | 1.7 | 1.3 |
-| 64 x 32,768 | 39.6 | 71.4 | 14.9 | 3.9 | 3.2 | 1.7 | 1.3 |
-| 64 x 65,536 | 39.5 | 256.1 | 14.9 | 3.9 | 3.2 | 1.7 | 1.4 |
-
+Components at 64 forks, ms per step: linears 39.6, RMSNorm 3.9, f16 prep + SiLU 3.2, head 1.7, host 1.3, sliding-layer
+attention 14.9 at every context; the 13 full layers 5.0 / 18.1 / 71.4 / 256.1 at 2K / 8K / 32K / 65K. 1 x 2,048: 14.4
+linears, 1.1 + 3.4 attention, 4.0 RMSNorm.
 Anomaly and cause: 128 x 32,768 and 64 / 128 x 65,536 are slow because their scores exceed the 272 MiB workspace
 and the step falls back to the streaming kernel. With `HOUSHO_MUSE_ATTN_WS_MB=1100` (`37f`): 433 -> 545, 199 -> 308,
 266 -> 356 tok/s. Default unchanged: logits equality of the two kernels at these sizes was not checked.
@@ -107,7 +99,7 @@ and the step falls back to the streaming kernel. With `HOUSHO_MUSE_ATTN_WS_MB=11
 | 256 / 512 | 1,595 / 1,656 | 1,005 / 1,004 | 516 / 523 |
 | 1,024 / 2,048 | 1,699 / 1,627 | 1,042 / 996 | 549 / 541 |
 
-At 32,768 the 13 full layers take 65 % of the chunk time. Filling 0 -> 65,536 took 138.6 s (473 tok/s, hot at the end).
+Filling 0 -> 65,536 took 138.6 s (473 tok/s, hot at the end).
 
 ### 4.4 Sustained synthetic decode (`38`): 64 distinct sequences, 360 s without pause, context 2,048 -> 5,721
 
@@ -149,11 +141,10 @@ generated tokens per session, context budget 12,000 = agent default, ring off, 4
 | reasoning share; reasoning tokens per turn mean / p50 / p90 / max | 52.5 %; 195 / 30 / 529 / 4,000 | | 47.2 %; 161 / 34 / 416 / 4,000 | |
 | visible + tool-call tokens per turn mean / p50; server errors | 176 / 146; 0 | | 181 / 137; 0 | |
 
-- 16 agents gave no more throughput than 8: 61 % of the wall time was prefill, the 1,426 mixed steps took 1.14 s
-  each with every decoder waiting, each agent got half the rate, and 12 of 16 sessions hit their time limit.
+- 16 agents gave no more throughput than 8: 61 % of the wall time was prefill (mixed steps of 1.14 s with every
+  decoder waiting), each agent got half the rate, and 12 of 16 sessions hit their time limit.
 - Cause of the re-prefill: 45 of 61 (8 agents) and 79 of 104 (16) compactions came from the 12,000-token budget.
-- Anomaly: the first 8-agent attempt reached a foreign local program on port 8189 (the launcher's readiness probe
-  accepted its HTTP 404); stopped after 60 s; launcher fixed (`curl -f`), port changed, server identity checked.
+- Anomaly: the first 8-agent attempt reached a foreign program on port 8189 (probe accepted HTTP 404); fixed (`curl -f`).
 
 ### 4.7 Stall rebuild (A) against `stall_append` (B), real agents (`docs/muse-stall-append-protocol.md`)
 Two pairs (A1 B1, B2 A2). 8 pilot tasks, 8 concurrent, context budget 48,000. All STEADY-STATE HOT (84 C).
@@ -171,8 +162,8 @@ Two pairs (A1 B1, B2 A2). 8 pilot tasks, 8 concurrent, context budget 48,000. Al
   in either pair; tokens/s over wall is below A in pair 1 and above in pair 2; solved per GPU-hour is not below A in
   both. `stall_append` is therefore NOT taken forward. Stalls per session 1.0 / 1.0 (A) against 1.2 / 1.5 (B).
   Two pairs of 8 tasks do not establish a difference in solving ability (4 = 4 = 4 = 4).
-- The larger effect is the budget (48,000 instead of 12,000: re-prefill 25 % -> 7 % of wall; not a controlled pair).
-  The 12,000 default is `context_budget` of `AgentConfig` / `serve.cpp`, an old-model setting that mode D inherits.
+- The larger effect is the budget: 48,000 instead of the 12,000 default (`AgentConfig::context_budget`, an old-model
+  setting) cut re-prefill from 25 % to 7 % of wall (not a controlled pair).
 - Host load (A2, first run with the recorder): mean loadavg 2.4, max 8.0, CPU idle 92 % of 24 cores.
 
 ### 4.8 256 logical agents x 8K contexts, GPU-resident (`3j`; SYNTHETIC load of invented shape, greedy)
