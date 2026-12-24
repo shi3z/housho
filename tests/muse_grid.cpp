@@ -125,7 +125,7 @@ int main(int argc, char ** argv) {
         printf("K/V: %zu B per position and distinct sequence; page pool %d pages = %.2f GiB\n", pos_bytes, o.kv_pages, o.kv_pages * (double) page_bytes / 1073741824.0);
         // K/V need of a cell in bytes: the base sequence + what the n sequences hold privately (+ the steps' new pages).
         // Ring (HOUSHO_MUSE_KV_RING=1): the 39 sliding layers keep at most 34 pages per sequence, the 13 full layers all.
-        const bool ring = getenv("HOUSHO_MUSE_KV_RING") && atoi(getenv("HOUSHO_MUSE_KV_RING"));
+        const bool ring = !getenv("HOUSHO_MUSE_KV_RING") || !*getenv("HOUSHO_MUSE_KV_RING") || atoi(getenv("HOUSHO_MUSE_KV_RING"));
         if (ring && !getenv("HOUSHO_MUSE_KV_REF_CTX")) setenv("HOUSHO_MUSE_KV_REF_CTX", std::to_string(max_ctx).c_str(), 1);   // the pool split (muse_model.h)
         const double pool_bytes = (double) o.kv_pages * (double) page_bytes - (ring ? (32.0 + o.n_slots) * (double) page_bytes * 0.75 : 0.0);
         auto need_bytes = [&](int n, int ctx) {

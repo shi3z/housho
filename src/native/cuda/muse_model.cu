@@ -75,7 +75,12 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     int n_local = 0, n_global = 0;
     plane_.assign((size_t) c_.n_layer, 0);
     for (int l = 0; l < c_.n_layer; ++l) plane_[(size_t) l] = l;
-    const bool ring_env = getenv("HOUSHO_MUSE_KV_RING") && atoi(getenv("HOUSHO_MUSE_KV_RING")) != 0;
+    // HOUSHO_MUSE_KV_RING: 1 = separate pools for the full and the sliding layers (the sliding layers keep their window
+    // only), 0 = one pool. Default 1 since the identity checks passed (65,536 positions at full depth, forks, snapshots,
+    // eviction, cancel / resume, host tier under the scheduler); 0 when a disk tier is configured (the ring has none).
+    const char * ring_s = getenv("HOUSHO_MUSE_KV_RING");
+    const bool ring_env = ring_s && *ring_s ? atoi(ring_s) != 0 : o.kv_disk_pages <= 0;
+    if (!(ring_s && *ring_s) && o.kv_disk_pages > 0) fprintf(stderr, "muse-glimmer: disk tier configured: one K/V pool (the ring has no disk tier)\n");
     for (int l = 0; l < c_.n_layer; ++l) (c_.sliding[(size_t) l] ? n_local : n_global)++;
     // Diagnosis only (default off): float32 K/V rows, as a pool of rows twice as wide (see muse_layer_forward); single pool only.
     kv_f32_ = getenv("HOUSHO_MUSE_KV_F32") && atoi(getenv("HOUSHO_MUSE_KV_F32"));
