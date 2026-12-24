@@ -1,0 +1,696 @@
+# HOUSHO native CUDA engine: optimisation results and engineering ideas
+
+Written 2026-12-25. This document collects, in one place, what the native CUDA inference engine of HOUSHO does to
+be fast, what each idea bought when it was measured, how each one was checked for correctness, and what failed.
+It is a digest: every number is copied from a file named beside it, and the files stay the authority.
+
+## 1. Scope and reading guide
+
+### 1.1 Marks used for every number
+
+| mark | meaning |
+|---|---|
+| **MEASURED** | a run on the GPU of this machine; "one run" unless a count is given |
+| **SIMULATED** | output of a CPU model fed with recorded traces; a prediction, never a result |
+| **ARITHMETIC** | computed from measured sizes or rates by a stated formula |
+| **HYPOTHESIS** | an explanation or plan that no run has confirmed |
+
+Three kinds of throughput are never mixed: **pure decode** (synthetic; every sequence generates in every step),
+**synthetic agent load** (engine-level or replayed turns, no tools), **real agent load** (benchmark tasks through
+the harness, with tools and compaction; generated tokens over the wall time of the job). Prompt (prefill) tokens are
+never added to generated tok/s. Real-agent runs on benchmark tasks are **development measurements, not official
+scores**. Targets are stated as targets; section 2.3 lists those that are not met.
+
+### 1.2 Hardware
+
+One NVIDIA A100 80GB PCIe, passively cooled, in a desktop board (24 cores, 125.6 GiB RAM). Under sustained load the
+driver's software thermal slowdown starts at 83-84 C, below the 85 C maximum operating temperature; the SM clock
+falls from 1,410 MHz to 555-1,250 MHz (MEASURED, `docs/engine-speed-plan.md` section 8 on `vcm3-speed`;
+`docs/muse-glimmer-status.md` header on `muse-int`). No limit or safety setting was changed. Every table therefore
+says **COLD** (cell started at <= 68-70 C, full clock) or **STEADY-STATE HOT** (83-85 C, throttled).
+
+### 1.3 Two backends behind one interface
+
+![Figure 1](figures/engine-opt/fig1_architecture.png)
+
+*Figure 1: the scheduler and everything above it talk to an engine adapter; the adapter talks to a `GpuModel`,
+chosen by `general.architecture` of the GGUF file (schematic).*
+
+| | old backend: Qwen hybrid (`QwenGpu`, architecture `qwen4exp`) | current backend: Muse Glimmer 1.5 30B (`MuseGpu`, architecture `muse-glimmer`) |
+|---|---|---|
+| model | 48 layers, 512 experts (MoE), 36 recurrent delta-net layers, 12 block-sparse attention layers; GGUF UD-IQ4_XS | 52 dense layers, 32 query heads over 2 K/V heads, SwiGLU, official INT4 weights stored as Q4_K |
+| per-sequence state | recurrent state 58.6 MiB + positional pages (about 27 KiB per position) | K/V pages only: 53,248 B per position inside the window, 13,312 B beyond it |
+| allocated by the engine | 62.2-62.4 GiB in total (run logs) | 16.5 GiB in total with a 700-page pool, of it 13.2 GiB weights (tile layout) |
+| status | frozen at tag `qwen-freeze-20261224` | main development |
+
+Sources: `README.md`, `docs/virtual-context-memory.md` (`main`); `include/housho/native/cuda/gpu_model.h`,
+`results/muse-tc/79c2_tc_final2.sh.log`, `results/muse-int/slot_logs/3q1_*.log` (`muse-int`);
+`results/native_cuda/kv_poison/long_plain.txt` (`vcm3-speed`); `muse-study/official-model.md`.
+
+### 1.4 Where things are
+
+Since 2026-12-25 `main` contains `muse-int` (merged at `216e2f0`, with `net-pool`) and Muse Glimmer 1.5 30B is the
+default model ([default-model-switch.md](default-model-switch.md)). The table and the branch names beside every
+source below describe where each file was when this document was written; on `main` the same paths now exist.
+
+| branch (worktree) | holds |
+|---|---|
+| `main` | old backend, agent runtime, load comparison of the old model (`results/official_benchmarks/dev_load_switches/`), this document |
+| `muse-int` | Muse backend: merge of `muse` + `muse-tc` (Tensor-Core linears) + `muse-attn` (fast attention) + `muse-diag` + `sched-dev` + `muse-kv` (ring K/V) + `muse-sched` (scheduler policies). Status: `docs/muse-glimmer-status.md` |
+| `speed` | old-model kernel switches; `docs/speed-config-20261223.md` |
+| `vcm2` | old-model virtual context memory, state seats (VCM3), scheduler simulation |
+| `vcm3-speed` | VCM3 + kernel switches integration check, fixed-cost profiles (`results/native_cuda/fixed_cost/`) |
+| `sched-dev` | seat-count study (`docs/seat-count-and-work-conserving.md`) |
+| `seqfix` | sequence-id exhaustion fix and its (invalid) GPU runs |
+| `net-pool` | Docker network pool for many concurrent trials (`docs/docker-network-scaling.md`), not merged |
+
+Study notes outside the repository (read-only, CPU): `muse-study/official-model.md`, `transformers-reference.md`,
+`engine-reuse-map.md`, `speed-design.md`. Paths below are relative to the repository root of the branch named.
+
+### 1.5 Defaults and switches
+
+Muse (`docs/muse-glimmer-status.md` section 2, `docs/muse-scheduler.md` section 6; `muse-int`):
+
+| switch | effect | default | verification status |
+|---|---|---|---|
+| `HOUSHO_MUSE_GEMM` | linear-layer kernel family: `tc` (Tensor Cores) or `scalar` (first implementation) | `tc` | passed the validation of section 4; `tc` agrees with `scalar` within a tolerance, not bit for bit |
+| `HOUSHO_MUSE_TC_LAYOUT` | weight layout on the device: `tile`, `stored`, `both` | `tile` | logits identical to the stored layout (MEASURED) |
+| `HOUSHO_MUSE_TC_SEGMENTS=1` | split-K summation (another order, other bits) | off | experimental, benchmark only |
+| `HOUSHO_MUSE_ATTN` | `fast`, `ref` (reference kernel), `flash` (online softmax) | `fast` | `fast` byte-identical to `ref`; `flash` not validated |
+| `HOUSHO_MUSE_ATTN_WS_MB` | score workspace of the fast kernel; `auto` sizes it from the configuration | 272 | equality of workspace and streaming kernels at large sizes not checked (queued) |
+| `HOUSHO_MUSE_KV_RING` | 1: window layers keep the window only; 0: one pool | 1 since 2026-12-25 | identity checks passed; validation on the ring default byte-identical to ring off |
+| `HOUSHO_MUSE_KV_F32=1` | float32 K/V | off | diagnosis only |
+| `HOUSHO_MUSE_KV_CHECK`, `HOUSHO_KV_POISON` | page-table check and read counters before every step; freed pages filled with NaN | off | test modes |
+| `HOUSHO_KV_HOST_GIB` | pinned host-RAM tier for K/V pages | off | identity under the scheduler passed (40 agents x 4K) |
+| `HOUSHO_PREFIX_WAIT=1` | single-flight evaluation of a shared prompt prefix | off | CPU tests pass; not run on the GPU |
+| `HOUSHO_DECODE_BATCH`, `HOUSHO_STEP_BUDGET_MS`, `HOUSHO_SCHED_AGING`, `HOUSHO_SCHED_MAX_WAIT_S`, `HOUSHO_MAX_ACTIVE` | row selection and admission policies | off | CPU tests only; every policy number is SIMULATED |
+| `HOUSHO_GRAPH` | CUDA step graph | not wired for Muse | not built, not verified |
+
+Old model (`docs/speed-config-20261223.md` on `speed`; `docs/vcm3-milestone-20261224.md` on `vcm2`):
+
+| switch | effect | default | verification status |
+|---|---|---|---|
+| `HOUSHO_ROUTER_NT=auto`, `HOUSHO_MOE_GROUP_SCAN=1`, `HOUSHO_Q8_NB=auto`, `HOUSHO_GDN_DIRECT=4`, `HOUSHO_IDX_BUCKET=64` | fused router sums, parallel grouping scan, dense products without surplus blocks, in-place state update, bucketed indexer grids | off | same logits hash in all 54 runs of a batch size |
+| `HOUSHO_GRAPH=1` | one step captured as a CUDA graph | off | **failed identity** in the integration check (section 5) |
+| `HOUSHO_STATE_SEATS` | recurrent states on fewer GPU buffers than agents (VCM3) | unset | 1,024 / 1,024 agent-turns identical at 256 agents on 32 seats |
+| `HOUSHO_ATTN_KERNEL=v1` | first attention kernels | tiled kernels | bitwise identical logits |
+| `HOUSHO_GDN_CHUNK` | chunk-wise delta rule | off | no speed-up; not enabled |
+
+## 2. Results at a glance
+
+### 2.1 Headline numbers
+
+All MEASURED, one run each unless stated. Muse: `docs/muse-glimmer-status.md` section 4 (`muse-int`). Old model:
+`README.md`, `docs/roadmap-400.md` (`main`), `docs/vcm3-milestone-20261224.md` (`vcm2`).
+
+| quantity | condition | Muse Glimmer 1.5 30B | old model (Qwen hybrid) |
+|---|---|---|---|
+| pure decode, COLD | 64 rows, context 2,048 / 8,192 / 32,768 | 909 / 767 / 468 tok/s | not measured at 64 rows in this form |
+| pure decode, COLD | 32 rows, context 8,192 | 474 tok/s | 339 tok/s default, 352 with all kernel switches (unthrottled, `README.md`) |
+| pure decode, COLD | 128 rows, context 2,048 / 8,192 | 1,074 / 902 tok/s (clock dropped during the cell) | - |
+| pure decode, STEADY-STATE HOT | sustained minutes | 592-650 tok/s (64 sequences, context 2,048 -> 5,721, 360 s; first 30 s 876) | 416.8 tok/s over six minutes (128 synthetic agents, contexts below 768 positions) |
+| prefill, one sequence | chunk at position 0 / 8,192 / 32,768 | 1,699 / 1,042 / 549 tok/s (1,024-row chunks, slightly throttled) | 708-811 tok/s (1.2-1.4 ms per token) |
+| trace replay (synthetic, shape of recorded agents), HOT | 27 / 54 / 108 sessions | 133.0 / 158.1 / 187.1 generated tok/s (ring on) | - |
+| real agent load, HOT | 8 agents, context budget 12,000 | 67.8 tok/s wall, 3 of 8 solved | 51.3 tok/s wall, 2 of 8 solved |
+| real agent load, HOT | 16 agents, budget 12,000 | 71.5 tok/s wall, 2 of 16 | 70.7 tok/s wall, 5 of 16 |
+| real agent load, HOT | 8 agents, budget 48,000 (four runs) | 59.8-63.1 tok/s wall, 4 of 8 in each | - |
+| capacity, sequences with private pages in a 61.57 GiB pool | 8,192 / 32,768 / 65,536 positions | 336 / 124 / 67 (ring on) | 64 sequence slots beside a 12 GiB pool; 128 slots failed at start before VCM3 |
+| logical agents on the GPU | synthetic | 256 x 8K accommodated, 0 errors, not at a practical speed | 256 agents on 32 state seats, 158.8 tok/s, bit-identical |
+
+The two models are different weights with different sampling settings and different agent prompts; the pairs of
+real-agent runs follow the same protocol but are one run each and do not establish a difference in solving ability.
+
+### 2.2 Before -> after, where a same-condition baseline exists
+
+| optimisation | condition | before | after | ratio | kind, source |
+|---|---|---|---|---|---|
+| scalar linears -> Tensor-Core tile kernels | all linear layers of one decode step, 1 row | 34.7 ms | 14.4 ms | 2.4x | MEASURED, `results/muse-tc/74_scalar_speed.sh.log`, `79c2_tc_final2.sh.log` (`muse-int`) |
+| | 8 rows | 96.0 ms | 15.9 ms | 6.0x | same |
+| | 16 rows | 176.3 ms | 23.2 ms | 7.6x | same |
+| | 32 rows | 331.2 ms | 33.6 ms | 9.9x | same |
+| | 64 rows | 638.6 ms | 39.5 ms | 16.2x | same |
+| one matrix (`ffn_up`), 512 tokens | microbenchmark | 5.29 TFLOPS | 126.5 TFLOPS | 24x | MEASURED, `results/muse-tc/79c_tc_dispatch.sh.log` |
+| stored blocks -> tile layout | device bytes of the layer matrices | 13.18 GiB | 12.45 GiB | 0.94x | MEASURED (engine allocation report), `74_scalar_speed.sh.log` vs `79c2_tc_final2.sh.log` |
+| reference attention -> fast attention | decode 64 rows x 2,048, attention of all layers | 418.9 ms | 19.9 ms | 21x | MEASURED, `results/muse-attn/95_attn_grid_ref.sh.log`, `94_attn_grid_fast.sh.log` |
+| | same cell, whole step | 124.5 tok/s | 555.2 tok/s | 4.5x | same |
+| | decode 64 rows x 8,192, whole step | 77.3 tok/s | 498.4 tok/s | 6.4x | same |
+| | prefill chunk 0..2,047 (1,024 rows) | 265.6 tok/s | 1,301.7 tok/s | 4.9x | same |
+| | prefill chunk 7,168..8,191 | 84.4 tok/s | 911.4 tok/s | 10.8x | same |
+| single K/V pool -> ring | sequences of 8,192 positions in 61.57 GiB | 151 | 336 | 2.2x | MEASURED, `results/muse_glimmer/kv_ring/cap_*.log` |
+| | 32,768 positions | 37 | 124 | 3.4x | same |
+| | 65,536 positions | 18 | 67 | 3.7x | same |
+| | 2,048 positions | 606 | 588 | 0.97x | same (two pools cost a little when nothing can be released) |
+| context budget 12,000 -> 48,000 | real agents, 8 concurrent: re-prefill share of wall time | 25.4 % | 7.2 % (A1), 7.8 % (A2) | 0.3x | MEASURED / DERIVED, not a controlled pair; `results/muse-int/*/_analysis/*.time_budget.md` |
+| | re-evaluated share of prompt rows | 54.4 % | 28.9 % (A1), 25.6 % (A2) | 0.5x | same, `docs/muse-glimmer-status.md` 4.7 |
+| old model: first -> tiled attention kernels | prompt of 8,192 tokens | 570 tok/s | 817 tok/s | 1.43x | MEASURED, `docs/attention-kernels.md` (`main`) |
+| old model: kernel switches | pure decode, 32 sequences at 8,192 | 94.46 ms | 90.94 ms | -3.7 % | MEASURED, `docs/speed-config-20261223.md` (`speed`) |
+| old model: kernel switches | real agents, 32 concurrent (27 ran) | 81.3 tok/s wall | 88.4 tok/s wall | 1.09x | MEASURED, one pair, `docs/roadmap-400.md` |
+| old model: runs of one sequence in prefill | prompt evaluation | 25.7 tok/s | 746 tok/s (runs of 1,024) | 29x | MEASURED, `README.md` (`main`) |
+| old model: restore instead of re-evaluating | 65,536-position context | 111.96 s | 102.3 ms | 1,094x | MEASURED, `docs/virtual-context-memory.md` (`main`) |
+
+The scalar and Tensor-Core step profiles were taken at a context of about 1,000 positions with the reference
+attention; the grid of Figure 4 is at 2,048 and more with the fast attention. The rows above compare like with like.
+
+### 2.3 Targets that are NOT met
+
+From `docs/muse-glimmer-status.md` section 5 (`muse-int`), by measurement only:
+
+* Pure decode 800 tok/s **hot**: not met (592-650 at 64 x 2K-6K; 517 at 128 x 8K). At 65,536 positions: 199-356, not met.
+* Prefill 2,000 tok/s: not met (1,595-1,699 cold at position 0; 520-700 rows/s hot inside the scheduler with real agents).
+* Real agent load 200 / 300 / 400 tok/s: **none met** (60-72 tok/s with 8-16 agents; 130-187 in trace replay).
+* Re-prefill below 10 % of prompt rows: not met (17-29 % at budget 48,000).
+* 256 agents x 8K resident on the GPU: accommodated, **not at a practical speed** (0.65 tok/s per agent, p50).
+* 1,024 logical agents: not attempted.
+* Old model (`README.md`, `docs/roadmap-400.md` on `main`): 800 and 1,000 tok/s pure decode not reached; 400 tok/s
+  under real agent load not reached by the arithmetic of the road map even with every lever (360).
+
+## 3. Techniques
+
+### 3.1 The model, as far as the engine is concerned
+
+![Figure 2](figures/engine-opt/fig2_muse_layers.png)
+
+*Figure 2: layer pattern of Muse Glimmer and what each kind of layer keeps per position.*
+
+Per token, a layer evaluates eight bias-free linear maps (Q, K, V, attention gate, O, FFN gate, up, down) over a
+residual stream of 6,656, with RMSNorm before and after each branch. One layer has 483,917,824 weights; a prompt row
+costs 50.33 GFLOP and a sampling row 53.02 (ARITHMETIC, `muse-study/speed-design.md` section 2). Layers `l % 4 == 3`
+attend the whole context without positional encoding; the others attend the last 2,048 positions with RoPE
+(`muse-study/official-model.md` section 2). There is no state besides K and V.
+
+### 3.2 The Q4_K observation: one scale and one offset per 256 weights
+
+**Problem.** A generic Q4_K super-block (144 B for 256 weights) carries eight sub-block scales and eight minima;
+a general kernel has to decode sixteen 6-bit fields per block and treat 32-weight groups separately.
+
+**Observation.** In the official file every one of the 108,802,304 super-blocks has all eight sub-block scale codes
+equal to 1 and all eight minima equal (MEASURED on all 418 matrices, `muse-study/transformers-reference.md`
+section 2(a)). So
+
+    w = d * q - c        q = 4-bit code 0..15,  d = fp16 scale of the block,  c = dmin * m (one value per block)
+
+and a row of a product splits into two sums per block:
+
+    y = sum over blocks b of ( d_b * sum_i(q_i * x_i)  -  c_b * sum_i(x_i) )
+
+**What it enables.** (1) The inner sum has integer weights: the codes are exact in any float format, so the
+weights contribute no rounding at all. (2) The second sum depends on the activations only and is computed once per
+token and block, not once per output row. (3) Scale and offset are applied once per 256 columns in float32.
+(4) The check is cheap: the loader counts blocks that are not of this form (`q4k_tc_nonuniform`) and every benchmark
+log prints "blocks not of the one-scale form: 0".
+
+**Relation to the trained weights.** The GGUF holds the trained INT4 codes and fp16 scales exactly (0 differing
+codes, 0 differing scale bit patterns); only the additive constant is re-encoded, with a relative error of at most
+1.8e-4 (MEASURED, same source). An earlier note gave 1.05e-4 from four tensors; the all-tensor figure supersedes it.
+
+### 3.3 Fused dequantisation + Tensor-Core GEMM, without FP16 weights in VRAM
+
+**Problem.** The scalar float32 kernels reach about 5 TFLOPS and are compute-bound from the first row
+(MEASURED 4.5-5.3 TFLOPS on `ffn_up`). A library FP16 GEMM needs the weights expanded to FP16: 53 GB for this model
+instead of 14.9 GB (ARITHMETIC, `speed-design.md` section 2), which would leave no room for K/V; expanding per step
+into a scratch buffer costs two more bytes of traffic per weight.
+
+**Idea.** Feed the 4-bit codes to the Tensor Cores directly. A warp reads the code words of 16 output rows as
+stored, turns each nibble into the float16 value `q - 8` in registers, and uses them as the A operand of
+`mma.sync m16n8k16` with float16 activations as B and a float32 accumulator. Nothing is written back to memory.
+
+    for each super-block b (256 columns), for a tile of 16 output rows x 8 tokens:
+        acc = 0                                             # float32 fragment
+        for g in 16 column groups of 16, fixed order:
+            A = codes_as_f16(code_words[b][g]) - 8          # exact: integers -8..7
+            B = xh[tokens][b][g]                            # activations rounded to float16 once per step
+            acc = mma(A, B, acc)                            # 16 chained mma per block
+        u_b = fma(d_b, acc, -(e_b * s_b))                   # e_b = dmin*m - 8 d,  s_b = sum of the block's xh (float32)
+        y   = y + u_b                                       # blocks in ascending order, float32
+
+The conversion needs no table: the bit pattern of the float16 number `1024 + q` is `0x6400 + q`, and
+`(1024 + q) - 1032 = q - 8` is exact (`src/native/cuda/q4k_tc.cu`). A small preparation kernel rounds the
+activations to float16 and forms the block sums (`q4k_tc_prep`: 0.007 ms for 1 token, 0.062 ms for 1,024, MEASURED).
+
+**Measured** (`results/muse-tc/79c_tc_dispatch.sh.log`, `ffn_up`, 6,656 -> 19,968, one run; Figure 3 right):
+
+| tokens | scalar TFLOPS | fused tile kernel TFLOPS | ms (tile) | cuBLAS FP16 on expanded weights (yardstick) |
+|---:|---:|---:|---:|---:|
+| 1 | 1.55 | 4.27 | 0.062 | 1.57 |
+| 8 | 4.51 | 31.2 | 0.068 | 12.0 |
+| 16 | 4.68 | 42.3 | 0.101 | 23.5 |
+| 32 | 4.82 | 64.7 | 0.132 | 47.9 |
+| 64 | 4.94 | 111.2 | 0.153 | 94.1 |
+| 128 | 5.11 | 111.9 | 0.304 | 169.3 |
+| 512 | 5.29 | 126.5 | 1.076 | 226.8 |
+| 1,024 | 3.56 | 127.2 | 2.140 | 222.4 |
+
+The tile rows of this log ran while the clock fell from 1,380 to 1,305 MHz. Another run of the same kernel
+(`79_tc_gemm_bench5.sh.log`, variant `big/nb8/w16/a/rp`) gives **138.2 TFLOPS at 1,024 tokens** and 0.062 ms at one
+token; the status document quotes that one. Up to 64 tokens the fused kernel is faster than cuBLAS on expanded
+weights, because one pass over 4.25-bit weights is what bounds a small batch; from 128 tokens on cuBLAS is 1.5-1.8x
+faster in TFLOPS, at 3.8 times the weight memory (2 B against 0.53 B per weight) and without batch invariance
+(its rows differ with the batch size in most cells of the log).
+
+![Figure 3](figures/engine-opt/fig3_linears.png)
+
+*Figure 3: left, all linear layers of one decode step; right, one matrix by batch size.*
+
+**Correctness.** Against a float64 product, the fused kernel has a relative RMS error of 2.07e-4 with float32
+activations and 1.08e-7 when the reference uses the same float16-rounded activations: the whole difference to the
+scalar family is the rounding of the activations (MEASURED, same log). In the whole model, `tc` gives the same
+159-token greedy sample as `scalar` and passes the limits of section 4.
+
+**Limits.** Activations above 65,504 in magnitude would overflow float16 (a diagnostic, `q4k_tc_max_abs`, exists);
+rows must come in multiples of 16; the kernel requires the one-scale form of section 3.2.
+
+### 3.4 Load-time weight re-layout (tile layouts)
+
+**Problem.** In the stored layout a warp that owns 16 output rows gathers its operands from 16 separate 144-byte
+blocks per super-block, and decodes two fp16 values and two 6-bit fields per row and block.
+
+**Idea.** Reorder at load, once, on the GPU: for each (row tile of 16 rows, super-block) store 512 code words
+interleaved so that a warp's load is 32 consecutive words, followed by `d` and `e` of the 16 rows as float32:
+544 words per tile and block = 4.25 bits per weight instead of 4.5. Codes and scales are copied, not recomputed, so
+the quantisation information is preserved exactly and results are bit-identical to the stored layout.
+
+**Measured.** `ffn_up` occupies 70.6 MB instead of 74.8 MB and is rebuilt in 0.29 ms; the layer matrices of the
+model 12.45 instead of 13.18 GiB; one token costs 0.062 instead of 0.075 ms, 1,024 tokens 2.14 instead of 2.20 ms
+(`79c_tc_dispatch.sh.log`, rows "tc (disp/tile)" against "tc (dispatch)"). The tags `muse-tc-tile-v1` and
+`muse-tc-tile-v2` mark the whole-model runs with the tile layout as default and with the refined dispatch; both
+report logits identical to the first Tensor-Core run (`muse-tc-fused-v1`).
+
+**Limit.** With `keep_stored = false` the scalar family cannot run on the matrix (`HOUSHO_MUSE_TC_LAYOUT=both`
+keeps both for comparisons).
+
+### 3.5 Small-batch and large-batch kernels
+
+One arithmetic, several tilings (`q4k_tc_default_tiling`, a function of the matrix shape and the token count only):
+
+| tiling | used for | structure |
+|---|---|---|
+| block terms (`terms`) | up to about 16 tokens | several warps per row tile each compute the terms `u_b` of a range of super-blocks; one warp adds them in ascending order. More warps read the matrix at once: with few tokens the read of the weights is what takes the time |
+| large tiling (`big`) | more tokens | a block of 8-16 warps holds its rows and the activations of one super-block in shared memory, fetched with `cp.async` into two alternating buffers one block ahead; 64 or 128 tokens per pass over the matrix |
+
+The dispatch was tuned on 17 token counts and 5 matrix shapes on both layouts with 0 invariance failures (commit
+`b390bd9` of `muse-tc`). Variants with 18-20 warps or two barriers per block gave no gain (119-129 TFLOPS at a
+throttled clock, `79d_tc_probe4.sh.log`), and a 21-warp variant is refused by the launch.
+
+### 3.6 The batch / chunk bit-invariance rule
+
+**Rule.** The logits of a position are a function of that sequence's tokens only: not of how many other rows share
+the step, of the row's index in the batch, of how a prompt is cut into chunks, or of which tiling a launch uses.
+Without it, a fork does not continue like its parent, a replay is not comparable with its reference, and no reuse
+optimisation can be checked by identity.
+
+**How the kernels keep it.** Each (output row, token) pair has one fixed chain of operations: the 16 `mma` of a
+block in a fixed order with a fixed assignment of columns to operand slots, row `o` always in row `o % 16` of the
+operand, blocks added in ascending order in float32. The tiling only decides which warp computes which pair. The one
+hardware property relied on is that an element of an `mma` result depends only on its own operand row, column and
+accumulator; the microbenchmark checks it on real tensors (a token alone, in batches of every size, at other
+indexes, reversed and scattered batches, across all tilings: "0 tokens differ"). Norms add squares in a fixed
+per-thread order and a fixed tree; attention adds the weighted V rows in position order.
+
+**Why split-K and similar are separate paths.** Cutting the column sum into segments computed in parallel
+(`HOUSHO_MUSE_TC_SEGMENTS=1`) changes the order of the float32 additions and therefore the bits. It is still
+invariant in the sense above (the segmentation is a function of the row length only), but it is *another
+arithmetic*: it is fixed per process, never chosen per step, and kept behind a switch for benchmarks. The same holds
+for the `flash` attention (section 3.7) and, in the old engine, for the chunk-wise delta rule.
+
+**Checked** (`results/muse-int/slot_logs/3r0_int_core_ring_default.sh.log`): chat prompt in 64-row chunks, 333-row
+chunks and token by token: 957 / 957 positions with all 202,048 logits bit-identical; long prompt 2,675 / 2,675;
+a sequence beside two others and as one of 8 then 4 sequences per step: bit-identical in every case.
+
+### 3.7 Attention kernels
+
+**Problem.** After the linears, the reference attention kernel took 82.5 % of a 64-row decode step
+(235.4 of 285.5 ms, MEASURED, `results/muse-tc/79c2_tc_final2.sh.log`). Each of the 32 query heads read K itself,
+twice (maximum pass, weight pass), one row per thread, and V once with a page-table lookup per element: 24.6 kB of
+traffic per position and layer, 96 % of it duplicated (ARITHMETIC, header of `src/native/cuda/muse_attn.cu`).
+
+**Ideas.**
+
+* **GQA sharing.** 16 query heads use the same K/V head. A block serves the 16 query heads of one K/V head for one
+  row: page by page (64 positions) it copies the page's K rows into shared memory once (transposed, so that the
+  score threads read without bank conflicts) and computes the scores of all its heads; a thread carries several
+  heads, so one K value is loaded once for several products. Traffic falls to 1.5 kB per position and layer.
+* **Dedicated local kernel.** In the 39 window layers a row reads at most 33 pages (2,048 positions): a bounded
+  amount of work that stays in cache; its cost does not grow with the context (14.9 ms at 64 rows at every context).
+* **Global layers without positional encoding.** The 13 full layers have no rotation, so K is stored as normalised
+  and their cost is linear in the context: 5.0 / 18.1 / 71.4 / 256.1 ms at 2K / 8K / 32K / 65K for 64 rows.
+* **Workspace against streaming.** The softmax needs the exact maximum before the first weight. The streaming form
+  computes the scores twice inside one block. The split form keeps the scores of the step in a workspace so that
+  chunks of a long row run in parallel on all SMs, then sums page by page in position order: the same operations on
+  the same values in the same order, bit-identical to streaming. Steps whose scores exceed the workspace (rows x 32
+  heads x positions x 4 B; default 272 MiB) fall back to streaming.
+* **Flash variant.** Online softmax over pages with 512-position segments merged: K and V are read once. It is
+  another summation order and therefore other bits.
+
+**Measured** (COLD, forks, `results/muse-attn/9{4,5,9}_*.log`, before the tile layout; one run each):
+
+| cell | reference: attention ms, step tok/s | fast | flash |
+|---|---|---|---|
+| decode 1 x 2,048 | 50.6 ms, 11.5 | 4.5 ms, 24.1 | 3.8 ms, 24.5 |
+| decode 64 x 2,048 | 418.9 ms, 124.5 | 19.9 ms, 555.2 | 14.5 ms, 583.8 |
+| decode 64 x 8,192 | 732.6 ms, 77.3 | 33.1 ms, 498.4 | 23.7 ms, 538.4 |
+| decode 32 x 32,768 | not run | 62.4 ms, 230.9 | 33.2 ms, 292.8 |
+| prefill chunk 31,744..32,767 | not run | 1,648 ms, 415.0 tok/s | 1,119 ms, 545.7 tok/s |
+
+**Correctness.** `fast` is byte-identical to the reference kernel on all three validation prompts (0.000000
+difference over all 202,048 logits) and gives the identical greedy sample. `flash` passes the same limits against
+reference B on the short and chat prompts but reaches a maximum of 0.689 on the long prompt (limit 0.5) and differs
+from `fast` by up to 1.0 at one position (`98_attn_core_flash.sh.log`): **experimental, not validated, not default**.
+
+**Limits.** With the default workspace, 128 x 32,768 and 64 / 128 x 65,536 fall back to streaming and are slow
+(433, 199, 266 tok/s); with 1,100 MiB they reach 545, 308, 356 tok/s (MEASURED). The default was not changed because
+the equality of the two kernels at those sizes has not been checked.
+
+### 3.8 Whole-step result
+
+![Figure 4](figures/engine-opt/fig4_decode_grid.png)
+
+*Figure 4: pure decode by rows per step and context, COLD, with the steady-state range marked separately.*
+
+Components of a 64-row step, ms (MEASURED, `docs/muse-glimmer-status.md` 4.2): linears 39.6, RMSNorm 3.9, float16
+preparation + SiLU 3.2, head 1.7, host 1.3, window-layer attention 14.9, the 13 full layers 5.0 at 2K to 256.1 at
+65K. Sequences with distinct pages run within 2 % of forks: sharing saves memory, not time.
+
+![Figure 5](figures/engine-opt/fig5_prefill.png)
+
+*Figure 5: prefill rate on the bench and inside the scheduler.*
+
+### 3.9 Paged K/V, copy-on-write fork, prefix snapshots
+
+**Problem.** Agents fork (subagents, thought branches), share a long system prefix, and return after tool calls;
+evaluating a shared prefix once per agent, or copying K/V on a fork, would dominate.
+
+**Implementation** (`include/housho/native/cuda/kv.h`, both backends). K/V rows live in reference-counted physical
+pages of 64 positions, reached through one page table per sequence slot.
+
+    fork(src, dst):   copy the page table, add a reference per page          # no row is copied
+    append(slot):     if the last page is shared -> private copy of the rows written so far (copy on write),
+                      enqueued on the stream before any kernel that can read the new page;
+                      the device page-table entry changes after the copy is enqueued
+    snapshot:         a fork into a slot that is not stepped
+
+A full page is immutable. A request may name a prefix length; when prefill reaches it the sequence is parked as a
+snapshot (hash of the token ids to find it, token-by-token comparison to accept it), and later prompts with the same
+start begin from a fork.
+
+**Measured.** Old model: a fork call takes 23-32 us (`README.md`, `main`). Muse, real agents: 2,415 of the
+2,501-2,854 tokens of a first prompt are identical across sessions and are served from the snapshot (7 of 8 and
+15 of 16 sessions; 68 hits, 1 miss including rebuilds). Fork, copy on write, eviction and return: 16 + 16 steps with
+logits bit-identical to the original's (`3r0_int_core_ring_default.sh.log`).
+
+### 3.10 Ring K/V: two pools, pages owned by reference
+
+![Figure 6](figures/engine-opt/fig6_ring_kv.png)
+
+*Figure 6: capacity with and without the ring, and the lifetime of window pages.*
+
+**Problem.** With one pool every position costs 53,248 B for ever, although 39 of 52 layers will never read a
+position again once it is 2,048 behind: 18 sequences of 65,536 positions fill 61.57 GiB.
+
+**Idea.** Two `KvManager` objects: a global pool (13 planes, 851,968 B per page) that keeps everything, and a local
+pool (39 planes, 2,555,904 B per page) with a window. Nothing is ring-indexed: pages are released, not overwritten.
+
+* **Ownership by reference.** The owners of a page are the slots whose page list holds it: live sequences and
+  parked snapshots alike. `trim(slot)` drops *this slot's* reference to every leading page whose 64 positions are
+  all older than `length - 2,047`; a page returns to the free list only when its last reference goes.
+* **Forks and snapshots.** A fork copies the page list and the trim point and shares exactly the pages the parent
+  still holds. A snapshot at length n holds the pages of its own window: everything a sequence restored from it can
+  ever read in these planes. Copy on write is unchanged (only the partial last page is ever written).
+* **No truncation.** A slot cannot be shortened after a trim; going back is done by forking a snapshot taken there.
+* **Ordering.** Frees are ordered behind the kernels of the step that advanced the slot (stream order, events).
+* **Strict page table.** Device entries of pages a slot does not hold are -1, so a debug kernel can verify before
+  every step that a step reads held pages only.
+
+**Measured capacity** (`results/muse_glimmer/kv_ring/cap_<ctx>_ring<0|1>.log`, pool 61.57 GiB, one run per cell):
+
+| positions per sequence | sequences, one pool | sequences, ring | bytes per sequence, one pool | ring | B per position, ring |
+|---:|---:|---:|---:|---:|---:|
+| 2,048 | 606 | 588 | 109,051,904 | 109,051,904 | 53,248 |
+| 8,192 | 151 | 336 | 436,207,616 | 190,840,832 | 23,296 |
+| 32,768 | 37 | 124 | 1,744,830,464 | 517,996,544 | 15,808 |
+| 65,536 | 18 | 67 | 3,489,660,928 | 954,204,160 | 14,560 |
+
+The split between the pools is fixed at start for a reference length (`HOUSHO_MUSE_KV_REF_CTX`); contexts much
+shorter strand global pages, much longer strand local ones (`docs/muse-scheduler.md` section 2).
+
+**"Reads only in-window pages" is a property of the memory, not a mask** (MEASURED, run `3i`, all 52 layers to
+65,536 positions): from the device page tables before every step, the most pages one row read in one window layer
+was 33 (bound 33; a step above it is refused); the local pool held 84 pages (215 MB) in total for the whole
+sequence; 992 pages were freed and 977 reused. Older local K/V does not exist on the GPU.
+
+**Correctness** (`docs/muse-glimmer-status.md` section 3; logs `results/muse-int/slot_logs/33`-`35c`, `3i`, `3p`):
+7,270 / 7,270 positions bit-identical ring off / on with the page-table check and NaN poison on; a matrix of forks,
+snapshots, copy on write, eviction to host and restore: 21,120 positions, 0 different, no leak; stress of 4,000
+operations, 0 different; three negative controls fail as required; 5,700 greedy steps across window crossings
+identical; 96 / 96 logits hashes at full depth to 65,536 equal to the clean ring-off run, no NaN; replay of
+4 sessions x 12 turns with compactions identical. Speed is unchanged (replay of 27 sessions: 129.7 tok/s ring off,
+133.0 ring on, one run each).
+
+### 3.11 Host-RAM tier and eviction, with CUDA-event ownership rules
+
+**Problem.** More contexts exist than fit; dropping one and evaluating it again costs seconds to minutes.
+
+**Implementation** (`kv.h`; off unless `HOUSHO_KV_HOST_GIB` is set). A page is a handle that lives on the GPU, in
+pinned host memory, or both; copies run on a separate transfer stream.
+
+    GPU_RESIDENT -> EVICTING       copy to host enqueued, only after everything enqueued on the compute stream so far
+    EVICTING     -> HOST_RESIDENT  the copy has completed; only then is the GPU page given back
+    HOST_RESIDENT-> RESTORING      copy to a GPU page enqueued, after kernels that may still read its previous content
+    RESTORING    -> GPU_RESIDENT   use(slot) makes the compute stream wait for that copy before any kernel of the step
+
+* A page in transfer is never given to another handle and never read or written by a step ("no decoding on pages
+  in transfer"): GPU pages leave through a pending list freed when their event has completed.
+* A shared page is transferred once however many sequences share it; a full page keeps its valid host copy, so a
+  second eviction costs no transfer.
+* A step declares its sequences first: none of them can become a victim while the step is prepared. Admission of a
+  step is exact (free pages + pages being freed + pages that evicting others frees), and a restore is all or nothing.
+* A third tier (a file) takes the pages that have been in host memory longest.
+
+**Measured.** Old model (`docs/virtual-context-memory.md`, `main`): restoring 65,536 positions (1,728 MiB) takes
+102.3 ms against 111.96 s of prompt evaluation; all logit comparisons bitwise identical; transfers at roughly
+17 GiB/s. Muse under the scheduler (run `3p1`: 40 agents x 4K, 3 GiB GPU pool + 6 GiB host, ring on, check and
+poison on): same hash as the GPU-only run with auto-eviction (222 evictions, 156 restores) and with rotation every
+64 tokens (377 / 365); generated tok/s 64.8 -> 61.8 -> 60.4 (hot, one run each).
+
+**How it failed first** is in section 5 (partial restore; deadlocked prompts).
+
+### 3.12 Scheduler: continuous batching and chunked prefill
+
+One scheduler thread owns the GPU. Each step takes every decoding context (one token each) and fills the rest of
+the pass with prompt rows in chunks, shared equally between prefilling contexts; commands are applied at step
+boundaries (`docs/ARCHITECTURE.md`, `main`). Decoders and prompt rows share **one** forward pass, so every decoder
+waits for the prompt rows of its step.
+
+**Step-cost models** (t in ms; D decoding rows, P prompt rows):
+
+| model, condition | fit | kind, source |
+|---|---|---|
+| old model, pure decode, unthrottled | 37.3 + 1.79 D | MEASURED fit of three points, `docs/roadmap-400.md` (`main`) |
+| old model, prompt rows at 1,247 MHz | c about 1.9 per row (known only within 0.8-2.0) | ARITHMETIC, same |
+| Muse, pure-decode steps of trace replays, HOT | (32.3 + 1.49 D), (34.5 + 1.23 D), (32.8 + 1.42 D) at 27 / 54 / 108 sessions | MEASURED fits, `docs/muse-glimmer-status.md` 4.5 |
+| Muse, all steps of the same replays, HOT | (-18.6, 3.90, 1.21), (-34.7, 2.88, 1.16), (8.2, 1.99, 1.06) for (a, b D, c P); R2 0.93-0.96 | MEASURED fits, same |
+| Muse, component tables by rows (linears, local attention, other, global attention per 1,000 positions) | `scripts/muse_step_cost.json` | MEASURED cells, ASSUMED to add for mixed passes; `docs/muse-scheduler.md` section 4 |
+
+Reading for Muse: about 33 ms + 1.2-1.5 ms per decoding row + 1.1-1.2 ms per prompt row (hot); a 1,024-row prompt
+chunk costs about 1.1 s during which every decoder waits. For the old model the fixed part dominated: with 8 real
+agents two thirds of the GPU time was the per-step fixed cost (ARITHMETIC on a measured run,
+`docs/engine-speed-plan.md` on `vcm3-speed`); an Nsight profile of one sequence shows it is GPU-side kernel time of
+1,986 small launches (39.8 of 42.0 ms; the host had not issued the next kernel for only 0.05 ms per step), not host
+launch overhead (MEASURED, `results/native_cuda/fixed_cost/b1_nsys_disp.breakdown.txt`, `vcm3-speed`).
+
+**Policies studied** (`docs/muse-scheduler.md`, `muse-int`; **all SIMULATED**, 660 cells, old-model turn shapes):
+FIFO admission widths, decode caps with fair rotation, time budgets per pass with decoders first, one aging order.
+Finding: at a given number of agents the policies move **latency, not throughput**. At 256 agents (8K cap,
+throttled) the default gives 184 tok/s with TTFT p95 373 s; a 400 ms budget with aging gives 168 tok/s with TTFT p95
+219 s; a decode cap of 32 gives 148 tok/s with TTFT p95 73 s and TPOT p95 3.2 s. The simulator was 5-9 % low against
+the two replays that exist. The old-model seat studies agree: tool-aware eviction is identical to the existing LRU
+rule in every cell, and throughput is almost flat in the seat count (95 / 109 / 115 / 117 tok/s for 16 / 32 / 48 /
+64 seats at 256 agents) (SIMULATED, `docs/scaling-next-steps.md` on `main`,
+`docs/seat-count-and-work-conserving.md` on `sched-dev`). The switches are implemented default-off and tested on
+the CPU only (35 checks: the tokens of every turn are identical under every policy).
+
+### 3.13 Single-flight prefix wait
+
+**Problem.** Agents submitted in the same instant all start evaluating the shared prefix before any of them has
+parked it as a snapshot: in the 256-agent synthetic start every first prompt was evaluated in full.
+
+**Idea** (`HOUSHO_PREFIX_WAIT=1`, committed default-off, `src/scheduler/scheduler.cpp` on `muse-int`): the first
+context that evaluates a prefix is its creator; later contexts whose prompt starts with the same tokens wait and
+fork from the snapshot. If the creator is cancelled, released, paused or out of memory the oldest waiter takes
+over; a waiter held longer than `HOUSHO_PREFIX_WAIT_MAX_S` (60) goes on alone; waiters compare the prefix token for
+token (the hash only finds it).
+
+**Status.** CPU check on a scripted engine: same output hash, prompt rows 38,944 -> 19,576; mock tests pass at 8 and
+64 contexts and a sweep to 1,024. **Not run on the GPU** (run `3s` queued).
+
+### 3.14 Old model: virtual context memory and state seats, and why they do not apply to Muse
+
+The old model keeps 58.6 MiB of recurrent state per sequence, so 128 sequence slots could not even start beside
+the weights. VCM3 separates logical agents from physical state buffers ("seats"): states leave for pinned host
+memory only when a buffer is needed, the scheduler rotates contexts through the seats.
+
+**Measured** (`docs/vcm3-milestone-20261224.md`, `vcm2`; engine-level load, no tools; one run):
+
+| logical agents on 32 seats | agent-turns identical to the reference | reference tok/s | seats tok/s | kept | max first-token wait |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 256 / 256 | 193.7 | 191.9 | 99.0 % | 22.9 s |
+| 128 | 512 / 512 | 180.5 | 172.7 | 95.6 % | 54.2 s |
+| 256 | 1,024 / 1,024 | 169.9 | 158.8 | 93.5 % | 124.6 s |
+
+A state swap is 3.26 ms out and 3.15 ms in (17.5 / 18.2 GiB/s); no prompt token is evaluated again because of an
+eviction. Memory was also cut at the source: IQ3_S expert matrices are read as stored inside the Tensor-Core kernel
+(engine allocation 68.27 -> 60.21 GiB) and the state is stored as float16 (112.5 -> 58.6 MiB) (`README.md`, `main`).
+
+**Why none of this applies to Muse.** Muse has no recurrent state: `has_state()` is false, the adapter reports
+`state_seats() = 0` whatever `HOUSHO_STATE_SEATS` says, and the scheduler's seat branches are dead
+(`gpu_model.h`; audit in `docs/muse-scheduler.md` section 1). The three quantities the old model tied together
+separate: logical agents (bounded by ids and K/V bytes anywhere), contexts resident on the GPU (bounded by the two
+pools), decoding rows of a pass (bounded by time). What remains is K/V residency (sections 3.10, 3.11).
+
+### 3.15 Agent side
+
+* **Chat template exactness.** The engine renders the official template itself (framing tokens, system block,
+  tool declaration, `to=` recipients, `<atem:...>` tool calls, stop on end-of-turn but not on end-of-message) and
+  parses tool calls; a wrong byte here changes the prompt for every turn. CPU tests: `chat_format_test` 106 / 106,
+  `native_chat_template_test` 12 / 12, golden agent prompts for both models (`docs/muse-glimmer-status.md` 1).
+  The tokenizer from the GGUF metadata reproduces the reference tokenizer's ids on the three validation prompts
+  (`muse-study/official-model.md` section 3). Sampling uses the official values (1.0 / 0.95 / 64).
+* **Context budget.** The agent rebuilds its context when it passes `context_budget`. The default of 12,000 is an
+  old-model setting; with it 45 of 61 (8 agents) and 79 of 104 (16 agents) compactions came from the budget, and
+  25-28 % of the wall time was re-prefill. Budgets of 32,000 and 48,000 were then run (Figure 8, section 3.16).
+* **Stall handling.** When the agent repeats itself the runtime issues a notice. Variant A rebuilds the context
+  with the notice; variant B (`stall_append`) appends it and evaluates nothing again. The comparison and its
+  outcome are in section 5.
+
+### 3.16 Real agent load
+
+![Figure 7](figures/engine-opt/fig7_real_agents.png)
+
+*Figure 7: development measurements on pilot tasks, one run each; not official scores.*
+
+Terminal-Bench 2.0 pilot tasks through Harbor, official task definitions, limits and verifiers unchanged, mode D,
+20,000 generated tokens per session; all STEADY-STATE HOT (84 C). Sources: `summary.json` and `_analysis/` of
+`results/official_benchmarks/dev_load_switches/load_default_p{8,16}` (`main`) and of `results/muse-int/agents/`,
+`results/muse-int/stall/` (`muse-int`).
+
+| run | agents, context budget | generated tok/s wall | solved | solved per GPU-busy hour | decode / new prefill / re-prefill, % of wall |
+|---|---|---:|---:|---:|---|
+| old model, default engine | 8, 12,000 | 51.3 | 2 of 8 | 4.13 | 56 / 12 / 12 |
+| Muse `muse_p8` | 8, 12,000 | 67.8 | 3 of 8 | 8.74 | 45 / 25 / 25 |
+| old model, default engine | 16, 12,000 | 70.7 | 5 of 16 | 8.99 | 41 / 24 / 24 |
+| Muse `muse_p16` | 16, 12,000 | 71.5 | 2 of 16 | 4.48 | 37 / 33 / 28 |
+| Muse `muse_b32k_p8` | 8, 32,000 | 58.9 | 2 of 8 | 5.27 | 52 / 30 / 12 |
+| Muse stall A1 / A2 | 8, 48,000 | 61.0 / 62.9 | 4 / 4 of 8 | 9.98 / 10.55 | 63 / 25 / 7 and 60 / 30 / 8 |
+| Muse stall B1 / B2 | 8, 48,000 | 59.8 / 63.1 | 4 / 4 of 8 | 11.05 / 10.64 | 56 / 27 / 4 and 65 / 28 / 4 |
+
+![Figure 8](figures/engine-opt/fig8_time_budget.png)
+
+*Figure 8: time budget of real-agent runs by context budget.*
+
+The larger budget removes most of the re-prefill but generated tok/s over wall does not rise (61-63 against 67.8):
+longer contexts cost time in the 13 full-attention layers, and prompt rows per second inside the scheduler fell from
+678 to 581 / 524 (MEASURED). Solved per GPU-hour is higher in the four 48,000 runs (the same four tasks solved in
+each), which two pairs of 8 tasks cannot establish as a difference in ability.
+
+## 4. Verification methodology
+
+![Figure 9](figures/engine-opt/fig9_validation.png)
+
+*Figure 9: the GPU engine against reference B and the pre-registered limits.*
+
+1. **An independent reference, itself cross-checked.** Reference B is a PyTorch FP32 implementation written from
+   the model description with exact Q4_K dequantisation. It was compared with the unmodified official Transformers
+   class on *identical* weights (GGUF, FP32): top-1 100 % on all three prompts, mean |dlogit| 2.5e-6 / 1.0e-5 /
+   1.9e-5, hidden states within 1.3e-6 relative per layer: float32 noise (`muse-study/transformers-reference.md`
+   2(b)). llama.cpp on the CPU was rejected as a reference: its block-wise int8 activations put it 0.21 away on
+   average (96.45 % top-1), which would hide any engine error smaller than that.
+2. **Quantisation error separated from implementation error.** On the same implementation, measured one factor at a
+   time (mean |dlogit| on the chat prompt): implementation 1e-5 < Q4_K constant 6e-4 < FP16 activations 6e-3 <
+   BF16 weight rounding 0.014 < GGUF norm gains 0.018 < true BF16 compute 0.08 < llama.cpp CPU 0.21 < 4-bit K/V
+   0.26 < INT8 activations 0.61. The GGUF differs from the official INT4 package mostly through norm gains stored
+   as BF16 (0.018), not through the weights (6e-4). The engine is validated against the GGUF semantics.
+3. **Acceptance limits registered before the runs** (`transformers-reference.md` section 3): mean <= 0.015; max
+   <= 0.05 at 34 tokens and <= 0.5 at 957 and more; top-1 >= 99.5 % with flips only at near-ties. A value at the
+   limit is treated as failing (section 5).
+
+   | prompt | mean (limit 0.015) | max (limit) | top-1 | verdict |
+   |---|---:|---:|---:|---|
+   | short, 34 tokens | 0.00104 | 0.0053 (0.05) | 100 % | pass |
+   | chat, 957 tokens | 0.00354 | 0.176 (0.5) | 99.8955 % | pass |
+   | long, 2,675 tokens | 0.00583 | 0.488 at position 2,078 (0.5) | 99.9626 % | at the limit: failing |
+
+   MEASURED, one run, `results/muse-int/slot_logs/30_int_core.sh.log`. Per-layer residuals locate a divergence:
+   on the short prompt the relative RMS error of the residual stays between 1.2e-4 and 6.2e-4 in layers 0-34
+   (`results/muse-tc/79c2_tc_final2.sh.log`).
+4. **NaN poison and K/V check modes.** With `HOUSHO_KV_POISON` the pool and every freed page are filled with 0xff
+   (float16 NaN): a kernel that reads a row nobody wrote changes the logits at once. With `HOUSHO_MUSE_KV_CHECK` a
+   kernel walks the device page tables before every step and counts entries outside the pool and pages in the read
+   range. Old model: 3 x 1,500 randomized operations with the host tier, 0 mismatches
+   (`results/native_cuda/kv_poison/`, `vcm3-speed`).
+5. **Fault injection and negative controls.** A check that cannot fail proves nothing: three deliberately broken
+   variants of the ring (stale page, early free, wrong counts) must fail and do; aborted transfers, cancelled
+   creators and exhausted pools are staged (24,000 randomized operations against an engine that never evicts and
+   nine staged pressure cases on the old engine, `README.md` on `main`).
+6. **Identity against clean uncached execution for every reuse optimisation.** Fork, copy on write, snapshot hit,
+   eviction and restore, ring trim, chunked prefill, batching with other sequences, cancel / pause / resume (5 cases,
+   1,900 + 400 tokens across position 2,048), state seats: each is compared bit for bit (tokens and logits hashes)
+   with a run that does not use it. Tolerances are used only between kernel families with different arithmetic.
+7. **Old-model regression hashes.** Every merge into the Muse branch re-runs the old model: bit identity (tokens
+   hash `663b014ac1196298`, logits hash `fb06326a9d1b8416`, 159.3 tok/s) and engine identity (32 agent-turns) pass
+   on the merged build (`results/muse-int/slot_logs/3q1_*`, `3q2_*`).
+8. **Thermal confound.** Every cell logs temperature and SM clock before and after; cold cells wait for <= 68 C;
+   sustained runs report 30-second windows; a comparison is made between runs at the same thermal state or is
+   marked as confounded (the VCM3 agent counts are: 69-77 C at 64 agents, 83 C from 128 on).
+
+## 5. Negative results and failures
+
+| what | result | cause |
+|---|---|---|
+| FP16 K/V storage, long prompt | max |dlogit| 0.488 at position 2,078 against a limit of 0.5: **treated as failing** | CPU emulation reproduces it: FP16 rounding of K and V alone gives max 0.71 (K only 0.47, V only 0.21; window layers 0.58, global layers 0.11), a second equally valid FP16 grid gives 1.20, and two FP16 engines differ from each other by 1.27; with float32 K/V the GPU is at 0.014. The error sits at a few ill-conditioned positions (p99 0.14) and correlates with the final hidden error (0.92), not with entropy. Candidate storages of the same 16 bits (int16 with one scale per position and K/V head) give 0.06-0.15. **Fix proposed, not implemented, untested.** `results/muse_glimmer/diag_long2675_report*.txt` (`muse-int`) |
+| `flash` attention | long-prompt max 0.689 against reference B; up to 1.0 from `fast` at one position | another summation order on top of FP16 K/V; experimental, not default (`results/muse-attn/98_attn_core_flash.sh.log`) |
+| Old-model CUDA step graph (`HOUSHO_GRAPH=1`) | 256 of 256 agent-turns differ from the default configuration in the reference pattern, while the seats run with the graph equals it | **cause not identified**; pre-checks had passed. Off by default, not to be used for measurements. The 392 tok/s figure is a replay of one captured step in the profiler, not a generation speed (`results/native_cuda/vcm3_fast_run1/README.md`, `vcm3-speed`; `docs/speed-config-20261223.md`, `speed`) |
+| `stall_append` (B) against stall rebuild (A), Muse, two pairs | repeated-prefill share 17.1 % and 17.5 % against a registered limit of 10 %: **rule not met in either pair; not taken forward** | budget rebuilds remain (4 per run); tok/s below A in pair 1 and above in pair 2; solved per GPU-hour not below A (`docs/muse-stall-append-protocol.md`, status 4.7) |
+| Scheduler policies | no throughput gain; latency moves between TTFT and TPOT | one forward pass per step and the prompt rows in it bound the load (SIMULATED; no policy has run on the GPU) |
+| 16 real agents against 8 (Muse) | 71.5 against 67.8 tok/s: no more throughput; 12 of 16 sessions hit their time limit | 61 % of the wall time was prefill, in mixed steps of 1.14 s during which every decoder waits; each agent got half the rate |
+| 256 agents x 8K (synthetic) | accommodated (0 errors, 0 memory waits, 64.1 GiB process memory) but 158.7 tok/s over 2,518 s = 0.65 tok/s per agent; 210 of 256 finished in the limit; TTFT p95 1,316 s | 76 % of the step time was prompt rows: all first prompts at once, the shared prefix not yet a snapshot (section 3.13). After the prompts the decode phase ran at about 517 tok/s |
+| Sequence-id exhaustion fix, old model | two GPU runs **invalid** | run 1 started while another test held the GPU (queue ordering error); run 2 built a second engine in one process and two copies of the 62 GiB model do not fit: defects of the test, not results about the fix (`results/btf/seq_exhaust/README.txt`, `seqfix`). Re-run on Muse, where two engines fit: old allocation times out (exit 124), fixed passes (`results/muse_glimmer/seq_exhaust/`, `muse-int`) |
+| Docker network pool | 5 of 32 trials failed before the agent started in both 32-agent jobs | the daemon's 31 built-in address pools, 27 free. An explicit subnet per trial works (600 networks created, isolation kept); opt-in, not merged (`docs/docker-network-scaling.md`, `net-pool`) |
+| CPU oversubscription | 128 / 256 real agents are possible on this host only at 5.3 / 10.7 times the cores in declared limits | 24 cores; without oversubscription the ceiling is about 20 light trials. Such runs are load experiments, not scores under official conditions (same document; UNVERIFIED at 128 / 256) |
+| Virtual context memory under pressure, old model (2026-12-20) | illegal memory access with the host tier; endless wait without it | a restore that stopped half way left a "resident" sequence with a stale page table; prompts sharing a full pool deadlocked and one context retried 105,065,424 times in 240 s. Fixed: page states, all-or-nothing restore, exact admission, memory committed before a prompt starts (`docs/vcm-memory-pressure-p0.md`, `main`) |
+| VCM3 first run | 1 of 256 agent-turns failed: "no recurrent state buffer can be freed" | `defragment()` forks a sequence to another id; both share one buffer and the only eviction candidate frees nothing. Fixed (sharers outside the step are evicted first) and reproduced by a minimal test (`docs/vcm3-milestone-20261224.md`, `vcm2`) |
+| Chunk-wise delta rule, old model | 0.90x-1.01x: no speed-up; logits differ within float16-state rounding | the update is not bound by state traffic (`docs/native-prefill.md`, `main`) |
+| Bounding prefill steps for decode latency, old model | 16.0 tok/s in the 17-agent mixed load against 39.6: not adopted | `README.md`, `docs/mixed-load.md` (`main`) |
+| Tiled attention, old model, in the mixed load | 43.0 -> 39.6 tok/s: no measurable effect although the bench gained 1.43x | the load was bound by rebuilds after compaction (`docs/attention-kernels.md`, `main`) |
+| Tensor-Core tilings with more warps | 18 / 20 warps and two barriers: no gain; 21 warps refused by the launch | `results/muse-tc/79d_tc_probe4.sh.log` |
+| First 8-agent Muse attempt | reached a foreign program on port 8189 (the probe accepted HTTP 404) | fixed (`curl -f`); the run was repeated |
+| Old-model rotation with a 16-token quantum at 64 x 65,536 | 43 % of the throughput without rotation | not explained by transfer time; prefill per generated token tripled (`docs/scaling-next-steps.md`, `main`) |
+
+## 6. Current bottleneck and open work
+
+From `docs/muse-glimmer-status.md` section 5 (`muse-int`). Everything in this section is a plan or a hypothesis
+unless marked MEASURED.
+
+* **Bottleneck (MEASURED):** prefill inside the scheduler. With real agents 50-61 % of the wall time at budget
+  12,000 and 31-38 % at 48,000 is prompt rows, evaluated at 520-700 rows/s hot, and every decoder waits behind
+  them. The fitted cost is 1.06-1.21 ms per prompt row hot against 1.0 ms per row on the cool bench at 8K.
+* **HYPOTHESIS:** the scheduler's prefill rate is the bench rate at the hot clock and at deeper contexts; chunking
+  and mixing with decode rows delay the decoders but do not explain the rate. To be tested by step-budget replays.
+* **Shared prefix:** `HOUSHO_PREFIX_WAIT` on the GPU, then 256 x 8K again (queued).
+* **K/V precision:** a storage with the same 16 bits per element for the long-prompt maximum (proposed; section 5).
+* **Attention workspace:** equality of the workspace and streaming kernels at large sizes, then `auto` by default.
+* **Capacity (ARITHMETIC, not measured):** an 8K agent with the ring and a shared 2,415-token prefix needs 162 MB;
+  512 agents = 83 GB (GPU pool 62 + host 21) fits; 1,024 agents = 166 GB does not fit 125 GB of RAM at 8K, and would
+  at contexts <= about 6.9K or with a longer shared prefix.
+* **Queued or not started:** 16 agents at budget 48,000; scheduler policy replays on the GPU; 512 x 8K with the host
+  tier; `flash` attention validation; reasoning-strength comparison; 24-26 real agents; merging `net-pool`.
+* **Completed after the status document was written** (logs on `muse-int`, commit `fdac583`): validation on the ring
+  default (byte-identical to ring off), old-model engine identity on the merged build, and the budget-32,000 run
+  (section 3.16). The status document still lists them as queued.
+* **Thermal:** the card spends sustained runs at 83-85 C; cold numbers are ceilings of the kernels, hot numbers are
+  what a long run gets. No change to limits is planned.
+
+## 7. Reproducing the figures
+
+    python3 scripts/plot_engine_opt.py      # CPU only; writes docs/figures/engine-opt/*.png
+
+The script holds the plotted numbers in small tables with the source file of each beside it. Figures 1, 2 and the
+right half of Figure 6 are schematics and say so; no plotted point is simulated or interpolated.

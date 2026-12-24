@@ -7,7 +7,9 @@ and `results/official_benchmarks/`. HOUSHO's own staged software-development ben
 
 What is evaluated is the whole system: the native CUDA engine, the agent runtime (scheduler, context fork,
 persistent virtual context, agentic search over archived context, parallel agents), not the model alone.
-Model: Qwen3.8 Flash Next, GGUF `UD-IQ4_XS`, one NVIDIA A100 80GB PCIe.
+Model: Qwen3.8 Flash Next, GGUF `UD-IQ4_XS`, one NVIDIA A100 80GB PCIe. (Written for the earlier model; the default
+model since 2026-12-25 is Muse Glimmer 1.5 30B, see [default-model-switch.md](default-model-switch.md). The harness,
+isolation and reporting rules apply to both; thinking-budget modes act on the earlier model only.)
 
 ## 1. Benchmarks and what can be run
 

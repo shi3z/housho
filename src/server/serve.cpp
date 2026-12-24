@@ -29,6 +29,8 @@
 #include "housho/chat_format.h"
 #include "housho/agent.h"
 #include "housho/engine.h"
+#include "housho/default_model.h"
+#include "housho/native/gguf.h"
 #include "housho/telemetry.h"
 
 #include <httplib.h>
@@ -442,7 +444,9 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     const int agents = o.value("agents", 1);             // 1: single agent; N > 1: up to N-1 workers; 0: the runtime decides
     ac.can_spawn = agents != 1;
     ac.max_workers = agents > 1 ? agents - 1 : 0;
-    ac.context_budget = o.value("context_budget", 12000);
+    // Context budget: the session's value, else the model family's default (housho/default_model.h: the old model
+    // 12,000 as before; Muse Glimmer 48,000 when a sequence has 65,536 positions or more).
+    ac.context_budget = o.value("context_budget", default_context_budget(S.eng->chat().family(), S.eng->n_ctx_seq()));
     ac.keep_recent = o.value("keep_recent", ac.context_budget > 0 ? ac.context_budget / 4 : 3000);
     ac.context_budget_max = o.value("context_budget_max", 0);
     ac.file_pages = o.value("file_pages", false);
@@ -706,7 +710,7 @@ int main(int argc, char ** argv) {
     EngineConfig ec;
     ec.kv_unified = false;
     ec.quiet = true;
-    int seqs = 16, ctx_per_seq = 32768, port = 8088, snapshots = 4;
+    int seqs = 16, ctx_per_seq = 0, port = 8088, snapshots = 4;     // ctx_per_seq 0: the model family's default (below)
     std::string host = "127.0.0.1", data_dir = "serve-data";
     double ledger_period = 2.0;
     SchedConfig sc;
@@ -729,9 +733,29 @@ int main(int argc, char ** argv) {
         else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
+    // No --model: the default model (housho/default_model.h: $HOUSHO_MODEL, else Muse Glimmer 1.5 30B in ~/models/muse/gguf).
+    // Any other model, the earlier Qwen hybrid included, is selected by naming its file.
     if (ec.model_path.empty()) {
-        std::fprintf(stderr, "usage: %s --model <gguf> [--seqs N] [--ctx-per-seq N] [--host H] [--port P] [--data DIR]\n", argv[0]);
-        return 2;
+        ec.model_path = default_model_path();
+        if (!std::filesystem::exists(ec.model_path)) {
+            std::fprintf(stderr, "housho-serve: no --model given and the default model is not at %s\n"
+                                 "usage: %s [--model <gguf>] [--seqs N] [--ctx-per-seq N] [--host H] [--port P] [--data DIR]\n"
+                                 "       default model: Muse Glimmer 1.5 30B (%s); HOUSHO_MODEL=<gguf> or --model <gguf> selects another file\n",
+                         ec.model_path.c_str(), argv[0], default_model_file());
+            return 2;
+        }
+        std::fprintf(stderr, "housho-serve: no --model given, loading %s\n", ec.model_path.c_str());
+    }
+    if (ctx_per_seq <= 0) {
+        // per model family: read the architecture from the file before the engine is sized
+        std::string arch;
+        try {
+            arch = native::Gguf(ec.model_path).str("general.architecture");
+        } catch (const std::exception & e) {
+            std::fprintf(stderr, "housho-serve: %s: %s\n", ec.model_path.c_str(), e.what());
+            return 2;
+        }
+        ctx_per_seq = default_ctx_per_seq(arch);
     }
     ec.n_seq_max = seqs;
     ec.n_ctx = seqs * ctx_per_seq;
@@ -1076,6 +1100,8 @@ int main(int argc, char ** argv) {
         out["architecture"] = eng.architecture();
         out["chat_format"] = eng.chat().family();
         out["default_sampling"] = {{"temperature", eng.default_sampling().temperature}, {"top_p", eng.default_sampling().top_p}, {"top_k", eng.default_sampling().top_k}};
+        out["default_context_budget"] = default_context_budget(eng.chat().family(), eng.n_ctx_seq());   // agent sessions that name none
+        out["default_reasoning"] = std::string(eng.chat().family()) == "chatml" ? "low" : "xhigh";
         out["state_seats"] = eng.state_seats();                  // 0: no recurrent state is moved between GPU and host
         out["seat_state_evictions"] = st.seat_state_evictions;
         out["idle_state_evictions"] = st.idle_state_evictions;

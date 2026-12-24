@@ -1,11 +1,22 @@
 #!/bin/bash
 # Terminal-Bench 4.1.0 through Harbor with the HOUSHO agent. Starts housho-serve unless one is listening.
-#   scripts/run_terminal_bench.sh <model.gguf> <subset: smoke|preliminary|cpu|all> <mode> [concurrent tasks] [attempts]
+#   scripts/run_terminal_bench.sh <model.gguf | default> <subset: smoke|preliminary|cpu|all> <mode> [concurrent tasks] [attempts]
+# Model "default" (or "-"): $HOUSHO_MODEL, else Muse Glimmer 1.5 30B in ~/models/muse/gguf (the default model since
+# 2026-12-25). The earlier Qwen hybrid is selected by naming its file. What follows from the file's architecture:
+#   muse-glimmer   label housho/muse-glimmer-1.5-30b-int4-q4_k, 65,536 positions per sequence (CTX)
+#   anything else  label housho/qwen3.8-flash-next-ud-iq4_xs, 32,768 positions per sequence, as before
 # Official task definitions, time limits, resources and verifiers are used unchanged. Results: one Harbor job
 # directory under results/official_benchmarks/terminal_bench/<job>, the server's data next to it.
-# HARBOR_MODEL: the model label Harbor records (default: the old model's label).
+# HARBOR_MODEL: the model label Harbor records (default: by architecture, above). CTX: positions per sequence.
 set -u
 MODEL=$1; SUBSET=$2; MODE=$3; N=${4:-4}; K=${5:-1}
+case $MODEL in default|-) MODEL=${HOUSHO_MODEL:-$HOME/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf} ;; esac
+[ -r "$MODEL" ] || echo "warning: model file not readable: $MODEL (only a server that is already listening can serve this job)"
+# general.architecture is the first key of a GGUF file
+ARCH=$(head -c 65536 "$MODEL" 2>/dev/null | grep -a -o -m1 -E 'qwen4exp|muse-glimmer' | head -n1)
+if [ "$ARCH" = muse-glimmer ]; then DEF_LABEL=housho/muse-glimmer-1.5-30b-int4-q4_k; DEF_CTX=65536
+else DEF_LABEL=housho/qwen3.8-flash-next-ud-iq4_xs; DEF_CTX=32768; fi
+CTX=${CTX:-$DEF_CTX}
 TB=${TB:-$HOME/git/housho-ext/terminal-bench-4.1.0}
 BIN=${BIN:-build-native}
 PORT=${PORT:-8088}
@@ -23,7 +34,7 @@ mkdir -p "$OUT/$JOB"
 STARTED=0
 if ! curl -sf "http://127.0.0.1:$PORT/v1/stats" > /dev/null; then
     SEQS=${SEQS:-48}
-    "$BIN/housho-serve" --model "$MODEL" --seqs "$SEQS" --ctx-per-seq ${CTX:-32768} --port "$PORT" --data "$OUT/$JOB/serve" --experience "$EXPERIENCE" --snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-} > "$OUT/$JOB/serve.log" 2>&1 &
+    "$BIN/housho-serve" --model "$MODEL" --seqs "$SEQS" --ctx-per-seq $CTX --port "$PORT" --data "$OUT/$JOB/serve" --experience "$EXPERIENCE" --snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-} > "$OUT/$JOB/serve.log" 2>&1 &
     STARTED=$!
     until curl -sf "http://127.0.0.1:$PORT/v1/stats" > /dev/null; do
         kill -0 $STARTED 2>/dev/null || { echo "housho-serve did not start"; tail -5 "$OUT/$JOB/serve.log"; exit 1; }
@@ -49,11 +60,11 @@ echo "harbor run: $SUBSET, mode $MODE, $N concurrent tasks, $K attempts -> $OUT/
 # HOUSHO_NET_POOL=<private range, e.g. 10.213.0.0/16>: every trial network gets a /27 of it instead of a subnet of
 # the daemon's default pools (31 networks in all). Unset: Harbor's stock Docker environment. docs/docker-network-scaling.md
 HARBOR_ENV=docker; [ -n "${HOUSHO_NET_POOL:-}" ] && HARBOR_ENV=housho_netpool:PooledDockerEnvironment
-PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m ${HARBOR_MODEL:-housho/qwen3.8-flash-next-ud-iq4_xs} \
+PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m ${HARBOR_MODEL:-$DEF_LABEL} \
     --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} -n "$N" -k "$K" -e "$HARBOR_ENV" -y -o "$OUT" --job-name "$JOB/harbor" \
     > "$OUT/$JOB/harbor.log" 2>&1
 echo "harbor exit $?" | tee -a "$OUT/$JOB/command.txt"
-echo "server args: seqs ${SEQS:-48} ctx-per-seq ${CTX:-32768} HOUSHO_NATIVE_BATCH=${HOUSHO_NATIVE_BATCH:-256} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; env HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset} HOUSHO_ATTN_KERNEL=${HOUSHO_ATTN_KERNEL:-default} HOUSHO_MOE_GROUP=${HOUSHO_MOE_GROUP:-default} HOUSHO_NATIVE_KV_GIB=${HOUSHO_NATIVE_KV_GIB:-8} HOUSHO_KV_HOST_GIB=${HOUSHO_KV_HOST_GIB:-0}" >> "$OUT/$JOB/command.txt"
+echo "model $MODEL (architecture ${ARCH:-unknown}); server args: seqs ${SEQS:-48} ctx-per-seq $CTX HOUSHO_NATIVE_BATCH=${HOUSHO_NATIVE_BATCH:-256} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; env HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset} HOUSHO_ATTN_KERNEL=${HOUSHO_ATTN_KERNEL:-default} HOUSHO_MOE_GROUP=${HOUSHO_MOE_GROUP:-default} HOUSHO_NATIVE_KV_GIB=${HOUSHO_NATIVE_KV_GIB:-8} HOUSHO_KV_HOST_GIB=${HOUSHO_KV_HOST_GIB:-0}" >> "$OUT/$JOB/command.txt"
 curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_after.json"
 case $SUBSET in train:*) python3 scripts/experience_outcomes.py "$OUT/$JOB/harbor" "http://127.0.0.1:$PORT" > "$OUT/$JOB/experience_outcomes.txt" 2>&1 ;; esac
 [ "$STARTED" != 0 ] && kill $STARTED
