@@ -38,7 +38,7 @@ model estimate, ±5 points): 8 agents default 56 / 12 / 12 / 21 %; 16 agents def
 |---|---|---|
 | 100 tok/s | 16–32 rows decoding per step at today's prefill ratio (arithmetic: 92–106 tok/s at 16–32 rows) | 70.7 measured at 16 agents; 32 agents and 32 seats with 64–256 logical agents queued |
 | 200 tok/s | 32 rows per step and repeated prefill near zero (stall notice appended, snapshot-branch compaction) | `stall_append` implemented, comparison registered and queued; snapshot branch not started |
-| 300 tok/s | in addition prompt evaluation about twice as fast, or half the new prefill per generated token | prefill kernel profile queued; no hypothesis yet |
+| 300 tok/s | in addition prompt evaluation about twice as fast, or half the new prefill per generated token | earlier profile (`docs/native-prefill.md`): prompt evaluation is spread over attention (25–43 %), dense projections (18–25 %), MoE (20–28 %) and the delta-net update (11–15 %); the chunked delta rule gave no speed-up and is not bit-identical. No single kernel offers 2x; a new profile with the kernel switches is queued. Fewer prompt tokens (shorter tool output shown to the model, no repeated evaluation) is the larger lever |
 | 400 tok/s | in addition decode at 32 rows well below 2.9 ms per token (or more rows per step than 32) and no thermal loss | GDN update microbenchmark and q8 split measurement queued; not known to be reachable |
 
 Each stage is confirmed only by a real-agent-load measurement. A measure that shows no effect there is dropped.
