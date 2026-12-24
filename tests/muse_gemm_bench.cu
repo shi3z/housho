@@ -300,6 +300,17 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         // the large tiling (rows and activations of a super-block in shared memory, asynchronous copies)
         for (int w : {8, 16}) vars.push_back(tc(4, w, 3, 0, 1, 0, 16, 256));
         for (int w : {8, 12, 16}) vars.push_back(tc(8, w, 3, 0, 1, 0, 32, 1024));
+        // the same with the blocks of the same rows as neighbours in the grid (their rows come from the cache)
+        for (int w : {8, 16}) {
+            Variant v = tc(4, w, 3, 0, 1, 0, 64, 256);
+            v.tl.order = 1, v.name += "/tf";
+            vars.push_back(v);
+        }
+        for (int w : {8, 12, 16}) {
+            Variant v = tc(8, w, 3, 0, 1, 0, 128, 1024);
+            v.tl.order = 1, v.name += "/tf";
+            vars.push_back(v);
+        }
         // the same tilings reading the repacked layout
         {
             const size_t n0 = vars.size();
@@ -316,13 +327,12 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         // after the first super-block (x), of the code words (w), of both
         if (g_probe) {
             vars.resize(2);
-            for (int w : {8, 16}) vars.push_back(tc(8, w, 3, 0, 1, 0, 256, 1024));
-            for (int st : {0, 2})
-                for (int nb : {8, 16})
+            for (int order : {0, 1})
+                for (int w : {8, 16})
                     for (int dbg : {0, 1, 2, 3}) {
-                        Variant v = tc(nb, st ? 8 : 4, st, 0, 1, 0, 256, 1024);
-                        v.tl.dbg = dbg;
-                        v.name += dbg == 0 ? "" : dbg == 1 ? " -x" : dbg == 2 ? " -w" : " -xw";
+                        Variant v = tc(8, w, 3, 0, 1, 0, 256, 1024);
+                        v.tl.dbg = dbg, v.tl.order = order;
+                        v.name += std::string(order ? "/tf" : "") + (dbg == 0 ? "" : dbg == 1 ? " -x" : dbg == 2 ? " -w" : " -xw");
                         vars.push_back(v);
                     }
         }

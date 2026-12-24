@@ -69,6 +69,7 @@ int q4k_tc_segments_split(int cols);
 struct TcTiling {
     int nb = 0, wpb = 4, stage = 0, split = 0, pf = 1;
     const uint32_t * repacked = nullptr;    // the matrix in the layout of q4k_tc_repack: read instead of the stored blocks
+    int order = 0;  // stage 3: 1 = the blocks of the same rows (all token groups) are neighbours in the grid; same bits
     int dbg = 0;    // timing experiments with WRONG results: 1 = the activations of the first super-block for all, 2 = the code words of the first super-blocks for all
 };
 TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T);

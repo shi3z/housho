@@ -320,7 +320,10 @@ __device__ __forceinline__ void cp_async_wait_all() { asm volatile("cp.async.wai
 // memory, in two buffers used in turn: the stored 144 bytes of each of its rows, the 256 activations of each of its
 // tokens and their block sum. The copies of super-block b + 1 (cp.async) are under way while b is computed. Each
 // warp computes its 16 rows for all tokens: the same instructions per (row, token) as q4k_tc.
-template <int NB, int WB> __global__ void q4k_tc_big(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S) {
+// order = 1: the grid's first index is the token group, so that the blocks of the same rows (all token groups) run
+// side by side and read their rows once from memory, then from the cache. dbg (timing experiments, wrong results):
+// bit 0 no copies of activations, bit 1 no copies of rows, after the first two super-blocks.
+template <int NB, int WB> __global__ void q4k_tc_big(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S, int order, int dbg) {
     constexpr int NT = NB * 8, NR = WB * 16;
     constexpr int kXs = NT * kStageStride * 8, kWs = NR * 144, kSs = NT * 4;      // bytes of one buffer
     __shared__ uint32_t lut[256];
@@ -333,11 +336,12 @@ template <int NB, int WB> __global__ void q4k_tc_big(const uint8_t * W, const __
     const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
     const int gid = lane >> 2, tid = lane & 3;
     const int nb = cols / 256;
-    const int rowb = blockIdx.x * NR, row0 = rowb + warp * 16, tok0 = blockIdx.y * NT;
+    const int rowb = (order ? blockIdx.y : blockIdx.x) * NR, row0 = rowb + warp * 16, tok0 = (order ? blockIdx.x : blockIdx.y) * NT;
     const bool active = row0 < rows;
     auto fetch = [&](int b, int buf) {
         unsigned char * base = dyn + (size_t) buf * (kXs + kWs + kSs);
         for (int it = threadIdx.x; it < NT * 32 + NR * 9 + NT; it += WB * 32) {
+            if (dbg && b > 1 && ((it < NT * 32) ? (dbg & 1) : it < NT * 32 + NR * 9 ? (dbg & 2) : 0)) continue;
             if (it < NT * 32) {
                 const int tk = it >> 5, u = it & 31, t = tok0 + tk;
                 cp_async16(base + tk * (kStageStride * 8) + u * 16, (const unsigned char *) (xh + (size_t) (t < T ? t : tok0) * cols) + (size_t) b * 512 + u * 16);
@@ -534,12 +538,13 @@ void q4k_tc_prep(const float * d_x, int T, TcIn & in) {
     ck(cudaGetLastError(), "q4k_tc_prep launch");
 }
 
-template <int NB, int WB> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S) {
-    const dim3 grid((m.rows + WB * 16 - 1) / (WB * 16), (T + NB * 8 - 1) / (NB * 8));
+template <int NB, int WB> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S, int order, int dbg) {
+    const unsigned gr = (m.rows + WB * 16 - 1) / (WB * 16), gt = (T + NB * 8 - 1) / (NB * 8);
+    const dim3 grid(order ? gt : gr, order ? gr : gt);
     const size_t sh = 2 * ((size_t) NB * 8 * kStageStride * 8 + (size_t) WB * 16 * 144 + (size_t) NB * 8 * 4);
     static bool set = false;
     if (!set) ck(cudaFuncSetAttribute(q4k_tc_big<NB, WB>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
-    q4k_tc_big<NB, WB><<<grid, WB * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S);
+    q4k_tc_big<NB, WB><<<grid, WB * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S, order, dbg);
 }
 
 template <int NB> void launch_terms(const Q4KMat & m, const TcIn & in, int T, float * y, int P) {
@@ -569,20 +574,36 @@ int q4k_tc_segments(int cols) {
 // (tests/muse_gemm_bench.cu, results/muse-tc): few tokens: one token group per warp, the matrix read once; a matrix
 // with few rows: one warp per column segment so that more warps read it; many tokens and enough blocks to fill the
 // device: activations staged in shared memory, 64 or 128 tokens per pass.
+// The tiling of a product: a function of the matrix shape and the number of tokens only. Every tiling of the family
+// gives the same bits per (row, token), so this choice is free; the switches below exist for measurements.
+//   HOUSHO_MUSE_TC_BIG=0     without the large tiling (stage 3)
+//   HOUSHO_MUSE_TC_TERMS=0   without the block-term tiling for few tokens
+//   HOUSHO_MUSE_TC_ORDER=0   large tiling with the row blocks as the grid's first index
 TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
     TcTiling tl;
-    const int tiles = m.rows / 16, S = q4k_tc_segments(m.cols);
+    const int tiles = m.rows / 16, nb = m.cols / 256, S = q4k_tc_segments(m.cols);
     const bool few_rows = tiles < 1024 && S > 1;
-    auto staged_blocks = [&](int nb) { return (long) ((tiles + 7) / 8) * ((T + nb * 8 - 1) / (nb * 8)); };
-    // HOUSHO_MUSE_TC_BIG=1 (experiments): the large tiling where its blocks can fill half the device
-    static const bool big = getenv("HOUSHO_MUSE_TC_BIG") && atoi(getenv("HOUSHO_MUSE_TC_BIG"));
-    if (big && T > 32) {
-        const long passes = (T + 63) / 64;
-        for (int w : {16, 8})
-            if ((long) ((tiles + w - 1) / w) * passes >= 54) {
-                tl.nb = 8, tl.stage = 3, tl.wpb = w;
+    auto staged_blocks = [&](int n) { return (long) ((tiles + 7) / 8) * ((T + n * 8 - 1) / (n * 8)); };
+    auto flag = [](const char * name, int def) { const char * e = getenv(name); return e && *e ? atoi(e) : def; };
+    static const int big = flag("HOUSHO_MUSE_TC_BIG", 1), terms = flag("HOUSHO_MUSE_TC_TERMS", 1), order = flag("HOUSHO_MUSE_TC_ORDER", 1);
+    if (big && T > 16) {
+        // the large tiling where its blocks (one per SM: about 140 KB of shared memory) fill the device
+        static const int cand[5][2] = {{8, 16}, {8, 12}, {8, 8}, {4, 16}, {4, 8}};
+        for (const auto & c : cand) {
+            if (c[0] == 8 && T <= 32) continue;
+            if ((long) ((tiles + c[1] - 1) / c[1]) * ((T + c[0] * 8 - 1) / (c[0] * 8)) >= 100) {
+                tl.nb = c[0], tl.stage = 3, tl.wpb = c[1], tl.order = order;
                 return tl;
             }
+        }
+    }
+    if (terms && S == 1 && T <= 16) {
+        // few tokens: P warps per row tile, about 2,400 warps in all (what the device holds at once)
+        const int P = std::min(std::min(nb, 16), 2400 / tiles);
+        if (P >= 2) {
+            tl.nb = T <= 8 ? 1 : 2, tl.split = 2, tl.wpb = P;
+            return tl;
+        }
     }
     if (T <= 8) tl.nb = 1, tl.pf = 2, tl.split = few_rows, tl.wpb = few_rows ? 8 : 4;
     else if (T <= 16) tl.nb = 2, tl.pf = 1, tl.split = few_rows, tl.wpb = few_rows ? 8 : 4;
@@ -615,11 +636,11 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
     if (tl.stage == 3) {            // the large tiling: wpb = 8, 12 or 16
         if (tl.split || tl.repacked) throw std::logic_error("q4k_tc_matmul: tiling");
         switch (tl.nb * 100 + tl.wpb) {
-            case 408: launch_big<4, 8>(m, in, T, d_y, S); break;
-            case 416: launch_big<4, 16>(m, in, T, d_y, S); break;
-            case 808: launch_big<8, 8>(m, in, T, d_y, S); break;
-            case 812: launch_big<8, 12>(m, in, T, d_y, S); break;
-            case 816: launch_big<8, 16>(m, in, T, d_y, S); break;
+            case 408: launch_big<4, 8>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+            case 416: launch_big<4, 16>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+            case 808: launch_big<8, 8>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+            case 812: launch_big<8, 12>(m, in, T, d_y, S, tl.order, tl.dbg); break;
+            case 816: launch_big<8, 16>(m, in, T, d_y, S, tl.order, tl.dbg); break;
             default: throw std::logic_error("q4k_tc_matmul: tiling not built");
         }
         ck(cudaGetLastError(), "q4k_tc_matmul launch");

@@ -143,7 +143,7 @@ int main(int argc, char ** argv) {
         Gguf g(argv[1]);
         const bool want_long = sec.count("long") > 0, want_p16k = sec.count("p16k") > 0;
         EngineOptions o;
-        o.max_tokens = 1024, o.max_outputs = 1024, o.n_slots = sec.count("speed") ? 72 : 40;
+        o.max_tokens = sec.count("speed") ? 2048 : 1024, o.max_outputs = 1024, o.n_slots = sec.count("speed") ? 136 : 40;
         o.max_positions = want_long ? 102400 : 20480;
         o.kv_pages = want_long ? 1700 : 700;        // 3.25 MiB each
         o.kv_host_pages = sec.count("fork") ? 128 : 0;
@@ -421,36 +421,41 @@ int main(int argc, char ** argv) {
             printf("GPU before: %s (temperature C, SM clock, memory used)\n", smi().c_str());
             std::vector<int32_t> am;
             {
+                // 2,048 prompt rows of the long prompt in chunks of C rows, one output in the last chunk; profiled by events
                 const std::vector<int32_t> & pr = ids[2];
-                for (int ch = 0; ch < 2; ++ch) {
-                    std::vector<int32_t> toks(pr.begin() + ch * 1024, pr.begin() + (ch + 1) * 1024);
-                    std::vector<char> want(1024, 0);
-                    want.back() = 1;
+                const int total = 2048;
+                const char * only = getenv("MUSE_CHECK_CHUNKS");    // e.g. "1024" to measure one chunk size
+                for (int C : {1024, 256, 512, 1024, 2048}) {
+                    if (only && atoi(only) != C) continue;
+                    if (atoi(smi().c_str()) > 72) cool(68);
+                    const std::string before = smi();
+                    muse_prof_reset(), muse_prof_enable(true);
                     const double t0 = now();
-                    m.decode(toks, std::vector<int>(1024, 30), want, &am);
-                    m.synchronize();
+                    double first = 0, last = 0;
+                    for (int at = 0; at < total; at += C) {
+                        std::vector<int32_t> toks(pr.begin() + at, pr.begin() + at + C);
+                        std::vector<char> want((size_t) C, 0);
+                        if (at + C == total) want.back() = 1;
+                        const double t1 = now();
+                        m.decode(toks, std::vector<int>((size_t) C, 30), want, &am);
+                        m.synchronize();
+                        last = now() - t1;
+                        if (!at) first = last;
+                    }
                     const double dt = now() - t0;
-                    printf("prompt chunk of 1,024 rows at positions %d..%d (one output): %.3f s = %.1f tokens/s  [gpu %s]\n", ch * 1024, ch * 1024 + 1023, dt, 1024 / dt, smi().c_str());
+                    muse_prof_enable(false);
+                    printf("prompt of 2,048 rows in chunks of %d: %.3f s = %.1f tokens/s (first chunk %.3f s = %.1f, last chunk %.3f s = %.1f)  [gpu before %s, after %s]\n", C, dt, total / dt, first,
+                           C / first, last, C / last, before.c_str(), smi().c_str());
+                    char what[64];
+                    snprintf(what, sizeof what, "chunks of %d prompt rows", C);
+                    breakdown(what, dt * 1000 / (total / C));
+                    m.release(30);
                 }
-                m.release(30);
-                // the first chunk again, profiled
-                std::vector<int32_t> toks(pr.begin(), pr.begin() + 1024);
-                std::vector<char> want(1024, 0);
-                want.back() = 1;
-                muse_prof_reset(), muse_prof_enable(true);
-                const double t0 = now();
-                m.decode(toks, std::vector<int>(1024, 30), want, &am);
-                m.synchronize();
-                const double dt = now() - t0;
-                muse_prof_enable(false);
-                printf("the same chunk 0..1023 again, profiled: %.3f s = %.1f tokens/s\n", dt, 1024 / dt);
-                breakdown("1,024 prompt rows, one output", dt * 1000);
-                m.release(30);
             }
-            // sequences forked from the prompt (957 positions each); 1, 8, 16, 32, 64 of them per step
-            const int kSeq = 64;
+            // sequences forked from the prompt (957 positions each); 1 to 128 of them per step
+            const int kSeq = 128;
             for (int s = 0; s < kSeq; ++s) m.fork(G, s < 38 ? s : s + 2);
-            for (int n : {1, 8, 16, 32, 64}) {
+            for (int n : {1, 8, 16, 32, 64, 128}) {
                 if (atoi(smi().c_str()) > 74) cool(68);
                 std::vector<int32_t> toks((size_t) n, 954);
                 std::vector<int> slots;
@@ -463,7 +468,7 @@ int main(int argc, char ** argv) {
                 for (int k = 0; k < steps; ++k) m.decode(toks, slots, {}, &am), toks = am;
                 m.synchronize();
                 const double dt = (now() - t0) / steps;
-                printf("decode, %2d sequences per step (context about 1,000): %.2f ms per step = %.1f tokens/s in total  [gpu before %s, after %s]\n", n, dt * 1000, n / dt, before.c_str(),
+                printf("decode, %3d sequences per step (context about 1,000): %.2f ms per step = %.1f tokens/s in total  [gpu before %s, after %s]\n", n, dt * 1000, n / dt, before.c_str(),
                        smi().c_str());
                 muse_prof_reset(), muse_prof_enable(true);
                 const int psteps = 6;
