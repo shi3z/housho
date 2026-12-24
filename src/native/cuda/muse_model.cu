@@ -1,5 +1,6 @@
 // Muse Glimmer on the GPU: load, step driver, sequences (see cuda/muse_model.h).
 #include "housho/native/cuda/muse_model.h"
+#include "housho/native/cuda/muse_attn.h"
 #include "housho/native/cuda/step_kernels.h"
 #include "housho/native/cuda/stream.h"
 
@@ -148,6 +149,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     ck(cudaMemcpyAsync(d_slots_, slots.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     ck(cudaMemcpyAsync(d_pos_, pos.data(), (size_t) T * 4, cudaMemcpyHostToDevice, hs()), "upload");
     if (n_out > 0 && n_out != T) ck(cudaMemcpyAsync(d_want_, out_rows.data(), (size_t) n_out * 4, cudaMemcpyHostToDevice, hs()), "upload");
+    muse_attn_step(*std::max_element(pos.begin(), pos.end()));      // lets the fast attention size its use of the score workspace
     q4k_decode_rows(d_embd_raw_, T, d, ws_.h);
     muse_embed_norm(c_, ws_.h, T, d_x_);
     muse_prof_mark(kProfEmbed);

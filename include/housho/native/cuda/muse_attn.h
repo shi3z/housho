@@ -15,8 +15,11 @@
 // kernel's (checked by tests/muse_attn_bench.cu on synthetic data and by tests/muse_cuda_check.cpp on the model),
 // and a row's result depends on that row's inputs only: not on the other rows of the step, not on the shape
 // (heads per block, heads per thread) the launch picks for the step size.
-// Workspace: shared memory of the blocks only (one page of K and V); nothing grows with the context or the rows.
+// Workspace: shared memory of the blocks (one page of K and V) and, for the split form, a score workspace of a fixed
+// size; a step whose scores do not fit it runs the streaming form. Nothing grows with the context or the rows.
 #pragma once
+
+#include <cstddef>
 
 namespace housho::native::cuda {
 
@@ -37,9 +40,25 @@ const char * muse_attn_name(int mode);
 
 // q, gate, out: device [T][n_head][hd] float32. Launched on the compute stream (hs()); no synchronisation.
 void muse_attn_ref(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T);
-// heads_per_block, heads_per_thread: 0 = chosen from T (or HOUSHO_MUSE_ATTN_SHAPE=B,T); a performance choice only.
+// How the fast kernel is launched; every field is a performance choice only (results are the same bits).
+//   split   1: scores of the step kept in the score workspace: one kernel computes them (and the maxima) with the
+//              chunks of a row's context in parallel, a second one the weights and sums; 0: the streaming kernel
+//              (both passes in one block, scores computed twice, no workspace); -1: split when the scores fit
+//              (HOUSHO_MUSE_ATTN_SPLIT=0|1 overrides; the workspace is HOUSHO_MUSE_ATTN_WS_MB MiB, default 256)
+//   b1, t1  query heads per block / per thread of the streaming kernel or of the score kernel (0: chosen)
+//   b2, t2  the same for the sum kernel (0: chosen)
+//   cp      pages per block of the score kernel (0: chosen)
+//   max_pos the largest position of the step's rows (-1: as given to muse_attn_step; unknown: streaming)
+//   only    benchmarks: 1 = only the score kernel, 2 = only the sum kernel (the scores of the last launch)
+struct MuseAttnPlan {
+    int split = -1, b1 = 0, t1 = 0, b2 = 0, t2 = 0, cp = 0, max_pos = -1, only = 0;
+};
 // Needs hd == 128 and page_len == 64 (throws std::logic_error otherwise).
-void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, int heads_per_block = 0, int heads_per_thread = 0);
+void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, const MuseAttnPlan & plan = MuseAttnPlan());
+// The largest position of the rows of the step being computed (MuseGpu::decode calls this before the layers).
+void muse_attn_step(int max_pos);
+// Bytes of the score workspace (0 until a step used it).
+size_t muse_attn_ws_bytes();
 // The shapes muse_attn_fast accepts: pairs (heads per block, heads per thread), terminated by {0, 0}.
 const int (* muse_attn_shapes())[2];
 

@@ -401,9 +401,9 @@ int main(int argc, char ** argv) {
         }
 
         // waits for a cool GPU (at most 10 minutes), since the clock falls above about 83 C
-        auto cool = [&](int limit) {
+        auto cool = [&](int limit, int max_s = 600) {
             const double t0 = now();
-            while (atoi(smi().c_str()) > limit && now() - t0 < 600) std::this_thread::sleep_for(std::chrono::seconds(5));
+            while (atoi(smi().c_str()) > limit && now() - t0 < max_s) std::this_thread::sleep_for(std::chrono::seconds(5));
             printf("GPU %s after waiting %.0f s for <= %d C\n", smi().c_str(), now() - t0, limit);
         };
         // per-component times of the steps profiled since the last reset; wall = host time per step of the same steps
@@ -422,7 +422,7 @@ int main(int argc, char ** argv) {
 
         if (sec.count("speed")) {
             printf("\n==== speed: FIRST MEASUREMENTS OF ONE RUN, kernel family %s (no fused projections, one attention block per token and head)\n", muse_gemm_name(muse_gemm_family()));
-            cool(68);
+            cool(68, 300);
             printf("GPU before: %s (temperature C, SM clock, memory used)\n", smi().c_str());
             std::vector<int32_t> am;
             {
@@ -456,7 +456,7 @@ int main(int argc, char ** argv) {
             const int kSeq = 64;
             for (int s = 0; s < kSeq; ++s) m.fork(G, s < 38 ? s : s + 2);
             for (int n : {1, 8, 16, 32, 64}) {
-                if (atoi(smi().c_str()) > 74) cool(68);
+                if (atoi(smi().c_str()) > 74) cool(68, 60);
                 std::vector<int32_t> toks((size_t) n, 954);
                 std::vector<int> slots;
                 for (int s = 0; s < n; ++s) slots.push_back(s < 38 ? s : s + 2);
@@ -500,7 +500,7 @@ int main(int argc, char ** argv) {
                 while (at < target) {
                     const int ch = at / 1024;
                     const bool prof = ch == 0 || ch == 1 || ch == 16, show = prof || ch == 7 || ch == 15 || ch == 31 || ch % 8 == 0;
-                    if (show && atoi(smi().c_str()) > 76) cool(68);
+                    if (prof && atoi(smi().c_str()) > 76) cool(68, 60);
                     std::vector<int32_t> toks;
                     for (int i = 0; i < 1024; ++i) toks.push_back(token_at((long) at + i));
                     const std::string before = smi();
@@ -516,7 +516,7 @@ int main(int argc, char ** argv) {
                 }
                 for (int s = 0; s < 64; ++s) m.fork(B, s);
                 for (int n : {1, 8, 32, 64}) {
-                    if (atoi(smi().c_str()) > 74) cool(68);
+                    if (atoi(smi().c_str()) > 76) cool(70, 45);
                     std::vector<int32_t> toks((size_t) n, 954);
                     std::vector<int> slots;
                     for (int s = 0; s < n; ++s) slots.push_back(s);

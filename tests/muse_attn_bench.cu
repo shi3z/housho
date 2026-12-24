@@ -3,9 +3,10 @@
 //   decode    D rows, one per sequence, each at position ctx - 1 of its own context
 //   prefill   R consecutive rows of one sequence, the last at position ctx - 1 (each row sees the positions up to
 //             its own)
-// For every case: the ref kernel and every shape (heads per block, heads per thread) of the fast kernel. Printed:
-// microseconds per row (= per row and layer), the K/V bytes a row needs once (2 K/V heads x (K + V) x 256 B per
-// position attended) per second, and whether every output bit equals the ref kernel's.
+// For every case: the ref kernel; the fast kernel's streaming form in several shapes (heads per block, heads per
+// thread); the two kernels of its split form (scores, sums) separately in several shapes. Printed: microseconds per
+// row (= per row and layer), the K/V bytes a row needs once (2 K/V heads x (K + V) x 256 B per position attended)
+// per second, and whether every output bit equals the ref kernel's.
 // Then: a row alone against the same row among others and as the last row of a prefill chunk (fast kernel, shape
 // chosen by the launch).   GPU: run it through a slot script.
 //   muse_attn_bench [--quick]
@@ -82,17 +83,16 @@ struct Bench {
         CK(cudaMemcpy(slots, s.data(), s.size() * 4, cudaMemcpyHostToDevice));
         CK(cudaMemcpy(pos, p.data(), p.size() * 4, cudaMemcpyHostToDevice));
     }
-    // shape {0, 0}: ref; {-1, -1}: fast as the launch chooses. Returns the best time of a launch in seconds.
-    double run(int T, int window, int hpb, int hpt, std::vector<float> & host, double budget = 0.15) {
+    // ref (plan == nullptr) or fast with the plan. Returns the best time of a launch in seconds.
+    double run(int T, int window, const MuseAttnPlan * plan, std::vector<float> & host, double budget = 0.12) {
         const MuseAttnArgs a = args(window);
         double best = 1e30, total = 0;
         for (int rep = 0; rep < 6; ++rep) {
-            CK(cudaMemset(out, 0xff, (size_t) T * H * HD * 4));
+            if (!plan || plan->only != 1) CK(cudaMemset(out, 0xff, (size_t) T * H * HD * 4));
             CK(cudaDeviceSynchronize());
             const double t0 = now();
-            if (hpb == 0) muse_attn_ref(a, q, gate, out, T);
-            else if (hpb < 0) muse_attn_fast(a, q, gate, out, T);
-            else muse_attn_fast(a, q, gate, out, T, hpb, hpt);
+            if (!plan) muse_attn_ref(a, q, gate, out, T);
+            else muse_attn_fast(a, q, gate, out, T, *plan);
             CK(cudaDeviceSynchronize());
             const double dt = now() - t0;
             best = std::min(best, dt), total += dt;
@@ -108,6 +108,7 @@ struct Bench {
 int main(int argc, char ** argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     const bool quick = argc > 1 && std::string(argv[1]) == "--quick";
+    setenv("HOUSHO_MUSE_ATTN_WS_MB", "2048", 0);    // more cases can be timed with the split kernels than the default 256 MiB allows
     Bench b;
     const size_t n_kv = (size_t) NSEQ * PPS * PL * KW;
     printf("muse_attn_bench: %d sequences x %d pages of %d positions, K and V %.2f GiB each; gpu %s\n", NSEQ, PPS, PL, n_kv * 2 / 1073741824.0, smi().c_str());
@@ -137,11 +138,7 @@ int main(int argc, char ** argv) {
         CK(cudaMemcpy(b.gate, x.data(), x.size() * 4, cudaMemcpyHostToDevice));
     }
     CK(cudaDeviceSynchronize());
-    const int (* shapes)[2] = muse_attn_shapes();
-    int n_shapes = 0;
-    while (shapes[n_shapes][0]) ++n_shapes;
     int fail = 0;
-
     struct Case {
         bool prefill;
         int ctx, rows, window;
@@ -155,78 +152,123 @@ int main(int argc, char ** argv) {
         for (int r : {64, 256, 1024}) cases.push_back({true, std::max(ctx, r), r, 0});
     cases.push_back({true, 8000, 1024, 2048});
 
-    printf("\ntime per row and layer in microseconds; shapes B/T = query heads per block / per thread; '=' every bit equal to ref, 'X' not\n");
-    printf("%-8s %6s %5s %5s | %9s |", "mode", "ctx", "rows", "win", "ref");
-    for (int i = 0; i < n_shapes; ++i) printf(" %5d/%-2d", shapes[i][0], shapes[i][1]);
-    printf(" | best      us   x ref   GB/s(once)  gpu\n");
+    // variants: streaming shapes; score kernel shapes (heads per block / per thread @ pages per block); sum kernel shapes
+    const int st[][2] = {{1, 1}, {2, 1}, {4, 1}, {4, 2}, {8, 4}, {16, 4}, {16, 8}};
+    const int sc[][3] = {{2, 1, 1}, {4, 2, 1}, {8, 4, 1}, {16, 8, 1}, {16, 8, 4}, {16, 16, 4}};
+    const int su[][2] = {{1, 1}, {2, 1}, {4, 1}, {4, 2}, {8, 2}, {8, 4}, {16, 4}, {16, 8}};
+    const size_t ws_default = (size_t) 256 << 20;
+    printf("\ntime per row and layer in microseconds; B/T = query heads per block / per thread, @P = pages per block of the score kernel\n"
+           "'=' every output bit equal to ref, 'X' not; '-' not run (shape meant for few rows, or the scores do not fit this run's %s MiB workspace)\n"
+           "'fits' = the scores fit the default 256 MiB workspace (otherwise the model uses the streaming kernel)\n", getenv("HOUSHO_MUSE_ATTN_WS_MB"));
+    printf("%-8s %6s %5s %5s | %9s | streaming", "mode", "ctx", "rows", "win", "ref");
+    for (auto & x : st) printf(" %5d/%-2d", x[0], x[1]);
+    printf(" | scores");
+    for (auto & x : sc) printf(" %3d/%-2d@%d", x[0], x[1], x[2]);
+    printf(" | sums");
+    for (auto & x : su) printf(" %5d/%-2d", x[0], x[1]);
+    printf(" | best streaming, best scores + sums, x ref, GB/s(once) | as launched by default | gpu\n");
     for (const Case & c : cases) {
-        cool_wait(76, 68, 150);
+        cool_wait(76, 68, 120);
         std::vector<int> s((size_t) c.rows), p((size_t) c.rows);
         double positions = 0;       // attended positions, all rows
+        int max_pos = 0;
         for (int i = 0; i < c.rows; ++i) {
             s[(size_t) i] = c.prefill ? 0 : i;
             p[(size_t) i] = c.prefill ? c.ctx - c.rows + i : c.ctx - 1;
             const int lo = c.window > 0 ? std::max(0, p[(size_t) i] - c.window + 1) : 0;
             positions += p[(size_t) i] - lo + 1;
+            max_pos = std::max(max_pos, p[(size_t) i]);
         }
         b.rows(s, p);
-        const double t_ref = b.run(c.rows, c.window, 0, 0, b.h_ref);
-        printf("%-8s %6d %5d %5d | %9.2f |", c.prefill ? "prefill" : "decode", c.ctx, c.rows, c.window, t_ref * 1e6 / c.rows);
-        double best = 1e30;
-        int best_i = -1;
-        for (int i = 0; i < n_shapes; ++i) {
-            // large cases: only the shapes with at least 4 heads per thread or 16 per block (the others are for few rows)
-            if (c.rows > 64 && shapes[i][0] < 16 && shapes[i][1] < 4) {
+        const int pages = c.window > 0 ? std::min(max_pos / PL + 1, (c.window + PL - 2) / PL + 1) : max_pos / PL + 1;
+        const size_t need = (size_t) c.rows * H * pages * PL * 4;
+        const bool fits = need <= ((size_t) atoi(getenv("HOUSHO_MUSE_ATTN_WS_MB")) << 20);
+        const double t_ref = b.run(c.rows, c.window, nullptr, b.h_ref);
+        printf("%-8s %6d %5d %5d | %9.2f | streaming", c.prefill ? "prefill" : "decode", c.ctx, c.rows, c.window, t_ref * 1e6 / c.rows);
+        auto same = [&] {
+            const bool eq = memcmp(b.h_out.data(), b.h_ref.data(), b.h_out.size() * 4) == 0;
+            fail += !eq;
+            return eq ? "=" : "X";
+        };
+        double best_st = 1e30, best_sc = 1e30, best_su = 1e30;
+        for (auto & x : st) {
+            if (c.rows > 64 && x[0] < 8) {
                 printf(" %8s", "-");
                 continue;
             }
-            const double t = b.run(c.rows, c.window, shapes[i][0], shapes[i][1], b.h_out);
-            const bool same = memcmp(b.h_out.data(), b.h_ref.data(), b.h_out.size() * 4) == 0;
-            fail += !same;
-            printf(" %7.2f%s", t * 1e6 / c.rows, same ? "=" : "X");
-            if (t < best) best = t, best_i = i;
+            MuseAttnPlan pl;
+            pl.split = 0, pl.b1 = x[0], pl.t1 = x[1];
+            const double t = b.run(c.rows, c.window, &pl, b.h_out);
+            printf(" %7.2f%s", t * 1e6 / c.rows, same());
+            best_st = std::min(best_st, t);
         }
-        const double t_auto = b.run(c.rows, c.window, -1, -1, b.h_out);
-        const bool same = memcmp(b.h_out.data(), b.h_ref.data(), b.h_out.size() * 4) == 0;
-        fail += !same;
-        printf(" | %2d/%-2d %7.2f %6.1fx %8.1f  auto %7.2f%s  [%s]\n", shapes[best_i][0], shapes[best_i][1], best * 1e6 / c.rows, t_ref / best, positions * HKV * 2 * HD * 2 / best / 1e9,
-               t_auto * 1e6 / c.rows, same ? "=" : "X", smi().c_str());
+        printf(" | scores");
+        for (auto & x : sc) {
+            if (!fits || (c.rows > 64 && x[0] < 8)) {
+                printf(" %8s", "-");
+                continue;
+            }
+            MuseAttnPlan pl;
+            pl.split = 1, pl.b1 = x[0], pl.t1 = x[1], pl.cp = x[2], pl.max_pos = max_pos, pl.only = 1;
+            const double t = b.run(c.rows, c.window, &pl, b.h_out);
+            printf(" %8.2f", t * 1e6 / c.rows);
+            best_sc = std::min(best_sc, t);
+        }
+        printf(" | sums");
+        for (auto & x : su) {
+            if (!fits || (c.rows > 64 && x[0] < 8)) {
+                printf(" %8s", "-");
+                continue;
+            }
+            MuseAttnPlan pl;
+            pl.split = 1, pl.b2 = x[0], pl.t2 = x[1], pl.cp = 4, pl.max_pos = max_pos, pl.only = 2;   // the scores of the last score launch (4 pages per block)
+            const double t = b.run(c.rows, c.window, &pl, b.h_out);
+            printf(" %7.2f%s", t * 1e6 / c.rows, same());
+            best_su = std::min(best_su, t);
+        }
+        MuseAttnPlan pl;
+        pl.max_pos = max_pos;
+        const double t_auto = b.run(c.rows, c.window, &pl, b.h_out);
+        const double best = fits ? std::min(best_st, best_sc + best_su) : best_st;
+        printf(" | %7.2f %7.2f %6.1fx %7.1f | %7.2f%s %s | [%s]\n", best_st * 1e6 / c.rows, fits ? (best_sc + best_su) * 1e6 / c.rows : 0.0, t_ref / best,
+               positions * HKV * 2 * HD * 2 / best / 1e9, t_auto * 1e6 / c.rows, same(), need <= ws_default ? "fits" : "does not fit", smi().c_str());
     }
 
-    // a row alone, among other rows, and as the last row of chunks of several sizes: the fast kernel as launched by default
-    printf("\nrow invariance of the fast kernel (shape chosen by the launch from the number of rows):\n");
-    for (int window : {0, 2048}) {
-        const int ctx = 8000;
-        std::vector<float> alone, o;
-        b.rows({5}, {ctx - 1});
-        b.run(1, window, -1, -1, alone);
-        for (int D : {2, 8, 32, 64}) {
-            // sequence 5 at index D - 1 beside D - 1 other sequences at other positions
-            std::vector<int> s, p;
-            for (int i = 0; i < D - 1; ++i) s.push_back(i + 6), p.push_back(ctx - 1 - 97 * i);
-            s.push_back(5), p.push_back(ctx - 1);
-            b.rows(s, p);
-            b.run(D, window, -1, -1, o);
-            const bool same = memcmp(o.data() + (size_t) (D - 1) * H * HD, alone.data(), (size_t) H * HD * 4) == 0;
-            fail += !same;
-            printf("  window %4d: the row of a sequence alone vs as one of %2d decode rows: %s\n", window, D, same ? "bit-identical" : "DIFFERENT");
+    // a row alone, among other rows, and as the last row of chunks of several sizes: the fast kernel as launched by
+    // default, with the score workspace (split) and without (streaming). The row keeps its q and gate (row index 0's).
+    printf("\nrow invariance of the fast kernel (shapes chosen by the launch from the number of rows):\n");
+    const size_t rb = (size_t) H * HD * 4;
+    for (int split : {1, 0})
+        for (int window : {0, 2048}) {
+            const int ctx = 8000;
+            std::vector<float> alone, o, r, sq((size_t) H * HD), sg((size_t) H * HD);
+            MuseAttnPlan pl;
+            pl.split = split, pl.max_pos = ctx - 1;
+            b.rows({5}, {ctx - 1});
+            b.run(1, window, &pl, alone);
+            for (int kind = 0; kind < 2; ++kind)
+                for (int n : kind == 0 ? std::vector<int>{2, 8, 32, 64} : std::vector<int>{3, 64, 333, 1024}) {
+                    // kind 0: sequence 5 at index n - 1 beside n - 1 other sequences at other positions
+                    // kind 1: the last row of a chunk of n rows of sequence 5
+                    std::vector<int> s, p;
+                    for (int i = 0; i < n - 1; ++i) s.push_back(kind == 0 ? i + 6 : 5), p.push_back(kind == 0 ? ctx - 1 - 97 * i : ctx - n + i);
+                    s.push_back(5), p.push_back(ctx - 1);
+                    b.rows(s, p);
+                    CK(cudaMemcpy(sq.data(), b.q + (size_t) (n - 1) * H * HD, rb, cudaMemcpyDeviceToHost));
+                    CK(cudaMemcpy(sg.data(), b.gate + (size_t) (n - 1) * H * HD, rb, cudaMemcpyDeviceToHost));
+                    CK(cudaMemcpy(b.q + (size_t) (n - 1) * H * HD, b.q, rb, cudaMemcpyDeviceToDevice));
+                    CK(cudaMemcpy(b.gate + (size_t) (n - 1) * H * HD, b.gate, rb, cudaMemcpyDeviceToDevice));
+                    b.run(n, window, &pl, o, 0);
+                    b.run(n, window, nullptr, r, 0);
+                    CK(cudaMemcpy(b.q + (size_t) (n - 1) * H * HD, sq.data(), rb, cudaMemcpyHostToDevice));
+                    CK(cudaMemcpy(b.gate + (size_t) (n - 1) * H * HD, sg.data(), rb, cudaMemcpyHostToDevice));
+                    const bool same = memcmp(o.data() + (size_t) (n - 1) * H * HD, alone.data(), rb) == 0, all = memcmp(o.data(), r.data(), o.size() * 4) == 0;
+                    fail += !same + !all;
+                    printf("  %-9s window %4d: the row alone vs %s %4d %s: %s; all rows, fast vs ref: %s\n", split ? "split" : "streaming", window,
+                           kind == 0 ? "as one of" : "as the last row of a prefill chunk of", n, kind == 0 ? "decode rows" : "rows", same ? "bit-identical" : "DIFFERENT",
+                           all ? "bit-identical" : "DIFFERENT");
+                }
         }
-        for (int R : {3, 64, 333, 1024}) {
-            // the same q as the row alone must be at the last row: the bench's q is per row index, so the row alone is
-            // recomputed at index R - 1 by a chunk of R rows of which only the last matters
-            std::vector<int> s((size_t) R, 5), p((size_t) R);
-            for (int i = 0; i < R; ++i) p[(size_t) i] = ctx - R + i;
-            b.rows(s, p);
-            b.run(R, window, -1, -1, o);
-            // reference for row R - 1: one row at index 0 uses q[0]; so compare against a chunk whose other rows are
-            // elsewhere: sequences 6.. at index 0 .. R - 2 (R <= 64) or the ref kernel on the same chunk
-            std::vector<float> r;
-            b.run(R, window, 0, 0, r);
-            const bool same = memcmp(o.data(), r.data(), o.size() * 4) == 0;
-            fail += !same;
-            printf("  window %4d: a prefill chunk of %4d rows, fast vs ref, all rows: %s\n", window, R, same ? "bit-identical" : "DIFFERENT");
-        }
-    }
     printf("\nMUSE_ATTN_BENCH %s  [gpu %s]\n", fail ? "FAILED (outputs differ from ref)" : "DONE (every fast output bit-identical to ref)", smi().c_str());
     return fail ? 1 : 0;
 }
