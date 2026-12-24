@@ -1,0 +1,24 @@
+start 2026-12-24T21:07:43+09:00 gpu 69, 1410 MHz, 427 MiB
+fc94e9e6337a3b5d5fc0beb52b90c2aadf5b0568ea9868d8d8dc78f07e3edfbb  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_kv_ring_check.v2
+=== matrix_ring1: --mode matrix --ring 1 --many 4
+EXIT matrix_ring1 0 2026-12-24T21:08:15+09:00 gpu 77, 1410 MHz, 427 MiB
+MATRIX ring=1 layers=-1: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+MUSE_KV_RING_CHECK matrix ok
+=== stress_w200_s2: --layers 4 --mode stress --ring 1 --window 200 --ops 4000 --seed 2
+EXIT stress_w200_s2 0 2026-12-24T21:08:32+09:00 gpu 81, 1410 MHz, 427 MiB
+STRESS ring=1 window=200 layers=4 seed=2: 4000 operations, 92877 rows, 240 checkpoints (clean recomputations), 2985 positions verified, 0 different, 0 rows with NaN/Inf; 4001 invariant checks; pages leaked: no; 16 s
+MUSE_KV_RING_CHECK stress ok
+--- negative controls: each of the three must end FAILED / EXCEPTION
+=== counts: --layers 4 --mode stress --ring 1 --window 200 --ops 300 --seed 1 --fault counts
+EXIT counts 1 2026-12-24T21:08:33+09:00 gpu 81, 1410 MHz, 427 MiB
+muse-glimmer: FAULT INJECTION 'early': local pages are freed while still in the window
+muse_kv_ring_check: EXCEPTION: after create: slot 8 at length 250 holds 4 global and 2 local pages, expected 4 and 4
+=== early: --layers 4 --mode stress --ring 1 --window 200 --ops 300 --seed 1 --fault early
+EXIT early 1 2026-12-24T21:08:33+09:00 gpu 81, 1410 MHz, 427 MiB
+muse-glimmer: FAULT INJECTION 'early': local pages are freed while still in the window
+muse_kv_ring_check: EXCEPTION: muse kv check: the step would read 0 global and 2 local page-table entries that are not held pages
+=== stale: --layers 4 --mode stress --ring 1 --window 200 --ops 300 --seed 1 --fault stale
+EXIT stale 1 2026-12-24T21:08:34+09:00 gpu 80, 1410 MHz, 427 MiB
+muse-glimmer: FAULT INJECTION 'stale': local pages are freed while still in the window
+muse_kv_ring_check: EXCEPTION: argmax: an illegal memory access was encountered
+end 2026-12-24T21:08:34+09:00 gpu 80, 1410 MHz, 427 MiB

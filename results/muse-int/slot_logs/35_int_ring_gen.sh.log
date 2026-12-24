@@ -1,0 +1,13 @@
+start 2026-12-24T21:08:34+09:00 gpu 80, 1410 MHz, 427 MiB
+fc94e9e6337a3b5d5fc0beb52b90c2aadf5b0568ea9868d8d8dc78f07e3edfbb  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_kv_ring_check.v2
+=== gen_full_ring0: --mode gen --ring 0 --steps 5700 --tag full
+EXIT gen_full_ring0 0 2026-12-24T21:11:19+09:00 gpu 84, 1410 MHz, 427 MiB
+gen: ring off, -1 layers: 5700 greedy 1-row steps from position 600 to 6300 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 28.4 ms per step; rows with NaN/Inf 0; GPU 84, 1155 MHz, 15491 MiB
+GEN layers=-1 tag=full: ring 0 written; the other mode's file is not there yet, nothing compared
+MUSE_KV_RING_CHECK gen ok
+=== gen_full_ring1: --mode gen --ring 1 --steps 5700 --tag full
+EXIT gen_full_ring1 0 2026-12-24T21:14:10+09:00 gpu 84, 1410 MHz, 427 MiB
+gen: ring ON, -1 layers: 5700 greedy 1-row steps from position 600 to 6300 (the window boundary of the first position passes 2,048 x k: 3 crossings of a multiple of the window); 29.6 ms per step; rows with NaN/Inf 0; GPU 84, 1125 MHz, 15307 MiB
+GEN layers=-1 tag=full: ring off 5700 entries, ring on 5700 entries, 5700 in both (last: g6299): logits hashes equal 5700 / 5700, greedy tokens equal 5700 / 5700
+MUSE_KV_RING_CHECK gen ok
+end 2026-12-24T21:14:10+09:00 gpu 84, 1410 MHz, 427 MiB
