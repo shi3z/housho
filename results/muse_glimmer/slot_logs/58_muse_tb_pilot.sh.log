@@ -1,0 +1,32 @@
+gpu before: 73, 1410 MHz, 427 MiB
+harbor run: pilot:0-1, mode B, 1 concurrent tasks, 1 attempts -> results/muse_glimmer/tb_pilot/pilot_180219 (housho c0354bd, 2026-12-24T18:02:25+09:00)
+harbor exit 0
+run script exit 0
+gpu after: 74, 1410 MHz, 427 MiB
+harbor run: pilot:0-1, mode B, 1 concurrent tasks, 1 attempts -> results/muse_glimmer/tb_pilot/pilot_180219 (housho c0354bd, 2026-12-24T18:02:25+09:00)
+harbor exit 0
+server args: seqs 6 ctx-per-seq 32768 HOUSHO_NATIVE_BATCH=256 snapshots 2 ; session options: {"time_budget_s":480,"reasoning":"low"}; env HOUSHO_GDN_CHUNK=unset HOUSHO_ATTN_KERNEL=default HOUSHO_MOE_GROUP=default HOUSHO_NATIVE_KV_GIB=8 HOUSHO_KV_HOST_GIB=0
+
+┏━━━━━━━━┳━━━━━━━┓
+┃ Reward ┃ Count ┃
+┡━━━━━━━━╇━━━━━━━┩
+│ 1.0    │     1 │
+└────────┴───────┘
+
+Job Info
+Total runtime: 9m 7s
+Results written to results/muse_glimmer/tb_pilot/pilot_180219/harbor/result.json
+Inspect results by running `harbor view 
+results/muse_glimmer/tb_pilot/pilot_180219`
+Share results by running `harbor upload 
+results/muse_glimmer/tb_pilot/pilot_180219/harbor`
+
+trial large-scale-text-editing__iNZn3U9 | verifier reward 1.0 | exception None
+  agent: status budget turns 9 tool calls 9 generated 3300 thinking 1439 cutoffs 0 compactions 0
+agent
+artifacts
+config.json
+lock.json
+result.json
+trial.log
+verifier
