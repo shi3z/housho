@@ -1,0 +1,45 @@
+# Road to 400 generated tokens/s under real agent load (draft of 2026-12-24)
+
+Three kinds of numbers appear here and are never mixed: **pure decode** (synthetic: every sequence generates in every
+step, nothing else happens), **synthetic agent load** (engine-level turns with prompts, no tools), and **real agent
+load** (Terminal-Bench pilot tasks through Harbor, tools, compaction; tokens/s = generated tokens over the wall time
+of the job). "Arithmetic" marks figures computed from measurements; they are not measurements.
+
+## Where real agent load stands (measured, one run each, 2026-12-24)
+
+| run | tok/s wall | tok/s GPU busy | decoding rows / step | step | GPU idle | prefill per generated token | throttled | mean clock |
+|---|---|---|---|---|---|---|---|---|
+| default engine, 8 agents | 51.3 | 65.2 | 4.97 | 71.5 ms | 21.3 % | 2.83 | 90 % | 1,290 MHz |
+| kernel switches, 8 agents | 64.6 | 83.1 | 6.00 | 72.2 ms | 22.3 % | 2.90 | 83 % | 1,272 MHz |
+| default engine, 16 agents | 70.7 | 79.3 | 9.33 | 95.1 ms | 10.9 % | 3.27 | 92 % | 1,281 MHz |
+
+Pure decode for comparison (1,410 MHz, 57–80 °C): 150 / 238 / 321 tok/s at 8 / 16 / 32 sequences with the default
+engine, 180 / 250 / 341 with the switches, 190 / 259 / 350 with the step graph in addition.
+Pure prompt evaluation, one sequence: 708–811 tok/s (1.2–1.4 ms per token).
+
+Split of the wall time (decode / new prefill / repeated prefill / idle; the split between decode and prefill is a
+model estimate, ±5 points): 8 agents default 56 / 12 / 12 / 21 %; 16 agents default 41 / 24 / 24 / 11 %.
+
+## Why 400 is far (arithmetic)
+
+400 tok/s is a budget of 2.5 ms of GPU time per generated token.
+
+* Decode alone, at 32 rows per step, costs 2.9 ms per token today (94 ms / 32; 2.7 ms with switches and graph).
+* Every generated token brings 2.8–3.3 prompt tokens with it; at 1.3 ms each that is about 4 ms. With decode free
+  the ceiling would be about 235 tok/s.
+* Without any repeated prefill (about half of all prefill): about 1.6 prompt tokens, 2.1 ms, per generated token;
+  with decode at 32 rows: about 5 ms per token, 200 tok/s.
+* Thermal throttling takes about 9 % of the clock during 83–92 % of the working time (passively cooled A100;
+  limits are not touched).
+
+## Stages
+
+| stage | what has to be true | state |
+|---|---|---|
+| 100 tok/s | 16–32 rows decoding per step at today's prefill ratio (arithmetic: 92–106 tok/s at 16–32 rows) | 70.7 measured at 16 agents; 32 agents and 32 seats with 64–256 logical agents queued |
+| 200 tok/s | 32 rows per step and repeated prefill near zero (stall notice appended, snapshot-branch compaction) | `stall_append` implemented, comparison registered and queued; snapshot branch not started |
+| 300 tok/s | in addition prompt evaluation about twice as fast, or half the new prefill per generated token | prefill kernel profile queued; no hypothesis yet |
+| 400 tok/s | in addition decode at 32 rows well below 2.9 ms per token (or more rows per step than 32) and no thermal loss | GDN update microbenchmark and q8 split measurement queued; not known to be reachable |
+
+Each stage is confirmed only by a real-agent-load measurement. A measure that shows no effect there is dropped.
+This draft is rewritten when the 32-agent runs, the seat series and the prefill profile are in.
