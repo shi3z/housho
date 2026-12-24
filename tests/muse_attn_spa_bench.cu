@@ -11,7 +11,7 @@
 // agents (the shape of the real agent runs), invar (a row alone against the same row in a batch).
 //   muse_attn_spa_bench [--sections grid,gsize,prefill,agents,invar] [--batch 8,16] [--prefix 2048,..] [--suffix 128,..]
 //                       [--share 0,25,..] [--max-seconds 600]
-// One line per cell, key=value; times in microseconds per LAYER for the whole batch (best of up to 5 launches).
+// One line per cell, key=value; times in microseconds per LAYER for the whole batch (best of 3 launches).
 #include "../src/native/cuda/muse_attn_spa.h"
 #include "housho/native/cuda/stream.h"
 
@@ -89,6 +89,7 @@ struct Bench {
     std::vector<float> hq, hg;
     SpaDev dev;
     int fail = 0;
+    int poison_mp = -1;     // >= 0: the workspaces of the grouped families are filled with NaN before the first launch of a timing
 
     MuseAttnArgs args() const {
         MuseAttnArgs a;
@@ -112,8 +113,9 @@ struct Bench {
     // best time of a launch in seconds; the output of the last launch in host
     double time(int T, const std::function<void()> & f, std::vector<float> & host, double budget = 0.1) {
         double best = 1e30, total = 0;
-        for (int rep = 0; rep < 5; ++rep) {
+        for (int rep = 0; rep < 3; ++rep) {
             CK(cudaMemset(out, 0xff, (size_t) T * ROW * 4));
+            if (poison_mp >= 0 && rep == 0) muse_spa_poison(dev, T, poison_mp);
             CK(cudaDeviceSynchronize());
             const double t0 = now();
             f();
@@ -128,6 +130,9 @@ struct Bench {
     }
 };
 
+static bool g_trace = false;
+#define TR(...) do { if (g_trace) printf("# trace " __VA_ARGS__), printf("\n"); } while (0)
+static bool g_wide = false;     // every cell with all group sizes and both tc precisions
 static bool same(const std::vector<float> & a, const std::vector<float> & b) { return a.size() == b.size() && memcmp(a.data(), b.data(), a.size() * 4) == 0; }
 static void diff(const std::vector<float> & a, const std::vector<float> & b, double & dmax, double & dmean) {
     dmax = 0, dmean = 0;
@@ -149,8 +154,10 @@ struct Best {
 };
 
 // One cell: every variant, one output line.
-static void measure(Bench & b, const Cell & c, const char * section, const std::string & extra) {
+static void measure(Bench & b, const Cell & c, const char * section, const std::string & extra, bool wide = false) {
     cool_wait(76, 68, 90);
+    const double t_cell = now();
+    wide = wide || g_wide;
     const int T = (int) c.slots.size(), mp = c.max_pos();
     const MuseAttnArgs a = b.args();
     b.set_rows(c.slots, c.pos);
@@ -161,22 +168,27 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
     pfl.family = 1, pfl.max_pos = mp;
     const size_t need = (size_t) T * H * ((size_t) mp / PL + 1) * PL * 4;
     const bool fits272 = need <= ((size_t) 272 << 20), fits2g = need <= ((size_t) 2048 << 20);
+    TR("%s: fast private", c.name.c_str());
     b.set_table(c, false);
     const double t_a = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, pf); }, o_a);
     const double t_as = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, ps); }, o);
+    TR("fast shared");
     b.set_table(c, true);
     const double t_b = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, pf); }, o_b);
     const double t_bs = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, ps); }, o);
     if (!same(o, o_b)) ++b.fail, printf("# FAIL %s: fast streaming != fast split\n", c.name.c_str());
+    TR("flash");
     const double t_fl = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, pfl); }, o_fl);
 
+    std::string tc_first[2];
     Best sg, fg, tc[2], tcn[2];     // tcn: tensor cores with NO grouping (items of one row only): the kernel without the sharing
     int bad_sg = 0, bad_fg = 0, bad_tc = 0, n_group_rows = 0;
     long pos_rows = 0, pos_unique = 0;
-    double plan_us[3] = {0, 0, 0}, upload_us = 0;
+    double plan_us[2] = {0, 0}, upload_us = 0;
     int items[4] = {0, 0, 0, 0};
-    const int gcaps[3] = {4, 8, 16};
-    for (int gi = 0; gi < 3; ++gi) {
+    const int gcaps[2] = {4, 8};
+    b.poison_mp = mp;
+    for (int gi = 0; gi < 2; ++gi) {
         SpaPlan plan;
         double best_plan = 1e30;
         for (int rep = 0; rep < 3; ++rep) {
@@ -184,9 +196,10 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
             best_plan = std::min(best_plan, plan.host_s);
         }
         plan_us[gi] = best_plan * 1e6;
+        TR("planned gcap %d", gcaps[gi]);
         const double u0 = now();
         muse_spa_upload(b.dev, plan);
-        if (gi == 2) {
+        if (gi == 1) {
             upload_us = (now() - u0) * 1e6;
             items[0] = (int) plan.seg_group.size(), items[1] = (int) plan.seg_single.size(), items[2] = (int) plan.run_group.size(), items[3] = (int) plan.run_single.size();
             for (auto & it : plan.run_group) n_group_rows += it.n;
@@ -194,11 +207,12 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
         pos_rows = plan.pos_rows, pos_unique = plan.pos_unique;
         const bool groups = !plan.seg_group.empty();
         char cfg[64];
-        if (gcaps[gi] <= 8 && (groups || gi == 1))
+        if (gi == 1 || (wide && groups))
             for (int hpb : {4, 8, 16}) {
                 SpaRun r;
                 r.hpb_g = hpb, r.hpb_s = hpb;
                 snprintf(cfg, sizeof cfg, "g%d/h%d", gcaps[gi], hpb);
+                TR("scalar %s", cfg);
                 if (muse_spa_fits(b.dev, kSpaSg, 0, T, mp, H)) {
                     r.family = kSpaSg;
                     int l = 0;
@@ -207,6 +221,7 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
                     sg.take(t, cfg, l, (plan.pos_loaded_seg + plan.pos_loaded_run) / 2 * (16 / hpb));
                 }
                 if (muse_spa_fits(b.dev, kSpaFg, 0, T, mp, H)) {
+                    TR("fg");
                     r.family = kSpaFg;
                     int l = 0;
                     const double t = b.time(T, [&] { l = muse_attn_spa(a, b.q, b.gate, b.out, T, mp, b.dev, r); }, o_fg);
@@ -214,19 +229,24 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
                     fg.take(t, cfg, l, plan.pos_loaded_seg * (16 / hpb));
                 }
             }
-        if (gcaps[gi] >= 8 && (groups || gi == 2))
+        if (gi == 1 || (wide && groups))
             for (int lo = 0; lo < 2; ++lo)
                 for (int serial = 0; serial < 2; ++serial)
                     for (int nws : {1, 4}) {
-                        if (nws == 4 && gi != 2) continue;
+                        if (nws == 4 && gi != 1) continue;
                         if (!muse_spa_fits(b.dev, kSpaTc, serial, T, mp, H)) continue;
                         SpaRun r;
                         r.family = kSpaTc, r.lo = lo, r.serial = serial, r.nw_s = nws;
                         snprintf(cfg, sizeof cfg, "g%d/s%d/%s", gcaps[gi], nws, serial ? "ser" : "par");
+                        TR("tc%d %s", lo, cfg);
                         int l = 0;
                         const double t = b.time(T, [&] { l = muse_attn_spa(a, b.q, b.gate, b.out, T, mp, b.dev, r); }, o);
-                        if (o_tc[lo].empty()) o_tc[lo] = o;
-                        else if (!same(o, o_tc[lo])) ++bad_tc;
+                        if (o_tc[lo].empty()) o_tc[lo] = o, tc_first[lo] = cfg;
+                        else if (!same(o, o_tc[lo])) {
+                            double dm, da;
+                            diff(o, o_tc[lo], dm, da);
+                            ++bad_tc, printf("# TCDIFF %s: tc%d %s vs %s: max %.3e mean %.3e\n", c.name.c_str(), lo, cfg, tc_first[lo].c_str(), dm, da);
+                        }
                         tc[lo].take(t, cfg, l, serial ? plan.pos_loaded_run : plan.pos_loaded_seg);
                     }
     }
@@ -236,7 +256,7 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
         SpaPlan plan;
         muse_spa_plan(b.tab.data(), PPS, c.slots.data(), c.pos.data(), T, 1, plan);
         muse_spa_upload(b.dev, plan);
-        for (int lo = 0; lo < 2; ++lo)
+        for (int lo = wide ? 0 : 1; lo < 2; ++lo)
             for (int serial = 0; serial < 2; ++serial)
                 for (int nws : {1, 4}) {
                     if (!muse_spa_fits(b.dev, kSpaTc, serial, T, mp, H)) continue;
@@ -246,10 +266,15 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
                     snprintf(cfg, sizeof cfg, "g1/s%d/%s", nws, serial ? "ser" : "par");
                     int l = 0;
                     const double t = b.time(T, [&] { l = muse_attn_spa(a, b.q, b.gate, b.out, T, mp, b.dev, r); }, o);
-                    if (!o_tc[lo].empty() && !same(o, o_tc[lo])) ++bad_tc;
+                    if (!o_tc[lo].empty() && !same(o, o_tc[lo])) {
+                        double dm, da;
+                        diff(o, o_tc[lo], dm, da);
+                        ++bad_tc, printf("# TCDIFF %s: tc%d %s vs %s: max %.3e mean %.3e\n", c.name.c_str(), lo, cfg, tc_first[lo].c_str(), dm, da);
+                    }
                     tcn[lo].take(t, cfg, l, serial ? plan.pos_loaded_run : plan.pos_loaded_seg);
                 }
     } else tcn[0] = tc[0], tcn[1] = tc[1];
+    b.poison_mp = -1;
     b.fail += bad_sg + bad_fg + bad_tc;
     double d_fl[2], d_t0[2] = {NAN, NAN}, d_t1[2] = {NAN, NAN}, mean_abs = 0;
     diff(o_fl, o_b, d_fl[0], d_fl[1]);
@@ -265,8 +290,8 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
            " fg_us=%.1f fg_cfg=%s fg_launch=%d fg_loaded=%ld fg_bits=%s"
            " tc0_us=%.1f tc0_cfg=%s tc0_launch=%d tc0_loaded=%ld tc1_us=%.1f tc1_cfg=%s tc1_loaded=%ld tcn0_us=%.1f tcn0_cfg=%s tcn1_us=%.1f tcn1_cfg=%s tc_bits=%s"
            " d_fl=%.2e/%.2e d_tc0=%.2e/%.2e d_tc1=%.2e/%.2e mean_abs_out=%.3e"
-           " plan_us=%.1f/%.1f/%.1f upload_us=%.1f items=%d/%d/%d/%d"
-           " fast_gflops=%.0f tc0_tflops=%.1f tc1_tflops=%.1f gpu=%s\n",
+           " plan_us=%.1f/%.1f upload_us=%.1f items=%d/%d/%d/%d"
+           " fast_gflops=%.0f tc0_tflops=%.1f tc1_tflops=%.1f cell_s=%.1f gpu=%s\n",
            section, extra.c_str(), T, mp, pos_rows, pos_unique, n_group_rows, (int) fits272, (int) fits2g,
            us(t_a), us(t_as), us(t_b), us(t_bs), us(t_fl),
            us(sg.t), sg.cfg.c_str(), sg.launches, sg.loaded, sg.t >= 1e29 ? "n/a" : bad_sg ? "DIFFERENT" : "identical_to_fast",
@@ -274,8 +299,8 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
            us(tc[0].t), tc[0].cfg.c_str(), tc[0].launches, tc[0].loaded, us(tc[1].t), tc[1].cfg.c_str(), tc[1].loaded, us(tcn[0].t), tcn[0].cfg.c_str(), us(tcn[1].t), tcn[1].cfg.c_str(),
            bad_tc ? "FORMS_DIFFER" : "all_forms_identical",
            d_fl[0], d_fl[1], d_t0[0], d_t0[1], d_t1[0], d_t1[1], mean_abs,
-           plan_us[0], plan_us[1], plan_us[2], upload_us, items[0], items[1], items[2], items[3],
-           flop / std::min(t_b, t_bs) / 1e9, flop / tc[0].t / 1e12, flop / tc[1].t / 1e12, smi().c_str());
+           plan_us[0], plan_us[1], upload_us, items[0], items[1], items[2], items[3],
+           flop / std::min(t_b, t_bs) / 1e9, flop / tc[0].t / 1e12, flop / tc[1].t / 1e12, now() - t_cell, smi().c_str());
 }
 
 // B rows, one per sequence, all at position prefix + suffix - 1; n_shared of them in n_groups groups whose members
@@ -319,6 +344,8 @@ int main(int argc, char ** argv) {
         else if (k == "--suffix") suffixes = ints(v);
         else if (k == "--share") shares = ints(v);
         else if (k == "--max-seconds") max_s = atof(v.c_str());
+        else if (k == "--trace") g_trace = atoi(v.c_str()) != 0;
+        else if (k == "--wide") g_wide = atoi(v.c_str()) != 0;
         else {
             fprintf(stderr, "unknown option %s\n", k.c_str());
             return 2;
@@ -353,7 +380,7 @@ int main(int argc, char ** argv) {
     }
     muse_spa_ws_alloc(b.dev, MAXT, (size_t) 3072 << 20, (size_t) 2048 << 20);
     CK(cudaDeviceSynchronize());
-    printf("# times: microseconds per layer for the whole batch, best of up to 5 launches; a = fast on private pages, b = fast on shared pages (score workspace 2,048 MiB;\n"
+    printf("# times: microseconds per layer for the whole batch, best of 3 launches; a = fast on private pages, b = fast on shared pages (score workspace 2,048 MiB;\n"
            "# fits272 = the scores fit the product default of 272 MiB, otherwise the product runs the streaming form = *_stream_us); d_x = max/mean |x - b| of the output\n");
     int pruned = 0;
     auto over = [&] { return now() - t_begin > max_s; };
@@ -389,7 +416,7 @@ int main(int argc, char ** argv) {
                     char ex[160];
                     snprintf(ex, sizeof ex, "B=%d prefix=%d suffix=%d share=%d n_shared=%d groups=%d gsize=%d", B, P, 512, g == 1 ? 0 : 100, g == 1 ? 0 : B, g == 1 ? 0 : B / g, g);
                     c.name = ex;
-                    measure(b, c, "gsize", ex);
+                    measure(b, c, "gsize", ex, true);
                 }
     if (has("prefill"))
         for (int ctx : {8192, 32768})
@@ -422,7 +449,7 @@ int main(int argc, char ** argv) {
             char ex[160];
             snprintf(ex, sizeof ex, "B=%d prefix=2432 ctx=10000..48000", B);
             c.name = ex;
-            measure(b, c, "agents", ex);
+            measure(b, c, "agents", ex, true);
         }
     if (has("invar") && !over()) {
         // A row alone (its own q and gate at row index 0) against the same row inside batches of different composition.
@@ -463,7 +490,7 @@ int main(int argc, char ** argv) {
             }
             for (int lo = 0; lo < 2; ++lo)
                 for (int serial = 0; serial < 2; ++serial)
-                    for (int g : {2, 16}) {
+                    for (int g : {2, 8}) {
                         SpaRun r;
                         r.family = kSpaTc, r.lo = lo, r.serial = serial, r.nw_s = g == 2 ? 1 : 4;
                         forms.push_back({"tc" + std::to_string(lo) + (serial ? " serial g" : " parallel g") + std::to_string(g), r, g});
@@ -474,9 +501,10 @@ int main(int argc, char ** argv) {
                 muse_spa_plan(b.tab.data(), PPS, c.slots.data(), c.pos.data(), T, forms[f].gcap, plan);
                 muse_spa_upload(b.dev, plan);
                 b.set_rows(c.slots, c.pos);
+                b.poison_mp = mp;
                 b.time(T, [&] { muse_attn_spa(a, b.q, b.gate, b.out, T, mp, b.dev, forms[f].r); }, full[f], 0);
             }
-            int bad = 0, checks = 0;
+            int bad = 0, checks = 0, nan = 0;
             for (int r : {0, 1, T / 2, T - 1}) {
                 CK(cudaMemcpy(b.q, b.hq.data() + (size_t) r * ROW, ROW * 4, cudaMemcpyHostToDevice));
                 CK(cudaMemcpy(b.gate, b.hg.data() + (size_t) r * ROW, ROW * 4, cudaMemcpyHostToDevice));
@@ -487,17 +515,20 @@ int main(int argc, char ** argv) {
                     muse_spa_plan(b.tab.data(), PPS, s1.data(), p1.data(), 1, forms[f].gcap, plan);
                     muse_spa_upload(b.dev, plan);
                     std::vector<float> alone;
+                    b.poison_mp = p1[0];
                     b.time(1, [&] { muse_attn_spa(a, b.q, b.gate, b.out, 1, p1[0], b.dev, forms[f].r); }, alone, 0);
                     const bool eq = memcmp(alone.data(), full[f].data() + (size_t) r * ROW, ROW * 4) == 0;
                     ++checks, bad += !eq;
+                    for (size_t e = 0; e < ROW; ++e) nan += std::isnan(alone[e]);
                     if (!eq) printf("INVAR FAIL %s: row %d, form %s: alone != in the batch\n", cp.what, r, forms[f].name.c_str());
                 }
                 CK(cudaMemcpy(b.q, b.hq.data(), ROW * 4, cudaMemcpyHostToDevice));
                 CK(cudaMemcpy(b.gate, b.hg.data(), ROW * 4, cudaMemcpyHostToDevice));
             }
-            b.fail += bad;
-            printf("INVAR %s: 4 rows x %zu forms (sg, fg at 2 / 8 rows per group; tc0, tc1 parallel and serial at 2 / 16): %d of %d bit-identical alone vs in the batch\n", cp.what,
-                   forms.size(), checks - bad, checks);
+            b.fail += bad + nan;
+            b.poison_mp = -1;
+            printf("INVAR %s: 4 rows x %zu forms (sg, fg at 2 / 8 rows per group; tc0, tc1 parallel and serial at 2 / 8): %d of %d bit-identical alone vs in the batch; NaN values %d\n", cp.what,
+                   forms.size(), checks - bad, checks, nan);
         }
     }
     printf("# pruned by --max-seconds: %d cells\n", pruned);

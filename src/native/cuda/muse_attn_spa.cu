@@ -309,7 +309,7 @@ template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const Sp
     const int * tab = A.table + (size_t) A.slots[it.rows[0]] * A.max_pages;
     const size_t rh0 = (size_t) t * A.n_head + h0 + gid, rh1 = rh0 + 8;
 
-    uint32_t qa[8][4], qb[LO ? 8 : 1][4];
+    uint32_t qa[8][4], qb[8][4];      // qb, wb, hl: used with LO only (full size: no index of dead code leaves an array)
     if (active) {
         const __half * q0 = W.qh + rh0 * HD + tig * 2, * q1 = q0 + 8 * HD;
         for (int kk = 0; kk < 8; ++kk) {
@@ -350,14 +350,14 @@ template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const Sp
             float mp0 = -INFINITY, mp1 = -INFINITY;
             for (int nt = 0; nt < 8; ++nt) {
                 float c[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                // every lane of the warp takes part in every mma (no lane-dependent branch around it): a position
+                // beyond the loaded ones reads the last loaded row instead and its score is replaced below
                 const int row = nt * 8 + gid;
-                if (NW > 1 || row <= jl) {
-                    const __half * kr = (NW > 1 ? Ks + row * HD : ksrc + (size_t) row * A.kv_width) + tig * 2;
-                    for (int kk = 0; kk < 8; ++kk) {
-                        const uint32_t b0 = *(const uint32_t *) (kr + kk * 16), b1 = *(const uint32_t *) (kr + kk * 16 + 8);
-                        mma(c, qa[kk], b0, b1);
-                        if (LO) mma(c, qb[kk], b0, b1);
-                    }
+                const __half * kr = (NW > 1 ? Ks + row * HD : ksrc + (size_t) min(row, jl) * A.kv_width) + tig * 2;
+                for (int kk = 0; kk < 8; ++kk) {
+                    const uint32_t b0 = *(const uint32_t *) (kr + kk * 16), b1 = *(const uint32_t *) (kr + kk * 16 + 8);
+                    mma(c, qa[kk], b0, b1);
+                    if (LO) mma(c, qb[kk], b0, b1);
                 }
                 const int c0 = nt * 8 + tig * 2;
                 sc[nt][0] = c0 <= j1 ? __fmul_rn(c[0], A.scale) : -INFINITY;
@@ -376,7 +376,7 @@ template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const Sp
                 }
                 t0 = __fmul_rn(t0, f0), t1 = __fmul_rn(t1, f1), M0 = Mn0, M1 = Mn1;
             }
-            uint32_t wa[4][4], wb[LO ? 4 : 1][4];
+            uint32_t wa[4][4], wb[4][4];
             float tp0 = 0.0f, tp1 = 0.0f;
             for (int nt = 0; nt < 8; ++nt) {
                 __half hh[4], hl[4];
@@ -461,6 +461,7 @@ template <int G, int HPB, int MODE> int launch_sg(const DevArgs & A, const SpaIt
     static bool set = false;
     if (!set) ck(cudaFuncSetAttribute(k_sg<G, HPB, HPT, MODE>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
     k_sg<G, HPB, HPT, MODE><<<dim3((unsigned) n, (unsigned) (A.n_head / HPB)), G * 2 * PL, sh, hs()>>>(A, items, W, q, gate, out);
+    ck(cudaGetLastError(), "launch of a scalar kernel");
     return 1;
 }
 template <int MODE> int launch_sg_shape(int g, int hpb, const DevArgs & A, const SpaItem * items, int n, const DevWs & W, const float * q, const float * gate, float * out) {
@@ -475,6 +476,7 @@ template <int MODE> int launch_sg_shape(int g, int hpb, const DevArgs & A, const
 template <int NW, bool LO, bool SERIAL> int launch_tc(const DevArgs & A, const SpaItem * items, int n, const DevWs & W, const float * gate, float * out) {
     if (!n) return 0;
     k_tc<NW, LO, SERIAL><<<dim3((unsigned) n, (unsigned) (A.n_head / A.per_kv)), NW * 32, 0, hs()>>>(A, items, W, gate, out);
+    ck(cudaGetLastError(), "launch of a tensor-core kernel");
     return 1;
 }
 int launch_tc_shape(int nw, int lo, int serial, const DevArgs & A, const SpaItem * items, int n, const DevWs & W, const float * gate, float * out) {
@@ -484,9 +486,9 @@ int launch_tc_shape(int nw, int lo, int serial, const DevArgs & A, const SpaItem
     case N * 100 + 1: return launch_tc<N, false, true>(A, items, n, W, gate, out); \
     case N * 100 + 10: return launch_tc<N, true, false>(A, items, n, W, gate, out); \
     case N * 100 + 11: return launch_tc<N, true, true>(A, items, n, W, gate, out);
-        HOUSHO_SPA(1) HOUSHO_SPA(2) HOUSHO_SPA(4) HOUSHO_SPA(8) HOUSHO_SPA(16)
+        HOUSHO_SPA(1) HOUSHO_SPA(2) HOUSHO_SPA(4) HOUSHO_SPA(8)     // 16 warps: more registers than an SM has (the launch fails)
 #undef HOUSHO_SPA
-        default: throw std::logic_error("muse_attn_spa: tensor-core shape not built (warps 1, 2, 4, 8, 16)");
+        default: throw std::logic_error("muse_attn_spa: tensor-core shape not built (warps 1, 2, 4, 8)");
     }
 }
 
@@ -624,7 +626,7 @@ void muse_spa_plan(const int * table, int max_pages, const int * slots, const in
 void muse_spa_ws_alloc(SpaDev & d, int rows_cap, size_t S_bytes, size_t P_bytes) {
     d.rows_cap = rows_cap, d.S_floats = S_bytes / 4, d.P_floats = P_bytes / 4;
     ck(cudaMalloc(&d.S, S_bytes), "scores");
-    ck(cudaMalloc(&d.mx, S_bytes / (PL * SEG) + 4096), "maxima");
+    ck(cudaMalloc(&d.mx, S_bytes / (PL * SEG) + (size_t) rows_cap * 32 * 4), "maxima");
     ck(cudaMalloc(&d.P, P_bytes), "partials");
     ck(cudaMalloc(&d.C, (size_t) rows_cap * 32 * CW * 4), "carry");
     ck(cudaMalloc(&d.qh, (size_t) rows_cap * 32 * HD * 2), "q hi");
@@ -647,6 +649,16 @@ void muse_spa_upload(SpaDev & d, const SpaPlan & plan) {
     up(d.seg_group, plan.seg_group, d.n_seg_group), up(d.seg_single, plan.seg_single, d.n_seg_single);
     up(d.run_group, plan.run_group, d.n_run_group), up(d.run_single, plan.run_single, d.n_run_single);
     d.gcap = plan.gcap;
+}
+
+void muse_spa_poison(const SpaDev & d, int T, int max_pos) {
+    const size_t pages = (size_t) max_pos / PL + 1, segs = (pages + SEG - 1) / SEG, rh = (size_t) T * 32;
+    ck(cudaMemset(d.S, 0xff, std::min(d.S_floats, rh * pages * PL) * 4), "poison");
+    ck(cudaMemset(d.mx, 0xff, std::min(d.S_floats / (PL * SEG), rh * segs) * 4), "poison");
+    ck(cudaMemset(d.P, 0xff, std::min(d.P_floats, rh * segs * PW) * 4), "poison");
+    ck(cudaMemset(d.C, 0xff, rh * CW * 4), "poison");
+    ck(cudaMemset(d.qh, 0xff, rh * HD * 2), "poison");
+    ck(cudaMemset(d.ql, 0xff, rh * HD * 2), "poison");
 }
 
 bool muse_spa_fits(const SpaDev & d, int family, int serial, int T, int max_pos, int n_head) {

@@ -50,8 +50,9 @@ struct SpaPlan {
     long pos_rows = 0;                              // attended positions summed over the rows
     long pos_loaded_seg = 0, pos_loaded_run = 0;    // positions brought in by the segment items / the run items (per K/V head and block)
 };
-// table: host copy [slot][max_pages]; slots, pos: host [T]. gcap: rows per group item (<= 16; the scalar families
-// are built for 2, 4, 8).
+// table: host copy [slot][max_pages]; slots, pos: host [T]. gcap: rows per group item (the kernels are built for
+// 2, 4, 8: a scalar block of 8 rows has 1,024 threads, and a tensor-core block of 16 warps would need more registers
+// than an SM has).
 void muse_spa_plan(const int * table, int max_pages, const int * slots, const int * pos, int T, int gcap, SpaPlan & plan);
 
 struct SpaDev {
@@ -67,6 +68,9 @@ struct SpaDev {
 // then family sg (S) or the parallel forms of fg / tc (P) cannot run that step).
 void muse_spa_ws_alloc(SpaDev & d, int rows_cap, size_t S_bytes, size_t P_bytes);
 void muse_spa_upload(SpaDev & d, const SpaPlan & plan);     // items to the device (synchronous copies)
+// Tests: every workspace a step of T rows up to max_pos can read is filled with NaN (0xff), so that a result cannot
+// come from an earlier launch.
+void muse_spa_poison(const SpaDev & d, int T, int max_pos);
 bool muse_spa_fits(const SpaDev & d, int family, int serial, int T, int max_pos, int n_head);
 
 struct SpaRun {
