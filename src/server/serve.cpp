@@ -152,7 +152,7 @@ json result_json(Server & S, Session & s) {
         {"fork_inherited_tokens", m.fork_inherited_tokens}, {"forks", m.forks}, {"spawns", m.spawns}, {"tasks", m.tasks}, {"tasks_done", m.tasks_done},
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
         {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"stall_appends", r.stall_appends}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
-        {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
+        {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"out_refs", r.out_refs}, {"out_ref_hidden_chars", r.out_ref_hidden_chars}, {"out_ref_reads", r.out_ref_reads}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
         {"btf_forks", r.btf_forks}, {"btf_skipped_no_budget", r.btf_skipped_no_budget}, {"btf_skipped_no_plan", r.btf_skipped_no_plan}, {"btf_branches", r.btf_branches},
         {"btf_rungs", r.btf_rungs}, {"btf_eliminated", r.btf_eliminated}, {"btf_adopt_solved", r.btf_adopt_solved}, {"btf_adopt_partial", r.btf_adopt_partial},
         {"btf_findings_only", r.btf_findings_only}, {"btf_generated", r.btf_generated}, {"btf_plan_tokens", r.btf_plan_tokens}, {"btf_report_tokens", r.btf_report_tokens},
@@ -524,6 +524,12 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     // default, xhigh (the model card recommends high or xhigh for coding and agentic work).
     ac.reasoning = o.value("reasoning", std::string(std::string(S.eng->chat().family()) == "chatml" ? "low" : "xhigh"));
     ac.tool_output_chars = o.value("tool_output_chars", 6000);
+    {   // output by reference, default off: session option "output_ref", else HOUSHO_TOOL_OUTPUT_REF=1
+        const char * e = getenv("HOUSHO_TOOL_OUTPUT_REF");
+        ac.output_ref = o.value("output_ref", e && std::string(e) == "1");
+        ac.output_ref_chars = std::max(1000, o.value("output_ref_chars", 3000));
+        ac.output_ref_files = o.value("output_ref_files", false);
+    }
     ac.role = o.value("role", std::string());
     std::string status;
     try {

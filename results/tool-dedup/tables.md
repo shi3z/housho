@@ -1,0 +1,101 @@
+## A. Per run (MEASURED unless marked)
+
+| set | run | sessions | relay calls | tool s | % of agent wall | read-only calls (s) | model calls | repeats in session: all / identical / identical with the earlier result still in context | policy hits TTL inf (s) EST | result tokens p50 / p90 / p99 / max | results: share of evaluated prompt rows |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|---|---:|
+| muse | muse_p8 | 8 | 729 | 713 | 5.9 % | 513 (38) | 405 | 16 / 16 / 1 | 139 (10.2) | 871 / 1848 / 2795 / 3150 | 44.1 % |
+| muse | muse_b32k_p8 | 8 | 584 | 1,212 | 10.0 % | 417 (31) | 337 | 44 / 43 / 0 | 181 (13.3) | 1035 / 1901 / 2430 / 2806 | 62.7 % |
+| muse | muse_p16 | 16 | 1,314 | 622 | 2.2 % | 994 (73) | 660 | 60 / 53 / 0 | 368 (26.4) | 1172 / 1960 / 2806 / 5705 | 47.4 % |
+| muse | muse_p16_b48k_pfx | 16 | 763 | 1,582 | 5.8 % | 456 (35) | 518 | 39 / 32 / 0 | 154 (11.2) | 936 / 1800 / 2798 / 5712 | 69.6 % |
+| muse | muse_stall_A1 | 8 | 562 | 1,702 | 16.2 % | 323 (28) | 328 | 21 / 16 / 0 | 90 (7.9) | 542 / 1802 / 2806 / 3458 | 68.5 % |
+| muse | muse_stall_B1 | 8 | 376 | 1,341 | 12.6 % | 190 (18) | 286 | 6 / 4 / 0 | 49 (4.1) | 690 / 1828 / 3146 / 5650 | 79.3 % |
+| muse | muse_stall_B2 | 8 | 411 | 1,051 | 10.1 % | 208 (18) | 286 | 7 / 5 / 0 | 46 (3.3) | 603 / 1815 / 2595 / 2969 | 78.3 % |
+| muse | muse_stall_A2 | 8 | 505 | 1,184 | 10.4 % | 297 (22) | 321 | 20 / 15 / 0 | 91 (6.7) | 725 / 1975 / 2840 / 4188 | 72.0 % |
+| old_load | load_default_p1 | 2 | 126 | 1,017 | 49.2 % | 73 (5) | 79 | 4 / 0 / 0 (compactions not logged) | 4 (0.3) | 156 / 889 / 1568 / 1568 | 40.4 % |
+| old_load | load_default_p8 | 8 | 539 | 1,861 | 14.2 % | 276 (24) | 404 | 6 / 2 / 2 (compactions not logged) | 43 (3.3) | 252 / 1423 / 2755 / 4459 | 47.4 % |
+| old_load | load_default_p16 | 16 | 968 | 1,828 | 6.5 % | 546 (52) | 713 | 6 / 0 / 0 (compactions not logged) | 71 (5.1) | 276 / 1426 / 2583 / 3460 | 47.5 % |
+| old_load | load_default_p32 | 27 | 1,213 | 1,111 | 2.1 % | 758 (172) | 941 | 9 / 3 / 3 (compactions not logged) | 119 (8.6) | 362 / 1582 / 2296 / 3864 | 53.6 % |
+| old_load | load_switches_p1 | 2 | 111 | 400 | 24.8 % | 66 (5) | 99 | 0 / 0 / 0 (compactions not logged) | 2 (0.1) | 427 / 1532 / 1641 / 1941 | 58.1 % |
+| old_load | load_switches_p8 | 8 | 597 | 1,102 | 9.0 % | 374 (33) | 389 | 10 / 9 / 9 (compactions not logged) | 80 (5.6) | 273 / 1525 / 2226 / 3729 | 43.4 % |
+| old_load | load_switches_p16 | 16 | 817 | 2,217 | 8.0 % | 443 (39) | 659 | 3 / 1 / 1 (compactions not logged) | 75 (5.4) | 254 / 1364 / 2014 / 2755 | 52.5 % |
+| old_load | load_switches_p32 | 27 | 1,231 | 2,825 | 5.6 % | 703 (67) | 930 | 12 / 3 / 3 (compactions not logged) | 110 (9.5) | 275 / 1517 / 2226 / 3717 | 52.1 % |
+| old_forks | pilot_think_AIR | 8 | 1,180 | 2,413 | 14.6 % | 645 (106) | 893 | 0 / 0 / 0 (compactions not logged) | 41 (4.2) | 247 / 1225 / 2014 / 3201 | 46.5 % |
+| old_forks | pilot_think_AIR_r2 | 8 | 1,027 | 546 | 3.3 % | 706 (54) | 760 | 5 / 3 / 3 (compactions not logged) | 78 (5.6) | 449 / 1612 / 2285 / 2931 | 49.1 % |
+| old_forks | pilot_think_AIR_tok20k | 8 | 528 | 146 | 1.4 % | 325 (24) | 375 | 4 / 4 / 4 (compactions not logged) | 32 (2.4) | 323 / 1562 / 1948 / 2911 | 44.5 % |
+| old_forks | pilot_think_AIRP | 8 | 964 | 402 | 2.4 % | 626 (51) | 834 | 2 / 2 / 2 (compactions not logged) | 30 (2.2) | 487 / 1741 / 2269 / 3926 | 52.6 % |
+| old_forks | pilot_think_AIRI | 8 | 1,483 | 486 | 3.0 % | 935 (72) | 1,182 | 9 / 4 / 4 (compactions not logged) | 31 (2.3) | 365 / 1816 / 2575 / 3850 | 64.7 % |
+| old_forks | pilot_think_AIRI_r2 | 8 | 1,471 | 771 | 4.8 % | 853 (71) | 1,185 | 2 / 0 / 0 (compactions not logged) | 61 (4.4) | 284 / 1568 / 4156 / 4859 | 63.9 % |
+| old_forks | pilot_think_AIRI_tok20k | 8 | 884 | 184 | 1.9 % | 543 (42) | 595 | 3 / 2 / 2 (compactions not logged) | 64 (4.6) | 283 / 1559 / 2064 / 3355 | 74.1 % |
+| old_forks | hang_AIRS_gdb1 | 3 | 390 | 68 | 2.2 % | 273 (26) | 283 | 1 / 1 / 1 (compactions not logged) | 37 (3.6) | 791 / 1875 / 2228 / 2562 | 53.7 % |
+
+## B. Per set
+
+### muse (80 sessions, 8 runs; tokenizer: exact (native_tokenize, CPU))
+
+- agent wall 123,395 s (sum over sessions), sum of run walls 16,074 s; generated 1,095,413; prompt rows evaluated 4,317,556 (new 2,702,504, again after compaction 1,615,052)
+- relay: 5,244 calls, 9,407 s = 7.6 % of agent wall; read-only by allowlist 3,398 calls (64.8 %) / 265 s (2.8 % of tool s); side-effecting or unknown 1,846 calls / 9,143 s
+- relay by kind, calls (s): bg_start 14 (1), fs_list 93 (7), fs_read 1,220 (93), fs_stamp 1,517 (113), fs_write 271 (22), run_ro 568 (52), run_se 1,561 (9,120)
+- relay repeats within a session (same sandbox, same string): read-only same output 2,033 (152 s), read-only different output 145, side-effecting same 40, different 6; issued by the runtime itself 2,212, by the model 12; overlapping in time 0 (overlapping pairs of any two calls in a session: 0)
+- policy replay (EST): TTL 2: 591 hits, 43.8 s, coalesced 0, stale 0; TTL 30: 749 hits, 55.4 s, coalesced 0, stale 0; TTL 300: 1,088 hits, 80.9 s, coalesced 0, stale 0; TTL inf: 1,118 hits, 83.1 s, coalesced 0, stale 0; lookups 3,398, invalidations 1,846
+- relay, string also issued by ANOTHER session of the run (separate trial containers; not shareable): 1,015 calls (489 s), same output 870, read-only and same output 818 (59 s), of those overlapping in time 141; by form: fs_list_diff 36, fs_list_same 20, fs_read_diff 28, fs_read_same 304, fs_stamp_diff 65, fs_stamp_same 458, fs_write_same 7, run_other_diff 9, run_other_same 65, run_probe_diff 7, run_probe_same 16
+- model calls: 3,141; by tool: run 2093, read_file 693, write_file 105, list_dir 93, edit_file 45, mem_read 38, mem_write 19, set_notes 17, run_background 14, (not a tool) 12, mem_search 12; read-only 1,345, in-process memory tools 50, side-effecting or unknown 1,746; `run`: 559 read-only / 1,534 not
+- model repeats within a session (same tool, same arguments), calls / tokens shown / tool s: refused_by_runtime 1 / 30 / 0.2; ro_diff 15 / 10,255 / 2.4; ro_same_after_compaction 183 / 192,629 / 26.2; se_diff 13 / 12,643 / 61.0; se_same_in_view 1 / 8 / 0.0
+- model calls also made by another session of the run: 261 (same complete output 208; 235 of them in a session of the SAME task), tokens 256,597 (same output 236,199)
+- result tokens as shown (3,141 calls): p50 899, p90 1873, p99 2806, max 5712, mean 939, sum 2,950,010; MEASURED as new prefill 2,613,734 = 90.9 % of new prefill, 60.5 % of all evaluated prompt rows; GPU time of them at 1.06-1.21 ms per row: 2,771-3,163 s = 17.2 %-19.7 % of the sum of run walls (EST)
+- by size, calls (share of result tokens): 0-128: 567 (0.7 %), 129-512: 601 (6.2 %), 513-1024: 548 (14.2 %), 1025-2048: 1,220 (61.4 %), >2048: 205 (17.4 %); largest 1 % of calls: 3.5 % of result tokens, largest 10 %: 24.6 %
+- cut by the 6,000-byte limit: 844 of 3,141 results (26.9 %), 5,890,515 bytes not shown; by class, calls / tokens: file read 1,070 / 1,157,911, other 895 / 744,645, ls/grep/find 508 / 534,060, build 289 / 286,471, package install 81 / 114,956, test run 79 / 55,991, memory tool 69 / 54,427, file write 150 / 1,549
+- results over 1,024 tokens: 1,404 (2,287,777 tokens); within the next 8 calls a narrowing read of the same target (grep / head / tail / sed -n / offset) with less than half the output: 486 (34.6 %); the same call again: 46; a mem_read: 89; mem_read calls in total 38 on 844 cut results
+- stub replay (ARITHMETIC), threshold 1024, all tools: 1,404 results replaced, 1,486,004 prompt rows less (scaled by the evaluated share 0.886) = 34.4 % of evaluated prompt rows, 1,575-1,798 s GPU = 9.8 %-11.2 % of run wall
+- stub replay (ARITHMETIC), threshold 1024, without read_file: 983 results replaced, 1,069,343 prompt rows less (scaled by the evaluated share 0.886) = 24.8 % of evaluated prompt rows, 1,134-1,294 s GPU = 7.1 %-8.0 % of run wall
+- stub replay (ARITHMETIC), threshold 1500, all tools: 713 results replaced, 938,350 prompt rows less (scaled by the evaluated share 0.886) = 21.7 % of evaluated prompt rows, 995-1,135 s GPU = 6.2 %-7.1 % of run wall
+- stub replay (ARITHMETIC), threshold 1500, without read_file: 567 results replaced, 763,776 prompt rows less (scaled by the evaluated share 0.886) = 17.7 % of evaluated prompt rows, 810-924 s GPU = 5.0 %-5.7 % of run wall
+- stub replay (ARITHMETIC), threshold 2048, all tools: 197 results replaced, 339,813 prompt rows less (scaled by the evaluated share 0.886) = 7.9 % of evaluated prompt rows, 360-411 s GPU = 2.2 %-2.6 % of run wall
+- stub replay (ARITHMETIC), threshold 2048, without read_file: 194 results replaced, 334,163 prompt rows less (scaled by the evaluated share 0.886) = 7.7 % of evaluated prompt rows, 354-404 s GPU = 2.2 %-2.5 % of run wall
+- repeated reads, same agent, same arguments (diff / 'unchanged' bound, EST): file_changed_gone 13, file_changed_gone_tokens 9,842, file_changed_in_context 1, file_changed_in_context_tokens 400, file_diff_smaller 1, file_identical_gone 178, file_identical_gone_tokens 184,476, file_read_tokens 730,907, file_reads 680, file_repeat_tokens 194,718, file_repeats 192, file_same_path_any_range 476, file_saved_in_context 320, run_ro_identical_gone 1, run_ro_identical_gone_tokens 1,325, run_ro_read_tokens 682,186, run_ro_reads 559, run_ro_repeat_tokens 1,325, run_ro_repeats 1
+
+### old_load (106 sessions, 8 runs; tokenizer: exact (native_tokenize, CPU))
+
+- agent wall 187,886 s (sum over sessions), sum of run walls 19,167 s; generated 1,323,211; prompt rows evaluated 4,065,956 (new 2,154,824, again after compaction 1,911,132)
+- relay: 5,602 calls, 12,361 s = 6.6 % of agent wall; read-only by allowlist 3,239 calls (57.8 %) / 398 s (3.2 % of tool s); side-effecting or unknown 2,363 calls / 11,963 s
+- relay by kind, calls (s): bg_start 20 (2), fs_list 26 (2), fs_read 742 (56), fs_stamp 1,066 (114), fs_write 352 (27), run_ro 1,405 (226), run_se 1,991 (11,934)
+- relay repeats within a session (same sandbox, same string): read-only same output 1,154 (122 s), read-only different output 236, side-effecting same 112, different 13; issued by the runtime itself 1,480, by the model 35; overlapping in time 0 (overlapping pairs of any two calls in a session: 0)
+- policy replay (EST): TTL 2: 192 hits, 14.1 s, coalesced 0, stale 0; TTL 30: 271 hits, 20.7 s, coalesced 0, stale 0; TTL 300: 474 hits, 35.6 s, coalesced 0, stale 0; TTL inf: 504 hits, 37.9 s, coalesced 0, stale 0; lookups 3,239, invalidations 2,363
+- relay, string also issued by ANOTHER session of the run (separate trial containers; not shareable): 1,354 calls (826 s), same output 1,167, read-only and same output 961 (100 s), of those overlapping in time 360; by form: bg_start_diff 2, bg_start_same 6, fs_list_same 14, fs_read_diff 60, fs_read_same 277, fs_stamp_diff 72, fs_stamp_same 363, fs_write_same 31, run_other_diff 35, run_other_same 403, run_probe_diff 18, run_probe_same 73
+- model calls: 4,214; by tool: run 3277, read_file 339, mem_search 162, write_file 147, mem_read 122, edit_file 82, list_dir 26, run_background 20, set_notes 18, mem_write 14, mem_trace 4, (not a tool) 1, file_lock 1, mem_prev 1; read-only 1,733, in-process memory tools 289, side-effecting or unknown 2,192; `run`: 1,368 read-only / 1,909 not
+- model repeats within a session (same tool, same arguments), calls / tokens shown / tool s: ro_diff 6 / 7,633 / 1.2; ro_same_in_view 18 / 25,226 / 2.5; se_diff 26 / 3,052 / 554.9
+- model calls also made by another session of the run: 680 (same complete output 616; 680 of them in a session of the SAME task), tokens 519,938 (same output 494,044)
+- result tokens as shown (4,214 calls): p50 276, p90 1517, p99 2226, max 4459, mean 552, sum 2,327,726; MEASURED as new prefill 2,048,071 = 86.7 % of new prefill, 50.4 % of all evaluated prompt rows; GPU time of them at 1.06-1.21 ms per row: 2,171-2,478 s = 11.3 %-12.9 % of the sum of run walls (EST)
+- by size, calls (share of result tokens): 0-128: 1,414 (2.8 %), 129-512: 1,159 (13.7 %), 513-1024: 763 (24.8 %), 1025-2048: 818 (51.6 %), >2048: 60 (7.0 %); largest 1 % of calls: 5.3 % of result tokens, largest 10 %: 33.8 %
+- cut by the 6,000-byte limit: 290 of 4,214 results (6.9 %), 1,105,215 bytes not shown; by class, calls / tokens: file read 1,183 / 1,155,520, ls/grep/find 869 / 449,058, other 1,096 / 353,152, memory tool 303 / 184,646, build 313 / 123,084, package install 164 / 41,144, test run 57 / 18,465, file write 229 / 2,657
+- results over 1,024 tokens: 838 (1,307,279 tokens); within the next 8 calls a narrowing read of the same target (grep / head / tail / sed -n / offset) with less than half the output: 279 (33.3 %); the same call again: 8; a mem_read: 101; mem_read calls in total 122 on 290 cut results
+- stub replay (ARITHMETIC), threshold 1024, all tools: 837 results replaced, 841,714 prompt rows less (scaled by the evaluated share 0.880) = 20.7 % of evaluated prompt rows, 892-1,018 s GPU = 4.7 %-5.3 % of run wall
+- stub replay (ARITHMETIC), threshold 1024, without read_file: 615 results replaced, 607,835 prompt rows less (scaled by the evaluated share 0.880) = 14.9 % of evaluated prompt rows, 644-735 s GPU = 3.4 %-3.8 % of run wall
+- stub replay (ARITHMETIC), threshold 1500, all tools: 427 results replaced, 528,509 prompt rows less (scaled by the evaluated share 0.880) = 13.0 % of evaluated prompt rows, 560-639 s GPU = 2.9 %-3.3 % of run wall
+- stub replay (ARITHMETIC), threshold 1500, without read_file: 314 results replaced, 384,850 prompt rows less (scaled by the evaluated share 0.880) = 9.5 % of evaluated prompt rows, 408-466 s GPU = 2.1 %-2.4 % of run wall
+- stub replay (ARITHMETIC), threshold 2048, all tools: 59 results replaced, 114,741 prompt rows less (scaled by the evaluated share 0.880) = 2.8 % of evaluated prompt rows, 122-139 s GPU = 0.6 %-0.7 % of run wall
+- stub replay (ARITHMETIC), threshold 2048, without read_file: 48 results replaced, 90,893 prompt rows less (scaled by the evaluated share 0.880) = 2.2 % of evaluated prompt rows, 96-110 s GPU = 0.5 %-0.6 % of run wall
+- repeated reads, same agent, same arguments (diff / 'unchanged' bound, EST): file_changed_earlier_was_cut 1, file_changed_unknown 5, file_changed_unknown_tokens 7,035, file_diff_smaller 4, file_identical_unknown 12, file_identical_unknown_tokens 18,759, file_read_tokens 417,681, file_reads 339, file_repeat_tokens 25,794, file_repeats 17, file_same_path_any_range 228, file_saved_unknown 23,327, run_ro_changed_unknown 1, run_ro_changed_unknown_tokens 598, run_ro_diff_smaller 1, run_ro_identical_unknown 6, run_ro_identical_unknown_tokens 6,467, run_ro_read_tokens 1,002,805, run_ro_reads 1,368, run_ro_repeat_tokens 7,065, run_ro_repeats 7, run_ro_saved_unknown 6,748
+
+### old_forks (59 sessions, 8 runs; tokenizer: exact (native_tokenize, CPU))
+
+- agent wall 105,010 s (sum over sessions), sum of run walls 22,644 s; generated 2,176,608; prompt rows evaluated 5,488,599 (new 3,476,079, again after compaction 2,012,520)
+- relay: 7,927 calls, 5,015 s = 4.8 % of agent wall; read-only by allowlist 4,906 calls (61.9 %) / 447 s (8.9 % of tool s); side-effecting or unknown 3,021 calls / 4,568 s
+- relay by kind, calls (s): bg_start 3 (0), branch_mgmt 652 (126), fs_list 46 (3), fs_read 1,193 (104), fs_stamp 1,076 (96), fs_write 232 (22), run_ro 2,591 (244), run_se 2,072 (4,405), sandbox_op 62 (16)
+- relay repeats within a session (same sandbox, same string): read-only same output 1,023 (91 s), read-only different output 132, side-effecting same 184, different 39; issued by the runtime itself 1,345, by the model 33; overlapping in time 15 (overlapping pairs of any two calls in a session: 949)
+- policy replay (EST): TTL 2: 199 hits, 15.6 s, coalesced 11, stale 0; TTL 30: 289 hits, 22.2 s, coalesced 9, stale 0; TTL 300: 357 hits, 27.7 s, coalesced 9, stale 0; TTL inf: 374 hits, 29.3 s, coalesced 9, stale 0; lookups 4,906, invalidations 3,021
+- relay, string also issued by ANOTHER session of the run (separate trial containers; not shareable): 10 calls (9 s), same output 0, read-only and same output 0 (0 s), of those overlapping in time 0; by form: fs_list_diff 8, run_other_diff 1, run_probe_diff 1
+- model calls: 6,107; by tool: run 4623, read_file 587, mem_search 334, mem_read 306, write_file 95, list_dir 46, set_notes 41, edit_file 36, run_background 17, mem_write 8, receive 6, mem_trace 4, mem_next 3, (not a tool) 1; read-only 3,222, in-process memory tools 647, side-effecting or unknown 2,238; `run`: 2,589 read-only / 2,034 not
+- model repeats within a session (same tool, same arguments), calls / tokens shown / tool s: ro_same_in_view 14 / 21,682 / 2.5; se_diff 10 / 4,267 / 2.7; se_same_in_view 2 / 30 / 0.4
+- model calls also made by another session of the run: 15 (same complete output 0; 0 of them in a session of the SAME task), tokens 612 (same output 0)
+- result tokens as shown (6,107 calls): p50 330, p90 1607, p99 2418, max 4859, mean 602, sum 3,679,268; MEASURED as new prefill 3,117,823 = 77.2 % of new prefill, 56.8 % of all evaluated prompt rows; GPU time of them at 1.06-1.21 ms per row: 3,305-3,773 s = 14.6 %-16.7 % of the sum of run walls (EST)
+- by size, calls (share of result tokens): 0-128: 2,019 (2.7 %), 129-512: 1,552 (12.0 %), 513-1024: 1,074 (21.6 %), 1025-2048: 1,293 (51.7 %), >2048: 169 (11.9 %); largest 1 % of calls: 5.4 % of result tokens, largest 10 %: 33.6 %
+- cut by the 6,000-byte limit: 446 of 6,107 results (7.3 %), 1,440,760 bytes not shown; by class, calls / tokens: file read 1,610 / 1,558,513, ls/grep/find 2,136 / 1,278,045, other 1,155 / 414,243, memory tool 655 / 288,965, build 238 / 81,996, package install 118 / 29,057, test run 64 / 26,807, file write 131 / 1,642
+- results over 1,024 tokens: 1,428 (2,296,871 tokens); within the next 8 calls a narrowing read of the same target (grep / head / tail / sed -n / offset) with less than half the output: 514 (36.0 %); the same call again: 78; a mem_read: 328; mem_read calls in total 306 on 446 cut results
+- stub replay (ARITHMETIC), threshold 1024, all tools: 1,427 results replaced, 1,386,770 prompt rows less (scaled by the evaluated share 0.847) = 25.3 % of evaluated prompt rows, 1,470-1,678 s GPU = 6.5 %-7.4 % of run wall
+- stub replay (ARITHMETIC), threshold 1024, without read_file: 989 results replaced, 942,333 prompt rows less (scaled by the evaluated share 0.847) = 17.2 % of evaluated prompt rows, 999-1,140 s GPU = 4.4 %-5.0 % of run wall
+- stub replay (ARITHMETIC), threshold 1500, all tools: 754 results replaced, 921,018 prompt rows less (scaled by the evaluated share 0.847) = 16.8 % of evaluated prompt rows, 976-1,114 s GPU = 4.3 %-4.9 % of run wall
+- stub replay (ARITHMETIC), threshold 1500, without read_file: 502 results replaced, 615,935 prompt rows less (scaled by the evaluated share 0.847) = 11.2 % of evaluated prompt rows, 653-745 s GPU = 2.9 %-3.3 % of run wall
+- stub replay (ARITHMETIC), threshold 2048, all tools: 169 results replaced, 273,351 prompt rows less (scaled by the evaluated share 0.847) = 5.0 % of evaluated prompt rows, 290-331 s GPU = 1.3 %-1.5 % of run wall
+- stub replay (ARITHMETIC), threshold 2048, without read_file: 164 results replaced, 263,585 prompt rows less (scaled by the evaluated share 0.847) = 4.8 % of evaluated prompt rows, 279-319 s GPU = 1.2 %-1.4 % of run wall
+- repeated reads, same agent, same arguments (diff / 'unchanged' bound, EST): file_identical_unknown 8, file_identical_unknown_tokens 12,282, file_read_tokens 757,066, file_reads 583, file_repeat_tokens 12,282, file_repeats 8, file_same_path_any_range 277, file_saved_unknown 12,122, run_ro_identical_unknown 6, run_ro_identical_unknown_tokens 9,400, run_ro_read_tokens 1,851,884, run_ro_reads 2,589, run_ro_repeat_tokens 9,400, run_ro_repeats 6, run_ro_saved_unknown 9,280
+- thought-fork siblings: 34 sessions with forks, 198 forks, 5,069 branch calls (2,666 s), read-only 3,686; same command (branch path normalised) as a sibling of the same fork: 1,047 (105 s); read-only with the same output 1,020 (102 s, 2,645,847 bytes shown at most); of those before any side-effecting command of the two branches 686 (58 s), before any side-effecting command of ANY sibling 336 (25 s); overlapping in time 36; runtime-issued: stamps 404, file reads 529
+

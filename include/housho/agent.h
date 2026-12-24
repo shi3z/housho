@@ -217,6 +217,11 @@ struct AgentConfig {
     int   max_workers    = 0;            // workers a plan of this agent may run at once; 0 = decided by the runtime
     bool  fork_parent    = false;        // subagent starts as a fork of the parent's context, not from the prefix
     int   tool_output_chars = 6000;      // longer tool output is cut in context; the full text stays in memory
+    bool  output_ref     = false;        // output by reference (docs/tool-dedup-study.md, default off): a result longer than
+                                         // output_ref_chars is shown as head, tail, error lines and a handle (#N); the tools
+                                         // out_read / out_grep page and search the stored output of this session
+    int   output_ref_chars = 3000;       // bytes; only read when output_ref is set
+    bool  output_ref_files = false;      // also for read_file results (which can already be paged with offset / limit)
     int   priority       = 0;
     bool  persistent     = false;        // after its final answer the agent waits for Runtime::ask instead of ending
     long  token_budget   = 0;            // generated tokens this agent may spend (0: only the runtime's budget applies)
@@ -314,6 +319,9 @@ struct AgentResult {
     int stalls = 0;                      // rebuilds after a stretch without progress
     int stall_appends = 0;               // stalls answered by an appended notice (stall_append), no rebuild
     long avoided_read_chars = 0;         // text of file pages that were used without a read_file call
+    int  out_refs = 0;                   // output_ref: results shown as a stub with a handle
+    long out_ref_hidden_chars = 0;       //   bytes of them that were not shown
+    int  out_ref_reads = 0;              //   out_read / out_grep calls that returned text
     double page_build_s = 0;             // time spent building file pages and the working memory at compactions
     long generated_tokens = 0, prompt_tokens = 0, cached_tokens = 0;
     double wall_s = 0, tool_s = 0, mem_s = 0, llm_s = 0;

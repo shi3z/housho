@@ -97,6 +97,84 @@ static std::string cut(const std::string & s, size_t n) {
     return s.substr(0, n * 2 / 3) + "\n[... " + std::to_string(s.size() - n) + " characters omitted ...]\n" + s.substr(s.size() - n / 3);
 }
 
+// ---- output by reference (AgentConfig::output_ref) -------------------------------------------------------------
+// The complete result is in the session's memory archive (#addr) before this is called; the model is shown the exit
+// status, the first and last lines, lines that look like errors and the handle. Same format as the log replay of
+// scripts/tool_output_replay.py make_stub() (the error lines are found by a fixed word list instead of its regex).
+static std::vector<std::string> split_lines(const std::string & s) {
+    std::vector<std::string> v;
+    size_t at = 0;
+    while (at <= s.size()) {
+        const size_t nl = s.find('\n', at);
+        if (nl == std::string::npos) { if (at < s.size()) v.push_back(s.substr(at)); break; }
+        v.push_back(s.substr(at, nl - at));
+        at = nl + 1;
+    }
+    return v;
+}
+
+static std::string clip_line(const std::string & l) { return l.size() > 160 ? l.substr(0, 160) + " ..." : l; }
+
+static bool error_like(const std::string & line) {
+    static const char * words[] = {"error", "fatal", "fail", "exception", "traceback", "panic", "segmentation fault", "core dumped", "undefined reference",
+                                   "no such file", "not found", "permission denied", "cannot", "unable to", "denied", "warning", "assert", "killed", "timed out", "timeout"};
+    std::string low = line.substr(0, 400);
+    for (char & c : low) c = (char) tolower((unsigned char) c);
+    for (const char * w : words) if (low.find(w) != std::string::npos) return true;
+    return false;
+}
+
+// The body of a stored result without its "exit status N" line (which `status` receives).
+static std::string result_body(const std::string & out, std::string * status) {
+    if (out.rfind("exit status ", 0) != 0) return out;
+    const size_t nl = out.find('\n');
+    if (status) *status = out.substr(0, nl);
+    return nl == std::string::npos ? std::string() : out.substr(nl + 1);
+}
+
+static std::string ref_stub(const std::string & out, unsigned long long addr) {
+    std::string status;
+    const std::string body = result_body(out, &status);
+    const std::vector<std::string> lines = split_lines(body);
+    const size_t n = lines.size();
+    std::vector<std::string> head, tail, errs;
+    size_t used = 0;
+    for (size_t i = 0; i < n && i < 10; ++i) {
+        const std::string l = clip_line(lines[i]);
+        if (used + l.size() + 1 > 600 && !head.empty()) break;
+        head.push_back(l.substr(0, 600));
+        used += l.size() + 1;
+    }
+    used = 0;
+    const size_t tail_from = std::max(head.size(), n > 15 ? n - 15 : (size_t) 0);
+    for (size_t i = n; i > tail_from; --i) {
+        const std::string l = clip_line(lines[i - 1]);
+        if (used + l.size() + 1 > 900 && !tail.empty()) break;
+        tail.insert(tail.begin(), l.substr(0, 900));
+        used += l.size() + 1;
+    }
+    size_t total_err = 0;
+    used = 0;
+    for (size_t i = head.size(); i + tail.size() < n; ++i) {
+        if (!error_like(lines[i])) continue;
+        total_err++;
+        const std::string e = std::to_string(i + 1) + ": " + lines[i].substr(0, 160);
+        if (errs.size() < 8 && used + e.size() < 600) { errs.push_back(e); used += e.size() + 1; }
+    }
+    std::string s = status.empty() ? std::string() : status + "\n";
+    s += "[output kept outside the context: " + std::to_string(body.size()) + " bytes, " + std::to_string(n) + " lines, ref #" + std::to_string(addr) + ". Below: lines 1-" +
+         std::to_string(head.size()) + ", " + std::to_string(errs.size()) + " of " + std::to_string(total_err) + " other lines that look like errors or warnings, lines " +
+         std::to_string(n - tail.size() + 1) + "-" + std::to_string(n) + ". out_read(ref, line, count) shows a range, out_grep(ref, text) finds lines.]\n";
+    for (const std::string & l : head) s += l + "\n";
+    if (!errs.empty()) {
+        s += "[errors/warnings, line: text]\n";
+        for (const std::string & l : errs) s += l + "\n";
+    }
+    s += "[...]";
+    for (const std::string & l : tail) s += "\n" + l;
+    return s;
+}
+
 struct Call {
     std::string name;
     ToolArgs args;
@@ -210,6 +288,7 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
     for (const Tool & t : tools_) {
         if (t.name != name) continue;
         if (!cfg.memory_tools && t.name.rfind("mem_", 0) == 0) return nullptr;
+        if (!cfg.output_ref && t.name.rfind("out_", 0) == 0) return nullptr;
         if (!(cfg.experience_tools && cfg_.experience) && t.name.rfind("exp_", 0) == 0) return nullptr;
         if (!cfg.can_spawn && (t.name == "spawn" || t.name == "fork" || t.name == "join" || t.name == "yield" || t.name == "cancel")) return nullptr;
         if (cfg_.sandbox_image.empty() && !cfg_.remote_exec && t.name == "run") return nullptr;
@@ -3565,6 +3644,16 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 const size_t nl = out.find('\n');
                 res_.last_test = out.substr(0, nl) + "; " + trim(tail.substr(tail.rfind('\n', tail.size() > 2 ? tail.size() - 2 : 0) + 1));
             }
+            if (cfg_.output_ref && !failed && !is_mem && !is_sys && !is_write && c.name.rfind("out_", 0) != 0 &&
+                (cfg_.output_ref_files || c.name != "read_file") && (int) out.size() > cfg_.output_ref_chars) {
+                // output by reference: the whole text is at #a_res in this session's archive; shown only if it is shorter
+                std::string stub = ref_stub(out, (unsigned long long) a_res);
+                if (stub.size() < out.size() && (int) stub.size() <= cfg_.tool_output_chars) {
+                    res_.out_refs++;
+                    res_.out_ref_hidden_chars += (long) (out.size() - stub.size());
+                    out = std::move(stub);
+                }
+            }
             if ((int) out.size() > cfg_.tool_output_chars) {
                 out = cut(out, (size_t) cfg_.tool_output_chars);
                 if (cfg_.memory_tools) out += "\n[full output archived at #" + std::to_string(a_res) + "]";
@@ -3918,6 +4007,52 @@ void Runtime::builtin_tools() {
                  s.time, (unsigned long long) s.cause, (unsigned long long) s.prev, (unsigned long long) s.next);
         return b + s.text;
     };
+    // ---- output by reference (only with AgentConfig::output_ref): page and search one stored tool output. The store is
+    // this runtime's archive, i.e. the session's own; a handle of another session does not exist here.
+    auto stored_output = [this](const ToolArgs & a, std::vector<std::string> * lines) -> std::string {
+        Segment s;
+        const Addr addr = (Addr) atoll(arg(a, "ref").c_str());
+        if (addr == 0 || !mem_.read(addr, &s)) return "error: no stored output with that ref";
+        if (s.kind != Kind::ToolResult && s.kind != Kind::TestResult && s.kind != Kind::Error) return "error: #" + std::to_string(addr) + " is not a tool output";
+        *lines = split_lines(result_body(s.text, nullptr));
+        return "";
+    };
+    add_tool({"out_read", "Show lines of a stored tool output (a result that was shown with a ref #N).",
+              {{"ref", "integer", "The number after # in the result"}, {"line", "integer", "First line (1-based), default 1", false},
+               {"count", "integer", "Number of lines, default 60, at most 200", false}},
+              [stored_output](const ToolArgs & a, Agent & ag) -> std::string {
+                  std::vector<std::string> lines;
+                  const std::string err = stored_output(a, &lines);
+                  if (!err.empty()) return err;
+                  const long from = std::max(1L, atol(arg(a, "line", "1").c_str())), cnt = std::max(1L, std::min(200L, atol(arg(a, "count", "60").c_str())));
+                  if (from > (long) lines.size()) return "error: the output has " + std::to_string(lines.size()) + " lines";
+                  const long to = std::min((long) lines.size(), from + cnt - 1);
+                  std::string out = "[lines " + std::to_string(from) + "-" + std::to_string(to) + " of " + std::to_string(lines.size()) + "]\n";
+                  for (long i = from; i <= to; ++i) out += lines[(size_t) i - 1] + "\n";
+                  ag.res_.out_ref_reads++;
+                  return out;
+              }});
+    add_tool({"out_grep", "Find the lines of a stored tool output that contain a text (plain text, case-insensitive). Returns line numbers and lines.",
+              {{"ref", "integer", "The number after # in the result"}, {"text", "string", "Text to look for"}},
+              [stored_output](const ToolArgs & a, Agent & ag) -> std::string {
+                  std::vector<std::string> lines;
+                  const std::string err = stored_output(a, &lines);
+                  if (!err.empty()) return err;
+                  std::string needle = arg(a, "text");
+                  if (needle.empty()) return "error: text is empty";
+                  for (char & ch : needle) ch = (char) tolower((unsigned char) ch);
+                  std::string out;
+                  int hits = 0;
+                  for (size_t i = 0; i < lines.size(); ++i) {
+                      std::string low = lines[i];
+                      for (char & ch : low) ch = (char) tolower((unsigned char) ch);
+                      if (low.find(needle) == std::string::npos) continue;
+                      if (++hits <= 40) out += std::to_string(i + 1) + ": " + clip_line(lines[i]) + "\n";
+                  }
+                  if (hits == 0) return "no line contains that text (" + std::to_string(lines.size()) + " lines searched)";
+                  ag.res_.out_ref_reads++;
+                  return "[" + std::to_string(hits) + " matching lines" + (hits > 40 ? ", the first 40 shown" : "") + "]\n" + out;
+              }});
     add_tool({"mem_read", "Read the archived segment at an address, with its provenance.", {{"addr", "integer", "Address (the number after #)"}},
               [show](const ToolArgs & a, Agent & ag) { return show((Addr) atoll(arg(a, "addr").c_str()), ag, true); }});
     add_tool({"mem_prev", "Read the segment that precedes an address in the same agent's timeline.", {{"addr", "integer", "Address"}},

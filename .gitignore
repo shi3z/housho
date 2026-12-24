@@ -30,7 +30,6 @@ results/**/agent/housho_session.json
 
 # Benchmark trial output and session traces are never committed (scripts/check_tracked_results.sh)
 results/**/harbor/*__*/
-results/**/agent/housho_session.json
 results/**/test-stdout.txt
 results/**/ctrf.json
 results/muse-int/**/serve/s*/session.json

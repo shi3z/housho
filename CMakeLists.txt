@@ -193,6 +193,9 @@ target_link_libraries(sampler_test housho_rt_mock)
 # The prompts the agent runtime builds, byte for byte, against a golden record (see the file's head).
 add_executable(agent_prompt_golden tests/agent_prompt_golden.cpp)
 target_link_libraries(agent_prompt_golden housho_rt_mock)
+# Output by reference (AgentConfig::output_ref, default off): stub, out_read / out_grep, refusals, on the scripted engine.
+add_executable(output_ref_test tests/output_ref_test.cpp)
+target_link_libraries(output_ref_test housho_rt_mock)
 # Row selection of the scheduler (HOUSHO_DECODE_BATCH, HOUSHO_STEP_BUDGET_MS, HOUSHO_SCHED_AGING) on the scripted engine:
 # the same output under every policy, the waiting bound, no starvation. CPU only; the model file for its tokenizer.
 # trace replay on the scripted engine (CPU): scheduler logic only, for switches whose effect is on admission and rows
