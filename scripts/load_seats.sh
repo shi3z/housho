@@ -30,8 +30,11 @@ for N in $LEVELS; do
     echo "harbor run: light pilot x$K, mode D, $N concurrent -> $D ($(date -Is))" | tee "$D/command.txt"
     # host load every 10 s: load average, free memory, free disk, running containers
     ( while kill -0 $S 2>/dev/null; do echo "$(date +%s),$(cut -d' ' -f1 /proc/loadavg),$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo),$(df --output=avail -BG / | tail -1 | tr -dc 0-9),$(docker ps -q | wc -l)"; sleep 10; done ) > "$D/host.csv" &
+    # HOUSHO_NET_POOL=<private range, e.g. 10.213.0.0/16>: every trial network gets a /27 of it instead of a subnet of
+    # the daemon's default pools (31 networks in all). Unset: Harbor's stock Docker environment. docs/docker-network-scaling.md
+    HARBOR_ENV=docker; [ -n "${HOUSHO_NET_POOL:-}" ] && HARBOR_ENV=housho_netpool:PooledDockerEnvironment
     PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INC[@]}" -a housho_harbor:HoushoAgent -m housho/qwen3.8-flash-next-ud-iq4_xs \
-        --ak server=http://127.0.0.1:$PORT --ak mode=D --ak max_turns=500 --ak "options=$OPT" -n "$N" -k "$K" -e docker -y -o "$OUT" --job-name "$JOB/harbor" > "$D/harbor.log" 2>&1
+        --ak server=http://127.0.0.1:$PORT --ak mode=D --ak max_turns=500 --ak "options=$OPT" -n "$N" -k "$K" -e "$HARBOR_ENV" -y -o "$OUT" --job-name "$JOB/harbor" > "$D/harbor.log" 2>&1
     echo "harbor exit $?" | tee -a "$D/command.txt"
     curl -s -m 60 "http://127.0.0.1:$PORT/v1/stats" > "$D/stats_after.json" || echo "stats did not answer within 60 s" | tee -a "$D/command.txt"
     kill $S; for i in $(seq 24); do kill -0 $S 2>/dev/null || break; sleep 5; done
