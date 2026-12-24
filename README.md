@@ -168,6 +168,7 @@ builds on it (`housho_rt_native`) and passes its own tests with the real model. 
   bitwise exact), kernels, the first throughput numbers (277 tok/s sustained for 32 sequences x 4,096 tokens with
   contexts past 2,051 positions).
 - [Precision sensitivity](docs/precision-sensitivity.md): one operand at FP16/BF16/INT8, everything else FP32.
+- [Engine optimisations: measured results and engineering ideas of both backends](docs/engine-optimizations.md) (2026-12-25).
 - [Native engine correctness](docs/native-engine-correctness.md) (CPU reference against the old backend),
   [measurement files](results/native_cuda/README.md), [expert routing of real text](results/moe_routing/README.md).
 

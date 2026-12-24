@@ -1,0 +1,451 @@
+#!/usr/bin/env python3
+"""Figures of docs/engine-optimizations.md.
+
+    python3 scripts/plot_engine_opt.py            # writes docs/figures/engine-opt/*.png
+
+CPU only (matplotlib, Agg). Every plotted number is copied from a committed file; the source path and branch stand
+beside it. Nothing is simulated or interpolated; schematic figures (1, 2, 6b) say so in their titles.
+Abbreviations of the sources:
+  STATUS   docs/muse-glimmer-status.md                      (branch muse-int)
+  TC/      results/muse-tc/                                 (branch muse-int)
+  INT/     results/muse-int/                                (branch muse-int)
+  RING/    results/muse_glimmer/kv_ring/                    (branch muse-int)
+  LOAD/    results/official_benchmarks/dev_load_switches/   (branch main)
+"""
+import os
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
+
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "figures", "engine-opt")
+
+# categorical palette, fixed order (colour-blind-safe set; a series keeps its colour in every figure)
+BLUE, ORANGE, AQUA, YELLOW, MAGENTA, VIOLET = "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#6a4ce2"
+INK, INK2, GRID, FAINT = "#191919", "#666666", "#e4e4e4", "#f3f3f3"
+
+plt.rcParams.update({
+    "font.size": 10, "font.family": "DejaVu Sans", "axes.edgecolor": "#b0b0b0", "axes.linewidth": 0.8,
+    "axes.labelcolor": INK2, "xtick.color": INK2, "ytick.color": INK2, "text.color": INK,
+    "axes.spines.top": False, "axes.spines.right": False, "axes.grid": True, "grid.color": GRID,
+    "grid.linewidth": 0.6, "axes.axisbelow": True, "legend.frameon": False, "figure.dpi": 150,
+    "savefig.dpi": 150, "savefig.facecolor": "white", "axes.titlesize": 11, "axes.titleweight": "bold",
+    "axes.titlelocation": "left",
+})
+
+
+def finish(fig, name, title, caption, top=0.86, bottom=0.17, **kw):
+    fig.suptitle(title, x=0.012, y=0.985, ha="left", va="top", fontsize=11.5, fontweight="bold")
+    fig.text(0.012, 0.012, caption, ha="left", va="bottom", fontsize=8.0, color=INK2)
+    fig.subplots_adjust(top=top, bottom=bottom, **kw)
+    os.makedirs(OUT, exist_ok=True)
+    fig.savefig(os.path.join(OUT, name))
+    plt.close(fig)
+    print("wrote", name)
+
+
+def box(ax, x, y, w, h, text, fc="white", ec=INK2, fs=9, weight="normal", color=INK):
+    ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=0.12", fc=fc, ec=ec, lw=1.0))
+    ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fs, fontweight=weight, color=color)
+
+
+def arrow(ax, a, b, text=None, dx=0.1, dy=0.0, ha="left"):
+    ax.add_patch(FancyArrowPatch(a, b, arrowstyle="-|>", mutation_scale=11, lw=1.0, color=INK2, shrinkA=2, shrinkB=2))
+    if text:
+        ax.text((a[0] + b[0]) / 2 + dx, (a[1] + b[1]) / 2 + dy, text, fontsize=7.8, color=INK2, ha=ha, va="center")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig1_architecture():
+    """Schematic. Names from include/housho/native/cuda/gpu_model.h, kv.h (muse-int) and docs/ARCHITECTURE.md (main)."""
+    fig, ax = plt.subplots(figsize=(12.5, 7.6))
+    ax.set_xlim(0, 22)
+    ax.set_ylim(0, 14.4)
+    ax.axis("off")
+    L1, L2, L3 = "#e8f1fd", "#fdeee6", "#e3f6f1"
+    box(ax, 0.5, 12.3, 6.4, 1.5, "Harbor harness + task containers\n(tools run in Docker,\none network per trial)", fc=FAINT, fs=8.6)
+    box(ax, 8.0, 12.3, 6.6, 1.5, "housho-serve: sessions, agent adapter,\nchat template, tool-call parser,\ncontext budget, stall handling, compaction", fc=FAINT, fs=8.4)
+    box(ax, 15.7, 12.3, 5.8, 1.5, "token ledger, /v1/stats\n(per-pool K/V bytes,\nstep-kind timers)", fc=FAINT, fs=8.6)
+    box(ax, 4.2, 9.6, 13.6, 1.7,
+        "Scheduler (one thread owns the GPU): logical contexts, forks, prefix snapshots,\n"
+        "continuous batching = decoding rows + chunked prompt rows in ONE pass per step,\n"
+        "memory commitment, residency / rotation, optional row-selection policies (default off)", fc="white", fs=8.4)
+    box(ax, 4.2, 7.5, 13.6, 1.2, "Engine adapter (engine_native.cpp)  ->  GpuModel interface: one virtual call per engine method",
+        fc="white", weight="bold", fs=8.8)
+    box(ax, 0.5, 3.6, 9.6, 3.0,
+        "QwenGpu  (architecture qwen4exp)\nfrozen at tag qwen-freeze-20261224\n\n"
+        "48 layers, 512 experts (MoE), 36 recurrent delta-net\nlayers, 12 block-sparse attention layers\n"
+        "per sequence: recurrent state 58.6 MiB + positional\npages -> state seats, state eviction (VCM3)", fc=L2, fs=8.4)
+    box(ax, 11.9, 3.6, 9.6, 3.0,
+        "MuseGpu  (architecture muse-glimmer)\ncurrent development, branch muse-int\n\n"
+        "52 dense layers, Q4_K weights in the tile layout,\nTensor-Core fused dequantisation + GEMM, fast attention\n"
+        "per sequence: K/V pages only (no recurrent state)\n-> state_seats() = 0, seat logic switched off", fc=L1, fs=8.4)
+    box(ax, 0.5, 0.5, 6.4, 2.2, "KvManager: one pool,\nref-counted pages of 64 positions,\nfork by reference, copy on write", fc=L3, fs=8.2)
+    box(ax, 7.6, 0.5, 6.8, 2.2, "Muse ring K/V: two KvManager pools\nglobal: 13 full-attention layers,\nwhole context\nlocal: 39 window layers, last 2,048", fc=L3, fs=8.2)
+    box(ax, 15.1, 0.5, 6.4, 2.2, "Host tier (optional): pinned host\nRAM, copies on a transfer stream\nordered by CUDA events;\nthird tier: file on SSD", fc=L3, fs=8.2)
+    arrow(ax, (6.9, 13.05), (8.0, 13.05))
+    arrow(ax, (8.0, 12.7), (6.9, 12.7))
+    ax.text(7.45, 13.95, "tool calls /\nresults", fontsize=7.4, color=INK2, ha="center", va="center")
+    arrow(ax, (11.3, 12.3), (11.3, 11.3), "generate(ctx, tokens)", dx=0.15)
+    arrow(ax, (17.0, 11.3), (18.2, 12.3), "counters", dx=0.25)
+    arrow(ax, (11.0, 9.6), (11.0, 8.7), "decode(batch)", dx=0.15)
+    arrow(ax, (7.5, 7.5), (5.3, 6.6))
+    arrow(ax, (14.5, 7.5), (16.7, 6.6))
+    arrow(ax, (3.7, 3.6), (3.7, 2.7))
+    arrow(ax, (14.0, 3.6), (11.5, 2.7))
+    arrow(ax, (6.9, 1.6), (7.6, 1.6))
+    arrow(ax, (14.4, 1.3), (15.1, 1.3))
+    arrow(ax, (15.1, 1.9), (14.4, 1.9))
+    finish(fig, "fig1_architecture.png", "Figure 1. HOUSHO native engine: two backends behind one GpuModel interface (schematic)",
+           "Schematic, not to scale; no measured value. Component names: include/housho/native/cuda/gpu_model.h, kv.h, "
+           "src/scheduler (branch muse-int); docs/ARCHITECTURE.md (main).", top=0.93, bottom=0.07, left=0.02, right=0.98)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig2_layers():
+    """Layer pattern and K/V bytes: muse-study/official-model.md (study notes outside the repository) sections 1.1, 2, 2.1
+    (GGUF key sliding_window_pattern = [T,T,T,F] x 13; 13,312 B and 39,936 B per position)."""
+    fig, ax = plt.subplots(figsize=(11, 4.6))
+    ax.set_xlim(-1.5, 53.5)
+    ax.set_ylim(-5.2, 3.6)
+    ax.axis("off")
+    for l in range(52):
+        glob = l % 4 == 3
+        ax.add_patch(Rectangle((l + 0.06, 0), 0.88, 1.6, fc=ORANGE if glob else BLUE, ec="white", lw=0.5))
+        if glob or l == 0:
+            ax.text(l + 0.5, -0.35, str(l), ha="center", va="top", fontsize=7.5, color=INK2)
+    ax.text(-1.2, 0.8, "layer", ha="right", va="center", fontsize=8.5, color=INK2, rotation=90)
+    ax.add_patch(Rectangle((0.06, 2.55), 0.88, 0.55, fc=BLUE, ec="white"))
+    ax.text(1.3, 2.82, "39 local layers (l % 4 != 3): causal window of\n2,048 positions, RoPE on Q and K", va="center", fontsize=9)
+    ax.add_patch(Rectangle((30.06, 2.55), 0.88, 0.55, fc=ORANGE, ec="white"))
+    ax.text(31.3, 2.82, "13 global layers (l = 3, 7, ..., 51): full causal attention,\nno positional encoding", va="center", fontsize=9)
+    box(ax, 0.0, -4.6, 25.0, 3.1,
+        "K/V kept by the local layers (local pool, ring)\n"
+        "K after QK-norm + RoPE, V raw: 2 K/V heads x 128, float16\n"
+        "39 x 1,024 B = 39,936 B per position,\nonly for the last 2,048 positions (older pages are released)",
+        fc="#e8f1fd", ec=BLUE, fs=8.8)
+    box(ax, 27.0, -4.6, 25.0, 3.1,
+        "K/V kept by the global layers (global pool)\n"
+        "K after QK-norm (no rotation), V raw: 2 K/V heads x 128, float16\n"
+        "13 x 1,024 B = 13,312 B per position,\nfor the whole context",
+        fc="#fdeee6", ec=ORANGE, fs=8.8)
+    finish(fig, "fig2_muse_layers.png", "Figure 2. Muse Glimmer 1.5 30B: 52 layers, every fourth one global (structure; no measurement)",
+           "Structure from the GGUF metadata (sliding_window_pattern [T,T,T,F] x 13, window 2,048, 32 query heads over 2 K/V heads):\n"
+           "muse-study/official-model.md sections 1.1, 2 and 2.1. Bytes per position are ARITHMETIC on the tensor shapes.",
+           top=0.9, bottom=0.12, left=0.03, right=0.98)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig3_linears():
+    # "(products of the 52 layers together ... ms)" of the decode sections, context about 1,000, 1,410-1,380 MHz, one run
+    batch = [1, 8, 16, 32, 64, 128]
+    scalar = [34.670, 95.958, 176.259, 331.217, 638.626, None]  # TC/74_scalar_speed.sh.log lines 73, 93, 113, 133, 154
+    tc = [14.433, 15.887, 23.155, 33.573, 39.457, 69.417]       # TC/79c2_tc_final2.sh.log lines 383, 403, 423, 443, 463, 484
+    # one matrix, blk.0.ffn_up.weight [6656 -> 19968]: TC/79c_tc_dispatch.sh.log lines 19-88 (TFLOPS column)
+    T = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]
+    tf_scalar = [1.55, 2.84, 4.25, 4.51, 4.68, 4.82, 4.94, 5.11, 5.23, 5.29, 3.56]
+    tf_cublas = [1.57, 3.12, 6.15, 12.04, 23.53, 47.90, 94.13, 169.27, 212.69, 226.83, 222.39]
+    tf_tile = [4.27, 8.34, 15.96, 31.15, 42.33, 64.70, 111.18, 111.90, 121.10, 126.52, 127.19]
+
+    fig, (a, b) = plt.subplots(1, 2, figsize=(11.5, 5.0), gridspec_kw={"width_ratios": [1, 1.1], "wspace": 0.28})
+    xs = range(len(batch))
+    a.plot(xs[:5], scalar[:5], "-o", color=ORANGE, lw=2, ms=6)
+    a.plot(xs, tc, "-o", color=BLUE, lw=2, ms=6)
+    a.set_yscale("log")
+    a.set_ylim(8, 1200)
+    a.set_xticks(list(xs))
+    a.set_xticklabels([str(v) for v in batch])
+    a.set_xlabel("decoding rows per step")
+    a.set_ylabel("ms per step, all linear layers of the 52 layers (log scale)")
+    a.set_title("Linear layers of one decode step")
+    for i, v in enumerate(scalar[:5]):
+        a.annotate(f"{v:.0f}" if v >= 100 else f"{v:.1f}", (i, v), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=8, color=INK)
+    for i, v in enumerate(tc):
+        a.annotate(f"{v:.1f}", (i, v), textcoords="offset points", xytext=(0, -14), ha="center", fontsize=8, color=INK)
+    a.text(3.0, 520, "scalar float32 kernels", color=INK, fontsize=9, ha="right")
+    a.text(3.7, 12.5, "Tensor-Core tile kernels (default)", color=INK, fontsize=9, ha="center")
+    a.text(4.35, 610, "128 rows:\nscalar not run", color=INK2, fontsize=7.8, ha="left", va="center")
+
+    b.plot(T, tf_cublas, "-o", color=AQUA, lw=2, ms=5)
+    b.plot(T, tf_tile, "-o", color=BLUE, lw=2, ms=5)
+    b.plot(T, tf_scalar, "-o", color=ORANGE, lw=2, ms=5)
+    b.set_xscale("log", base=2)
+    b.set_xticks(T)
+    b.set_xticklabels([str(t) for t in T], fontsize=8)
+    b.set_xlim(0.8, 1400)
+    b.set_ylim(0, 250)
+    b.set_xlabel("tokens (rows) in the product")
+    b.set_ylabel("TFLOPS")
+    b.set_title("One matrix: blk.0.ffn_up, 6,656 -> 19,968")
+    b.text(150, 236, "cuBLAS FP16 GEMM on weights expanded\nto FP16 (yardstick only: not in the engine,\nrows not batch-invariant)", fontsize=8, ha="right", va="top")
+    b.text(1300, 100, "fused Q4_K tile kernel\n127 at 1,024 tokens", fontsize=8, ha="right", va="top")
+    b.text(1300, 14, "scalar kernel, about 5", fontsize=8, ha="right", va="bottom")
+    finish(fig, "fig3_linears.png", "Figure 3. Linear layers: scalar float32 vs fused Q4_K Tensor-Core kernels (MEASURED, one run each)",
+           "Left: 'products of the 52 layers together' of the step profile, context about 1,000, 68-78 C, 1,380-1,410 MHz; "
+           "results/muse-tc/74_scalar_speed.sh.log and 79c2_tc_final2.sh.log (muse-int).\n"
+           "Right: microbenchmark results/muse-tc/79c_tc_dispatch.sh.log; the tile rows ran at 1,380 -> 1,305 MHz. "
+           "Another run (79_tc_gemm_bench5.sh.log) gives 138 TFLOPS at 1,024 tokens.", top=0.87, bottom=0.2)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig4_decode():
+    # STATUS section 4.2, table FORKS (slot logs INT/slot_logs/36a_int_grid_forks.sh.log); COLD, 8 steps per cell
+    rows = [1, 8, 16, 32, 64, 128]
+    grid = {"2,048": [37, 264, 395, 547, 909, 1074], "8,192": [33, 235, 349, 474, 767, 902],
+            "32,768": [24, 164, 240, 304, 468, 433], "65,536": [18, 117, 169, 206, 199, 266]}
+    cols = {"2,048": BLUE, "8,192": ORANGE, "32,768": AQUA, "65,536": YELLOW}
+    fig, ax = plt.subplots(figsize=(10.5, 5.6))
+    xs = list(range(len(rows)))
+    for k, v in grid.items():
+        ax.plot(xs, v, "-o", color=cols[k], lw=2, ms=6)
+    ax.text(5.08, 1074, "context 2,048", va="center", fontsize=9)
+    ax.text(5.08, 902, "8,192", va="center", fontsize=9)
+    ax.text(5.08, 433, "32,768", va="center", fontsize=9)
+    ax.text(5.08, 266, "65,536", va="center", fontsize=9)
+    # STATUS section 4.4 (INT/slot_logs/38_int_sustain64.sh.log): 64 distinct sequences, 360 s, context 2,048 -> 5,721:
+    # 30-s windows 2..11 between 592 and 746 tok/s; from the second minute 592..650; first window 876
+    ax.plot([4, 4], [592, 650], color=INK, lw=3.0, solid_capstyle="butt")
+    ax.plot([4], [621], marker="D", color=INK, ms=6)
+    ax.annotate("STEADY-STATE HOT, 64 sequences,\ncontext 2,048 -> 5,721, 83-84 C:\n592-650 tok/s from the second minute",
+                (4, 621), textcoords="data", xytext=(-0.2, 1010), fontsize=8.5, va="center",
+                arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8))
+    ax.annotate("streaming-kernel fallback:\nscores exceed the 272 MiB workspace\n(128 x 32,768; 64 and 128 x 65,536)",
+                (4, 199), textcoords="data", xytext=(2.15, 70), fontsize=8, color=INK2, va="center",
+                arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8))
+    for y in (400, 600, 800):
+        ax.axhline(y, color=INK2, lw=0.8, ls=(0, (4, 4)))
+        ax.text(-0.28, y + 12, f"target {y}", fontsize=7.8, color=INK2)
+    ax.set_xticks(xs)
+    ax.set_xticklabels([str(r) for r in rows])
+    ax.set_xlim(-0.3, 5.95)
+    ax.set_ylim(0, 1150)
+    ax.set_xlabel("decoding rows per step (forks of one sequence)")
+    ax.set_ylabel("generated tokens per second, all rows together")
+    finish(fig, "fig4_decode_grid.png", "Figure 4. Muse pure decode: tok/s by rows per step and context (MEASURED, COLD, one run per cell)",
+           "Synthetic whole-model decode, tc + fast attention, 8 steps per cell, each cell started at <= 68 C; the 128-row cells at 2,048 and 8,192 "
+           "lost clock during the cell.\nSource: docs/muse-glimmer-status.md sections 4.2 and 4.4 (muse-int), logs "
+           "results/muse-int/slot_logs/36a_int_grid_forks.sh.log, 38_int_sustain64.sh.log.\nPrompt tokens are not counted.",
+           top=0.9, bottom=0.18)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig5_prefill():
+    # STATUS section 4.3 (INT/slot_logs/36b_int_grid_prefill.sh.log lines 16-40), one sequence, 1,290..1,395 MHz
+    pos = [0, 8192, 32768]
+    c256, c1024 = [1595, 1005, 516], [1699, 1042, 549]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(11.5, 5.0), sharey=True, gridspec_kw={"width_ratios": [1.15, 1], "wspace": 0.08})
+    a.plot(pos, c1024, "-o", color=BLUE, lw=2, ms=6)
+    a.plot(pos, c256, "-o", color=ORANGE, lw=2, ms=6)
+    for x, v in zip(pos, c1024):
+        a.annotate(f"{v:,}", (x, v), textcoords="offset points", xytext=(8, 6), fontsize=8.5)
+    a.text(20000, 880, "1,024-row chunks", fontsize=9)
+    a.text(17500, 610, "256-row chunks", fontsize=9, ha="right")
+    for y in (1000, 2000):
+        a.axhline(y, color=INK2, lw=0.8, ls=(0, (4, 4)))
+        b.axhline(y, color=INK2, lw=0.8, ls=(0, (4, 4)))
+    a.text(33500, 2030, "target 2,000", fontsize=7.8, color=INK2, ha="right")
+    a.text(33500, 1030, "target 1,000", fontsize=7.8, color=INK2, ha="right")
+    a.set_xticks(pos)
+    a.set_xticklabels(["0", "8,192", "32,768"])
+    a.set_xlim(-1500, 35000)
+    a.set_ylim(0, 2150)
+    a.set_xlabel("context position at which the chunk is evaluated")
+    a.set_ylabel("prompt tokens (rows) per second")
+    a.set_title("Bench: one sequence, nothing else in the step")
+    # inside the scheduler, STEADY-STATE HOT; STATUS section 5 "Prefill inside the scheduler" and section 4.8
+    runs = ["8 real\nagents,\nbudget 12k", "16 real\nagents,\nbudget 12k", "8 real\nagents,\n48k (A1)",
+            "8 real\nagents,\n48k (B1)", "256 synthetic\nagents\nx 8K"]
+    vals = [678, 694, 581, 524, 664]
+    b.plot(range(len(vals)), vals, "D", color=AQUA, ms=8, ls="none")
+    for i, v in enumerate(vals):
+        b.annotate(str(v), (i, v), textcoords="offset points", xytext=(0, 9), ha="center", fontsize=8.5)
+    b.set_xticks(range(len(vals)))
+    b.set_xticklabels(runs, fontsize=8)
+    b.set_xlim(-0.6, len(vals) - 0.4)
+    b.set_title("Inside the scheduler (mixed with decoding rows, hot)")
+    b.tick_params(axis="y", length=0)
+    finish(fig, "fig5_prefill.png", "Figure 5. Muse prefill rate: bench by context position vs inside the scheduler (MEASURED, one run each)",
+           "Left: synthetic, slightly throttled (1,290-1,395 MHz); filling 0 -> 65,536 took 138.6 s = 473 tok/s (hot at the end).\n"
+           "Right: prompt rows per second of prefill time, 84 C, clock 555-1,200 MHz, contexts mixed. "
+           "Prefill tokens are never added to generated tok/s.\nSource: docs/muse-glimmer-status.md sections 4.3, 4.8 and 5 (muse-int).",
+           top=0.87, bottom=0.24)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig6_ring():
+    # "CAP ring=R ctx=C: N sequences with private pages fit in a pool of 61.57 GiB": RING/cap_<C>_ring<R>.log
+    ctx = ["2,048", "8,192", "32,768", "65,536"]
+    off, on = [606, 151, 37, 18], [588, 336, 124, 67]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12, 5.2), gridspec_kw={"width_ratios": [1, 1.25], "wspace": 0.12})
+    w = 0.36
+    for i in range(4):
+        a.bar(i - w / 2 - 0.02, off[i], w, color=ORANGE, zorder=3)
+        a.bar(i + w / 2 + 0.02, on[i], w, color=BLUE, zorder=3)
+        a.text(i - w / 2 - 0.02, off[i] * 1.08, str(off[i]), ha="center", fontsize=8.5)
+        a.text(i + w / 2 + 0.02, on[i] * 1.08, str(on[i]), ha="center", fontsize=8.5)
+    a.set_yscale("log")
+    a.set_ylim(10, 1500)
+    a.set_xticks(range(4))
+    a.set_xticklabels(ctx)
+    a.set_xlabel("positions per sequence")
+    a.set_ylabel("sequences with private pages that fit (log scale)")
+    a.set_title("Capacity of a 61.57 GiB K/V pool (MEASURED)")
+    a.grid(axis="x", visible=False)
+    a.legend(handles=[Rectangle((0, 0), 1, 1, fc=ORANGE), Rectangle((0, 0), 1, 1, fc=BLUE)],
+             labels=["one pool (ring off)", "ring: global + local pool"], loc="upper right", fontsize=8.5)
+
+    b.set_xlim(0, 20)
+    b.set_ylim(0, 10)
+    b.axis("off")
+    b.set_title("Lifetime of local-pool pages (schematic)")
+    b.text(0.2, 9.1, "pages of 64 positions, sequence position ->", fontsize=8.2, color=INK2)
+    # live sequence: released pages, snapshot-held page, window pages
+    y1 = 6.6
+    for i in range(16):
+        x = 0.4 + i * 1.15
+        if i < 5:
+            fc, ec, ls = "white", "#b0b0b0", (0, (2, 2))
+        elif i < 15:
+            fc, ec, ls = BLUE, "white", "-"
+        else:
+            fc, ec, ls = "#9dc8f7", "white", "-"
+        b.add_patch(Rectangle((x, y1), 1.05, 1.0, fc=fc, ec=ec, lw=0.9, ls=ls))
+    b.text(0.4, y1 + 1.2, "live sequence", fontsize=8.6, fontweight="bold")
+    b.annotate("", xy=(0.4 + 5 * 1.15, y1 - 0.25), xytext=(0.4 + 15 * 1.15 - 0.1, y1 - 0.25), arrowprops=dict(arrowstyle="<->", color=INK2, lw=0.9))
+    b.text(0.4 + 10.5 * 1.15, y1 - 0.7, "window: last 2,048 positions = at most 33 pages read", fontsize=8, ha="center", color=INK)
+    b.text(0.4 + 2.5 * 1.15, y1 - 1.45, "trim(): this sequence's reference\ndropped; page freed if it was the last", fontsize=8, ha="center", color=INK)
+    b.annotate("", xy=(0.4 + 2.5 * 1.15, y1 - 0.05), xytext=(0.4 + 2.5 * 1.15, y1 - 0.95), arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8))
+    b.text(0.4 + 15.5 * 1.15, y1 + 1.2, "partial page\n(the only one written)", fontsize=7.6, ha="center", color=INK2)
+    y2 = 2.6
+    for i in range(16):
+        x = 0.4 + i * 1.15
+        if 2 <= i < 9:
+            b.add_patch(Rectangle((x, y2), 1.05, 1.0, fc=ORANGE, ec="white", lw=0.9))
+        else:
+            b.add_patch(Rectangle((x, y2), 1.05, 1.0, fc="white", ec="#d0d0d0", lw=0.7, ls=(0, (2, 2))))
+    b.text(0.4, y2 + 1.2, "parked snapshot taken earlier (a fork that is not stepped)", fontsize=8.6, fontweight="bold")
+    b.text(0.4 + 5.5 * 1.15, y2 - 0.55, "holds its own references to the pages of ITS window", fontsize=8, ha="center")
+    b.text(0.2, 0.75, "A page returns to the free list only when its last reference is dropped (live sequence, fork or snapshot).\n"
+                      "Full pages are immutable; nothing is moved or overwritten in place. Global-pool pages are never trimmed.",
+           fontsize=7.9, color=INK2, va="center")
+    finish(fig, "fig6_ring_kv.png", "Figure 6. Ring K/V: capacity with and without the ring, and how window pages are released",
+           "Left: muse_kv_ring_check --mode cap, 4 layers evaluated, copies of one sequence made private; one run per cell; "
+           "results/muse_glimmer/kv_ring/cap_<ctx>_ring<0|1>.log (muse-int).\n"
+           "Right: schematic of include/housho/native/cuda/kv.h ('Window pool'); not a measurement.", top=0.87, bottom=0.16)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig7_agents():
+    # old model: LOAD/load_default_p8/summary.json, load_default_p16/summary.json (main)
+    # Muse: INT/agents/muse_p8, muse_p16, muse_b32k_p8, INT/stall/muse_stall_{A1,B1,B2,A2}/summary.json (muse-int)
+    names = ["old model\n8 agents\nbudget 12k", "Muse\n8 agents\n12k", "old model\n16 agents\n12k", "Muse\n16 agents\n12k",
+             "Muse 8\n32k", "Muse 8\n48k A1", "Muse 8\n48k B1", "Muse 8\n48k B2", "Muse 8\n48k A2"]
+    tok = [51.3, 67.8, 70.7, 71.5, 58.9, 61.0, 59.8, 63.1, 62.9]
+    sph = [4.125, 8.739, 8.989, 4.482, 5.272, 9.983, 11.045, 10.643, 10.548]
+    solved = ["2/8", "3/8", "5/16", "2/16", "2/8", "4/8", "4/8", "4/8", "4/8"]
+    col = [ORANGE, BLUE, ORANGE, BLUE, BLUE, BLUE, BLUE, BLUE, BLUE]
+    fig, (a, b) = plt.subplots(2, 1, figsize=(11.5, 7.6), sharex=True, gridspec_kw={"hspace": 0.2})
+    xs = range(len(names))
+    a.bar(xs, tok, 0.58, color=col, zorder=3)
+    for i, v in enumerate(tok):
+        a.text(i, v + 1.5, f"{v:.1f}", ha="center", fontsize=8.5)
+    a.set_ylim(0, 90)
+    a.set_ylabel("generated tokens/s over wall time")
+    a.set_title("Generated tokens per second over the wall time of the job (prompt tokens not counted)")
+    a.grid(axis="x", visible=False)
+    a.legend(handles=[Rectangle((0, 0), 1, 1, fc=ORANGE), Rectangle((0, 0), 1, 1, fc=BLUE)],
+             labels=["old model (Qwen hybrid), default engine", "Muse Glimmer 1.5 30B, tc + fast"], loc="upper right", ncol=2, fontsize=8.5)
+    b.bar(xs, sph, 0.58, color=col, zorder=3)
+    for i, v in enumerate(sph):
+        b.text(i, v + 0.25, f"{v:.2f}\n({solved[i]})", ha="center", fontsize=8.2)
+    b.set_ylim(0, 14.5)
+    b.set_ylabel("solved tasks per GPU-busy hour")
+    b.set_title("Solved per GPU-hour (solved / tasks in brackets)")
+    b.grid(axis="x", visible=False)
+    b.set_xticks(list(xs))
+    b.set_xticklabels(names, fontsize=8.2)
+    finish(fig, "fig7_real_agents.png",
+           "Figure 7. Real agent load: DEVELOPMENT MEASUREMENTS on pilot tasks, ONE RUN EACH - not official scores",
+           "Terminal-Bench 2.0 pilot tasks through Harbor, mode D, 20,000 generated tokens per session, official sampling; all runs STEADY-STATE HOT (84 C). "
+           "A/B = stall rebuild / stall_append.\nOne run of 8 (16) tasks does not establish a difference in solving ability. Sources: summary.json of "
+           "results/official_benchmarks/dev_load_switches/load_default_p{8,16} (main)\nand results/muse-int/agents/*, results/muse-int/stall/* (muse-int).",
+           top=0.9, bottom=0.2)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig8_time_budget():
+    # INT/agents/_analysis/<job>.time_budget.md, INT/stall/_analysis/<job>.time_budget.md: "% of wall" of the rows
+    # decode (steps with decoding rows only + decoding rows of mixed steps), new prefill, re-prefill; other = 100 - sum
+    runs = ["8 agents, budget 12,000\n(muse_p8)", "16 agents, budget 12,000\n(muse_p16)", "8 agents, budget 32,000\n(muse_b32k_p8)",
+            "8 agents, budget 48,000\n(stall A1)", "8 agents, budget 48,000\n(stall A2)"]
+    decode = [44.37 + 0.44, 36.18 + 0.95, 51.85 + 0.33, 63.00 + 0.26, 59.46 + 0.33]
+    newp = [24.85, 32.72, 29.85, 24.84, 30.32]
+    rep = [25.42, 28.06, 12.36, 7.19, 7.79]
+    other = [100 - d - n - r for d, n, r in zip(decode, newp, rep)]
+    parts = [("decode", decode, BLUE, "white"), ("new prefill", newp, AQUA, INK), ("re-prefill after compaction", rep, ORANGE, INK),
+             ("idle and other", other, "#c9c9c9", INK)]
+    fig, ax = plt.subplots(figsize=(11, 5.0))
+    ys = list(range(len(runs)))[::-1]
+    left = [0.0] * len(runs)
+    for name, vals, c, tc in parts:
+        ax.barh(ys, vals, 0.55, left=left, color=c, edgecolor="white", linewidth=2, label=name, zorder=3)
+        for i, v in enumerate(vals):
+            if v >= 4:
+                ax.text(left[i] + v / 2, ys[i], f"{v:.0f} %", ha="center", va="center", fontsize=8.8, color=tc)
+        left = [l + v for l, v in zip(left, vals)]
+    ax.set_yticks(ys)
+    ax.set_yticklabels(runs, fontsize=8.8)
+    ax.set_xlim(0, 100)
+    ax.set_xlabel("share of the job's wall time, %")
+    ax.grid(axis="y", visible=False)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.13), ncol=4, fontsize=8.8)
+    finish(fig, "fig8_time_budget.png", "Figure 8. Wall time of a real-agent run by context budget (MEASURED / DERIVED, one run each)",
+           "Muse, real agents (development measurements, not scores), STEADY-STATE HOT. Step kinds are measured; inside mixed steps the time is attributed by rows (DERIVED).\n"
+           "Not a controlled comparison: the budget-48,000 runs also differ from the 12,000 runs in other session options.\n"
+           "Source: results/muse-int/{agents,stall}/_analysis/*.time_budget.md (muse-int).", top=0.82, bottom=0.24, left=0.2)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+def fig9_validation():
+    # STATUS section 3 (run INT/slot_logs/30_int_core.sh.log): against reference B, tc + fast, FP16 K/V
+    prompts = ["short\n34 tokens", "chat\n957 tokens", "long\n2,675 tokens"]
+    mean, mean_lim = [0.00104, 0.00354, 0.00583], [0.015, 0.015, 0.015]
+    mx, mx_lim = [0.0053, 0.176, 0.488], [0.05, 0.5, 0.5]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(11, 5.0), sharey=True, gridspec_kw={"wspace": 0.08})
+    for ax, vals, lim, title in ((a, mean, mean_lim, "mean |dlogit| over shared top-20"), (b, mx, mx_lim, "max |dlogit| over all positions")):
+        for i in range(3):
+            ax.plot([i - 0.33, i + 0.33], [lim[i], lim[i]], color=INK, lw=2.2, solid_capstyle="butt")
+            ax.plot([i, i], [vals[i], lim[i]], color="#c9c9c9", lw=1.2, zorder=1)
+            ax.plot([i], [vals[i]], "o", color=BLUE, ms=9, zorder=3)
+            ax.text(i + 0.12, vals[i] * 0.86, f"{vals[i]:g}", va="center", fontsize=8.8)
+            ax.text(i - 0.33, lim[i] * 1.12, f"limit {lim[i]:g}", fontsize=8, color=INK2, va="bottom")
+        ax.set_yscale("log")
+        ax.set_ylim(5e-4, 1.5)
+        ax.set_xticks(range(3))
+        ax.set_xticklabels(prompts)
+        ax.set_xlim(-0.6, 2.7)
+        ax.set_title(title)
+        ax.grid(axis="x", visible=False)
+    a.set_ylabel("|dlogit| against reference B (log scale)")
+    b.tick_params(axis="y", length=0)
+    b.plot([2], [0.488], "o", color=ORANGE, ms=9, zorder=4)
+    b.annotate("0.488 at position 2,078:\nat the limit, treated as FAILING", (2, 0.488), textcoords="offset points",
+               xytext=(-150, -120), fontsize=8.5, arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8))
+    finish(fig, "fig9_validation.png", "Figure 9. Numerical validation against the independent FP32 reference (MEASURED, one run)",
+           "Dots: GPU engine (Tensor-Core linears + fast attention, FP16 K/V) against reference B; bars: acceptance limits fixed before the run.\n"
+           "Top-1 agreement 100 % / 99.8955 % / 99.9626 % (limit 99.5 %). Source: docs/muse-glimmer-status.md section 3 (muse-int), "
+           "run results/muse-int/slot_logs/30_int_core.sh.log;\nlimits: muse-study/transformers-reference.md section 3.", top=0.87, bottom=0.22)
+
+
+if __name__ == "__main__":
+    fig1_architecture()
+    fig2_layers()
+    fig3_linears()
+    fig4_decode()
+    fig5_prefill()
+    fig6_ring()
+    fig7_agents()
+    fig8_time_budget()
+    fig9_validation()
