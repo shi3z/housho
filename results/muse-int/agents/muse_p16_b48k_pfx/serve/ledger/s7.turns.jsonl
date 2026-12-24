@@ -8,3 +8,5 @@
 {"unix_ms":1798144681735,"t_s":544.771,"branch_id":"a1","turn":8,"generated":827,"thinking":595,"prompt":207,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798144698205,"t_s":561.241,"branch_id":"a1","turn":9,"generated":156,"thinking":18,"prompt":492,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798144713666,"t_s":576.701,"branch_id":"a1","turn":10,"generated":121,"thinking":11,"prompt":73,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145008467,"t_s":871.503,"branch_id":"a1","turn":11,"generated":2021,"thinking":1819,"prompt":2571,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145038210,"t_s":901.246,"branch_id":"a1","turn":12,"generated":212,"thinking":25,"prompt":92,"prompt_cached":0,"stop":"cancelled"}

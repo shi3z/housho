@@ -2,20 +2,45 @@
     "schema_version": 1,
     "id": "2c53bd28-8e18-493b-8919-fe1d27d5361c",
     "started_at": "2026-12-25T05:28:55.316915",
-    "updated_at": "2026-12-24T20:28:55.472967Z",
+    "updated_at": "2026-12-24T20:44:11.037062Z",
     "finished_at": null,
     "n_total_trials": 16,
     "stats": {
-        "n_completed_trials": 0,
-        "n_errored_trials": 0,
-        "n_running_trials": 16,
+        "n_completed_trials": 2,
+        "n_errored_trials": 2,
+        "n_running_trials": 14,
         "n_pending_trials": 0,
         "n_cancelled_trials": 0,
         "n_retries": 0,
-        "evals": {},
-        "n_input_tokens": null,
-        "n_cache_tokens": null,
-        "n_output_tokens": null,
-        "cost_usd": null
+        "evals": {
+            "housho__housho/muse-glimmer-1.5-30b-int4-q4_k__terminal-bench": {
+                "n_trials": 2,
+                "n_errors": 2,
+                "metrics": [
+                    {
+                        "mean": 0.0
+                    }
+                ],
+                "pass_at_k": {},
+                "reward_stats": {
+                    "reward": {
+                        "0.0": [
+                            "qemu-startup__LJ6SVmK",
+                            "qemu-startup__ZS9csMT"
+                        ]
+                    }
+                },
+                "exception_stats": {
+                    "AgentTimeoutError": [
+                        "qemu-startup__LJ6SVmK",
+                        "qemu-startup__ZS9csMT"
+                    ]
+                }
+            }
+        },
+        "n_input_tokens": 0,
+        "n_cache_tokens": 0,
+        "n_output_tokens": 11513,
+        "cost_usd": 0.0
     }
 }

@@ -17,3 +17,8 @@
 {"unix_ms":1798144926948,"t_s":789.984,"branch_id":"a1","turn":17,"generated":199,"thinking":13,"prompt":31,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798144965265,"t_s":828.301,"branch_id":"a1","turn":18,"generated":180,"thinking":100,"prompt":204,"prompt_cached":0,"stop":"eog"}
 {"unix_ms":1798144986069,"t_s":849.105,"branch_id":"a1","turn":19,"generated":156,"thinking":31,"prompt":711,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145023225,"t_s":886.260,"branch_id":"a1","turn":20,"generated":261,"thinking":116,"prompt":1958,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145046362,"t_s":909.397,"branch_id":"a1","turn":21,"generated":163,"thinking":8,"prompt":380,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145057598,"t_s":920.634,"branch_id":"a1","turn":22,"generated":119,"thinking":35,"prompt":751,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145103145,"t_s":966.181,"branch_id":"a1","turn":23,"generated":283,"thinking":116,"prompt":2241,"prompt_cached":0,"stop":"eog"}
+{"unix_ms":1798145213142,"t_s":1076.178,"branch_id":"a1","turn":24,"generated":562,"thinking":357,"prompt":2796,"prompt_cached":0,"stop":"eog"}
