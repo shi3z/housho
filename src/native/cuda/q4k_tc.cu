@@ -761,7 +761,6 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
                 case 10820: launch_big<8, 20, 49>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 820: launch_big<8, 20, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 818: launch_big<8, 18, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
-                case 821: launch_big<8, 21, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 408: launch_big<4, 8, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 808: launch_big<8, 8, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;
                 case 812: launch_big<8, 12, 33>(m, in, T, d_y, S, tl.order, tl.dbg, tl.repacked); break;

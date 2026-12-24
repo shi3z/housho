@@ -1,0 +1,101 @@
+start 2026-12-24T20:51:24+09:00 gpu 83, 1410 MHz, 427 MiB
+179ee2147f9aea6f7f4adc4a6889447c431f8206929bfd185c85eba8d16fd960  /tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_gemm_bench.v26
+after waiting: 2026-12-24T20:53:44+09:00 gpu 68, 1410 MHz, 427 MiB
+gpu at start: 68, 1410 MHz, 861 MiB (temperature C, SM clock, memory used on the device incl. other processes)
+
+==== blk.0.ffn_up.weight: Q4_K [6656 -> 19968], 74.8 MB as stored; blocks not of the one-scale form: 0
+  cublasGemmEx float16 x float16, compute 32F: result type float32
+  repacked layout (rp): 70.6 MB (stored blocks 74.8 MB), built on the GPU in 0.29 ms
+  column segments of the tc sum for this row length: 1 (of 26 super-blocks)
+  q4k_tc_prep (float32 -> float16 + block sums), ms per call: T1 0.007 T2 0.007 T4 0.007 T8 0.007 T16 0.007 T32 0.008 T64 0.010 T128 0.014 T256 0.022 T512 0.034 T1024 0.064
+  accuracy against float64 (159744 values of 8 tokens; error / RMS of the reference result):
+    scalar    vs float32 activations: rms 2.404e-07 max 1.944e-06
+    tc        vs float32 activations: rms 2.069e-04 max 9.712e-04 | vs float16-rounded activations: rms 1.080e-07 max 8.905e-07
+    cublas16  vs float32 activations: rms 2.954e-04 max 1.403e-03 | vs float16-rounded activations: rms 2.103e-04 max 9.461e-04
+    tc vs scalar over all 1024 tokens: rms difference / rms 2.084e-04, max abs 6.123e-04 (result rms 0.503)
+  [gpu 68, 1410 MHz, 1457 MiB after waiting 0 s for <= 68 C]
+  variant              T         ms    TFLOPS      GB/s  passes  rows bit-identical to the variant family's T=1024 result
+  scalar               1     0.1727      1.54     432.8       1  yes
+  scalar               2     0.1871      2.84     399.5       1  yes
+  scalar               4     0.2507      4.24     298.2       1  yes
+  scalar               8     0.4728      4.50     158.1       1  yes
+  scalar              16     0.9124      4.66     163.9       2  yes
+  scalar              32     1.7659      4.82     169.3       4  yes
+  scalar              64     3.4243      4.97     174.7       8  yes
+  scalar             128     6.6576      5.11     179.7      16  yes
+  scalar             256    12.9361      5.26     184.9      32  yes
+  scalar             512    25.5610      5.32     187.2      64  yes
+  scalar            1024    76.5621      3.56     125.0     128  yes
+  [scalar: gpu before 68, 1410 MHz, 1457 MiB, after 72, 1395 MHz, 1457 MiB]
+  cublas16             1     0.1683      1.58    1579.5       1  NO: 1 of 1 rows differ
+  cublas16             2     0.1715      3.10    1550.0       1  NO: 2 of 2 rows differ
+  cublas16             4     0.1731      6.14    1536.0       1  NO: 4 of 4 rows differ
+  cublas16             8     0.1766     12.04    1505.1       1  NO: 8 of 8 rows differ
+  cublas16            16     0.1817     23.40    1462.6       1  NO: 16 of 16 rows differ
+  cublas16            32     0.1775     47.92    1497.4       1  NO: 32 of 32 rows differ
+  cublas16            64     0.1802     94.42    1475.3       1  NO: 64 of 64 rows differ
+  cublas16           128     0.1959    173.65    1356.6       1  NO: 128 of 128 rows differ
+  cublas16           256     0.3115    218.45     853.3       1  yes
+  cublas16           512     0.5605    242.80     474.2       1  NO: 512 of 512 rows differ
+  cublas16          1024     1.2356    220.28     215.1       1  yes
+  [cublas16: gpu before 70, 1395 MHz, 1457 MiB, after 72, 1200 MHz, 1457 MiB]
+  big/nb8/w8/a        64     0.2275     74.77     328.6       1  yes
+  big/nb8/w8/a       128     0.3314    102.67     451.2       2  yes
+  big/nb8/w8/a       256     0.6542    104.01     457.1       4  yes
+  big/nb8/w8/a       512     1.3197    103.13     453.2       8  yes
+  big/nb8/w8/a      1024     2.6190    103.93     456.7      16  yes
+  [big/nb8/w8/a: gpu before 70, 1350 MHz, 1457 MiB, after 72, 1305 MHz, 1457 MiB]
+  big/nb8/w12/a       64     0.1568    108.49     476.8       1  yes
+  big/nb8/w12/a      128     0.2992    113.73     499.8       2  yes
+  big/nb8/w12/a      256     0.5887    115.60     508.0       4  yes
+  big/nb8/w12/a      512     1.2141    112.09     492.6       8  yes
+  big/nb8/w12/a     1024     2.3866    114.05     501.2      16  yes
+  [big/nb8/w12/a: gpu before 70, 1380 MHz, 1457 MiB, after 71, 1245 MHz, 1457 MiB]
+  big/nb8/w16         64     0.2205     77.16     339.1       1  yes
+  big/nb8/w16        128     0.4248     80.09     352.0       2  yes
+  big/nb8/w16        256     0.6358    107.02     470.3       4  yes
+  big/nb8/w16        512     1.2880    105.66     464.3       8  yes
+  big/nb8/w16       1024     2.5217    107.94     474.4      16  yes
+  [big/nb8/w16: gpu before 70, 1380 MHz, 1457 MiB, after 72, 1290 MHz, 1457 MiB]
+  big/nb8/w16/a       64     0.1880     90.47     397.6       1  yes
+  big/nb8/w16/a      128     0.3659     92.98     408.6       2  yes
+  big/nb8/w16/a      256     0.5462    124.60     547.5       4  yes
+  big/nb8/w16/a      512     1.1252    120.96     531.5       8  yes
+  big/nb8/w16/a     1024     2.1856    124.54     547.3      16  yes
+  [big/nb8/w16/a: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1275 MHz, 1457 MiB]
+  big/nb4/w8/a        32     0.1473     57.74     507.5       1  yes
+  big/nb4/w8/a        64     0.2251     75.58     664.3       2  yes
+  [big/nb4/w8/a: gpu before 71, 1380 MHz, 1457 MiB, after 71, 1395 MHz, 1457 MiB]
+  big/nb8/w16/a/rp    64     0.1796     94.71     393.1       1  yes
+  big/nb8/w16/a/rp   128     0.3481     97.74     405.7       2  yes
+  big/nb8/w16/a/rp   256     0.5214    130.51     541.7       4  yes
+  big/nb8/w16/a/rp   512     1.0670    127.56     529.4       8  yes
+  big/nb8/w16/a/rp  1024     2.1088    129.07     535.7      16  yes
+  [big/nb8/w16/a/rp: gpu before 71, 1395 MHz, 1457 MiB, after 72, 1320 MHz, 1457 MiB]
+  big/nb8/w16/a/rp/2bar    64     0.1788     95.15     394.9       1  yes
+  big/nb8/w16/a/rp/2bar   128     0.3461     98.29     408.0       2  yes
+  big/nb8/w16/a/rp/2bar   256     0.5177    131.46     545.6       4  yes
+  big/nb8/w16/a/rp/2bar   512     1.0492    129.72     538.4       8  yes
+  big/nb8/w16/a/rp/2bar  1024     2.1062    129.23     536.4      16  yes
+  [big/nb8/w16/a/rp/2bar: gpu before 71, 1380 MHz, 1457 MiB, after 72, 1290 MHz, 1457 MiB]
+  big/nb8/w18/a/rp    64     0.2125     80.07     332.3       1  yes
+  big/nb8/w18/a/rp   128     0.4187     81.26     337.3       2  yes
+  big/nb8/w18/a/rp   256     0.6263    108.66     451.0       4  yes
+  big/nb8/w18/a/rp   512     1.2380    109.93     456.3       8  yes
+  big/nb8/w18/a/rp  1024     2.2884    118.95     493.7      16  yes
+  [big/nb8/w18/a/rp: gpu before 71, 1380 MHz, 1457 MiB, after 73, 1335 MHz, 1457 MiB]
+  big/nb8/w20/a/rp    64     0.2162     78.70     326.6       1  yes
+  big/nb8/w20/a/rp   128     0.4197     81.07     336.5       2  yes
+  big/nb8/w20/a/rp   256     0.6260    108.71     451.2       4  yes
+  big/nb8/w20/a/rp   512     1.0547    129.04     535.6       8  yes
+  big/nb8/w20/a/rp  1024     2.1068    129.20     536.2      16  yes
+  [big/nb8/w20/a/rp: gpu before 71, 1380 MHz, 1457 MiB, after 73, 1305 MHz, 1457 MiB]
+  big/nb8/w20/a/rp/2bar    64     0.2151     79.09     328.2       1  yes
+  big/nb8/w20/a/rp/2bar   128     0.4187     81.26     337.3       2  yes
+  big/nb8/w20/a/rp/2bar   256     0.6252    108.84     451.7       4  yes
+  big/nb8/w20/a/rp/2bar   512     1.0506    129.54     537.7       8  yes
+  big/nb8/w20/a/rp/2bar  1024     2.0997    129.63     538.0      16  yes
+  [big/nb8/w20/a/rp/2bar: gpu before 71, 1380 MHz, 1457 MiB, after 73, 1320 MHz, 1457 MiB]
+error: q4k_tc_matmul launch: too many resources requested for launch
+EXIT 1
+end 2026-12-24T20:53:50+09:00 gpu 70, 1410 MHz, 427 MiB
