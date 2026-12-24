@@ -1,0 +1,7 @@
+gpu before: 70, 1410 MHz, 427 MiB
+greedy: old binary exit 0, new binary exit 0, 200 words of output, token ids IDENTICAL
+sampled: old binary exit 0, new binary exit 0, 200 words of output, token ids IDENTICAL
+gpu after: 52, 1410 MHz, 427 MiB
+sampled tokens: 192 from the GPU's candidates, 0 from a whole row of logits
+192 tokens in 2.10 s: 91.6 tok/s (4 jobs, temperature 0.80, top_p 0.95, top_k 64, penalty 1.00, gpu sampling on)
+job 0: 760 9662 3105 1357 1066 11894 506 5068 6451 4963 26 424 58330 13 1049 59918 1472 279 10679 13176 793 314 279 17507 11 412 375 806 1472 279 43369 303 279 70676 2956 8720 11 321 54651 806 279 172

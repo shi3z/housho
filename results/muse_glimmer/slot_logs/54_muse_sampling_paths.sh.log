@@ -1,0 +1,17 @@
+gpu before: 70, 1410 MHz, 427 MiB
+candidates run 1: exit 0
+candidates run 2: exit 0
+whole row: exit 0
+gpu after: 80, 1410 MHz, 427 MiB
+==> /home/shi3z/git/housho-muse/results/muse_glimmer/sampling/cand_1.err <==
+sampled tokens: 160 from the GPU's candidates, 0 from a whole row of logits
+160 tokens in 8.60 s: 18.6 tok/s (4 jobs, temperature 1.00, top_p 0.95, top_k 64, penalty 1.00, gpu sampling on)
+
+==> /home/shi3z/git/housho-muse/results/muse_glimmer/sampling/full.err <==
+sampled tokens: 0 from the GPU's candidates, 160 from a whole row of logits
+160 tokens in 8.73 s: 18.3 tok/s (4 jobs, temperature 1.00, top_p 0.95, top_k 64, penalty 1.00, gpu sampling off)
+same seed twice (candidates): IDENTICAL
+candidates vs whole row, same seed: IDENTICAL
+seed 7 vs seed 8: different, as expected
+job 0: 13585 373 262 4243 8428 1509 262 172919 135517 4568 49 47331 24624 900 2064 19418 290 477 996 296 17730 172919 393 15961 16829 2711 1574 2401 812 702 262 976 2117 39111 2639 26 11100 160769 812 8414
+job 1: 45 10667 2898 373 262 1049 5154 511 21669 2160 19814 14683 341 8296 393 3044 7133 2686 
