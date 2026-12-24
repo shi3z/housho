@@ -1,0 +1,749 @@
+{
+ "job": "load_switches_p32",
+ "complete": true,
+ "notes": [],
+ "split_sum_s": 3260.3,
+ "split_sum_pct": 100.0,
+ "split": [
+  {
+   "key": "decode",
+   "label": "decode",
+   "s": 832.3,
+   "pct_wall": 25.53,
+   "kind": "ESTIMATED",
+   "how": "busy_s - c*prefill_tokens, c=2.396 ms/token (E1) +-449 s"
+  },
+  {
+   "key": "prefill_new",
+   "label": "new prefill",
+   "s": 1149.1,
+   "pct_wall": 35.24,
+   "kind": "ESTIMATED",
+   "how": "c*prefill_tokens x (1 - ledger share of recomputed tokens) (share 0.547)"
+  },
+  {
+   "key": "prefill_again",
+   "label": "re-prefill after compaction",
+   "s": 953.3,
+   "pct_wall": 29.24,
+   "kind": "ESTIMATED",
+   "how": "c*prefill_tokens x ledger share of compaction_rebuild+thinking_strip+fork (0.453)"
+  },
+  {
+   "key": "transfers",
+   "label": "state and KV transfers (host<->GPU)",
+   "s": 0.0,
+   "pct_wall": 0.0,
+   "kind": "DERIVED",
+   "how": "bytes_to_gpu = bytes_to_host = evictions = restores = 0 -> no host<->GPU transfer took place"
+  },
+  {
+   "key": "idle_all_in_tool",
+   "label": "GPU idle: every live agent waits for a tool",
+   "s": 0.4,
+   "pct_wall": 0.01,
+   "kind": "DERIVED",
+   "how": "timeline of tool calls (session.json trace t, dur_s) over session lives, inside [first step, last step]"
+  },
+  {
+   "key": "idle_startup",
+   "label": "GPU idle: before the first step",
+   "s": 4.6,
+   "pct_wall": 0.14,
+   "kind": "DERIVED",
+   "how": "first_step_unix_ms - time of stats_before.json"
+  },
+  {
+   "key": "idle_teardown",
+   "label": "GPU idle: after the last step (verifier, teardown)",
+   "s": 317.9,
+   "pct_wall": 9.75,
+   "kind": "DERIVED",
+   "how": "time of stats_after.json - last_step_unix_ms (of it 306.8 s until the last verifier finished)"
+  },
+  {
+   "key": "idle_no_session",
+   "label": "GPU idle: no session alive between steps (between trials)",
+   "s": 0.0,
+   "pct_wall": 0.0,
+   "kind": "DERIVED",
+   "how": "timeline: no session between started and ended"
+  },
+  {
+   "key": "other_runtime",
+   "label": "other runtime + scheduler idle with runnable work (not separable)",
+   "s": 2.7,
+   "pct_wall": 0.08,
+   "kind": "DERIVED",
+   "how": "time with >=1 agent alive and not in a tool, minus busy_s: sampling, logit readback, callbacks, tokenising, HTTP, snapshot copies, any wait for a step"
+  }
+ ],
+ "totals": {
+  "wall_s": {
+   "value": 3260.3,
+   "kind": "MEASURED",
+   "how": "uptime_s after - before"
+  },
+  "gpu_busy_s": {
+   "value": 2934.7,
+   "kind": "MEASURED",
+   "how": "busy_s (time inside Engine::decode)"
+  },
+  "gpu_idle_s": {
+   "value": 325.6,
+   "kind": "DERIVED",
+   "how": "wall - busy_s"
+  },
+  "gpu_idle_share": {
+   "value": 0.1,
+   "kind": "DERIVED",
+   "how": "(wall - busy_s) / wall"
+  },
+  "generated_tokens": {
+   "value": 288280,
+   "kind": "MEASURED",
+   "how": "decode_tokens"
+  },
+  "prefill_tokens": {
+   "value": 877522,
+   "kind": "MEASURED",
+   "how": "prefill_tokens"
+  },
+  "prefill_per_generated": {
+   "value": 3.04,
+   "kind": "DERIVED",
+   "how": "prefill_tokens / decode_tokens"
+  },
+  "steps": {
+   "value": 26823,
+   "kind": "MEASURED",
+   "how": "steps"
+  },
+  "decode_steps": {
+   "value": 26816,
+   "kind": "MEASURED",
+   "how": "decode_steps"
+  },
+  "prefill_only_steps": {
+   "value": 7,
+   "kind": "DERIVED",
+   "how": "steps - decode_steps"
+  },
+  "prefill_only_step_s": {
+   "value": 5.8,
+   "kind": "DERIVED",
+   "how": "busy_s - decode_step_s"
+  },
+  "ms_per_step": {
+   "value": 109.4,
+   "kind": "DERIVED",
+   "how": "busy_s / steps"
+  },
+  "tok_s_wall": {
+   "value": 88.4,
+   "kind": "DERIVED",
+   "how": "decode_tokens / wall"
+  },
+  "tok_s_busy": {
+   "value": 98.2,
+   "kind": "DERIVED",
+   "how": "decode_tokens / busy_s"
+  },
+  "tok_s_in_decode_time": {
+   "value": 346.3,
+   "kind": "ESTIMATED",
+   "how": "decode_tokens / estimated decode time"
+  },
+  "decode_ms_per_decode_step": {
+   "value": 31.0,
+   "kind": "ESTIMATED",
+   "how": "estimated decode time / decode_steps"
+  },
+  "tool_wait_per_agent_sum_s": {
+   "value": 2825.2,
+   "kind": "MEASURED",
+   "how": "sum of session exec_s (overlaps other agents' compute; not in the split)"
+  },
+  "llm_per_agent_sum_s": {
+   "value": 46898.1,
+   "kind": "MEASURED",
+   "how": "sum of agent llm_s (overlapping)"
+  },
+  "rebuild_per_agent_sum_s": {
+   "value": 953.3,
+   "kind": "MEASURED",
+   "how": "sum of agent rebuild_s (overlapping)"
+  },
+  "session_queue_sum_s": {
+   "value": 16.7,
+   "kind": "MEASURED",
+   "how": "sum of ledger queue_s (created -> started)"
+  },
+  "mem_waits": {
+   "value": 0,
+   "kind": "MEASURED",
+   "how": "scheduler mem_waits"
+  },
+  "mem_defers": {
+   "value": 0,
+   "kind": "MEASURED",
+   "how": "scheduler mem_defers"
+  },
+  "snapshot_hits": {
+   "value": 103,
+   "kind": "MEASURED",
+   "how": "snapshot_hits"
+  }
+ },
+ "attribution": {
+  "rule_used": "E1",
+  "decode_s_by_estimate": {
+   "E1 rebuild-calibrated": 832.3,
+   "E2 pure-decode curve": 1504.1,
+   "E2 scaled by clock": 1730.1
+  },
+  "decode_s_rows_rule_not_used": 723.9,
+  "error_s": 448.9,
+  "c_ms_per_prefill_token_rebuild": 2.396,
+  "pure_decode_fit_ms": {
+   "a": 36.85,
+   "b_per_row": 1.796,
+   "points": [
+    [
+     8,
+     51.6
+    ],
+    [
+     16,
+     65.0
+    ],
+    [
+     32,
+     94.5
+    ]
+   ]
+  },
+  "generate_calls": 946,
+  "decode_rows": 287334,
+  "telemetry_check_share_of_samples_working_without_tokens": 0.252,
+  "prefill_share_of_wall_estimated": 64.48
+ },
+ "decoding_rows": {
+  "mean_time_weighted": {
+   "value": 15.28,
+   "kind": "DERIVED",
+   "how": "batch_time_s / busy_s"
+  },
+  "mean_per_decode_step": {
+   "value": 10.72,
+   "kind": "DERIVED",
+   "how": "(decode_tokens - generate calls) / decode_steps"
+  },
+  "distribution_measured": null,
+  "agents_not_in_tool_mean": {
+   "value": 16.34,
+   "kind": "ESTIMATED",
+   "how": "timeline: mean number of live agents outside a tool call, over the time any is (upper bound of decoding rows: includes agents evaluating a prompt)"
+  },
+  "buckets": [
+   {
+    "rows": "1",
+    "time_share": 0.015,
+    "step_share": 0.023,
+    "kind": "ESTIMATED"
+   },
+   {
+    "rows": "2-4",
+    "time_share": 0.126,
+    "step_share": 0.183,
+    "kind": "ESTIMATED"
+   },
+   {
+    "rows": "5-8",
+    "time_share": 0.247,
+    "step_share": 0.318,
+    "kind": "ESTIMATED"
+   },
+   {
+    "rows": "9-16",
+    "time_share": 0.0,
+    "step_share": 0.0,
+    "kind": "ESTIMATED"
+   },
+   {
+    "rows": "17-32",
+    "time_share": 0.612,
+    "step_share": 0.476,
+    "kind": "ESTIMATED"
+   }
+  ],
+  "buckets_how": "ESTIMATED from the timeline (agents alive and not in a tool call); step_share weights time by 1/(a+b*rows) of the pure-decode fit. The scheduler keeps no histogram."
+ },
+ "duty_cycle": {
+  "agents": [
+   {
+    "session": "s1",
+    "task": "custom-memory-heap-crash",
+    "life_s": 1800.0,
+    "tool_wait": 0.003,
+    "in_gpu_steps": 0.988,
+    "waiting_for_gpu_or_host": 0.007,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.155,
+    "own_prefill_est": 0.031,
+    "behind_other_agents_prefill_est": 0.802
+   },
+   {
+    "session": "s10",
+    "task": "dna-assembly",
+    "life_s": 1799.2,
+    "tool_wait": 0.01,
+    "in_gpu_steps": 0.979,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.153,
+    "own_prefill_est": 0.031,
+    "behind_other_agents_prefill_est": 0.794
+   },
+   {
+    "session": "s11",
+    "task": "fix-ocaml-gc",
+    "life_s": 2896.3,
+    "tool_wait": 0.111,
+    "in_gpu_steps": 0.869,
+    "waiting_for_gpu_or_host": 0.017,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.214,
+    "own_prefill_est": 0.085,
+    "behind_other_agents_prefill_est": 0.57
+   },
+   {
+    "session": "s12",
+    "task": "install-windows-3.11",
+    "life_s": 2660.6,
+    "tool_wait": 0.032,
+    "in_gpu_steps": 0.953,
+    "waiting_for_gpu_or_host": 0.011,
+    "unaccounted": 0.004,
+    "generating_own_tokens_est": 0.233,
+    "own_prefill_est": 0.033,
+    "behind_other_agents_prefill_est": 0.687
+   },
+   {
+    "session": "s13",
+    "task": "large-scale-text-editing",
+    "life_s": 1199.4,
+    "tool_wait": 0.191,
+    "in_gpu_steps": 0.788,
+    "waiting_for_gpu_or_host": 0.015,
+    "unaccounted": 0.005,
+    "generating_own_tokens_est": 0.123,
+    "own_prefill_est": 0.003,
+    "behind_other_agents_prefill_est": 0.662
+   },
+   {
+    "session": "s14",
+    "task": "mailman",
+    "life_s": 1799.4,
+    "tool_wait": 0.003,
+    "in_gpu_steps": 0.983,
+    "waiting_for_gpu_or_host": 0.011,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.154,
+    "own_prefill_est": 0.048,
+    "behind_other_agents_prefill_est": 0.781
+   },
+   {
+    "session": "s15",
+    "task": "rstan-to-pystan",
+    "life_s": 1799.4,
+    "tool_wait": 0.029,
+    "in_gpu_steps": 0.956,
+    "waiting_for_gpu_or_host": 0.012,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.151,
+    "own_prefill_est": 0.047,
+    "behind_other_agents_prefill_est": 0.758
+   },
+   {
+    "session": "s16",
+    "task": "qemu-startup",
+    "life_s": 900.2,
+    "tool_wait": 0.001,
+    "in_gpu_steps": 0.989,
+    "waiting_for_gpu_or_host": 0.007,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.141,
+    "own_prefill_est": 0.011,
+    "behind_other_agents_prefill_est": 0.837
+   },
+   {
+    "session": "s17",
+    "task": "custom-memory-heap-crash",
+    "life_s": 1799.5,
+    "tool_wait": 0.003,
+    "in_gpu_steps": 0.985,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.004,
+    "generating_own_tokens_est": 0.155,
+    "own_prefill_est": 0.028,
+    "behind_other_agents_prefill_est": 0.802
+   },
+   {
+    "session": "s18",
+    "task": "dna-assembly",
+    "life_s": 1799.5,
+    "tool_wait": 0.008,
+    "in_gpu_steps": 0.981,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.153,
+    "own_prefill_est": 0.046,
+    "behind_other_agents_prefill_est": 0.782
+   },
+   {
+    "session": "s19",
+    "task": "fix-ocaml-gc",
+    "life_s": 2605.3,
+    "tool_wait": 0.013,
+    "in_gpu_steps": 0.97,
+    "waiting_for_gpu_or_host": 0.016,
+    "unaccounted": 0.001,
+    "generating_own_tokens_est": 0.238,
+    "own_prefill_est": 0.093,
+    "behind_other_agents_prefill_est": 0.639
+   },
+   {
+    "session": "s2",
+    "task": "dna-assembly",
+    "life_s": 1799.1,
+    "tool_wait": 0.073,
+    "in_gpu_steps": 0.918,
+    "waiting_for_gpu_or_host": 0.006,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.143,
+    "own_prefill_est": 0.021,
+    "behind_other_agents_prefill_est": 0.754
+   },
+   {
+    "session": "s20",
+    "task": "install-windows-3.11",
+    "life_s": 2683.0,
+    "tool_wait": 0.037,
+    "in_gpu_steps": 0.951,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.231,
+    "own_prefill_est": 0.027,
+    "behind_other_agents_prefill_est": 0.693
+   },
+   {
+    "session": "s21",
+    "task": "large-scale-text-editing",
+    "life_s": 1200.1,
+    "tool_wait": 0.115,
+    "in_gpu_steps": 0.867,
+    "waiting_for_gpu_or_host": 0.014,
+    "unaccounted": 0.004,
+    "generating_own_tokens_est": 0.13,
+    "own_prefill_est": 0.004,
+    "behind_other_agents_prefill_est": 0.734
+   },
+   {
+    "session": "s22",
+    "task": "mailman",
+    "life_s": 1799.6,
+    "tool_wait": 0.003,
+    "in_gpu_steps": 0.987,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.155,
+    "own_prefill_est": 0.045,
+    "behind_other_agents_prefill_est": 0.787
+   },
+   {
+    "session": "s23",
+    "task": "rstan-to-pystan",
+    "life_s": 1799.7,
+    "tool_wait": 0.04,
+    "in_gpu_steps": 0.946,
+    "waiting_for_gpu_or_host": 0.011,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.149,
+    "own_prefill_est": 0.028,
+    "behind_other_agents_prefill_est": 0.77
+   },
+   {
+    "session": "s24",
+    "task": "qemu-startup",
+    "life_s": 900.2,
+    "tool_wait": 0.001,
+    "in_gpu_steps": 0.987,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.004,
+    "generating_own_tokens_est": 0.141,
+    "own_prefill_est": 0.016,
+    "behind_other_agents_prefill_est": 0.83
+   },
+   {
+    "session": "s25",
+    "task": "dna-assembly",
+    "life_s": 1799.8,
+    "tool_wait": 0.008,
+    "in_gpu_steps": 0.979,
+    "waiting_for_gpu_or_host": 0.011,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.153,
+    "own_prefill_est": 0.039,
+    "behind_other_agents_prefill_est": 0.786
+   },
+   {
+    "session": "s26",
+    "task": "custom-memory-heap-crash",
+    "life_s": 1799.8,
+    "tool_wait": 0.003,
+    "in_gpu_steps": 0.986,
+    "waiting_for_gpu_or_host": 0.007,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.155,
+    "own_prefill_est": 0.029,
+    "behind_other_agents_prefill_est": 0.803
+   },
+   {
+    "session": "s27",
+    "task": "fix-ocaml-gc",
+    "life_s": 2890.5,
+    "tool_wait": 0.108,
+    "in_gpu_steps": 0.867,
+    "waiting_for_gpu_or_host": 0.023,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.215,
+    "own_prefill_est": 0.077,
+    "behind_other_agents_prefill_est": 0.575
+   },
+   {
+    "session": "s3",
+    "task": "fix-ocaml-gc",
+    "life_s": 2937.8,
+    "tool_wait": 0.141,
+    "in_gpu_steps": 0.844,
+    "waiting_for_gpu_or_host": 0.012,
+    "unaccounted": 0.002,
+    "generating_own_tokens_est": 0.211,
+    "own_prefill_est": 0.074,
+    "behind_other_agents_prefill_est": 0.559
+   },
+   {
+    "session": "s4",
+    "task": "large-scale-text-editing",
+    "life_s": 1199.1,
+    "tool_wait": 0.108,
+    "in_gpu_steps": 0.871,
+    "waiting_for_gpu_or_host": 0.015,
+    "unaccounted": 0.006,
+    "generating_own_tokens_est": 0.13,
+    "own_prefill_est": 0.003,
+    "behind_other_agents_prefill_est": 0.738
+   },
+   {
+    "session": "s5",
+    "task": "mailman",
+    "life_s": 1799.2,
+    "tool_wait": 0.002,
+    "in_gpu_steps": 0.984,
+    "waiting_for_gpu_or_host": 0.011,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.155,
+    "own_prefill_est": 0.036,
+    "behind_other_agents_prefill_est": 0.794
+   },
+   {
+    "session": "s6",
+    "task": "install-windows-3.11",
+    "life_s": 2665.6,
+    "tool_wait": 0.035,
+    "in_gpu_steps": 0.954,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.004,
+    "generating_own_tokens_est": 0.233,
+    "own_prefill_est": 0.043,
+    "behind_other_agents_prefill_est": 0.678
+   },
+   {
+    "session": "s7",
+    "task": "qemu-startup",
+    "life_s": 900.0,
+    "tool_wait": 0.001,
+    "in_gpu_steps": 0.988,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.004,
+    "generating_own_tokens_est": 0.141,
+    "own_prefill_est": 0.009,
+    "behind_other_agents_prefill_est": 0.838
+   },
+   {
+    "session": "s8",
+    "task": "rstan-to-pystan",
+    "life_s": 1799.2,
+    "tool_wait": 0.352,
+    "in_gpu_steps": 0.637,
+    "waiting_for_gpu_or_host": 0.009,
+    "unaccounted": 0.003,
+    "generating_own_tokens_est": 0.106,
+    "own_prefill_est": 0.02,
+    "behind_other_agents_prefill_est": 0.511
+   },
+   {
+    "session": "s9",
+    "task": "custom-memory-heap-crash",
+    "life_s": 1799.2,
+    "tool_wait": 0.003,
+    "in_gpu_steps": 0.984,
+    "waiting_for_gpu_or_host": 0.008,
+    "unaccounted": 0.005,
+    "generating_own_tokens_est": 0.155,
+    "own_prefill_est": 0.028,
+    "behind_other_agents_prefill_est": 0.801
+   }
+  ],
+  "how": {
+   "tool_wait": "MEASURED exec_s / life",
+   "in_gpu_steps": "MEASURED ledger gpu_step_s / life (a step with a row of the agent is in flight)",
+   "waiting_for_gpu_or_host": "DERIVED (llm_s + rebuild_s - gpu_step_s) / life: inside a model call with no step of its own in flight",
+   "unaccounted": "DERIVED (life - llm_s - rebuild_s - exec_s) / life",
+   "generating_own_tokens_est": "ESTIMATED generated x (estimated decode time / decode_steps) / life",
+   "own_prefill_est": "ESTIMATED own prefill tokens x c / life",
+   "behind_other_agents_prefill_est": "ESTIMATED in_gpu_steps - the two above: its row sits in steps made long by other agents' prompt rows"
+  }
+ },
+ "thermal": {
+  "throttle_share_while_working": {
+   "value": 0.958,
+   "kind": "MEASURED",
+   "how": "telemetry samples with gpu_util >= 50 and throttle != none"
+  },
+  "thermal_share_while_working": {
+   "value": 0.956,
+   "kind": "MEASURED",
+   "how": "same, throttle == sw_thermal"
+  },
+  "throttle_share_all_samples": {
+   "value": 0.864,
+   "kind": "MEASURED",
+   "how": "all samples"
+  },
+  "mean_clock_mhz_while_working": {
+   "value": 1225.8,
+   "kind": "MEASURED",
+   "how": "sm_clock_mhz, gpu_util >= 50"
+  },
+  "full_clock_mhz": {
+   "value": 1410.0,
+   "kind": "MEASURED",
+   "how": "highest sm_clock_mhz in the file"
+  },
+  "mean_temp_c_while_working": {
+   "value": 83.4,
+   "kind": "MEASURED",
+   "how": "temp_c, gpu_util >= 50"
+  }
+ },
+ "what_if_arithmetic_not_measurement": [
+  {
+   "case": "as measured",
+   "tok_s": 88.4,
+   "x_measured": 1.0,
+   "how": "decode_tokens / wall"
+  },
+  {
+   "case": "no GPU idle at all",
+   "tok_s": 98.2,
+   "x_measured": 1.11,
+   "how": "decode_tokens / busy_s"
+  },
+  {
+   "case": "no time with every agent in a tool",
+   "tok_s": 88.4,
+   "x_measured": 1.0,
+   "how": "wall - idle_all_in_tool"
+  },
+  {
+   "case": "no re-prefill",
+   "tok_s": 125.0,
+   "x_measured": 1.41,
+   "how": "wall - re-prefill"
+  },
+  {
+   "case": "no re-prefill and no GPU idle",
+   "tok_s": 145.5,
+   "x_measured": 1.65,
+   "how": "busy_s - re-prefill"
+  },
+  {
+   "case": "no prefill of any kind (decode + idle only)",
+   "tok_s": 249.0,
+   "x_measured": 2.82,
+   "how": "wall - prefill"
+  },
+  {
+   "case": "decode only at the measured rows per step",
+   "tok_s": 346.3,
+   "x_measured": 3.92,
+   "how": "estimated decode time"
+  },
+  {
+   "case": "8 decoding rows, pure decode (51.6 ms/step)",
+   "tok_s": 155.0,
+   "x_measured": 1.75,
+   "how": "rows / step time; no prefill, no idle"
+  },
+  {
+   "case": "8 decoding rows + this job's prefill per token",
+   "tok_s": 72.8,
+   "x_measured": 0.82,
+   "how": "step/rows + 3.04 prefill tokens x c per generated token; no idle"
+  },
+  {
+   "case": "8 decoding rows + this job's prefill and idle share",
+   "tok_s": 65.5,
+   "x_measured": 0.74,
+   "how": "the line above x busy_s / wall"
+  },
+  {
+   "case": "16 decoding rows, pure decode (65.0 ms/step)",
+   "tok_s": 246.2,
+   "x_measured": 2.78,
+   "how": "rows / step time; no prefill, no idle"
+  },
+  {
+   "case": "16 decoding rows + this job's prefill per token",
+   "tok_s": 88.1,
+   "x_measured": 1.0,
+   "how": "step/rows + 3.04 prefill tokens x c per generated token; no idle"
+  },
+  {
+   "case": "16 decoding rows + this job's prefill and idle share",
+   "tok_s": 79.3,
+   "x_measured": 0.9,
+   "how": "the line above x busy_s / wall"
+  },
+  {
+   "case": "32 decoding rows, pure decode (94.5 ms/step)",
+   "tok_s": 338.6,
+   "x_measured": 3.83,
+   "how": "rows / step time; no prefill, no idle"
+  },
+  {
+   "case": "32 decoding rows + this job's prefill per token",
+   "tok_s": 97.6,
+   "x_measured": 1.1,
+   "how": "step/rows + 3.04 prefill tokens x c per generated token; no idle"
+  },
+  {
+   "case": "32 decoding rows + this job's prefill and idle share",
+   "tok_s": 87.9,
+   "x_measured": 0.99,
+   "how": "the line above x busy_s / wall"
+  }
+ ]
+}

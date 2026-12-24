@@ -46,8 +46,11 @@ case $SUBSET in
     *) INCLUDE+=(-i "$SUBSET") ;;                # a single task name
 esac
 echo "harbor run: $SUBSET, mode $MODE, $N concurrent tasks, $K attempts -> $OUT/$JOB (housho $(git rev-parse --short HEAD)$(git diff --quiet || echo +local), $(date -Is))" | tee "$OUT/$JOB/command.txt"
+# HOUSHO_NET_POOL=<private range, e.g. 10.213.0.0/16>: every trial network gets a /27 of it instead of a subnet of
+# the daemon's default pools (31 networks in all). Unset: Harbor's stock Docker environment. docs/docker-network-scaling.md
+HARBOR_ENV=docker; [ -n "${HOUSHO_NET_POOL:-}" ] && HARBOR_ENV=housho_netpool:PooledDockerEnvironment
 PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m ${HARBOR_MODEL:-housho/qwen3.8-flash-next-ud-iq4_xs} \
-    --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} -n "$N" -k "$K" -e docker -y -o "$OUT" --job-name "$JOB/harbor" \
+    --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} -n "$N" -k "$K" -e "$HARBOR_ENV" -y -o "$OUT" --job-name "$JOB/harbor" \
     > "$OUT/$JOB/harbor.log" 2>&1
 echo "harbor exit $?" | tee -a "$OUT/$JOB/command.txt"
 echo "server args: seqs ${SEQS:-48} ctx-per-seq ${CTX:-32768} HOUSHO_NATIVE_BATCH=${HOUSHO_NATIVE_BATCH:-256} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; env HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset} HOUSHO_ATTN_KERNEL=${HOUSHO_ATTN_KERNEL:-default} HOUSHO_MOE_GROUP=${HOUSHO_MOE_GROUP:-default} HOUSHO_NATIVE_KV_GIB=${HOUSHO_NATIVE_KV_GIB:-8} HOUSHO_KV_HOST_GIB=${HOUSHO_KV_HOST_GIB:-0}" >> "$OUT/$JOB/command.txt"

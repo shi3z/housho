@@ -47,26 +47,26 @@
      "first_step_unix_ms": 1798144138399,
      "fork_inherited_tokens": 0,
      "forks": 0,
-     "generated_tokens": 3767,
-     "gpu_row_share_s": 21.494517725,
-     "gpu_step_s": 561.649030134,
+     "generated_tokens": 4062,
+     "gpu_row_share_s": 22.627010012,
+     "gpu_step_s": 608.008476447,
      "kv_bytes_to_gpu": 0,
      "kv_bytes_to_host": 0,
      "kv_evictions": 0,
      "kv_pages_to_gpu": 0,
      "kv_pages_to_host": 0,
      "kv_restores": 0,
-     "last_step_unix_ms": 1798144714836,
+     "last_step_unix_ms": 1798144761312,
      "mem_defers": 0,
      "mem_waits": 0,
      "prefill_tokens": 7078,
-     "rows": 10837,
+     "rows": 11132,
      "snapshot_cached_tokens": 2415,
      "state_bytes_to_gpu": 0,
      "state_bytes_to_host": 0,
      "state_evictions": 0,
      "state_reloads": 0,
-     "steps": 3771
+     "steps": 4066
     },
     "fork_plan": {
      "first_step_unix_ms": null,
@@ -146,18 +146,18 @@
   "thinking": 1634.0,
   "thinking_in_discarded_turns": 0.0,
   "tool_call": 1217.2,
-  "total": 3767,
-  "unclassified": 536.0
+  "total": 4062,
+  "unclassified": 831.0
  },
  "gpu": {
   "first_step_unix_ms": 1798144138399,
-  "gpu_row_share_s": 21.494517725,
-  "gpu_step_s": 561.649030134,
-  "last_step_unix_ms": 1798144714836,
-  "rows": 10837,
-  "steps": 3771
+  "gpu_row_share_s": 22.627010012,
+  "gpu_step_s": 608.008476447,
+  "last_step_unix_ms": 1798144761312,
+  "rows": 11132,
+  "steps": 4066
  },
- "harness_last_poll_unix_ms": 1798144695760,
+ "harness_last_poll_unix_ms": 1798144755763,
  "kv": {
   "bytes_to_gpu": 0,
   "bytes_to_host": 0,
@@ -205,7 +205,7 @@
  },
  "queue_s": 0.0,
  "schema": "housho-ledger-1",
- "seq": 289,
+ "seq": 312,
  "server_end": null,
  "session_id": "s1",
  "started_unix_ms": 1798144136416,
@@ -221,6 +221,6 @@
   "prefill_tokens": 0
  },
  "trial_id": "dna-assembly__uZXEW5P",
- "wall_s": 578.883,
- "written_unix_ms": 1798144715299
+ "wall_s": 624.956,
+ "written_unix_ms": 1798144761372
 }

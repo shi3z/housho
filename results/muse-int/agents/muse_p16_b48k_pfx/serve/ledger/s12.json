@@ -47,26 +47,26 @@
      "first_step_unix_ms": 1798144139141,
      "fork_inherited_tokens": 0,
      "forks": 0,
-     "generated_tokens": 3503,
-     "gpu_row_share_s": 25.457555789,
-     "gpu_step_s": 528.057948673,
+     "generated_tokens": 3798,
+     "gpu_row_share_s": 26.590048076,
+     "gpu_step_s": 574.417394986,
      "kv_bytes_to_gpu": 0,
      "kv_bytes_to_host": 0,
      "kv_evictions": 0,
      "kv_pages_to_gpu": 0,
      "kv_pages_to_host": 0,
      "kv_restores": 0,
-     "last_step_unix_ms": 1798144714836,
+     "last_step_unix_ms": 1798144761312,
      "mem_defers": 0,
      "mem_waits": 0,
      "prefill_tokens": 9030,
-     "rows": 12523,
+     "rows": 12818,
      "snapshot_cached_tokens": 2415,
      "state_bytes_to_gpu": 0,
      "state_bytes_to_host": 0,
      "state_evictions": 0,
      "state_reloads": 0,
-     "steps": 3514
+     "steps": 3809
     },
     "fork_plan": {
      "first_step_unix_ms": null,
@@ -146,18 +146,18 @@
   "thinking": 1619.0,
   "thinking_in_discarded_turns": 0.0,
   "tool_call": 1215.4,
-  "total": 3503,
-  "unclassified": 188.0
+  "total": 3798,
+  "unclassified": 483.0
  },
  "gpu": {
   "first_step_unix_ms": 1798144139141,
-  "gpu_row_share_s": 25.457555789,
-  "gpu_step_s": 528.057948673,
-  "last_step_unix_ms": 1798144714836,
-  "rows": 12523,
-  "steps": 3514
+  "gpu_row_share_s": 26.590048076,
+  "gpu_step_s": 574.417394986,
+  "last_step_unix_ms": 1798144761312,
+  "rows": 12818,
+  "steps": 3809
  },
- "harness_last_poll_unix_ms": 1798144701375,
+ "harness_last_poll_unix_ms": 1798144741377,
  "kv": {
   "bytes_to_gpu": 0,
   "bytes_to_host": 0,
@@ -205,7 +205,7 @@
  },
  "queue_s": 0.191,
  "schema": "housho-ledger-1",
- "seq": 289,
+ "seq": 312,
  "server_end": null,
  "session_id": "s12",
  "started_unix_ms": 1798144136965,
@@ -221,6 +221,6 @@
   "prefill_tokens": 0
  },
  "trial_id": "install-windows-3.11__HwH6JEx",
- "wall_s": 578.334,
- "written_unix_ms": 1798144715299
+ "wall_s": 624.407,
+ "written_unix_ms": 1798144761372
 }

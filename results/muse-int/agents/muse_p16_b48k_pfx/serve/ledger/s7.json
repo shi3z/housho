@@ -47,26 +47,26 @@
      "first_step_unix_ms": 1798144139141,
      "fork_inherited_tokens": 0,
      "forks": 0,
-     "generated_tokens": 3784,
-     "gpu_row_share_s": 30.085720016,
-     "gpu_step_s": 564.753886451,
+     "generated_tokens": 4074,
+     "gpu_row_share_s": 35.211677883,
+     "gpu_step_s": 611.174068967,
      "kv_bytes_to_gpu": 0,
      "kv_bytes_to_host": 0,
      "kv_evictions": 0,
      "kv_pages_to_gpu": 0,
      "kv_pages_to_host": 0,
      "kv_restores": 0,
-     "last_step_unix_ms": 1798144713665,
+     "last_step_unix_ms": 1798144761373,
      "mem_defers": 0,
      "mem_waits": 0,
-     "prefill_tokens": 11324,
-     "rows": 15098,
+     "prefill_tokens": 13896,
+     "rows": 17960,
      "snapshot_cached_tokens": 2415,
      "state_bytes_to_gpu": 0,
      "state_bytes_to_host": 0,
      "state_evictions": 0,
      "state_reloads": 0,
-     "steps": 3794
+     "steps": 4090
     },
     "fork_plan": {
      "first_step_unix_ms": null,
@@ -146,18 +146,18 @@
   "thinking": 1300.0,
   "thinking_in_discarded_turns": 0.0,
   "tool_call": 1922.1,
-  "total": 3784,
-  "unclassified": 0.0
+  "total": 4074,
+  "unclassified": 290.0
  },
  "gpu": {
   "first_step_unix_ms": 1798144139141,
-  "gpu_row_share_s": 30.085720016,
-  "gpu_step_s": 564.753886451,
-  "last_step_unix_ms": 1798144713665,
-  "rows": 15098,
-  "steps": 3794
+  "gpu_row_share_s": 35.211677883,
+  "gpu_step_s": 611.174068967,
+  "last_step_unix_ms": 1798144761373,
+  "rows": 17960,
+  "steps": 4090
  },
- "harness_last_poll_unix_ms": 1798144713668,
+ "harness_last_poll_unix_ms": 1798144753670,
  "kv": {
   "bytes_to_gpu": 0,
   "bytes_to_host": 0,
@@ -192,8 +192,8 @@
    "fork": 0.0,
    "thinking_strip": 0.0
   },
-  "total": 11324,
-  "unclassified": 9.0
+  "total": 13896,
+  "unclassified": 2581.0
  },
  "probe": {
   "contexts": 0,
@@ -205,7 +205,7 @@
  },
  "queue_s": 0.34,
  "schema": "housho-ledger-1",
- "seq": 289,
+ "seq": 312,
  "server_end": null,
  "session_id": "s7",
  "started_unix_ms": 1798144136964,
@@ -221,6 +221,6 @@
   "prefill_tokens": 0
  },
  "trial_id": "qemu-startup__LJ6SVmK",
- "wall_s": 578.336,
- "written_unix_ms": 1798144715300
+ "wall_s": 624.409,
+ "written_unix_ms": 1798144761373
 }
