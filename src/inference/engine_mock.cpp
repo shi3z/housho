@@ -1,6 +1,7 @@
 // housho::Engine without a model: the real tokenizer of the GGUF file and scripted generation (housho/engine_mock.h).
 // For CPU tests only; never linked into a program that serves.
 #include "housho/engine.h"
+#include "housho/chat_format.h"
 #include "housho/engine_mock.h"
 
 #include "housho/native/gguf.h"
@@ -67,16 +68,32 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
         if (id >= 0) n.eog.push_back(id);
     }
     if (n.tok.eos() >= 0 && std::find(n.eog.begin(), n.eog.end(), n.tok.eos()) == n.eog.end()) n.eog.push_back(n.tok.eos());
+    arch_ = n.arch;
+    ChatVocab v;
+    v.piece = [this](Token t, bool special) { return native_->tok.piece(t, special); };
+    v.id_of = [this](const std::string & text) { return (Token) native_->tok.id_of(text); };
+    chat_ = make_chat_format(arch_, std::move(v)).release();
+    if (arch_ == "muse-glimmer") {
+        sampling_.temperature = (float) n.gguf.f64("general.sampling.temp", 1.0);
+        sampling_.top_p = (float) n.gguf.f64("general.sampling.top_p", 0.95);
+        sampling_.top_k = (int) n.gguf.u64("general.sampling.top_k", 64);
+    }
 }
 
 Engine::~Engine() {
     for (int s = 0; s < (int) native_->seq.size(); ++s) native_->record(s);
+    delete chat_;
     delete native_;
 }
 
 int Engine::n_ctx_seq() const { return cfg_.kv_unified ? cfg_.n_ctx : cfg_.n_ctx / std::max(1, cfg_.n_seq_max); }
 bool Engine::is_eog(Token t) const { return std::find(native_->eog.begin(), native_->eog.end(), t) != native_->eog.end(); }
-std::vector<Token> Engine::tokenize(const std::string & text, bool, bool parse_special) const { return native_->tok.encode(text, parse_special); }
+std::vector<Token> Engine::tokenize(const std::string & text, bool add_special, bool parse_special) const {
+    const native::Tokenizer & tok = native_->tok;
+    std::vector<Token> out = tok.encode(text, parse_special, false);
+    if (add_special && tok.add_bos() && tok.bos() >= 0 && (out.empty() || out[0] != tok.bos())) out.insert(out.begin(), tok.bos());
+    return out;
+}
 std::string Engine::piece(Token t, bool special) const { return native_->tok.piece(t, special); }
 std::string Engine::detokenize(const std::vector<Token> & toks, bool special) const { return native_->tok.decode(toks, special); }
 

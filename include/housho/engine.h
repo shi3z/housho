@@ -20,6 +20,8 @@ struct llama_vocab;
 
 namespace housho {
 
+class ChatFormat;
+
 struct EngineConfig {
     std::string model_path;
     int  n_ctx        = 65536;   // KV cells: shared by all sequences when kv_unified, split evenly otherwise
@@ -44,7 +46,21 @@ public:
     int n_ctx_seq() const;                       // cells one sequence may use
     bool is_eog(Token t) const;
 
+    // add_special: the text is the beginning of a sequence; a vocabulary that asks for a begin-of-text token (Muse
+    // Glimmer) gets it in front, unless the text already starts with it. Callers tokenize a sequence in fragments, so
+    // the default is false; the chat format of such a model writes the token into the system turn as text.
     std::vector<Token> tokenize(const std::string & text, bool add_special = false, bool parse_special = true) const;
+    // The model family: `general.architecture` of the file, its chat format (housho/chat_format.h) and the sampling
+    // that is the default for the family: Muse Glimmer's is what its file recommends (`general.sampling.*`:
+    // temperature 1.0, top_p 0.95, top_k 64); the old model's is what the runtime always used (greedy, top_p 1,
+    // top_k 64), whatever its file says.
+    const std::string & architecture() const { return arch_; }
+    const ChatFormat & chat() const { return *chat_; }
+    struct Sampling {
+        float temperature = 0.0f, top_p = 1.0f;
+        int top_k = 64;
+    };
+    Sampling default_sampling() const { return sampling_; }
     std::string piece(Token t, bool special = true) const;
     std::string detokenize(const std::vector<Token> & toks, bool special = true) const;
 
@@ -116,6 +132,9 @@ private:
     Batch * batch_ = nullptr;
     struct Native;
     Native * native_ = nullptr;
+    std::string arch_;
+    ChatFormat * chat_ = nullptr;        // owned
+    Sampling sampling_;
 };
 
 }  // namespace housho

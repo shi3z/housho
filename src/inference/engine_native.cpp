@@ -6,6 +6,7 @@
 // choices come from the GPU; logits are read back only for the items that ask for them
 // through logits().
 #include "housho/engine.h"
+#include "housho/chat_format.h"
 
 #include <unistd.h>
 #include <cstring>
@@ -104,16 +105,37 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     for (int32_t id : n.traits.eog_ids)
         if (std::find(n.eog.begin(), n.eog.end(), id) == n.eog.end()) n.eog.push_back(id);
     if (n.tok.eos() >= 0 && std::find(n.eog.begin(), n.eog.end(), n.tok.eos()) == n.eog.end()) n.eog.push_back(n.tok.eos());
+    arch_ = n.traits.architecture;
+    ChatVocab v;
+    v.piece = [this](Token t, bool special) { return native_->tok.piece(t, special); };
+    v.id_of = [this](const std::string & text) { return (Token) native_->tok.id_of(text); };
+    chat_ = make_chat_format(arch_, std::move(v)).release();
+    // Muse: the sampling its file recommends. The old model keeps the runtime's defaults whatever its file says
+    // (it has general.sampling.* keys too; they were never used).
+    if (arch_ == "muse-glimmer") {
+        sampling_.temperature = (float) n.gguf.f64("general.sampling.temp", 1.0);
+        sampling_.top_p = (float) n.gguf.f64("general.sampling.top_p", 0.95);
+        sampling_.top_k = (int) n.gguf.u64("general.sampling.top_k", 64);
+    }
 }
 
-Engine::~Engine() { delete native_; }
+Engine::~Engine() {
+    delete chat_;
+    delete native_;
+}
 
 int Engine::n_ctx_seq() const { return cfg_.kv_unified ? cfg_.n_ctx : cfg_.n_ctx / std::max(1, cfg_.n_seq_max); }
 
 bool Engine::is_eog(Token t) const { return std::find(native_->eog.begin(), native_->eog.end(), t) != native_->eog.end(); }
 
-std::vector<Token> Engine::tokenize(const std::string & text, bool, bool parse_special) const {
-    return native_->tok.encode(text, parse_special); // the vocabulary adds no BOS token
+std::vector<Token> Engine::tokenize(const std::string & text, bool add_special, bool parse_special) const {
+    // add_special: the beginning of a sequence. Only a vocabulary that asks for a begin-of-text token (add_bos) is
+    // affected; the old model's has none. A text that already starts with the token (the chat format writes it into
+    // the system turn) does not get a second one.
+    const native::Tokenizer & tok = native_->tok;
+    std::vector<Token> out = tok.encode(text, parse_special, false);
+    if (add_special && tok.add_bos() && tok.bos() >= 0 && (out.empty() || out[0] != tok.bos())) out.insert(out.begin(), tok.bos());
+    return out;
 }
 
 std::string Engine::piece(Token t, bool special) const { return native_->tok.piece(t, special); }

@@ -1,4 +1,5 @@
 #include "housho/engine.h"
+#include "housho/chat_format.h"
 
 #include "llama.h"
 #include "llama-ext.h"
@@ -52,9 +53,22 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     }
 
     batch_ = new Batch{llama_batch_init(cfg.n_batch, 0, 1), cfg.n_batch};
+
+    // model family: chat format by general.architecture (this backend only loads the old model: ChatML), sampling
+    // defaults as the runtime always had them
+    char arch[128] = "";
+    if (llama_model_meta_val_str(model_, "general.architecture", arch, sizeof(arch)) > 0) arch_ = arch;
+    ChatVocab v;
+    v.piece = [this](Token t, bool special) { return piece(t, special); };
+    v.id_of = [this](const std::string & text) {
+        const std::vector<Token> t = tokenize(text, false, true);
+        return t.size() == 1 ? t[0] : (Token) -1;
+    };
+    chat_ = make_chat_format(arch_, std::move(v)).release();
 }
 
 Engine::~Engine() {
+    delete chat_;
     if (batch_) {
         llama_batch_free(batch_->b);
         delete batch_;

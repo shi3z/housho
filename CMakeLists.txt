@@ -33,6 +33,7 @@ add_library(housho STATIC
   src/memory/memory.cpp
   src/memory/experience.cpp
   src/agent/agent.cpp
+  src/agent/chat_format.cpp
 )
 target_include_directories(housho PUBLIC include
   PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/src ${LLAMA_DIR}/ggml/include ${LLAMA_DIR}/vendor ${NVML_INCLUDE})
@@ -172,9 +173,15 @@ add_library(housho_rt_mock STATIC
   src/memory/memory.cpp
   src/memory/experience.cpp
   src/agent/agent.cpp
+  src/agent/chat_format.cpp
 )
 target_include_directories(housho_rt_mock PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
 target_link_libraries(housho_rt_mock PUBLIC housho_native ${NVML_LIB} pthread)
+# Chat formats: rendering against the model's own template run by jinja2 (cases from scripts/gen_chat_format_cases.py),
+# the stream parser, argument typing. Needs the model file for its tokenizer only.
+add_executable(chat_format_test tests/chat_format_test.cpp)
+target_include_directories(chat_format_test PRIVATE third_party)
+target_link_libraries(chat_format_test housho_rt_mock)
 # The prompts the agent runtime builds, byte for byte, against a golden record (see the file's head).
 add_executable(agent_prompt_golden tests/agent_prompt_golden.cpp)
 target_link_libraries(agent_prompt_golden housho_rt_mock)
@@ -214,6 +221,7 @@ if(CMAKE_CUDA_COMPILER)
     src/memory/memory.cpp
     src/memory/experience.cpp
     src/agent/agent.cpp
+  src/agent/chat_format.cpp
   )
   target_include_directories(housho_rt_native PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
   target_link_libraries(housho_rt_native PUBLIC housho_native_cuda ${NVML_LIB} pthread)
