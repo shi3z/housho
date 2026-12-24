@@ -44,7 +44,7 @@ static bool g_quick = false;    // --dispatch: only scalar, cublas and the produ
 
 static std::string smi() {
     std::string s;
-    FILE * p = popen("nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm --format=csv,noheader 2>/dev/null", "r");
+    FILE * p = popen("nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader 2>/dev/null", "r");
     if (!p) return "?";
     char buf[128];
     if (fgets(buf, sizeof buf, p)) s = buf;
@@ -249,6 +249,13 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         return e;
     };
 
+    // the experimental repacked layout
+    size_t rp_bytes = 0;
+    CK(cudaDeviceSynchronize());
+    const double t_rp = now();
+    uint32_t * d_rp = q4k_tc_repack(m, &rp_bytes);
+    CK(cudaDeviceSynchronize());
+    printf("  repacked layout (rp): %.1f MB (stored blocks %.1f MB), built on the GPU in %.2f ms\n", rp_bytes / 1e6, m.bytes / 1e6, (now() - t_rp) * 1e3);
     const int S0 = q4k_tc_segments(cols);
     printf("  column segments of the tc sum for this row length: %d (of %d super-blocks)\n", S0, cols / 256);
     std::vector<Variant> vars;
@@ -281,6 +288,18 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         vars.push_back(tc(8, 8, 2, 0, 1, 0, 32, 1024));
         vars.push_back(tc(16, 4, 0, 0, 1, 0, 64, 1024));
         vars.push_back(tc(16, 8, 2, 0, 1, 0, 64, 1024));
+        // the same tilings reading the repacked layout
+        {
+            const size_t n0 = vars.size();
+            for (size_t i = 2; i < n0; ++i) {
+                const Variant & o = vars[i];
+                if (o.segs || !((o.tl.nb == 1 && o.tl.pf == 2) || (o.tl.nb == 2 && o.tl.pf == 1) || (o.tl.nb == 4 && (o.tl.stage == 2 || o.tl.pf == 2)) || (o.tl.nb >= 8 && o.tl.pf == 1 && o.tl.stage != 1)))
+                    continue;
+                Variant v = o;
+                v.tl.repacked = d_rp, v.name += "/rp";
+                vars.push_back(v);
+            }
+        }
         // where the time goes (results are wrong by construction, not checked): without the reads of the activations
         // after the first super-block (x), of the code words (w), of both
         if (g_probe) {
@@ -356,7 +375,7 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
             for (int r = 0; r < T; ++r) diff += memcmp(&y[(size_t) r * rows], &full[(size_t) r * rows], (size_t) rows * 4) != 0;
             const int vnb = v.kind == 2 ? (v.tl.nb ? v.tl.nb : q4k_tc_default_tiling(m, T).nb) : 1;
             const long passes = v.kind == 0 ? (T > 8 ? (T + 7) / 8 : 1) : v.kind == 1 ? 1 : (T + vnb * 8 - 1) / (vnb * 8);
-            const double bytes = v.kind == 1 ? (double) rows * cols * 2 : (double) m.bytes * passes;
+            const double bytes = v.kind == 1 ? (double) rows * cols * 2 : (double) (v.tl.repacked ? rp_bytes : m.bytes) * passes;
             printf("  %-16s %5d %10.4f %9.2f %9.1f %7ld  %s", v.name.c_str(), T, ms, 2.0 * rows * cols * T / (ms * 1e-3) / 1e12, bytes / (ms * 1e-3) / 1e9, passes,
                    v.tl.dbg ? "(timing experiment)" : diff ? "NO: " : "yes");
             if (diff && !v.tl.dbg) printf("%ld of %d rows differ", diff, T);
@@ -400,6 +419,7 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
     CK(cudaFree(d_y));
     CK(cudaFree(d_yh));
     CK(cudaFree(d_wh));
+    CK(cudaFree(d_rp));
     q4k_free(m);
 }
 
@@ -423,7 +443,7 @@ int main(int argc, char ** argv) {
             fprintf(stderr, "cublasCreate failed\n");
             return 1;
         }
-        printf("gpu at start: %s (temperature C, SM clock)\n", smi().c_str());
+        printf("gpu at start: %s (temperature C, SM clock, memory used on the device incl. other processes)\n", smi().c_str());
         for (const auto & n : names) bench_matrix(g, n, cb);
         cublasDestroy(cb);
     } catch (const std::exception & e) {

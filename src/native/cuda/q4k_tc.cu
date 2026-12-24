@@ -50,7 +50,7 @@ __device__ __forceinline__ uint32_t code2(uint32_t v, const uint32_t * lut) { re
 // mma of a super-block; STAGE = 2 reads the next super-block's activations into registers before computing the
 // current one. PF: a warp holds the code words of PF super-blocks ahead in registers (the reads are in flight while
 // it computes).
-template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S, int split, int dbg) {
+template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S, int split, int dbg, const uint32_t * RP) {
     __shared__ uint32_t lut[256];
     extern __shared__ u64 dyn[];    // STAGE: [NB * 8][kStageStride] activations; split: float [warp][lane][NB * 4]
     for (int i = threadIdx.x; i < 256; i += blockDim.x) {
@@ -74,7 +74,16 @@ template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, c
     }
     const int ts0 = tok0 + 2 * tid;     // the lane's first result token
     // a lane's 20 words of a super-block: 8 code words of each of its two rows, and the header words of both
+    // RP != null: the repacked layout (q4k_tc_repack): per (row tile, super-block) 544 words; a load of the warp is
+    // 32 consecutive words. r[16..19] are then the float32 bits of d and e of the two rows.
+    const uint32_t * rp = RP ? RP + (size_t) (active ? tile : 0) * nb * 544 : nullptr;
     auto load_block = [&](int b, uint32_t * r) {
+        if (rp) {
+            const uint32_t * p = rp + (size_t) b * 544;
+            for (int ch = 0; ch < 8; ++ch) r[ch] = p[ch * 64 + lane], r[8 + ch] = p[ch * 64 + 32 + lane];
+            r[16] = p[512 + gid], r[17] = p[528 + gid], r[18] = p[520 + gid], r[19] = p[536 + gid];
+            return;
+        }
         const uint32_t * pa = wa + b * 36, * pb = wb + b * 36;
         for (int ch = 0; ch < 8; ++ch) r[ch] = pa[4 + ch * 4 + tid], r[8 + ch] = pb[4 + ch * 4 + tid];
         r[16] = pa[0], r[17] = pa[2], r[18] = pb[0], r[19] = pb[2];
@@ -127,7 +136,8 @@ template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, c
                 }
                 const uint32_t * cur = pre[0];
                 float da, ea, db, eb;
-                {
+                if (rp) da = __uint_as_float(cur[16]), ea = __uint_as_float(cur[17]), db = __uint_as_float(cur[18]), eb = __uint_as_float(cur[19]);
+                else {
                     da = __half2float(__ushort_as_half((unsigned short) (cur[16] & 0xffff)));
                     ea = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (cur[16] >> 16))), (float) (cur[17] & 63u)), __fmul_rn(8.0f, da));
                     db = __half2float(__ushort_as_half((unsigned short) (cur[18] & 0xffff)));
@@ -227,6 +237,27 @@ __global__ void q4k_tc_prep_k(const float * x, long n_warps, int cols, __half * 
     if (lane == 0) s0[(size_t) t * nb + b] = s;
 }
 
+// The repacked layout: word i of (row tile, super-block). Words 0..511: [ch][half][gid][tid] = code word 4 + 4 ch + tid
+// of row 8 half + gid; 512..527: float32 d of the 16 rows; 528..543: float32 e of the 16 rows.
+__global__ void q4k_tc_repack_k(const uint8_t * W, long n_words, int nb, uint32_t * out) {
+    const long i = (long) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n_words) return;
+    const int w = (int) (i % 544);
+    const long tb = i / 544;
+    const long tile = tb / nb;
+    const int b = (int) (tb % nb);
+    if (w < 512) {
+        const int ch = w >> 6, row = ((w >> 5) & 1) * 8 + ((w >> 2) & 7), tid = w & 3;
+        out[i] = ((const uint32_t *) (W + ((size_t) (tile * 16 + row) * nb + b) * 144))[4 + ch * 4 + tid];
+    } else {
+        const int row = (w - 512) & 15;
+        const uint32_t * blk = (const uint32_t *) (W + ((size_t) (tile * 16 + row) * nb + b) * 144);
+        const float d = __half2float(__ushort_as_half((unsigned short) (blk[0] & 0xffff)));
+        const float e = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (blk[0] >> 16))), (float) (blk[2] & 63u)), __fmul_rn(8.0f, d));
+        out[i] = __float_as_uint(w < 528 ? d : e);
+    }
+}
+
 __global__ void q4k_tc_nonuniform_k(const uint8_t * W, long n_blocks, int * count) {
     const long i = (long) blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n_blocks) return;
@@ -273,7 +304,7 @@ template <int NB, int STAGE, int PF> void launch(const Q4KMat & m, const TcIn & 
     const size_t sh = STAGE ? (size_t) NB * 8 * kStageStride * 8 : tl.split ? (size_t) wpb * 32 * NB * 4 * sizeof(float) : 0;
     static size_t set = 0;                      // per instantiation
     if (sh > set) ck(cudaFuncSetAttribute(q4k_tc<NB, STAGE, PF>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = sh;
-    q4k_tc<NB, STAGE, PF><<<grid, wpb * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S, tl.split ? 1 : 0, tl.dbg);
+    q4k_tc<NB, STAGE, PF><<<grid, wpb * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S, tl.split ? 1 : 0, tl.dbg, tl.repacked);
 }
 
 } // namespace
@@ -352,6 +383,16 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
 }
 
 void q4k_tc_matmul(const Q4KMat & m, const TcIn & in, int T, float * d_y) { q4k_tc_matmul_tiled(m, in, T, d_y, q4k_tc_default_tiling(m, T), 0); }
+
+uint32_t * q4k_tc_repack(const Q4KMat & m, size_t * bytes) {
+    const long n = (long) (m.rows / 16) * (m.cols / 256) * 544;
+    uint32_t * out = nullptr;
+    ck(cudaMalloc(&out, (size_t) n * 4), "cudaMalloc");
+    q4k_tc_repack_k<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(m.blocks, n, m.cols / 256, out);
+    ck(cudaGetLastError(), "q4k_tc_repack launch");
+    if (bytes) *bytes = (size_t) n * 4;
+    return out;
+}
 
 long q4k_tc_nonuniform(const Q4KMat & m) {
     int * d_count = nullptr;

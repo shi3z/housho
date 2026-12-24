@@ -60,11 +60,18 @@ int q4k_tc_segments(int cols);
 // Only some combinations are built (q4k_tc.cu).
 struct TcTiling {
     int nb = 0, wpb = 4, stage = 0, split = 0, pf = 1;
+    const uint32_t * repacked = nullptr;    // the matrix in the layout of q4k_tc_repack: read instead of the stored blocks
     int dbg = 0;    // timing experiments with WRONG results: 1 = the activations of the first super-block for all, 2 = the code words of the first super-blocks for all
 };
 TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T);
 // segments: 0 = q4k_tc_segments(cols); another value is another arithmetic (benchmarks only).
 void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, const TcTiling & tl, int segments = 0);
+
+// Experimental layout for the tc kernels (benchmark only; same bits as the stored blocks): the code words of the 16
+// rows of a row tile interleaved so that a warp's load is 32 consecutive words, and d and e of each (row, block) as
+// float32: 544 words per (row tile, super-block) = 4.25 bits per weight (the stored Q4_K blocks: 4.5). Launch only;
+// the caller frees with cudaFree.
+uint32_t * q4k_tc_repack(const Q4KMat & m, size_t * bytes);
 
 // Number of super-blocks that are not of the short form (synchronizes; for load time).
 long q4k_tc_nonuniform(const Q4KMat & m);
