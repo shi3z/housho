@@ -577,6 +577,11 @@ static Token sample_candidates(const std::vector<Token> & ids, const std::vector
     return sample_pool(pool, p, rng);
 }
 
+Token sample_logits(const float * logits, int n_vocab, const GenParams & p, std::mt19937_64 & rng) { return sample(logits, n_vocab, p, rng, {}); }
+Token sample_candidates(const std::vector<Token> & ids, const std::vector<float> & vals, const GenParams & p, std::mt19937_64 & rng) {
+    return sample_candidates(ids, vals, p, rng, {});
+}
+
 // A context that asked for logits got them: pick its next token and decide whether the job goes on.
 void Scheduler::on_logits(Ctx & c, const float * logits, Token presampled) {
     Job & j = *c.job;
@@ -1211,6 +1216,7 @@ bool Scheduler::step() {
         std::vector<std::vector<Token>> cand_ids(n);
         std::vector<std::vector<float>> cand_vals(n);
         std::vector<char> use_cand(n, 0);
+        std::atomic<uint64_t> n_cand{0}, n_full{0};          // measurement only: where the sampled tokens' candidates came from
         for (int i = 0; i < n; ++i) {
             const Job & j = *with_logits[i]->job;
             if (!j.p.forced.empty() || j.p.temperature <= 0.0f || j.p.capture_topk != 0) continue;
@@ -1229,7 +1235,9 @@ bool Scheduler::step() {
                     if ((int) recent.size() > j.p.repeat_last_n) recent.erase(recent.begin(), recent.end() - j.p.repeat_last_n);
                 }
                 if (use_cand[i]) picked[i] = sample_candidates(cand_ids[i], cand_vals[i], j.p, j.rng, recent);
-                if (picked[i] < 0) picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng, recent);
+                if (picked[i] >= 0) { n_cand.fetch_add(1, std::memory_order_relaxed); continue; }
+                picked[i] = sample(eng_.logits(with_logits[i]->logits_item), n_vocab, j.p, j.rng, recent);
+                if (j.p.temperature > 0.0f) n_full.fetch_add(1, std::memory_order_relaxed);
             }
         };
         const int n_thr = std::min(cfg_.sample_threads, n / 2);
@@ -1241,6 +1249,8 @@ bool Scheduler::step() {
             work(0, n / n_thr);
             for (auto & x : th) x.join();
         }
+        st_.sampled_candidates += n_cand.load();
+        st_.sampled_full_row += n_full.load();
     }
     for (size_t i = 0; i < with_logits.size(); ++i) {
         const Job & j = *with_logits[i]->job;

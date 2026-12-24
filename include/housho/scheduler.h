@@ -78,6 +78,15 @@ struct GenResult {
     std::vector<StepCapture> capture;
 };
 
+// The host side of sampling, as the scheduler applies it (for tests of the distribution; the scheduler itself calls
+// the same code). Order: the top_k largest logits (ties: the lower token id first), softmax with the temperature over
+// those, then the smallest prefix whose probability reaches top_p; one draw from the generator. This is the order
+// of Muse Glimmer's official sampler (executorch examples/models/muse-glimmer/runtime/engine/sampling.h).
+// sample_logits: from a whole row. sample_candidates: from a pool that holds at least the top_k largest logits, in
+// any order (Engine::candidates, which refuses a top_k larger than its pool; the scheduler then reads the row).
+Token sample_logits(const float * logits, int n_vocab, const GenParams & p, std::mt19937_64 & rng);
+Token sample_candidates(const std::vector<Token> & ids, const std::vector<float> & vals, const GenParams & p, std::mt19937_64 & rng);
+
 struct SchedConfig {
     int sample_threads = 8;          // threads that scan logits after a step
     int defrag_after = 6;            // move a sequence to close an id gap once it has lasted this many steps (0: never)
@@ -170,6 +179,9 @@ struct Stats {
     uint64_t cached_tokens = 0;      // prompt tokens served from prefix snapshots or forks
     uint64_t forks = 0;
     uint64_t snapshot_hits = 0, snapshot_misses = 0, snapshot_evictions = 0;
+    // Sampled tokens (temperature > 0) by where the candidates came from: the backend's candidate pool (computed on
+    // the GPU, a small readback) or the whole row of logits read back to the host. Greedy tokens are in neither.
+    uint64_t sampled_candidates = 0, sampled_full_row = 0;
     int      width = 0;              // admission width in force (0: unlimited)
     int      waiting_jobs = 0;       // jobs held outside the batch by admission control
     double   fit_a_ms = 0, fit_b_ms = 0;   // fitted step time = a + b * decoding agents

@@ -182,6 +182,9 @@ target_link_libraries(housho_rt_mock PUBLIC housho_native ${NVML_LIB} pthread)
 add_executable(chat_format_test tests/chat_format_test.cpp)
 target_include_directories(chat_format_test PRIVATE third_party)
 target_link_libraries(chat_format_test housho_rt_mock)
+# The host side of sampling on synthetic logits: top-k, temperature, nucleus, seeds, candidate pool against whole row.
+add_executable(sampler_test tests/sampler_test.cpp)
+target_link_libraries(sampler_test housho_rt_mock)
 # The prompts the agent runtime builds, byte for byte, against a golden record (see the file's head).
 add_executable(agent_prompt_golden tests/agent_prompt_golden.cpp)
 target_link_libraries(agent_prompt_golden housho_rt_mock)
