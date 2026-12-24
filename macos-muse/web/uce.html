@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>概念の可視化 (UCE)</title>
+  <link rel="stylesheet" href="uce.css">
+</head>
+<body>
+<header>
+  <strong>概念の可視化 (実験)</strong>
+  <a href="/">← エージェントに戻る</a>
+  <span id="status"></span>
+  <button id="export">JSON を書き出す</button>
+</header>
+<main>
+  <section>
+    <textarea id="text" rows="5" placeholder="日本語・英語・コードを入力 (入力が止まると解析します)"></textarea>
+    <div class="row">
+      <label>記録された実行: <select id="trace"><option value="">(使わない)</option></select></label>
+    </div>
+    <h2>活性化した概念</h2>
+    <p class="note" id="change"></p>
+    <table><thead><tr><th>順位</th><th>ID</th><th>概念</th><th>活性値</th><th>前回比</th></tr></thead><tbody id="concepts"></tbody></table>
+    <h2>過去の入力との共通概念</h2>
+    <ul id="past"></ul>
+  </section>
+  <section>
+    <h2>概念と記憶のネットワーク</h2>
+    <p class="legend">
+      <span class="key concept">概念</span><span class="key ctx">索引の候補</span><span class="key searched">検索に出た</span>
+      <span class="key opened">開いて読んだ</span><span class="key adopted">答えの根拠にした</span>
+      線の太さ = 記録側の活性値
+    </p>
+    <svg id="graph" xmlns="http://www.w3.org/2000/svg"></svg>
+    <h2 id="ctx-title">記録 (ノードをクリック)</h2>
+    <pre id="ctx"></pre>
+  </section>
+</main>
+<script src="uce.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>記憶探索の経路</title>
+  <link rel="stylesheet" href="search.css">
+</head>
+<body>
+<header>
+  <strong>記憶探索の経路</strong>
+  <a href="/">← エージェントに戻る</a>
+  <select id="set" aria-label="評価セット"></select>
+  <select id="mode" aria-label="方式"></select>
+  <select id="result" aria-label="結果"><option value="">成否すべて</option><option value="false">失敗のみ</option><option value="true">成功のみ</option></select>
+  <span id="status"></span>
+</header>
+<main>
+  <nav><ul id="runs"></ul></nav>
+  <section id="detail"><p class="dim">左の実行を選んでください。</p></section>
+</main>
+<script src="search.js"></script>
+</body>
+</html>

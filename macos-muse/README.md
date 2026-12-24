@@ -50,6 +50,30 @@ curl -s http://127.0.0.1:8000/v1/models
 
 Hardware-specific values (core count, memory, paths) are not hardcoded. Logs are stored in `~/.museagent/` (session and server logs).
 
+## Web UI
+
+```sh
+./webui.py                 # http://127.0.0.1:7860 and the Tailscale address
+```
+
+A thin front end over `agent.py`: task list, streaming output, tool calls, approval buttons for bash,
+stop, follow-up and mid-task instructions. Conversations are saved in `~/.museagent/web/`.
+The right pane shows every running task: phase (prefill / decode / tool), speed, context use and
+every generated token, including code and commands being written. muse-inference buffers these
+while tools are enabled, so `muse_serve.py` wraps it at runtime to stream them (installed files are
+not modified; written against 0.1.0rc7). An already running plain `muse-inference serve` must be
+restarted to get this. Writes under `/tmp` do not ask for confirmation.
+Extra system prompt instructions set in the UI are saved in `~/.museagent/system_prompt.txt`
+and apply to every web task from the next instruction.
+Claude Code sessions on this Mac are listed below the web tasks, read-only: conversation, tool calls,
+and, while one is working, its new blocks in the right pane. They come from `~/.claude/projects/`
+(appended per finished block, so no token-by-token stream or tok/s). Plugin and SDK sessions are
+hidden. The logs can contain anything Claude Code saw, including secrets, and are visible to anyone
+who can reach the port; `--no-claude` turns this off.
+There is no authentication: anyone who can reach the port can run commands on this Mac
+(tasks in auto mode need no approval), so only expose it to a network you trust.
+Use `--host` to change the listening address and `--allow-host` for extra host names.
+
 ## Running Terminal-Bench 2.1
 
 Harbor 0.30.0 is installed in `bench/.venv`, using official tasks (89 problems), images, verifiers, and time limits.
@@ -158,3 +182,15 @@ Extended features leveraging 512GB Unified Memory. Compatible with `agent.py`:
 | `ThoughtFork` | Branches during inference. Explores multiple strategies in parallel, adopts the best |
 
 Benchmark: `./bench_m3ultra.py --sustained 4 --duration 30`
+
+## 別のモデル (.pte) を使う
+
+`./webui.py --muse-port 8010 --model ~/models/muse-glimmer-uncensored-pte/model.pte`
+
+ポートに推論サーバーが居ればそのまま接続し、居なければ `--model` で起動する。`--model` を省くと公式版が起動する。
+この uncensored 版 (abliteration 済み。画像入力なし) は `mlx-community/Muse-Glimmer-1.5-30B-Uncensored-MLX-4bit` を
+ExecuTorch の `export_dflash` で変換したもの。変換時の注意:
+
+- `--activation-dtype bfloat16` が必須。既定の FP16 だと投機的デコードが生成途中で失敗する。
+- この配布の重み名は `export_dflash` の MLX 対応表と一部違い、Q/K の行順も並べ替えが要る
+  (ヘッド内の前半・後半を交互に)。修正済みの作業用ソースは `~/.museagent/et-export/executorch`。

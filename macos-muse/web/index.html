@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>museagent</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand">museagent<small id="model"></small></div>
+  <button id="new" class="primary">＋ 新しいタスク</button>
+  <ul id="tasks"></ul>
+  <button id="settings" hidden>システムプロンプト</button>
+</aside>
+<main>
+  <header>
+    <button id="menu" aria-label="タスク一覧">☰</button>
+    <div class="heading"><h1 id="title">新しいタスク</h1><div id="meta"></div></div>
+    <button id="stop" hidden>停止</button>
+    <button id="delete" hidden>削除</button>
+    <button id="toggle-activity">状況</button>
+  </header>
+  <div id="log"></div>
+  <div id="approval" hidden>
+    <pre id="question"></pre>
+    <div class="row">
+      <button data-answer="yes" class="primary">許可</button>
+      <button data-answer="always" id="always">このターンは常に許可</button>
+      <button data-answer="no">拒否</button>
+    </div>
+  </div>
+  <form id="composer">
+    <div id="options" class="row">
+      <label class="grow">作業ディレクトリ <input id="cwd" spellcheck="false"></label>
+      <label>思考量 <select id="effort"><option>low</option><option selected>medium</option><option>high</option><option>xhigh</option></select></label>
+      <label>コマンド実行 <select id="mode"><option value="auto">自動で許可</option><option value="default">毎回確認</option></select></label>
+    </div>
+    <div class="row">
+      <textarea id="prompt" rows="2"></textarea>
+      <button class="primary">送信</button>
+    </div>
+    <div id="error" role="alert"></div>
+  </form>
+</main>
+<section id="activity">
+  <div class="activity-head"><strong>動作状況</strong><span id="summary"></span></div>
+  <div id="panels"></div>
+  <p id="idle">実行中のタスクはありません</p>
+</section>
+<dialog id="viewer">
+  <div class="row"><strong id="filename" class="grow"></strong><button id="close">閉じる</button></div>
+  <pre id="filebody"></pre>
+</dialog>
+<dialog id="prompt-dialog">
+  <form id="prompt-form">
+    <strong>システムプロンプト</strong>
+    <p>ここに書いた指示は、組み込みのプロンプトの後ろに追加されます。保存すると、次に送る指示からすべてのタスクに適用されます。</p>
+    <textarea id="system-prompt" rows="12" placeholder="例: Webサーバーを立てたら tailscale serve で公開し、URLを報告する"></textarea>
+    <details><summary>組み込みのプロンプト (変更不可)</summary><pre id="base-prompt"></pre></details>
+    <div class="row">
+      <span id="prompt-error" class="grow" role="alert"></span>
+      <button type="button" id="prompt-cancel">キャンセル</button>
+      <button class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

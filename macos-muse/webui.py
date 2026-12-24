@@ -1,704 +1,765 @@
 #!/usr/bin/env python3
-"""
-Muse Glimmer Web UI - Access agent from any machine on Tailnet
+"""agent.py の Web UI。エージェントの挙動はすべて agent.py にあり、ここは配信と画面への中継だけ。
 
-Usage:
-    ./webui.py                    # Start on 0.0.0.0:7860
-    ./webui.py --port 8080        # Custom port
-    ./webui.py --host 127.0.0.1   # Local only
+  ./webui.py                       # localhost と Tailscale のアドレスで待ち受ける
+  ./webui.py --port 8090
+  ./webui.py --host 127.0.0.1      # 待ち受けアドレスを指定 (複数回指定可)
 
-Access from other Tailnet machines:
-    http://<tailscale-hostname>:7860
+認証は無い。このUIに届く相手はこのマシンでコマンドを実行できるので、信頼できる網にだけ公開すること。
 """
 
 import argparse
+import collections
+import fcntl
 import json
 import os
 import queue
-import shutil
+import re
 import signal
+import socket
+import statistics
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
-from datetime import datetime
-from http.server import HTTPServer, BaseHTTPRequestHandler
-from typing import Generator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
-# ============================================================================
-# Configuration
-# ============================================================================
+import agent
+import schedule
+import browser
+import toolkit
+import claude_tasks
 
-MUSE_PORT = 8000
-MUSE_CONTEXT = 32768
-DEFAULT_EFFORT = "medium"
-
-SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 64}
-
-
-# ============================================================================
-# Muse Server
-# ============================================================================
-
-class MuseServer:
-    """Manages muse-inference server"""
-
-    def __init__(self, port: int = MUSE_PORT, context: int = MUSE_CONTEXT, dflash: bool = True):
-        self.port = port
-        self.context = context
-        self.dflash = dflash
-        self.model = None
-        self.origin = f"http://127.0.0.1:{port}"
-        self.proc = None
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    def _request(self, path: str, body: dict = None, method: str = None, timeout: int = 30):
-        req = urllib.request.Request(
-            self.origin + path,
-            method=method,
-            data=json.dumps(body).encode() if body else None,
-            headers={"Content-Type": "application/json"}
-        )
-        return self._opener.open(req, timeout=timeout)
-
-    def healthy(self) -> bool:
-        try:
-            with self._request("/health", timeout=2) as r:
-                return r.status == 200
-        except OSError:
-            return False
-
-    def start(self):
-        if self.healthy():
-            print(f"[muse] Server already running on port {self.port}")
-            self._load_info()
-            return
-
-        exe = shutil.which("muse-inference")
-        if not exe:
-            venv = os.path.join(os.path.dirname(__file__), ".venv", "bin", "muse-inference")
-            if os.path.exists(venv):
-                exe = venv
-
-        if not exe:
-            raise RuntimeError("muse-inference not found")
-
-        cmd = [exe, "serve", "--port", str(self.port), "--context", str(self.context)]
-        if not self.dflash:
-            cmd.append("--no-dflash")
-        cmd.extend(["--helion-attention", "--device-optimized-linears"])
-
-        print(f"[muse] Starting: {' '.join(cmd)}")
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                     start_new_session=True)
-
-        t0 = time.time()
-        while not self.healthy():
-            if self.proc.poll() is not None:
-                raise RuntimeError(f"Server exited with code {self.proc.returncode}")
-            if time.time() - t0 > 120:
-                raise RuntimeError("Server startup timeout")
-            time.sleep(0.5)
-
-        self._load_info()
-        print(f"[muse] Ready ({time.time() - t0:.1f}s)")
-
-    def _load_info(self):
-        with self._request("/v1/models", timeout=10) as r:
-            info = json.load(r)["data"][0]
-            self.model = info["id"]
-            self.context = info.get("context_length", self.context)
-
-    def stop(self):
-        if self.proc and self.proc.poll() is None:
-            os.killpg(self.proc.pid, signal.SIGTERM)
-            try:
-                self.proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                os.killpg(self.proc.pid, signal.SIGKILL)
-
-    def chat_stream(self, messages: list, max_tokens: int, effort: str,
-                    tools: list = None, session_id: str = None) -> Generator:
-        """Stream chat completion"""
-        body = {
-            "model": self.model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "reasoning_effort": effort,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-            **SAMPLING
-        }
-        if tools:
-            body["tools"] = tools
-        if session_id:
-            body["session_id"] = session_id
-
-        with self._request("/v1/chat/completions", body, timeout=600) as resp:
-            for raw in resp:
-                if raw.startswith(b"data:"):
-                    data = raw[5:].strip()
-                    if data == b"[DONE]":
-                        break
-                    yield json.loads(data)
-
-    def close_session(self, session_id: str):
-        try:
-            self._request(f"/v1/sessions/{session_id}", method="DELETE", timeout=5).close()
-        except OSError:
-            pass
+STATIC_DIR = os.path.join(agent.HERE, "web")
+TASK_DIR = os.path.join(agent.STATE_DIR, "web")
+PROMPT_FILE = os.path.join(agent.STATE_DIR, "system_prompt.txt")
+STATIC = {"/": ("index.html", "text/html"),
+          "/app.js": ("app.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css")}
+EFFORTS = ("low", "medium", "high", "xhigh")
+MAX_PARALLEL = 4  # muse-inference serve の既定の同時セッション数
 
 
-# ============================================================================
-# Tools
-# ============================================================================
-
-def _tool(name, desc, required, **props):
-    return {"type": "function", "function": {
-        "name": name, "description": desc,
-        "parameters": {"type": "object", "properties": props, "required": required}}}
-
-_S, _I, _B = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
-
-TOOLS = [
-    _tool("bash", "Execute shell command", ["command"], command=_S, timeout=_I),
-    _tool("read_file", "Read file with line numbers", ["path"], path=_S, offset=_I, limit=_I),
-    _tool("write_file", "Create or overwrite file", ["path", "content"], path=_S, content=_S),
-    _tool("edit_file", "Replace text in file", ["path", "old_string", "new_string"],
-          path=_S, old_string=_S, new_string=_S, replace_all=_B),
-    _tool("list_dir", "List directory", [], path=_S),
-    _tool("grep", "Search with regex", ["pattern"], pattern=_S, path=_S, glob=_S),
-    _tool("finish", "Complete task", ["report"], report=_S, needs_user=_B),
-]
+def load_system_prompt():
+    try:
+        with open(PROMPT_FILE, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
 
 
-class ToolRunner:
-    def __init__(self, cwd: str):
-        self.cwd = cwd
+def save_system_prompt(text):
+    with open(PROMPT_FILE + ".tmp", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(PROMPT_FILE + ".tmp", PROMPT_FILE)
 
-    def run(self, name: str, args: dict) -> str:
-        try:
-            if name == "bash":
-                return self._bash(args.get("command", ""), args.get("timeout", 60))
-            elif name == "read_file":
-                return self._read(args["path"], args.get("offset", 1), args.get("limit", 400))
-            elif name == "write_file":
-                return self._write(args["path"], args["content"])
-            elif name == "edit_file":
-                return self._edit(args["path"], args["old_string"], args["new_string"],
-                                  args.get("replace_all", False))
-            elif name == "list_dir":
-                return self._list(args.get("path", "."))
-            elif name == "grep":
-                return self._grep(args["pattern"], args.get("path", "."), args.get("glob"))
+
+def ui_version():
+    """画面のファイルが変わったら、開いたままのタブに読み直させる"""
+    return max(os.path.getmtime(os.path.join(STATIC_DIR, name)) for name, _ in STATIC.values())
+
+
+class WebPermissions(agent.Permissions):
+    """端末の y/N の代わりに、画面の承認ボタンを待つ"""
+
+    def __init__(self, task):
+        super().__init__(task.mode, task.cwd)
+        self.task = task
+
+    def _ask(self, question, allow_always=False):
+        answer = self.task.ask(question, allow_always)
+        if allow_always and answer == "always":
+            self.always_bash = True
+        return answer in ("yes", "always")
+
+
+class WebAgent(agent.Agent):
+    show = False
+
+    def __init__(self, task, server):
+        self.task = task
+        super().__init__(server, WebPermissions(task), task.effort, task.cwd)
+        self.log_path = os.path.join(TASK_DIR, f"{task.id}.log.jsonl")
+        self.history = task.history
+        extra = load_system_prompt().strip()
+        if extra:  # ターンごとに読むので、保存すれば次の指示から効く
+            self.system["content"] += "\n\nユーザーが設定した指示 (必ず守ること):\n" + extra
+        self.tools.cancel = server.cancel
+
+    def say(self, *args):
+        pass
+
+    def emit(self, kind, **data):
+        self.task.emit(kind, **data)
+
+    def take_notes(self):
+        with self.task.lock:
+            notes, self.task.notes = self.task.notes, []
+        return notes
+
+    def unattended(self):
+        return True  # ラウンド上限を有効にする
+
+
+class Activity:
+    """右ペインに出す動作状況。保存はしない。log は生成されたトークンを順に足していく"""
+
+    LIMIT = 200_000
+    # 直近の prefill 速度 (tok/s)。全タスク共通。エンジンは途中経過を返さないので、進捗はここから推定する
+    rates = collections.deque([1200.0], maxlen=8)
+
+    def __init__(self):
+        self.phase = "idle"
+        self.since = time.time()
+        self.log = ""
+        self.base = 0  # 古い分を捨てた文字数 (log[0] の通し位置)
+        self.stats = {}
+        self.started = self.first = None
+        self.chars = 0
+        self.raw = False
+
+    def write(self, text):
+        self.log += text
+        if len(self.log) > self.LIMIT:
+            cut = len(self.log) - self.LIMIT // 2
+            self.log, self.base = self.log[cut:], self.base + cut
+
+    def enter(self, phase):
+        self.phase, self.since = phase, time.time()
+
+    def update(self, kind, data):
+        now = time.time()
+        if kind in ("request", "compacting"):
+            self.enter("compact" if kind == "compacting" else "prefill")
+            self.started, self.first, self.chars, self.raw = now, None, 0, False
+            self.stats.pop("prefill_sec", None)
+            self.stats.pop("prefill_tps", None)
+            if kind == "compacting":
+                self.stats["images"] = []  # 要約の呼び出しには画像を入れない
+            self.stats.update(data)
+            self.write(f"\n── {'履歴の要約' if kind == 'compacting' else '生成'} {time.strftime('%H:%M:%S')} ──\n")
+        elif kind == "delta":
+            if self.first is None:
+                self.first = now
+                self.stats["prefill_sec"] = now - (self.started or now)
+                if self.phase == "prefill":
+                    self.enter("decode")
+            # 生トークンが届くリクエストでは、解析後の差分は重複なので足さない
+            self.raw = self.raw or data["key"] == "raw"
+            if self.raw == (data["key"] == "raw"):
+                self.chars += len(data["text"])
+                self.write(data["text"])
+        elif kind == "usage":
+            decode = data["sec"] - (data["ttft"] or 0)
+            new, sec = data["prompt"] - data["cached"], self.stats.get("prefill_sec", 0)
+            if new > 0 and sec > 0:
+                self.stats["prefill_tps"] = new / sec
+                if new >= 1000:  # 小さいリクエストは固定の待ち時間が大半で、速度の目安にならない
+                    self.rates.append(new / sec)
+            self.stats.update(data, new=new, tps=data["out"] / decode if data["ttft"] and decode > 0.5 else None)
+        elif kind == "tool":
+            self.enter("tool")
+            self.stats["tool"] = data["name"]
+        elif kind == "tool_result":
+            self.write(f"\n⇒ {data['result'][:600]}\n")
+            self.enter("between")
+
+    def view(self, since):
+        now = time.time()
+        live = self.phase in ("decode", "compact") and self.first
+        end = self.base + len(self.log)
+        start = min(max(since, self.base), end)
+        expect = None
+        if self.phase in ("prefill", "compact") and not self.first and self.stats.get("new"):
+            expect = self.stats["new"] / statistics.median(self.rates)
+        return {**self.stats, "expect": expect, "phase": self.phase, "elapsed": now - self.since,
+                "chars": self.chars, "rate": self.chars / (now - self.first) if live and now - self.first > 0.5 else None,
+                "from": start, "text": self.log[start - self.base:]}
+
+
+class Task:
+    """1つの会話。events は画面の再描画用、history はモデルに送る会話"""
+
+    def __init__(self, data):
+        self.id = data["id"]
+        self.title = data["title"]
+        self.cwd = data["cwd"]
+        self.effort = data["effort"]
+        self.mode = data["mode"]
+        self.created = data["created"]
+        self.status = data.get("status", "idle")
+        self.events = data.get("events", [])
+        self.history = data.get("history", [])
+        self.partial = {"reasoning_content": [], "content": []}
+        self.activity = Activity()
+        self.pending = None  # 承認待ち {"id", "question", "allow_always"}
+        self.notes = []
+        self.lock = threading.RLock()
+        self.subscribers = set()
+        self.agent = None
+        self.cancel = threading.Event()
+        self.answer = None
+        self.answered = threading.Event()
+        self.deleted = False
+
+    def meta(self):
+        return {"id": self.id, "title": self.title, "cwd": self.cwd, "effort": self.effort,
+                "mode": self.mode, "created": self.created, "status": self.status}
+
+    def save(self):
+        with self.lock:
+            if self.deleted:
+                return
+            data = {**self.meta(), "events": self.events, "history": self.history}
+            path = os.path.join(TASK_DIR, f"{self.id}.json")
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(path + ".tmp", path)
+
+    # ---- 配信
+
+    def publish(self, message):
+        with self.lock:
+            for q in self.subscribers:
+                q.put(message)
+
+    def emit(self, kind, **data):
+        with self.lock:
+            self.activity.update(kind, data)
+            if kind in ("request", "compacting") or data.get("key") == "raw":
+                return  # 右ペイン専用
+            event = {"type": kind, **data}
+            if kind == "delta":
+                self.partial[data["key"]].append(data["text"])
             else:
-                return f"Unknown tool: {name}"
-        except Exception as e:
-            return f"Error: {e}"
+                if kind == "assistant":
+                    for parts in self.partial.values():
+                        parts.clear()
+                self.events.append(event)
+            self.publish(event)
+        if kind in ("assistant", "tool_result"):
+            self.save()
 
-    def _path(self, p: str) -> str:
-        return p if os.path.isabs(p) else os.path.join(self.cwd, p)
+    def set_status(self, status):
+        with self.lock:
+            self.status = status
+            self.publish({"type": "status", "status": status})
+        self.save()
 
-    def _bash(self, cmd: str, timeout: int) -> str:
-        timeout = min(int(timeout), 600)
-        with tempfile.TemporaryFile(mode="w+", errors="replace") as out:
-            proc = subprocess.Popen(cmd, shell=True, cwd=self.cwd,
-                                    stdin=subprocess.DEVNULL, stdout=out,
-                                    stderr=subprocess.STDOUT, start_new_session=True)
-            note = ""
-            try:
-                proc.wait(timeout=timeout)
-                if proc.returncode != 0:
-                    note = f"\n[exit code: {proc.returncode}]"
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                note = f"\n[timeout: {timeout}s]"
-            out.seek(0)
-            result = out.read().strip() or "(no output)"
-            if len(result) > 8000:
-                result = result[:4000] + f"\n... [{len(result)-8000} chars] ...\n" + result[-4000:]
-            return result + note
+    def subscribe(self):
+        """現時点の全体像と、以降の差分を受けるキューを同じロック内で取り出す"""
+        q = queue.Queue()
+        with self.lock:
+            snapshot = {"type": "snapshot", "task": self.meta(), "events": list(self.events),
+                        "partial": {k: "".join(v) for k, v in self.partial.items()},
+                        "pending": self.pending}
+            self.subscribers.add(q)
+        return snapshot, q
 
-    def _read(self, path: str, offset: int, limit: int) -> str:
-        with open(self._path(path), encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-        offset = max(1, offset)
-        chunk = lines[offset-1:offset-1+limit]
-        if not chunk:
-            return f"(out of range: {len(lines)} lines)"
-        body = "".join(f"{i:6d}\t{ln}" for i, ln in enumerate(chunk, offset))
-        if offset + len(chunk) - 1 < len(lines):
-            body += f"\n... ({len(lines)} lines total)"
-        return body
+    # ---- 承認
 
-    def _write(self, path: str, content: str) -> str:
-        full = self._path(path)
-        os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
-        with open(full, "w", encoding="utf-8") as f:
-            f.write(content)
-        return f"Wrote {len(content)} chars to {path}"
+    def ask(self, question, allow_always):
+        with self.lock:
+            if self.cancel.is_set():
+                raise agent.Cancelled()
+            self.answered.clear()
+            self.answer = None
+            self.pending = {"id": uuid.uuid4().hex, "question": question, "allow_always": allow_always}
+            self.publish({"type": "approval", "pending": self.pending})
+        self.set_status("waiting")
+        self.answered.wait()
+        with self.lock:
+            self.pending = None
+            self.publish({"type": "approval", "pending": None})
+        if self.cancel.is_set():
+            raise agent.Cancelled()
+        self.set_status("running")
+        return self.answer
 
-    def _edit(self, path: str, old: str, new: str, all: bool) -> str:
-        full = self._path(path)
-        with open(full, encoding="utf-8") as f:
-            src = f.read()
-        n = src.count(old)
-        if n == 0:
-            return "Error: old_string not found"
-        if n > 1 and not all:
-            return f"Error: {n} matches, use replace_all=true"
-        with open(full, "w", encoding="utf-8") as f:
-            f.write(src.replace(old, new, -1 if all else 1))
-        return f"Edited {path} ({n if all else 1} replacement)"
-
-    def _list(self, path: str) -> str:
-        entries = []
-        for e in sorted(os.listdir(self._path(path))):
-            if e.startswith(".") and e not in (".env", ".gitignore"):
-                continue
-            entries.append(e + "/" if os.path.isdir(os.path.join(self._path(path), e)) else e)
-        return "\n".join(entries) or "(empty)"
-
-    def _grep(self, pattern: str, path: str, glob: str = None) -> str:
-        cmd = ["grep", "-rnIE", "--max-count=20"]
-        cmd += [f"--exclude-dir={d}" for d in (".git", "node_modules", "__pycache__", ".venv")]
-        if glob:
-            cmd.append(f"--include={glob}")
-        r = subprocess.run(cmd + ["-e", pattern, "--", self._path(path)],
-                          capture_output=True, text=True, errors="replace", timeout=30)
-        lines = r.stdout.splitlines()[:100]
-        return "\n".join(lines) or "No matches"
-
-
-# ============================================================================
-# Agent Session
-# ============================================================================
-
-SYSTEM_PROMPT = """You are a coding agent. Use tools to complete tasks.
-
-Environment: macOS (Apple Silicon), shell=zsh, cwd={cwd}
-Date: {today}
-
-Guidelines:
-- Plan briefly, then implement
-- Use grep/read_file before editing
-- Verify changes by running/testing
-- Call finish when done"""
-
-
-class Session:
-    def __init__(self, server: MuseServer, cwd: str, effort: str = DEFAULT_EFFORT):
-        self.server = server
-        self.cwd = cwd
-        self.effort = effort
-        self.tools = ToolRunner(cwd)
-        self.session_id = f"web-{uuid.uuid4().hex[:12]}"
-        self.history = []
-        self.events = queue.Queue()
-        self.running = False
-
-    def system_msg(self):
-        return {"role": "system", "content": SYSTEM_PROMPT.format(
-            cwd=self.cwd, today=datetime.now().strftime("%Y-%m-%d"))}
-
-    def emit(self, event_type: str, data: dict):
-        self.events.put({"type": event_type, **data})
-
-    def run_task(self, task: str):
-        self.running = True
-        self.history.append({"role": "user", "content": task})
-        self.emit("user", {"content": task})
-
-        try:
-            self._agent_loop()
-        except Exception as e:
-            self.emit("error", {"message": str(e)})
-        finally:
-            self.running = False
-            self.emit("done", {})
-
-    def _agent_loop(self, max_rounds: int = 50):
-        for round_num in range(max_rounds):
-            self.emit("thinking", {"round": round_num + 1})
-
-            messages = [self.system_msg()] + self.history
-            reasoning, content, calls = [], [], {}
-            usage = {}
-
-            for chunk in self.server.chat_stream(
-                messages, max_tokens=4096, effort=self.effort,
-                tools=TOOLS, session_id=self.session_id
-            ):
-                if "error" in chunk:
-                    raise RuntimeError(chunk["error"].get("message", str(chunk["error"])))
-
-                usage = chunk.get("usage") or usage
-
-                for choice in chunk.get("choices") or []:
-                    delta = choice.get("delta") or {}
-
-                    if delta.get("reasoning_content"):
-                        reasoning.append(delta["reasoning_content"])
-                        self.emit("reasoning", {"text": delta["reasoning_content"]})
-
-                    if delta.get("content"):
-                        content.append(delta["content"])
-                        self.emit("content", {"text": delta["content"]})
-
-                    for tc in delta.get("tool_calls") or []:
-                        idx = tc.get("index", len(calls))
-                        if idx not in calls:
-                            calls[idx] = {"id": "", "type": "function",
-                                         "function": {"name": "", "arguments": ""}}
-                        calls[idx]["id"] = tc.get("id") or calls[idx]["id"]
-                        fn = tc.get("function") or {}
-                        calls[idx]["function"]["name"] += fn.get("name") or ""
-                        calls[idx]["function"]["arguments"] += fn.get("arguments") or ""
-
-            # Build message
-            message = {"role": "assistant", "content": "".join(content) or None}
-            if reasoning:
-                message["reasoning_content"] = "".join(reasoning)
-            if calls:
-                message["tool_calls"] = [calls[i] for i in sorted(calls)]
-
-            self.emit("stats", {"tokens": usage.get("completion_tokens", 0)})
-
-            if not calls and not message.get("content"):
-                self.history.append({"role": "user", "content": "(continue)"})
-                continue
-
-            self.history.append(message)
-
-            if not calls:
-                self.history.append({"role": "user", "content": "(call finish when done)"})
-                continue
-
-            # Execute tools
-            for tc in message["tool_calls"]:
-                name = tc["function"]["name"]
-                try:
-                    args = json.loads(tc["function"]["arguments"] or "{}")
-                except json.JSONDecodeError:
-                    args = {}
-
-                if name == "finish":
-                    report = args.get("report", "(done)")
-                    self.emit("finish", {"report": report, "needs_user": args.get("needs_user", False)})
-                    self.history.append({"role": "tool", "tool_call_id": tc["id"], "content": "OK"})
-                    return
-
-                self.emit("tool_call", {"name": name, "args": args})
-                result = self.tools.run(name, args)
-                self.emit("tool_result", {"name": name, "result": result[:500]})
-                self.history.append({"role": "tool", "tool_call_id": tc["id"], "content": result})
-
-        self.emit("max_rounds", {})
+    def reply(self, ask_id, answer):
+        with self.lock:
+            if not self.pending or self.pending["id"] != ask_id:
+                return False
+            self.answer = answer
+            self.answered.set()
+            return True
 
     def stop(self):
-        self.server.close_session(self.session_id)
+        with self.lock:
+            self.cancel.set()
+            self.answered.set()
+            if self.agent:
+                self.agent.server.abort()
 
 
-# ============================================================================
-# Web Server
-# ============================================================================
+class SearchTraces:
+    """--traces: uce/bench2.py の実行ログを見せるための読み出し (UCE もモデルも使わない)"""
+    CORPORA = {"web": "~/.museagent/uce-bench", "indep": "~/.museagent/uce-bench2"}
 
-HTML = '''<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Muse Glimmer Agent</title>
-<style>
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, system-ui, sans-serif; background: #1a1a2e; color: #eee; height: 100vh; display: flex; flex-direction: column; }
-header { background: #16213e; padding: 1rem; border-bottom: 1px solid #0f3460; }
-header h1 { font-size: 1.2rem; color: #e94560; }
-header .info { font-size: 0.8rem; color: #888; margin-top: 0.3rem; }
-main { flex: 1; overflow-y: auto; padding: 1rem; }
-.message { margin-bottom: 1rem; padding: 0.8rem; border-radius: 8px; }
-.user { background: #0f3460; }
-.assistant { background: #1a1a2e; border: 1px solid #333; }
-.reasoning { color: #888; font-size: 0.9rem; font-style: italic; margin-bottom: 0.5rem; white-space: pre-wrap; }
-.content { white-space: pre-wrap; }
-.tool { background: #2d2d44; font-family: monospace; font-size: 0.85rem; padding: 0.5rem; margin: 0.5rem 0; border-radius: 4px; }
-.tool-name { color: #e94560; }
-.tool-result { color: #888; max-height: 150px; overflow-y: auto; }
-.stats { font-size: 0.75rem; color: #666; margin-top: 0.3rem; }
-.error { color: #e94560; }
-.finish { background: #0f3460; padding: 1rem; border-radius: 8px; border-left: 4px solid #e94560; }
-footer { background: #16213e; padding: 1rem; border-top: 1px solid #0f3460; }
-.input-row { display: flex; gap: 0.5rem; }
-input[type="text"] { flex: 1; padding: 0.8rem; border: 1px solid #333; border-radius: 4px; background: #1a1a2e; color: #eee; font-size: 1rem; }
-button { padding: 0.8rem 1.5rem; border: none; border-radius: 4px; background: #e94560; color: white; font-size: 1rem; cursor: pointer; }
-button:hover { background: #c73e54; }
-button:disabled { background: #666; cursor: not-allowed; }
-.cwd-row { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; font-size: 0.9rem; }
-.cwd-row input { flex: 1; padding: 0.5rem; }
-.thinking { color: #e94560; animation: pulse 1s infinite; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-</style>
-</head>
-<body>
-<header>
-<h1>🔮 Muse Glimmer Agent</h1>
-<div class="info" id="info">Connecting...</div>
-</header>
-<main id="chat"></main>
-<footer>
-<div class="cwd-row">
-<label>CWD:</label>
-<input type="text" id="cwd" value="''' + os.getcwd() + '''">
-<select id="effort">
-<option value="low">Low</option>
-<option value="medium" selected>Medium</option>
-<option value="high">High</option>
-<option value="xhigh">XHigh</option>
-</select>
-</div>
-<div class="input-row">
-<input type="text" id="input" placeholder="Enter task..." autofocus>
-<button id="send">Send</button>
-</div>
-</footer>
-<script>
-const chat = document.getElementById('chat');
-const input = document.getElementById('input');
-const send = document.getElementById('send');
-const cwd = document.getElementById('cwd');
-const effort = document.getElementById('effort');
-const info = document.getElementById('info');
+    def __init__(self, path):
+        self.path = os.path.expanduser(path)
+        self.corpora = {}
 
-let eventSource = null;
-let currentMsg = null;
+    def rows(self):
+        out = []
+        with open(self.path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    pass  # 実行中の書きかけの行
+        return out
 
-function addMessage(cls) {
-    const div = document.createElement('div');
-    div.className = 'message ' + cls;
-    chat.appendChild(div);
-    chat.scrollTop = chat.scrollHeight;
-    return div;
-}
+    def record(self, name, addr):
+        if name not in self.corpora:
+            path = os.path.join(os.path.expanduser(self.CORPORA[name]), "corpus.jsonl")
+            with open(path, encoding="utf-8") as f:
+                self.corpora[name] = [json.loads(x) for x in f]
+        return self.corpora[name][addr - 1]["text"]
 
-function connect(sessionId) {
-    if (eventSource) eventSource.close();
-    eventSource = new EventSource('/events?session=' + sessionId);
+    def listing(self):
+        keys = ("set", "task", "mode", "seed", "success", "found", "question")
+        return {"runs": [{"id": i, **{k: r[k] for k in keys}} for i, r in enumerate(self.rows())]}
 
-    eventSource.onmessage = (e) => {
-        const data = JSON.parse(e.data);
-
-        switch(data.type) {
-            case 'user':
-                addMessage('user').innerHTML = '<b>You:</b> ' + escapeHtml(data.content);
-                break;
-            case 'thinking':
-                currentMsg = addMessage('assistant');
-                currentMsg.innerHTML = '<div class="thinking">Thinking (round ' + data.round + ')...</div>';
-                break;
-            case 'reasoning':
-                if (currentMsg) {
-                    let r = currentMsg.querySelector('.reasoning');
-                    if (!r) {
-                        currentMsg.innerHTML = '<div class="reasoning"></div><div class="content"></div>';
-                        r = currentMsg.querySelector('.reasoning');
-                    }
-                    r.textContent += data.text;
-                    chat.scrollTop = chat.scrollHeight;
-                }
-                break;
-            case 'content':
-                if (currentMsg) {
-                    let c = currentMsg.querySelector('.content');
-                    if (!c) {
-                        currentMsg.innerHTML += '<div class="content"></div>';
-                        c = currentMsg.querySelector('.content');
-                    }
-                    c.textContent += data.text;
-                    chat.scrollTop = chat.scrollHeight;
-                }
-                break;
-            case 'tool_call':
-                if (currentMsg) {
-                    currentMsg.innerHTML += '<div class="tool"><span class="tool-name">' + data.name + '</span>(' + escapeHtml(JSON.stringify(data.args).slice(0,100)) + ')</div>';
-                }
-                break;
-            case 'tool_result':
-                if (currentMsg) {
-                    const tools = currentMsg.querySelectorAll('.tool');
-                    if (tools.length) {
-                        tools[tools.length-1].innerHTML += '<div class="tool-result">' + escapeHtml(data.result) + '</div>';
-                    }
-                }
-                break;
-            case 'stats':
-                if (currentMsg) {
-                    currentMsg.innerHTML += '<div class="stats">' + data.tokens + ' tokens</div>';
-                }
-                break;
-            case 'finish':
-                const f = addMessage('finish');
-                f.innerHTML = '<b>✓ Done:</b><br>' + escapeHtml(data.report);
-                send.disabled = false;
-                input.disabled = false;
-                break;
-            case 'error':
-                addMessage('assistant').innerHTML = '<div class="error">Error: ' + escapeHtml(data.message) + '</div>';
-                send.disabled = false;
-                input.disabled = false;
-                break;
-            case 'done':
-                send.disabled = false;
-                input.disabled = false;
-                break;
-        }
-    };
-}
-
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
-async function sendTask() {
-    const task = input.value.trim();
-    if (!task) return;
-
-    input.value = '';
-    send.disabled = true;
-    input.disabled = true;
-
-    const resp = await fetch('/run', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({task, cwd: cwd.value, effort: effort.value})
-    });
-    const data = await resp.json();
-    connect(data.session);
-}
-
-send.onclick = sendTask;
-input.onkeypress = (e) => { if (e.key === 'Enter') sendTask(); };
-
-// Get initial info
-fetch('/info').then(r => r.json()).then(data => {
-    info.textContent = data.model + ' | ctx=' + data.context;
-});
-</script>
-</body>
-</html>'''
+    def detail(self, run):
+        rows = self.rows()
+        if not 0 <= run < len(rows):
+            raise ValueError("実行の番号が範囲外")
+        r = rows[run]
+        seen = {a for s in r["steps"] for a in s.get("hits", []) + [s.get("addr", 0), s.get("source", 0)] if a}
+        records = {a: self.record(r["set"], a)[:2000] for a in seen
+                   if a <= len(self.corpora.get(r["set"]) or [None] * a)}
+        keys = ("set", "task", "mode", "seed", "success", "graded_by", "question", "expected", "answer", "gold",
+                "adopted", "steps", "llm_calls", "latency", "prefill", "decode")
+        return {**{k: r[k] for k in keys}, "records": records}
 
 
-class WebHandler(BaseHTTPRequestHandler):
-    server_instance = None
-    sessions = {}
+class App:
+    uce = None  # --uce のときの概念サービスの URL
+    traces = None  # --traces のときの SearchTraces
+    claude = None  # Claude Code のログの読み出し (--no-claude で無効)
 
-    def log_message(self, format, *args):
-        pass  # Suppress logs
+    def __init__(self, inference):
+        self.inference = inference
+        self.tasks = {}
+        self.lock = threading.Lock()
+        self.slots = threading.Semaphore(MAX_PARALLEL)
+        os.makedirs(TASK_DIR, exist_ok=True)
+        # 別の Web UI が同じ置き場を使っている間は、その実行中タスクを「中断」に書き換えない
+        self.owner = open(os.path.join(TASK_DIR, ".lock"), "w")
+        try:
+            fcntl.flock(self.owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            sole = True
+        except OSError:
+            sole = False
+        self.sole = sole
+        for name in os.listdir(TASK_DIR):
+            if not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(TASK_DIR, name), encoding="utf-8") as f:
+                    task = Task(json.load(f))
+            except (OSError, ValueError, KeyError) as e:
+                print(f"読み込めないタスクを無視: {name}: {e}")
+                continue
+            if sole and task.status in ("queued", "running", "waiting"):
+                repair_history(task.history)
+                task.events.append({"type": "notice", "text": "サーバー再起動により中断されました"})
+                task.status = "stopped"
+                task.save()
+            self.tasks[task.id] = task
 
-    def _json(self, data, status=200):
+    def run_scheduled(self, job):
+        """予定の実行は画面に出るタスクにする。(状態, 報告) を返す"""
+        task = self.create(job["prompt"], job["cwd"], "low", "auto")
+        deadline = time.monotonic() + 3600
+        while task.status in ("queued", "running", "waiting") and time.monotonic() < deadline:
+            time.sleep(1)
+        if task.status in ("queued", "running", "waiting"):
+            task.stop()
+        report = next((e.get("report", "") for e in reversed(task.events) if e.get("type") == "finish"), "")
+        return task.status, report
+
+    def create(self, prompt, cwd, effort, mode):
+        if effort not in EFFORTS or mode not in ("default", "auto"):
+            raise ValueError("effort か mode が不正です")
+        cwd = ensure_dir(cwd)
+        task = Task({"id": uuid.uuid4().hex[:12], "title": prompt.strip().splitlines()[0][:80],
+                     "cwd": cwd, "effort": effort, "mode": mode, "created": time.time()})
+        with self.lock:
+            self.tasks[task.id] = task
+        self.send(task, prompt)
+        return task
+
+    def send(self, task, prompt):
+        """停止中なら新しいターンを始め、実行中なら途中指示として積む"""
+        with task.lock:
+            if task.status in ("queued", "running", "waiting"):
+                task.notes.append(prompt)
+                return
+            task.cancel.clear()
+            task.emit("user", text=prompt)
+            task.status = "queued"
+            task.publish({"type": "status", "status": "queued"})
+        task.save()
+        threading.Thread(target=self._run, args=(task, prompt), daemon=True).start()
+
+    def _run(self, task, prompt):
+        while not self.slots.acquire(timeout=0.5):
+            if task.cancel.is_set():
+                task.set_status("stopped")
+                return
+        status = "error"
+        try:
+            while prompt and not task.cancel.is_set():
+                task.set_status("running")
+                status = self._turn(task, prompt)
+                # 終了間際に届いた指示は次のターンにする
+                with task.lock:
+                    prompt = "\n".join(task.notes) if status == "done" else ""
+                    task.notes = []
+                    if prompt:
+                        task.emit("user", text=prompt)
+        except agent.Cancelled:
+            status = "stopped"
+            task.emit("notice", text="停止しました")
+        except Exception as e:
+            status = "stopped" if task.cancel.is_set() else "error"
+            task.emit("notice", text="停止しました" if task.cancel.is_set() else f"エラー: {e}")
+        finally:
+            with task.lock:
+                for parts in task.partial.values():
+                    parts.clear()
+                task.agent = None
+            self.slots.release()
+            task.set_status("stopped" if task.cancel.is_set() else status)
+
+    def _turn(self, task, prompt):
+        ensure_dir(task.cwd)  # 会話の後で消されていても続けられる
+        server = agent.Server(self.inference.port, self.inference.context)
+        server.model = self.inference.model
+        server.cancel = task.cancel
+        runner = WebAgent(task, server)
+        with task.lock:
+            task.agent = runner
+        try:
+            return "done" if runner.run_task(prompt) else "error"
+        finally:
+            task.history = runner.history  # 圧縮でリストが差し替わることがある
+            repair_history(task.history)
+            server.close_session(runner.session_id)  # 待機中の会話に推論の枠を持たせない
+            browser.close(runner.tools)
+
+    def activity(self, query):
+        """動いているタスク (無ければ直近に動いたもの) の状況と、前回以降に生成された文字列"""
+        with self.lock:
+            tasks = list(self.tasks.values())
+        busy = [t for t in tasks if t.status in ("queued", "running", "waiting")]
+        other = []
+        if self.claude:
+            other = self.claude.activity({k: int(v[0]) for k, v in query.items()
+                                          if k.startswith(claude_tasks.PREFIX) and v[0].isdigit()})
+        if not busy and not other:
+            busy = sorted((t for t in tasks if t.activity.log), key=lambda t: -t.activity.since)[:1]
+        result = []
+        for task in sorted(busy, key=lambda t: t.created):
+            since = query.get(task.id, ["0"])[0]
+            with task.lock:
+                result.append({"id": task.id, "title": task.title, "status": task.status,
+                               **task.activity.view(int(since) if since.isdigit() else 0)})
+        return {"tasks": result + other}
+
+    def delete(self, task):
+        task.stop()
+        with task.lock:
+            task.deleted = True
+            task.publish({"type": "deleted"})
+            for suffix in (".json", ".log.jsonl"):
+                try:
+                    os.unlink(os.path.join(TASK_DIR, task.id + suffix))
+                except FileNotFoundError:
+                    pass
+        with self.lock:
+            self.tasks.pop(task.id, None)
+
+
+def ensure_dir(path):
+    """作業ディレクトリの実パスを返す。無ければ作る"""
+    real = os.path.realpath(os.path.expanduser(path))
+    try:
+        os.makedirs(real, exist_ok=True)
+    except OSError as e:
+        raise ValueError(f"作業ディレクトリを作れません: {real} ({e.strerror})") from None
+    return real
+
+
+def repair_history(history):
+    """中断で応答の無いツール呼び出しが残ると推論サーバーが拒否するので埋める"""
+    answered = {m.get("tool_call_id") for m in history if m["role"] == "tool"}
+    for i in range(len(history) - 1, -1, -1):
+        calls = history[i].get("tool_calls") or []
+        missing = [{"role": "tool", "tool_call_id": tc["id"], "content": "エラー: ユーザーが中断しました"}
+                   for tc in calls if tc["id"] not in answered]
+        history[i + 1:i + 1] = missing
+
+
+class Handler(BaseHTTPRequestHandler):
+    app = None
+    hosts = set()
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, status, body, ctype="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'self'")
         self.end_headers()
-        self.wfile.write(json.dumps(data).encode())
+        self.wfile.write(body)
 
-    def _html(self, content):
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(content.encode())
+    def _trusted_host(self):
+        """DNS リバインディング対策: 知っている名前で呼ばれたときだけ応答する"""
+        name = (urlsplit("//" + self.headers.get("Host", "")).hostname or "").lower()
+        return name in self.hosts or name.endswith(".ts.net")
+
+    def _task(self, task_id):
+        task = self.app.tasks.get(task_id)
+        if not task:
+            self._send(404, {"error": "タスクがありません"})
+        return task
 
     def do_GET(self):
-        if self.path == "/":
-            self._html(HTML)
-        elif self.path == "/info":
-            self._json({
-                "model": self.server_instance.model,
-                "context": self.server_instance.context
-            })
-        elif self.path.startswith("/events"):
-            session_id = self.path.split("session=")[-1] if "session=" in self.path else None
-            if session_id and session_id in self.sessions:
-                self._stream_events(session_id)
-            else:
-                self._json({"error": "invalid session"}, 400)
-        else:
-            self.send_error(404)
+        if not self._trusted_host():
+            return self._send(403, {"error": "許可されていない Host です (--allow-host で追加)"})
+        url = urlsplit(self.path)
+        if url.path.startswith("/api/uce/") and self.app.uce:
+            return self._uce(url.path[len("/api/uce"):] + ("?" + url.query if url.query else ""))
+        if url.path == "/api/search" and self.app.traces:
+            try:
+                run = parse_qs(url.query).get("id")
+                traces = self.app.traces
+                return self._send(200, traces.detail(int(run[0])) if run else traces.listing())
+            except (OSError, ValueError, KeyError, IndexError) as e:
+                return self._send(400, {"error": str(e)})
+        if url.path in STATIC:
+            name, ctype = STATIC[url.path]
+            with open(os.path.join(STATIC_DIR, name), "rb") as f:
+                return self._send(200, f.read(), ctype)
+        if url.path == "/api/state":
+            with self.app.lock:
+                tasks = sorted((t.meta() for t in self.app.tasks.values()), key=lambda m: -m["created"])
+            if self.app.claude:
+                tasks = tasks + self.app.claude.listing()
+            return self._send(200, {"tasks": tasks, "cwd": os.getcwd(),
+                                    "model": self.app.inference.model,
+                                    "context": self.app.inference.context, "ui": ui_version()})
+        m = re.fullmatch(r"/api/media/([0-9a-f]{24}\.jpg)", url.path)
+        if m:
+            try:
+                with open(os.path.join(toolkit.MEDIA_DIR, m[1]), "rb") as f:
+                    return self._send(200, f.read(), "image/jpeg")
+            except OSError:
+                return self._send(404, {"error": "画像がありません"})
+        if url.path == "/api/activity":
+            return self._send(200, self.app.activity(parse_qs(url.query)))
+        if url.path == "/api/settings":
+            return self._send(200, {"system_prompt": load_system_prompt(), "base": agent.SYSTEM_PROMPT})
+        m = re.fullmatch(r"/api/tasks/(cc-[0-9a-f-]+)/events", url.path)
+        if m and self.app.claude:
+            if not self.app.claude.get(m[1]):
+                return self._send(404, {"error": "タスクがありません"})
+            return self._follow(m[1])
+        m = re.fullmatch(r"/api/tasks/(\w+)/(events|file)", url.path)
+        if not m or not (task := self._task(m[1])):
+            return None if m else self._send(404, {"error": "not found"})
+        if m[2] == "events":
+            return self._stream(task)
+        return self._file(task, parse_qs(url.query).get("path", [""])[0])
 
-    def do_POST(self):
-        if self.path == "/run":
-            length = int(self.headers.get("Content-Length", 0))
-            body = json.loads(self.rfile.read(length)) if length else {}
+    def _file(self, task, path):
+        """作業ディレクトリ内のファイルだけ、テキストとして返す"""
+        real = os.path.realpath(os.path.join(task.cwd, path))
+        if not real.startswith(os.path.join(task.cwd, "")) or not os.path.isfile(real):
+            return self._send(404, {"error": "作業ディレクトリ内のファイルではありません"})
+        with open(real, "rb") as f:
+            data = f.read(500_000)
+        self._send(200, {"content": data.decode("utf-8", "replace")})
 
-            task = body.get("task", "")
-            cwd = body.get("cwd", os.getcwd())
-            effort = body.get("effort", DEFAULT_EFFORT)
-
-            session = Session(self.server_instance, cwd, effort)
-            self.sessions[session.session_id] = session
-
-            # Run in background
-            thread = threading.Thread(target=session.run_task, args=(task,), daemon=True)
-            thread.start()
-
-            self._json({"session": session.session_id})
-        else:
-            self.send_error(404)
-
-    def _stream_events(self, session_id):
+    def _stream(self, task):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        message, q = task.subscribe()
+        try:
+            while True:
+                data = ": keepalive" if message is None else "data: " + json.dumps(message, ensure_ascii=False)
+                self.wfile.write(f"{data}\n\n".encode())
+                self.wfile.flush()
+                try:
+                    message = q.get(timeout=15)
+                except queue.Empty:
+                    message = None
+        except OSError:
+            pass  # 画面が閉じられた
+        finally:
+            with task.lock:
+                task.subscribers.discard(q)
 
-        session = self.sessions[session_id]
-        while True:
-            try:
-                event = session.events.get(timeout=30)
-                self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+    def _follow(self, task_id):
+        """Claude Code の会話を SSE で流す (読むだけ)"""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            for message in self.app.claude.follow(task_id):
+                data = ": keepalive" if message is None else "data: " + json.dumps(message, ensure_ascii=False)
+                self.wfile.write(f"{data}\n\n".encode())
                 self.wfile.flush()
-                if event["type"] in ("done", "error", "finish"):
-                    break
-            except queue.Empty:
-                # Send keepalive
-                self.wfile.write(b": keepalive\n\n")
-                self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
-                break
+        except OSError:
+            pass  # 画面が閉じられた
+
+    def _uce(self, path, body=None):
+        """--uce のときだけ: 概念サービス (別プロセス) へ中継する"""
+        req = urllib.request.Request(self.app.uce + path, data=body, headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=60) as r:
+                return self._send(r.status, r.read())
+        except urllib.error.HTTPError as e:
+            return self._send(e.code, e.read())
+        except OSError:
+            return self._send(503, {"error": "概念サービスに接続できません (起動中か停止)"})
+
+    def do_POST(self):
+        # 別サイトのページから叩かれないよう、同一オリジンの JSON だけ受ける
+        origin = self.headers.get("Origin")
+        if (not self._trusted_host()
+                or (origin and urlsplit(origin).netloc != self.headers.get("Host"))
+                or not self.headers.get("Content-Type", "").startswith("application/json")):
+            return self._send(403, {"error": "forbidden"})
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 <= length <= 1_000_000:
+                raise ValueError("リクエストが大きすぎます")
+            raw = self.rfile.read(length) or b"{}"
+            if self.path.startswith("/api/uce/") and self.app.uce:
+                return self._uce(self.path[len("/api/uce"):], raw)
+            body = json.loads(raw)
+            if self.path == "/api/settings":
+                text = body.get("system_prompt")
+                if not isinstance(text, str) or len(text) > 500_000:
+                    raise ValueError("システムプロンプトは50万文字以内の文字列にしてください")
+                save_system_prompt(text)
+                return self._send(200, {"ok": True})
+            if self.path == "/api/tasks":
+                prompt = str(body.get("prompt", "")).strip()
+                if not prompt:
+                    raise ValueError("指示が空です")
+                task = self.app.create(prompt, str(body.get("cwd") or os.getcwd()),
+                                       body.get("effort", "medium"), body.get("mode", "auto"))
+                return self._send(200, {"id": task.id})
+            m = re.fullmatch(r"/api/tasks/(\w+)/(message|approve|stop|delete)", self.path)
+            if not m:
+                return self._send(404, {"error": "not found"})
+            if not (task := self._task(m[1])):
+                return None
+            if m[2] == "message":
+                prompt = str(body.get("prompt", "")).strip()
+                if not prompt:
+                    raise ValueError("指示が空です")
+                self.app.send(task, prompt)
+            elif m[2] == "approve":
+                if not task.reply(body.get("id"), body.get("answer")):
+                    return self._send(409, {"error": "この確認はもう有効ではありません"})
+            elif m[2] == "stop":
+                task.stop()
+            else:
+                self.app.delete(task)
+            return self._send(200, {"ok": True})
+        except (ValueError, AttributeError) as e:
+            return self._send(400, {"error": str(e)})
+
+
+def tailscale_ips():
+    """100.64.0.0/10 (Tailscale が使う範囲) のアドレスをインターフェースから探す"""
+    try:
+        out = subprocess.run(["/sbin/ifconfig"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [ip for ip in re.findall(r"inet (100\.\d+\.\d+\.\d+)", out)
+            if 64 <= int(ip.split(".")[1]) <= 127]
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Muse Glimmer Web UI")
-    parser.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=7860, help="Web UI port (default: 7860)")
-    parser.add_argument("--muse-port", type=int, default=MUSE_PORT, help="Muse inference port")
-    parser.add_argument("--no-dflash", action="store_true", help="Disable DFlash")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description="museagent Web UI")
+    ap.add_argument("--host", action="append", help="待ち受けアドレス (既定: 127.0.0.1 と Tailscale)")
+    ap.add_argument("--port", type=int, default=7860)
+    ap.add_argument("--muse-port", type=int, default=8000)
+    ap.add_argument("--model", help="推論サーバーを起動するときに使うローカルの .pte (起動済みならそのまま接続する)")
+    ap.add_argument("--uce", action="store_true", help="実験: 概念の可視化 (/uce) を有効にする。uce/.venv が必要")
+    ap.add_argument("--uce-port", type=int, default=7870)
+    ap.add_argument("--traces", help="実験: 記憶探索の実行ログ (uce/bench2.py の runs/*.jsonl) を /search で表示する。"
+                                     "ログには記録の本文が含まれる")
+    ap.add_argument("--ctx", type=int, default=524288, help="コンテキスト長 (推論サーバー起動時に適用)")
+    ap.add_argument("--allow-host", action="append", default=[], help="Host ヘッダとして許可する名前")
+    ap.add_argument("--no-claude", action="store_true",
+                    help="Claude Code の会話ログを一覧に出さない (既定では出す。ログの内容はこの UI に届く相手に見える)")
+    args = ap.parse_args()
 
-    # Start muse server
-    muse = MuseServer(port=args.muse_port, dflash=not args.no_dflash)
-    muse.start()
+    inference = agent.Server(args.muse_port, args.ctx, args.model)
+    inference.start()
 
-    WebHandler.server_instance = muse
+    addresses = args.host or ["127.0.0.1", *tailscale_ips()]
+    machine = socket.gethostname().lower()
+    Handler.app = App(inference)
+    if Handler.app.sole:  # 予定を実行するのは置き場を持っている1つだけ
+        schedule.Scheduler(Handler.app.run_scheduled).start()
+    Handler.hosts = {"localhost", "127.0.0.1", machine, machine.split(".")[0],
+                     *addresses, *(h.lower() for h in args.allow_host)} - {"0.0.0.0"}
+    if "0.0.0.0" in addresses:
+        Handler.hosts.update(tailscale_ips())
+        print("警告: 0.0.0.0 は LAN 全体に無認証でシェル実行を公開します")
 
-    # Start web server
-    httpd = HTTPServer((args.host, args.port), WebHandler)
-    print(f"\n[webui] Running on http://{args.host}:{args.port}")
-    print(f"[webui] Access from Tailnet: http://<hostname>:{args.port}\n")
+    if not args.no_claude and os.path.isdir(os.path.expanduser("~/.claude/projects")):
+        Handler.app.claude = claude_tasks.ClaudeTasks(Activity)
+    service = None
+    if args.uce:
+        uce_dir = os.path.join(agent.HERE, "uce")
+        python = os.path.join(uce_dir, ".venv", "bin", "python")
+        service = subprocess.Popen([python, os.path.join(uce_dir, "service.py"), "--port", str(args.uce_port)])
+        Handler.app.uce = f"http://127.0.0.1:{args.uce_port}"
+        STATIC.update({"/uce": ("uce.html", "text/html"), "/uce.js": ("uce.js", "text/javascript"),
+                       "/uce.css": ("uce.css", "text/css")})
+    if args.traces:
+        Handler.app.traces = SearchTraces(args.traces)
+        STATIC.update({"/search": ("search.html", "text/html"), "/search.js": ("search.js", "text/javascript"),
+                       "/search.css": ("search.css", "text/css")})
+    servers = [ThreadingHTTPServer((host, args.port), Handler) for host in addresses]
+    for server in servers:
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        print(f"http://{server.server_address[0]}:{args.port}")
+    sys.stdout.flush()
 
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        print("\n[webui] Shutting down...")
-        httpd.shutdown()
-        muse.stop()
+    stop = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: stop.set())
+    stop.wait()
+    for task in list(Handler.app.tasks.values()):
+        task.stop()
+    if service:
+        service.terminate()
 
 
 if __name__ == "__main__":
