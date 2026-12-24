@@ -1,0 +1,1049 @@
+{
+ "device": "mps",
+ "torch": "2.16.0",
+ "load_sec": 3.848849792033434,
+ "threshold": 0.92278,
+ "samples": {
+  "ja_chat": {
+   "active": 15,
+   "top": [
+    {
+     "id": 38526,
+     "label": "Meetings and the word “meeting”",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 38246,
+     "label": "The word “room”",
+     "activation": 0.999,
+     "category": "lexical"
+    },
+    {
+     "id": 58366,
+     "label": "Japanese-language encyclopedic text",
+     "activation": 0.999,
+     "category": "language_structure"
+    },
+    {
+     "id": 37496,
+     "label": "Change and its word forms/translations",
+     "activation": 0.999,
+     "category": "lexical"
+    },
+    {
+     "id": 37842,
+     "label": "The word “change” and its inflected forms",
+     "activation": 0.998,
+     "category": "lexical"
+    },
+    {
+     "id": 39751,
+     "label": "The word “here” and its equivalents",
+     "activation": 0.993,
+     "category": "lexical"
+    },
+    {
+     "id": 59405,
+     "label": "Japanese encyclopedic prose fragments",
+     "activation": 0.987,
+     "category": "language_structure"
+    },
+    {
+     "id": 58922,
+     "label": "Text written in non-Latin scripts",
+     "activation": 0.985,
+     "category": "language_structure"
+    },
+    {
+     "id": 45074,
+     "label": "Booking and reservation terminology",
+     "activation": 0.977,
+     "category": "lexical"
+    },
+    {
+     "id": 39198,
+     "label": "The word “schedule” and its numbered forms",
+     "activation": 0.974,
+     "category": "lexical"
+    },
+    {
+     "id": 4262,
+     "label": "Promotional announcements and calls to action",
+     "activation": 0.963,
+     "category": "semantic"
+    },
+    {
+     "id": 894,
+     "label": "Requests, pleas, and petitions",
+     "activation": 0.959,
+     "category": "semantic"
+    }
+   ]
+  },
+  "en_chat": {
+   "active": 14,
+   "top": [
+    {
+     "id": 37662,
+     "label": "Move / moving and relocation",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 39198,
+     "label": "The word “schedule” and its numbered forms",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 37496,
+     "label": "Change and its word forms/translations",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 7796,
+     "label": "Postponement or cancellation of scheduled events",
+     "activation": 0.998,
+     "category": "semantic"
+    },
+    {
+     "id": 37842,
+     "label": "The word “change” and its inflected forms",
+     "activation": 0.998,
+     "category": "lexical"
+    },
+    {
+     "id": 38526,
+     "label": "Meetings and the word “meeting”",
+     "activation": 0.998,
+     "category": "lexical"
+    },
+    {
+     "id": 40277,
+     "label": "The word “shift” and its compounds",
+     "activation": 0.993,
+     "category": "lexical"
+    },
+    {
+     "id": 38775,
+     "label": "Mentions of the number 3",
+     "activation": 0.99,
+     "category": "lexical"
+    },
+    {
+     "id": 38246,
+     "label": "The word “room”",
+     "activation": 0.988,
+     "category": "lexical"
+    },
+    {
+     "id": 14760,
+     "label": "Mathematical translation and shift properties",
+     "activation": 0.986,
+     "category": "semantic"
+    },
+    {
+     "id": 12,
+     "label": "Mentions or depicts the number three",
+     "activation": 0.958,
+     "category": "semantic"
+    },
+    {
+     "id": 45074,
+     "label": "Booking and reservation terminology",
+     "activation": 0.953,
+     "category": "lexical"
+    }
+   ]
+  },
+  "rust": {
+   "active": 4,
+   "top": [
+    {
+     "id": 38240,
+     "label": "The word “key”",
+     "activation": 0.999,
+     "category": "lexical"
+    },
+    {
+     "id": 38257,
+     "label": "The word “file” and file-related text",
+     "activation": 0.999,
+     "category": "lexical"
+    },
+    {
+     "id": 42667,
+     "label": "The word “directory” and its translated forms",
+     "activation": 0.994,
+     "category": "lexical"
+    },
+    {
+     "id": 16393,
+     "label": "Lookup operations and lookup tables",
+     "activation": 0.963,
+     "category": "semantic"
+    },
+    {
+     "id": 38192,
+     "label": "The word “search” and its inflected forms",
+     "activation": 0.883,
+     "category": "lexical"
+    },
+    {
+     "id": 39629,
+     "label": "The word “look”",
+     "activation": 0.848,
+     "category": "lexical"
+    },
+    {
+     "id": 1598,
+     "label": "Computer files and file management",
+     "activation": 0.817,
+     "category": "semantic"
+    },
+    {
+     "id": 19367,
+     "label": "File and stream I/O in programming",
+     "activation": 0.803,
+     "category": "semantic"
+    },
+    {
+     "id": 38254,
+     "label": "Reading and its multilingual word forms",
+     "activation": 0.774,
+     "category": "lexical"
+    },
+    {
+     "id": 12065,
+     "label": "File and directory management",
+     "activation": 0.768,
+     "category": "semantic"
+    },
+    {
+     "id": 37477,
+     "label": "Numeral 8",
+     "activation": 0.751,
+     "category": "lexical"
+    },
+    {
+     "id": 2166,
+     "label": "Computer storage drives and disk technology",
+     "activation": 0.742,
+     "category": "semantic"
+    }
+   ]
+  },
+  "python": {
+   "active": 7,
+   "top": [
+    {
+     "id": 407,
+     "label": "Number of times / frequency of occurrence",
+     "activation": 1.0,
+     "category": "semantic"
+    },
+    {
+     "id": 41614,
+     "label": "“Times” in names and titles",
+     "activation": 0.999,
+     "category": "lexical"
+    },
+    {
+     "id": 12,
+     "label": "Mentions or depicts the number three",
+     "activation": 0.988,
+     "category": "semantic"
+    },
+    {
+     "id": 37599,
+     "label": "Mentions of time",
+     "activation": 0.98,
+     "category": "lexical"
+    },
+    {
+     "id": 3068,
+     "label": "Python programming language and its ecosystem",
+     "activation": 0.976,
+     "category": "semantic"
+    },
+    {
+     "id": 52492,
+     "label": "“Timeout” / “time out” terminology",
+     "activation": 0.966,
+     "category": "lexical"
+    },
+    {
+     "id": 41278,
+     "label": "The phrase “how many times”",
+     "activation": 0.926,
+     "category": "lexical"
+    },
+    {
+     "id": 71,
+     "label": "Doing again or bringing back (recurrence and restoration)",
+     "activation": 0.874,
+     "category": "semantic"
+    },
+    {
+     "id": 37706,
+     "label": "The word “power” and titles or names containing it",
+     "activation": 0.825,
+     "category": "lexical"
+    },
+    {
+     "id": 37465,
+     "label": "Titles or prominent terms beginning with R",
+     "activation": 0.764,
+     "category": "lexical"
+    },
+    {
+     "id": 38195,
+     "label": "Mentions of “function” and its variants",
+     "activation": 0.722,
+     "category": "lexical"
+    },
+    {
+     "id": 41655,
+     "label": "The word “sometimes” and its equivalents",
+     "activation": 0.69,
+     "category": "lexical"
+    }
+   ]
+  },
+  "cpp": {
+   "active": 10,
+   "top": [
+    {
+     "id": 40107,
+     "label": "The word “push” and related spellings",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 42552,
+     "label": "The word and concept “buffer” across its different meanings",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 60984,
+     "label": "Programming-language source code",
+     "activation": 0.998,
+     "category": "language_structure"
+    },
+    {
+     "id": 8662,
+     "label": "Computer-science data structures and their operations",
+     "activation": 0.997,
+     "category": "semantic"
+    },
+    {
+     "id": 20741,
+     "label": "C++ programming language and standards",
+     "activation": 0.996,
+     "category": "semantic"
+    },
+    {
+     "id": 5173,
+     "label": "C++ programming topics",
+     "activation": 0.996,
+     "category": "semantic"
+    },
+    {
+     "id": 37851,
+     "label": "The word “value” and its translated or compound forms",
+     "activation": 0.988,
+     "category": "lexical"
+    },
+    {
+     "id": 40873,
+     "label": "“Insert” and its translations or word forms",
+     "activation": 0.986,
+     "category": "lexical"
+    },
+    {
+     "id": 37977,
+     "label": "The word “ring” and its compounds",
+     "activation": 0.969,
+     "category": "lexical"
+    },
+    {
+     "id": 19367,
+     "label": "File and stream I/O in programming",
+     "activation": 0.939,
+     "category": "semantic"
+    },
+    {
+     "id": 10090,
+     "label": "Queues and the concept of queuing",
+     "activation": 0.905,
+     "category": "semantic"
+    },
+    {
+     "id": 37492,
+     "label": "Uppercase C-prefixed labels and terms",
+     "activation": 0.888,
+     "category": "lexical"
+    }
+   ]
+  },
+  "ja_tech": {
+   "active": 13,
+   "top": [
+    {
+     "id": 45985,
+     "label": "The letter sequence “KV”",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 43978,
+     "label": "The word “cache” and cache-related computing",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 58366,
+     "label": "Japanese-language encyclopedic text",
+     "activation": 0.999,
+     "category": "language_structure"
+    },
+    {
+     "id": 37469,
+     "label": "Presence of the letter K/k in text",
+     "activation": 0.999,
+     "category": "lexical"
+    },
+    {
+     "id": 38561,
+     "label": "The word “share” and its forms",
+     "activation": 0.998,
+     "category": "lexical"
+    },
+    {
+     "id": 59405,
+     "label": "Japanese encyclopedic prose fragments",
+     "activation": 0.988,
+     "category": "language_structure"
+    },
+    {
+     "id": 37856,
+     "label": "The prefix “pre-” (before / prior)",
+     "activation": 0.978,
+     "category": "lexical"
+    },
+    {
+     "id": 38859,
+     "label": "The word “agent” or “agents”",
+     "activation": 0.967,
+     "category": "lexical"
+    },
+    {
+     "id": 58350,
+     "label": "Concise standalone factual statements",
+     "activation": 0.953,
+     "category": "language_structure"
+    },
+    {
+     "id": 3405,
+     "label": "Prefix terminology and meaning",
+     "activation": 0.95,
+     "category": "semantic"
+    },
+    {
+     "id": 58499,
+     "label": "Non-English text",
+     "activation": 0.94,
+     "category": "language_structure"
+    },
+    {
+     "id": 38483,
+     "label": "The word “save” and its inflections/translations",
+     "activation": 0.936,
+     "category": "lexical"
+    }
+   ]
+  },
+  "en_tech": {
+   "active": 8,
+   "top": [
+    {
+     "id": 43978,
+     "label": "The word “cache” and cache-related computing",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 38561,
+     "label": "The word “share” and its forms",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 3405,
+     "label": "Prefix terminology and meaning",
+     "activation": 1.0,
+     "category": "semantic"
+    },
+    {
+     "id": 45985,
+     "label": "The letter sequence “KV”",
+     "activation": 0.998,
+     "category": "lexical"
+    },
+    {
+     "id": 37469,
+     "label": "Presence of the letter K/k in text",
+     "activation": 0.997,
+     "category": "lexical"
+    },
+    {
+     "id": 501,
+     "label": "Preventing or avoiding an outcome",
+     "activation": 0.955,
+     "category": "semantic"
+    },
+    {
+     "id": 37856,
+     "label": "The prefix “pre-” (before / prior)",
+     "activation": 0.937,
+     "category": "lexical"
+    },
+    {
+     "id": 48519,
+     "label": "The word “shared”",
+     "activation": 0.93,
+     "category": "lexical"
+    },
+    {
+     "id": 41981,
+     "label": "The word “avoid” and its forms",
+     "activation": 0.923,
+     "category": "lexical"
+    },
+    {
+     "id": 54048,
+     "label": "The word “preempt” and its meanings",
+     "activation": 0.921,
+     "category": "lexical"
+    },
+    {
+     "id": 43325,
+     "label": "The word “Skip” and its inflected or transliterated forms",
+     "activation": 0.886,
+     "category": "lexical"
+    },
+    {
+     "id": 58617,
+     "label": "Scholarly and technical titles",
+     "activation": 0.886,
+     "category": "language_structure"
+    }
+   ]
+  },
+  "ja_instruction": {
+   "active": 10,
+   "top": [
+    {
+     "id": 38679,
+     "label": "“Generate” and related terminology",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 3292,
+     "label": "The word and concept “task” (a unit of work)",
+     "activation": 1.0,
+     "category": "semantic"
+    },
+    {
+     "id": 58366,
+     "label": "Japanese-language encyclopedic text",
+     "activation": 0.999,
+     "category": "language_structure"
+    },
+    {
+     "id": 38622,
+     "label": "The word “always”",
+     "activation": 0.999,
+     "category": "lexical"
+    },
+    {
+     "id": 46288,
+     "label": "Mentions of “token” across its meanings",
+     "activation": 0.998,
+     "category": "lexical"
+    },
+    {
+     "id": 42569,
+     "label": "Names and text containing “tok” or “toki”",
+     "activation": 0.981,
+     "category": "lexical"
+    },
+    {
+     "id": 38576,
+     "label": "The word “screen” and its compounds",
+     "activation": 0.977,
+     "category": "lexical"
+    },
+    {
+     "id": 42022,
+     "label": "Mentions of “generator” and its variants",
+     "activation": 0.976,
+     "category": "lexical"
+    },
+    {
+     "id": 44989,
+     "label": "The word “Always” in titles or text",
+     "activation": 0.97,
+     "category": "lexical"
+    },
+    {
+     "id": 38339,
+     "label": "The word “right”",
+     "activation": 0.968,
+     "category": "lexical"
+    },
+    {
+     "id": 44287,
+     "label": "“Also” and its multilingual equivalents (addition / too / as well)",
+     "activation": 0.853,
+     "category": "lexical"
+    },
+    {
+     "id": 59466,
+     "label": "Non-English descriptive prose, especially East Asian text",
+     "activation": 0.852,
+     "category": "language_structure"
+    }
+   ]
+  },
+  "error_log": {
+   "active": 10,
+   "top": [
+    {
+     "id": 3068,
+     "label": "Python programming language and its ecosystem",
+     "activation": 1.0,
+     "category": "semantic"
+    },
+    {
+     "id": 6805,
+     "label": "Troubleshooting technical errors",
+     "activation": 0.997,
+     "category": "semantic"
+    },
+    {
+     "id": 60984,
+     "label": "Programming-language source code",
+     "activation": 0.989,
+     "category": "language_structure"
+    },
+    {
+     "id": 58474,
+     "label": "Troubleshooting malfunctioning devices and software",
+     "activation": 0.988,
+     "category": "language_structure"
+    },
+    {
+     "id": 4111,
+     "label": "Web design and front-end website development",
+     "activation": 0.987,
+     "category": "semantic"
+    },
+    {
+     "id": 39624,
+     "label": "The word “address” and its related forms",
+     "activation": 0.987,
+     "category": "lexical"
+    },
+    {
+     "id": 17762,
+     "label": "Programming and software troubleshooting",
+     "activation": 0.985,
+     "category": "semantic"
+    },
+    {
+     "id": 38977,
+     "label": "The digit sequence “48”",
+     "activation": 0.979,
+     "category": "lexical"
+    },
+    {
+     "id": 37572,
+     "label": "Numbers in the 45–49 range, especially 48",
+     "activation": 0.958,
+     "category": "lexical"
+    },
+    {
+     "id": 39022,
+     "label": "The word “web” and terms containing it",
+     "activation": 0.952,
+     "category": "lexical"
+    },
+    {
+     "id": 39764,
+     "label": "Mentions of “module” or “modules”",
+     "activation": 0.906,
+     "category": "lexical"
+    },
+    {
+     "id": 2512,
+     "label": "Microsoft .NET and C# programming",
+     "activation": 0.886,
+     "category": "semantic"
+    }
+   ]
+  },
+  "ja_error": {
+   "active": 10,
+   "top": [
+    {
+     "id": 46288,
+     "label": "Mentions of “token” across its meanings",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 37726,
+     "label": "The word “model” and multilingual variants",
+     "activation": 1.0,
+     "category": "lexical"
+    },
+    {
+     "id": 1007,
+     "label": "Error-related text",
+     "activation": 0.999,
+     "category": "semantic"
+    },
+    {
+     "id": 58366,
+     "label": "Japanese-language encyclopedic text",
+     "activation": 0.998,
+     "category": "language_structure"
+    },
+    {
+     "id": 6805,
+     "label": "Troubleshooting technical errors",
+     "activation": 0.995,
+     "category": "semantic"
+    },
+    {
+     "id": 40205,
+     "label": "The word “context” and queries or definitions about it",
+     "activation": 0.991,
+     "category": "lexical"
+    },
+    {
+     "id": 30681,
+     "label": "Software bug reports, feature requests, and issue-status updates",
+     "activation": 0.987,
+     "category": "semantic"
+    },
+    {
+     "id": 45,
+     "label": "Large or big size and degree",
+     "activation": 0.985,
+     "category": "semantic"
+    },
+    {
+     "id": 9454,
+     "label": "Software and device error messages",
+     "activation": 0.978,
+     "category": "semantic"
+    },
+    {
+     "id": 43379,
+     "label": "The word “request” and its equivalents",
+     "activation": 0.956,
+     "category": "lexical"
+    },
+    {
+     "id": 58388,
+     "label": "Short Wikipedia-style article titles, especially Japanese named-entity titles",
+     "activation": 0.876,
+     "category": "language_structure"
+    },
+    {
+     "id": 58474,
+     "label": "Troubleshooting malfunctioning devices and software",
+     "activation": 0.872,
+     "category": "language_structure"
+    }
+   ]
+  }
+ },
+ "pairs": [
+  {
+   "kind": "same",
+   "name": "ja言い換え",
+   "a": "サーバーが起動できない。ポートが既に使われている。",
+   "b": "8000番が他のプロセスに占有されていて立ち上がらない。",
+   "active": [
+    12,
+    10
+   ],
+   "jaccard": 0.047619047619047616,
+   "cosine": 0.7243845462799072,
+   "shared": [
+    "Japanese-language encyclopedic text"
+   ]
+  },
+  {
+   "kind": "same",
+   "name": "en paraphrase",
+   "a": "The build fails because a dependency is missing.",
+   "b": "Compilation breaks since a required library isn't installed.",
+   "active": [
+    10,
+    13
+   ],
+   "jaccard": 0.09523809523809523,
+   "cosine": 0.8447984457015991,
+   "shared": [
+    "Troubleshooting malfunctioning devices and software",
+    "Software libraries and frameworks"
+   ]
+  },
+  {
+   "kind": "same",
+   "name": "日英",
+   "a": "テストが時間切れで失敗する。",
+   "b": "The test fails with a timeout.",
+   "active": [
+    11,
+    8
+   ],
+   "jaccard": 0.35714285714285715,
+   "cosine": 0.8740266561508179,
+   "shared": [
+    "The word “failure” and its inflections",
+    "The word “test” and its translations or compounds",
+    "Negative evaluations and failures, especially of media",
+    "Words meaning “try” or “attempt”",
+    "Mentions of time"
+   ]
+  },
+  {
+   "kind": "same",
+   "name": "日英2",
+   "a": "画面に表示される文章のレイアウトが崩れている。",
+   "b": "The layout of the text shown on screen is broken.",
+   "active": [
+    6,
+    7
+   ],
+   "jaccard": 0.3,
+   "cosine": 0.9123225212097168,
+   "shared": [
+    "The word “screen” and its compounds",
+    "The word “display” and its translations",
+    "The word “text” and its variants"
+   ]
+  },
+  {
+   "kind": "same",
+   "name": "指示とコード",
+   "a": "失敗したら指数バックオフで3回まで再試行して。",
+   "b": "def retry(fn, times=3):\n    for i in range(times):\n        try:\n            return fn()\n        except TimeoutError:\n            time.sleep(2 ** i)\n    raise RuntimeError('gave up')",
+   "active": [
+    12,
+    7
+   ],
+   "jaccard": 0.11764705882352941,
+   "cosine": 0.7633662223815918,
+   "shared": [
+    "Number of times / frequency of occurrence",
+    "Mentions or depicts the number three"
+   ]
+  },
+  {
+   "kind": "same",
+   "name": "ja言い換え2",
+   "a": "古い会話を要約して文脈を短くする。",
+   "b": "履歴を圧縮してコンテキストの使用量を減らす。",
+   "active": [
+    14,
+    8
+   ],
+   "jaccard": 0.1,
+   "cosine": 0.8289304375648499,
+   "shared": [
+    "Japanese-language encyclopedic text",
+    "Short Japanese-language title or name"
+   ]
+  },
+  {
+   "kind": "differ",
+   "name": "スレッド",
+   "a": "掲示板のスレッドに返信が100件ついた。",
+   "b": "ワーカースレッドがデッドロックしている。",
+   "active": [
+    10,
+    7
+   ],
+   "jaccard": 0.0625,
+   "cosine": 0.7405413389205933,
+   "shared": [
+    "Japanese-language encyclopedic text"
+   ]
+  },
+  {
+   "kind": "differ",
+   "name": "python",
+   "a": "A python escaped from the zoo this morning.",
+   "b": "Upgrade to Python 3.12 before running the script.",
+   "active": [
+    9,
+    5
+   ],
+   "jaccard": 0.07692307692307693,
+   "cosine": 0.7254242897033691,
+   "shared": [
+    "Python programming language and its ecosystem"
+   ]
+  },
+  {
+   "kind": "differ",
+   "name": "キャッシュ",
+   "a": "支払いはキャッシュのみ受け付けます。",
+   "b": "ブラウザのキャッシュを削除してください。",
+   "active": [
+    14,
+    10
+   ],
+   "jaccard": 0.14285714285714285,
+   "cosine": 0.7615171670913696,
+   "shared": [
+    "Japanese-language encyclopedic text",
+    "Names and terms with a prominent “ka/ca,” especially “kas/cas” sound",
+    "Short Japanese-language title or name"
+   ]
+  },
+  {
+   "kind": "differ",
+   "name": "port",
+   "a": "The ship arrived at the port at dawn.",
+   "b": "The server listens on port 8080.",
+   "active": [
+    13,
+    5
+   ],
+   "jaccard": 0.0,
+   "cosine": 0.725139856338501,
+   "shared": []
+  },
+  {
+   "kind": "differ",
+   "name": "木",
+   "a": "庭の木の枝を剪定した。",
+   "b": "二分探索木の枝を削除する。",
+   "active": [
+    10,
+    13
+   ],
+   "jaccard": 0.15,
+   "cosine": 0.8371009230613708,
+   "shared": [
+    "Japanese-language encyclopedic text",
+    "Mentions of “tree”",
+    "The word “branch”"
+   ]
+  },
+  {
+   "kind": "differ",
+   "name": "token",
+   "a": "Insert a token into the arcade machine.",
+   "b": "The model generated 500 tokens.",
+   "active": [
+    6,
+    12
+   ],
+   "jaccard": 0.058823529411764705,
+   "cosine": 0.7537118792533875,
+   "shared": [
+    "Mentions of “token” across its meanings"
+   ]
+  }
+ ],
+ "speed": [
+  {
+   "chars": 40,
+   "tokens": 32,
+   "batch": 1,
+   "ms_per_batch": 15.561059110097645,
+   "texts_per_sec": 64.26297804826763,
+   "tokens_per_sec": 2056.415297544564
+  },
+  {
+   "chars": 40,
+   "tokens": 32,
+   "batch": 8,
+   "ms_per_batch": 20.11225917376578,
+   "texts_per_sec": 397.7673483064059,
+   "tokens_per_sec": 12728.555145804989
+  },
+  {
+   "chars": 40,
+   "tokens": 32,
+   "batch": 32,
+   "ms_per_batch": 39.39653593389427,
+   "texts_per_sec": 812.2541548753081,
+   "tokens_per_sec": 25992.13295600986
+  },
+  {
+   "chars": 400,
+   "tokens": 250,
+   "batch": 1,
+   "ms_per_batch": 23.489422966227977,
+   "texts_per_sec": 42.57235273245131,
+   "tokens_per_sec": 10643.088183112826
+  },
+  {
+   "chars": 400,
+   "tokens": 250,
+   "batch": 8,
+   "ms_per_batch": 78.1376794911921,
+   "texts_per_sec": 102.38338343413157,
+   "tokens_per_sec": 25595.845858532895
+  },
+  {
+   "chars": 400,
+   "tokens": 250,
+   "batch": 32,
+   "ms_per_batch": 265.81713021732867,
+   "texts_per_sec": 120.38351318380877,
+   "tokens_per_sec": 30095.878295952196
+  },
+  {
+   "chars": 2000,
+   "tokens": 1220,
+   "batch": 1,
+   "ms_per_batch": 92.45217612690547,
+   "texts_per_sec": 10.816403051750122,
+   "tokens_per_sec": 13196.011723135147
+  },
+  {
+   "chars": 2000,
+   "tokens": 1220,
+   "batch": 8,
+   "ms_per_batch": 584.4723642803729,
+   "texts_per_sec": 13.687559051401752,
+   "tokens_per_sec": 16698.822042710137
+  },
+  {
+   "chars": 2000,
+   "tokens": 1220,
+   "batch": 32,
+   "ms_per_batch": 2532.7131391192474,
+   "texts_per_sec": 12.634672085733333,
+   "tokens_per_sec": 15414.299944594666
+  }
+ ],
+ "memory": {
+  "mps_driver_gb": 9.71579392,
+  "peak_rss_gb": 2.504409088
+ }
+}
