@@ -131,9 +131,68 @@ Overall 652.6 tok/s; 83-84 C from the first window on; no window at full clock. 
 896 tok/s. Sustained load therefore delivers about 0.68..0.72 of the cool number (part of the drop is the context
 growing from 2,048 to 5,721).
 
-@@REPLAY@@
+### 4.5 Trace replay (`39a`-`39c`): synthetic load with the SHAPE of recorded agents, through scheduler + engine
 
-@@AGENTS@@
+Trace `load_default_p32` (27 sessions of the OLD model's agents: turn sizes, tool waits, compactions as logged; greedy;
+Muse's own turn shapes differ). Each run is the first 840 s of the load (slot limit), not the whole trace. All three
+are STEADY-STATE HOT: 83-85 C, clock 555..1,200 MHz for the whole run (throttled fraction 0.95..1.0).
+
+| replicate (sessions) | ring | generated tok/s wall | prompt rows/s | decoding rows per step (time-weighted) | ms/step | TTFT p50 / p95 s | time per token p50 ms | step-time shares: decode / new prefill / rebuild | errors |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|
+| 1 (27) | off | 129.7 | 502 | 22.3 | 166 | 1.9 / 37.5 | 173 | 37 % / 43 % / 20 % | 0 |
+| 2 (54) | ON | 158.1 | 533 | 47.3 | 264 | 2.2 / 45.5 | 278 | 31 % / 56 % / 13 % | 0 |
+| 4 (108) | ON | 187.1 | 565 | 85.3 | 297 | 5.0 / 91.7 | 502 | 34 % / 66 % / 0 % (no compaction reached) | 0 |
+
+Fit of the step time t = a + b D + c P (D decoding rows, P prompt rows; ms; hot GPU, contexts 2k..25k mixed in):
+
+| replicate | all steps: a, b, c (R2) | pure-decode steps: a, b (R2) |
+|---|---|---|
+| 1 | -18.6, 3.90, 1.21 (0.93) | 32.3, 1.49 (0.84) |
+| 2 | -34.7, 2.88, 1.16 (0.94) | 34.5, 1.23 (0.86) |
+| 4 | 8.2, 1.99, 1.06 (0.96) | 32.8, 1.42 (0.97) |
+
+Reading: about 33 ms fixed + 1.2..1.5 ms per decoding row + 1.1..1.2 ms per prompt row. A 1,024-row prompt chunk
+costs about 1.1 s, during which every decoder waits: prefill, not decode, bounds the aggregate (decode-only steps
+are 27..35 % of the time). b of the all-steps fit is not stable (it absorbs context length and clock).
+
+
+### 4.6 Real agents (development measurements, NOT official scores; one run each)
+
+Terminal-Bench 2.0 pilot tasks through Harbor with the HOUSHO agent, official task definitions / limits / verifiers
+unchanged, official sampling (1.0 / 0.95 / 64), default reasoning effort; protocol of the old model's load comparison
+(mode D, 20,000 generated tokens per session, context budget 12,000 = default, 48 places x 65,536, ring off, 48 GiB
+pool). STEADY-STATE HOT: the GPU was at 84 C with a power-capped clock within two minutes and stayed there.
+
+| | Muse, 8 agents | old model, 8 | Muse, 16 agents | old model, 16 |
+|---|---:|---:|---:|---:|
+| wall s | 1,925 | 2,680 | 2,641 | 2,957 |
+| generated tokens/s over wall (while busy) | 67.8 (71.3) | 51.3 (65.2) | 71.5 (73.0) | 70.7 (79.3) |
+| solved | 3 of 8 | 2 of 8 | 2 of 16 | 5 of 16 |
+| solved per GPU-hour (summariser's GPU-busy hours) | 8.74 | 4.13 | 4.48 | 8.99 |
+| decoding rows per step, time-weighted | 5.55 | 4.97 | 9.84 | 9.33 |
+| prompt rows evaluated per generated token | 5.03 | 2.83 | 5.90 | 3.27 |
+| re-prefill after compaction, share of wall | 25.4 % | - | 28.1 % | - |
+| new prefill / decode, share of wall | 24.9 % / 44.8 % | - | 32.7 % / 37.1 % | - |
+| GPU idle share | 4.9 % | 21.3 % | 2.1 % | 10.9 % |
+| reasoning share of generated tokens | 52.5 % | (other budget) | 47.4 % | |
+| reasoning tokens per turn: mean / p50 / p90 / max | 195 / 30 / 529 / 4,000 | | 161 / 34 / 416 / 4,000 | |
+| visible + tool-call tokens per turn: mean / p50 | 176 / 146 | | 181 / 137 | |
+| server errors / memory waits | 0 / 0 | | 0 / 0 | |
+
+- Solved (Muse, 8): custom-memory-heap-crash, large-scale-text-editing, rstan-to-pystan; (16): large-scale-text-editing
+  twice. Counts this small are observations, not a comparison of solving ability.
+- Why 16 agents gave no more throughput than 8: 61 % of the wall time was prefill (33 % new, 28 % rebuilds), the
+  1,426 mixed steps took 1,620 s (1.14 s each: a 1,024-row prompt chunk with every decoder waiting), and each agent
+  got half the rate, so 12 of 16 sessions hit the task time limit (8 agents: 2 of 8).
+- Why so much re-prefill: 45 of 61 (8 agents) and 79 of 104 (16) compactions were caused by the 12,000-token context
+  budget, the rest by stalls. The budget is the agent's default, tuned for the old model. The stall-append A/B
+  (`docs/muse-stall-append-protocol.md`, budget 48,000) addresses both; results in 4.7.
+- A 24-agent run was prepared (`3g_int_agents_p24.sh`) and NOT run: with this prefill share it would mostly measure
+  time-outs; it waits for the stall-append result and the prefill policy work.
+- Anomaly: the first 8-agent attempt talked to a foreign local program on port 8189 (the launcher's readiness probe
+  accepted its HTTP 404); stopped after 60 s, launcher fixed (`curl -f`), port changed, server identity checked.
+
+@@STALL@@
 
 ## 5. Open items
 
