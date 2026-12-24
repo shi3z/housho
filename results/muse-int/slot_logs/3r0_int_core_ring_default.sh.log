@@ -1,0 +1,82 @@
+start 2026-12-25T04:06:25+09:00 gpu 64, 1410 MHz, 427 MiB
+df267b268b13c0b2a56aa8f7a030e03c5578bc683c2aefa7cc4a1ec891106c38  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_cuda_check.v7
+######## tc products + FAST attention, ring K/V by default (--other: the ring-off run of 30_int_core)
+    argmax differs at (position, reference top1 - top2): (2410, 0.0003)
+  GPU vs CPU reference MuseRef (float16 K/V)               all 202048 logits of the last position: max |d| 0.021136  mean |d| 0.0032013  argmax 328 / 328
+  GPU vs the GPU run of the other kernel family            positions  2675  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.000000 (pos -1) mean 0.0000000
+    positions 0 .. window-1                                positions  2048  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.000000 (pos -1) mean 0.0000000
+    positions beyond the window                            positions   627  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.000000 (pos -1) mean 0.0000000
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.000000  mean |d| 0.0000000  argmax 328 / 328
+  compute workspace                               1.165 GiB
+  positional pages, full layers (K, V float16) + tables    1.596 GiB
+  positional pages, sliding layers: window pool (K, V float16) + tables    0.626 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  16.547 GiB
+GPU: 65, 1410 MHz, 18227 MiB
+==== chunk: other chunkings against the 1,024-row run
+short, token by token from position 0 (20.69 ms per step)             34 /    34 positions bit-identical (all 202048 logits)
+chat957, 64-row chunks (0.963 s)                                     957 /   957 positions bit-identical (all 202048 logits)
+chat957, 333-row chunks (0.856 s)                                    957 /   957 positions bit-identical (all 202048 logits)
+chat957, token by token from position 0 (21.54 ms per step)          957 /   957 positions bit-identical (all 202048 logits)
+long2675, 64-row chunks (3.030 s)                                   2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, 333-row chunks (2.579 s)                                  2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, token by token from position 2375 (24.66 ms per step)      300 /   300 positions bit-identical (all 202048 logits)
+CHUNK INVARIANCE: bit-identical in every case
+==== batch: several sequences in one step against each alone
+short as a run of <= 5 beside two other sequences                     34 /    34 positions bit-identical (all 202048 logits)
+chat957 as a run of <= 100 beside two other sequences                957 /   957 positions bit-identical (all 202048 logits)
+long2675 as a run of <= 300 beside two other sequences              2675 /  2675 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 4   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 5   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 6   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 7   200 /   200 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 8    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 9    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 10    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 11    34 /    34 positions bit-identical (all 202048 logits)
+BATCH INVARIANCE: bit-identical in every case
+==== gen: greedy generation from the chat957 prompt (rendered chat template, ends with the generation prompt)
+159 tokens in 3.59 s (22.6 ms per step, one sequence, logits read back every step)
+ids: 328 19669 200023 2991 1657 328 12017 26 29711 43910 55561 6988 26 8193 1941 37939 5210 13940 1023 7390 307 9588 75714 1416 1574 2991 2036 1910 4706 1023 26 97147 5453 4243 43 52852 38 22834 8860 4243 26 1402 43 27402 38 2483 583 33301 22990 13666 26 22834 8860 4243 1574 73594 1023 1574 180574 9
+---- text
+ to=self<|message|>We need to respond. Previous assistant counted lines. Now user asks write Python function returns n-th Fibonacci number.
+We should just provide function. Probably keep short? Instruction: Keep answers short. System? Original: You are careful coding agent. Keep answers short.
+Provide function.
+Probably define fib(n): iterative.
+Need consider definition: F(0)=0, F(1)=1.
+Provide code block.
+Probably no tool needed.
+Ensure short.
+<|eom|><|start|>assistant to=user<|message|>```python
+def fib(n):
+    if n < 0:
+        raise ValueError("n must be non-negative")
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a
+```<|eot|>
+---- end of text
+CPU reference (cpu_kvf16) greedy continuation: 200 tokens available; the first 159 are equal to the GPU's
+CPU reference (cpu) greedy continuation: 64 tokens available; the first 64 are equal to the GPU's
+greedy continuation of the other kernel family (/tmp/claude-1000/s/361883821474/scratchpad/tc/scalar_gen_ids.txt): 159 tokens; this run 159 tokens; the first 159 are equal: IDENTICAL SAMPLE
+smallest top1 - top2 of this run's steps: 0.0304 at step 86
+==== fork: the fork continues with the same tokens (copy on write of the shared last page), then eviction and return
+fork, 16 steps: 16 with logits bit-identical to the original's; copies on write so far 1
+evicted both: 40 pages copied to the host, 0 dropped, host pages in use 40
+after eviction, 16 more steps on the fork: 16 bit-identical; pages copied back 32, restores 2
+FORK / COW / EVICTION: ok
+attention score workspace (not in the engine's table): 0.270 GiB; GPU at the end: 83, 1410 MHz, 18227 MiB
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+0
+LAST-POSITION LOGITS short: ring default == ring off, byte-identical
+TOP DUMPS short: byte-identical
+LAST-POSITION LOGITS chat957: ring default == ring off, byte-identical
+TOP DUMPS chat957: byte-identical
+LAST-POSITION LOGITS long2675: ring default == ring off, byte-identical
+TOP DUMPS long2675: byte-identical
+end 2026-12-25T04:07:25+09:00 gpu 80, 1410 MHz, 427 MiB
