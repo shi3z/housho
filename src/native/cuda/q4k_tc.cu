@@ -699,7 +699,7 @@ TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
         double best = 0;
         for (const auto & c : cand) {
             const long blocks = (long) ((tiles + c.w - 1) / c.w) * ((T + c.nb * 8 - 1) / (c.nb * 8));
-            if (blocks < 36) continue;
+            if (blocks < 36 || (blocks < 54 && nb < 32)) continue;     // (short rows and half the device idle: block terms are faster)
             const double t = (double) ((blocks + 107) / 108) * c.w * c.nb / c.rate;
             if (best == 0 || t < best) best = t, tl.nb = c.nb, tl.wpb = c.w;
         }
@@ -711,11 +711,12 @@ TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
     if (terms && S == 1 && (T <= 128 || tiles <= 64)) {
         // Few tokens, or too few rows for the large tiling: P warps per (row tile, token group), each a range of
         // super-blocks (block terms, added in ascending order by one warp). P as measured on the five shapes of a
-        // layer: about 2,400 warps in all, at least 4 (up to 8 tokens) or 6 (up to 16) per row tile; about 1,200
-        // warps beyond.
+        // layer: up to 8 tokens about 6 super-blocks per warp, at least 4 warps; up to 16 tokens 6 warps; 13 where
+        // that leaves fewer than 512 warps; beyond 16 tokens about 1,200 warps in all.
         const int nt = T <= 8 ? 1 : 2;
         const long units = (long) tiles * ((T + nt * 8 - 1) / (nt * 8));
-        const long want = T <= 16 ? std::max(T <= 8 ? 4L : 6L, (2400 + units - 1) / units) : (1200 + units - 1) / units;
+        long want = T <= 8 ? std::max(4L, (long) (nb + 3) / 6) : T <= 16 ? 6 : (1200 + units - 1) / units;
+        if (T <= 16 && units * want < 512) want = 13;
         tl.nb = nt, tl.split = 2, tl.wpb = (int) std::max(1L, std::min((long) std::min(nb, 13), want)), tl.var = arith || m.tiles;
         return tl;
     }
