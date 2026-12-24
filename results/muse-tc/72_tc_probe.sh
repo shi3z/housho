@@ -2,7 +2,7 @@
 # Linear-layer kernel families on real Muse tensors (branch muse-tc): scalar, cuBLAS yardstick, Tensor-Core tilings.
 # About 2 GiB of VRAM, about 6 minutes plus cooling waits.
 export OMP_NUM_THREADS=8
-BIN=/tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_gemm_bench.v5
+BIN=/tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_gemm_bench.v6
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
 echo "start $(date -Is) gpu $($Q)"; sha256sum $BIN

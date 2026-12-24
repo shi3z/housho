@@ -267,7 +267,8 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         Variant v;
         v.kind = 2, v.tl.nb = nb, v.tl.wpb = wpb, v.tl.stage = stage, v.tl.split = split, v.tl.pf = pf, v.segs = segs;
         v.t_min = t_min, v.t_max = t_max;
-        v.name = std::string(split ? "sp" : stage == 2 ? "s2" : stage ? "s1" : "d") + "/nb" + std::to_string(nb) + "/pf" + std::to_string(pf) + (segs ? "/S" + std::to_string(segs) : "");
+        v.name = std::string(split ? "sp" : stage == 3 ? "big" : stage == 2 ? "s2" : stage ? "s1" : "d") + "/nb" + std::to_string(nb) +
+                 (stage == 3 ? "/w" + std::to_string(wpb) : "/pf" + std::to_string(pf)) + (segs ? "/S" + std::to_string(segs) : "");
         return v;
     };
     if (!g_quick) {
@@ -288,12 +289,15 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         vars.push_back(tc(8, 8, 2, 0, 1, 0, 32, 1024));
         vars.push_back(tc(16, 4, 0, 0, 1, 0, 64, 1024));
         vars.push_back(tc(16, 8, 2, 0, 1, 0, 64, 1024));
+        // the large tiling (rows and activations of a super-block in shared memory, asynchronous copies)
+        for (int w : {8, 16}) vars.push_back(tc(4, w, 3, 0, 1, 0, 16, 256));
+        for (int w : {8, 12, 16}) vars.push_back(tc(8, w, 3, 0, 1, 0, 32, 1024));
         // the same tilings reading the repacked layout
         {
             const size_t n0 = vars.size();
             for (size_t i = 2; i < n0; ++i) {
                 const Variant & o = vars[i];
-                if (o.segs || !((o.tl.nb == 1 && o.tl.pf == 2) || (o.tl.nb == 2 && o.tl.pf == 1) || (o.tl.nb == 4 && (o.tl.stage == 2 || o.tl.pf == 2)) || (o.tl.nb >= 8 && o.tl.pf == 1 && o.tl.stage != 1)))
+                if (o.segs || o.tl.stage == 3 || !((o.tl.nb == 1 && o.tl.pf == 2) || (o.tl.nb == 2 && o.tl.pf == 1) || (o.tl.nb == 4 && (o.tl.stage == 2 || o.tl.pf == 2)) || (o.tl.nb >= 8 && o.tl.pf == 1 && o.tl.stage != 1)))
                     continue;
                 Variant v = o;
                 v.tl.repacked = d_rp, v.name += "/rp";
@@ -304,6 +308,7 @@ static void bench_matrix(const Gguf & g, const std::string & name, cublasHandle_
         // after the first super-block (x), of the code words (w), of both
         if (g_probe) {
             vars.resize(2);
+            for (int w : {8, 16}) vars.push_back(tc(8, w, 3, 0, 1, 0, 256, 1024));
             for (int st : {0, 2})
                 for (int nb : {8, 16})
                     for (int dbg : {0, 1, 2, 3}) {

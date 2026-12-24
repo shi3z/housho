@@ -6,6 +6,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -218,6 +219,118 @@ template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, c
     }
 }
 
+// ---- the large tiling: both operands of a super-block in shared memory, fetched asynchronously
+__device__ __forceinline__ void cp_async16(void * dst_shared, const void * src) {
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" ::"r"((unsigned) __cvta_generic_to_shared(dst_shared)), "l"(src) : "memory");
+}
+__device__ __forceinline__ void cp_async4(void * dst_shared, const void * src) {
+    asm volatile("cp.async.ca.shared.global [%0], [%1], 4;\n" ::"r"((unsigned) __cvta_generic_to_shared(dst_shared)), "l"(src) : "memory");
+}
+__device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::: "memory"); }
+__device__ __forceinline__ void cp_async_wait_all_but_last() { asm volatile("cp.async.wait_group 1;\n" ::: "memory"); }
+__device__ __forceinline__ void cp_async_wait_all() { asm volatile("cp.async.wait_group 0;\n" ::: "memory"); }
+
+// A block = WB warps = WB * 16 consecutive output rows, and NB * 8 tokens. Per super-block the block holds in shared
+// memory, in two buffers used in turn: the stored 144 bytes of each of its rows, the 256 activations of each of its
+// tokens and their block sum. The copies of super-block b + 1 (cp.async) are under way while b is computed. Each
+// warp computes its 16 rows for all tokens: the same instructions per (row, token) as q4k_tc.
+template <int NB, int WB> __global__ void q4k_tc_big(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S) {
+    constexpr int NT = NB * 8, NR = WB * 16;
+    constexpr int kXs = NT * kStageStride * 8, kWs = NR * 144, kSs = NT * 4;      // bytes of one buffer
+    __shared__ uint32_t lut[256];
+    extern __shared__ __align__(16) unsigned char dynb[];      // 2 x (activations, rows, sums)
+    unsigned char * const dyn = dynb;
+    for (int i = threadIdx.x; i < 256; i += WB * 32) {
+        const uint32_t lo = __half_as_ushort(__float2half((float) ((i & 15) - 8))), hi = __half_as_ushort(__float2half((float) ((i >> 4) - 8)));
+        lut[i] = lo | (hi << 16);
+    }
+    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+    const int gid = lane >> 2, tid = lane & 3;
+    const int nb = cols / 256;
+    const int rowb = blockIdx.x * NR, row0 = rowb + warp * 16, tok0 = blockIdx.y * NT;
+    const bool active = row0 < rows;
+    auto fetch = [&](int b, int buf) {
+        unsigned char * base = dyn + (size_t) buf * (kXs + kWs + kSs);
+        for (int it = threadIdx.x; it < NT * 32 + NR * 9 + NT; it += WB * 32) {
+            if (it < NT * 32) {
+                const int tk = it >> 5, u = it & 31, t = tok0 + tk;
+                cp_async16(base + tk * (kStageStride * 8) + u * 16, (const unsigned char *) (xh + (size_t) (t < T ? t : tok0) * cols) + (size_t) b * 512 + u * 16);
+            } else if (it < NT * 32 + NR * 9) {
+                const int j = it - NT * 32, r = j / 9, u = j - r * 9, row = rowb + r;
+                cp_async16(base + kXs + r * 144 + u * 16, W + ((size_t) (row < rows ? row : 0) * nb + b) * 144 + u * 16);
+            } else {
+                const int tk = it - NT * 32 - NR * 9, t = tok0 + tk;
+                cp_async4(base + kXs + kWs + tk * 4, s0 + (size_t) (t < T ? t : tok0) * nb + b);
+            }
+        }
+        cp_async_commit();
+    };
+    fetch(0, 0);
+    float acc[NB][4];
+    int b = 0;
+    for (int sg = 0; sg < S; ++sg) {
+        const int b_end = (int) ((long) (sg + 1) * nb / S);
+        for (int f = 0; f < NB; ++f) acc[f][0] = acc[f][1] = acc[f][2] = acc[f][3] = 0.0f;
+        for (; b < b_end; ++b) {
+            if (b + 1 < nb) {
+                fetch(b + 1, (b + 1) & 1);
+                cp_async_wait_all_but_last();
+            } else cp_async_wait_all();
+            __syncthreads();
+            if (active) {
+                const unsigned char * base = dyn + (size_t) (b & 1) * (kXs + kWs + kSs);
+                const u64 * xs = (const u64 *) base;
+                const uint32_t * pa = (const uint32_t *) (base + kXs) + (warp * 16 + gid) * 36, * pb = pa + 8 * 36;
+                const float * ss = (const float *) (base + kXs + kWs);
+                const float da = __half2float(__ushort_as_half((unsigned short) (pa[0] & 0xffff)));
+                const float ea = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (pa[0] >> 16))), (float) (pa[2] & 63u)), __fmul_rn(8.0f, da));
+                const float db = __half2float(__ushort_as_half((unsigned short) (pb[0] & 0xffff)));
+                const float eb = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (pb[0] >> 16))), (float) (pb[2] & 63u)), __fmul_rn(8.0f, db));
+                float part[NB][4];
+                for (int f = 0; f < NB; ++f) part[f][0] = part[f][1] = part[f][2] = part[f][3] = 0.0f;
+#pragma unroll 1
+                for (int ch = 0; ch < 8; ++ch) {
+                    const int xo = (ch >> 1) * 16 + (ch & 1) * 4 + tid;
+                    const uint32_t va = pa[4 + ch * 4 + tid], vb = pb[4 + ch * 4 + tid];
+                    const uint32_t a0 = code2(va, lut), a1 = code2(vb, lut), a2 = code2(va >> 16, lut), a3 = code2(vb >> 16, lut);
+                    const uint32_t g0 = code2(va >> 4, lut), g1 = code2(vb >> 4, lut), g2 = code2(va >> 20, lut), g3 = code2(vb >> 20, lut);
+                    for (int f = 0; f < NB; ++f) {
+                        const u64 x0 = xs[(f * 8 + gid) * kStageStride + xo];
+                        mmaf(a0, a1, a2, a3, (uint32_t) x0, (uint32_t) (x0 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
+                    }
+                    for (int f = 0; f < NB; ++f) {
+                        const u64 x1 = xs[(f * 8 + gid) * kStageStride + xo + 8];
+                        mmaf(g0, g1, g2, g3, (uint32_t) x1, (uint32_t) (x1 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
+                    }
+                }
+                for (int f = 0; f < NB; ++f) {
+                    const float s_0 = ss[f * 8 + 2 * tid], s_1 = ss[f * 8 + 2 * tid + 1];
+                    acc[f][0] = __fadd_rn(acc[f][0], __fmaf_rn(da, part[f][0], -__fmul_rn(ea, s_0)));
+                    acc[f][1] = __fadd_rn(acc[f][1], __fmaf_rn(da, part[f][1], -__fmul_rn(ea, s_1)));
+                    acc[f][2] = __fadd_rn(acc[f][2], __fmaf_rn(db, part[f][2], -__fmul_rn(eb, s_0)));
+                    acc[f][3] = __fadd_rn(acc[f][3], __fmaf_rn(db, part[f][3], -__fmul_rn(eb, s_1)));
+                }
+            }
+            __syncthreads();
+        }
+        if (active) {
+            for (int f = 0; f < NB; ++f) {
+                const int t0 = tok0 + f * 8 + 2 * tid, t1 = t0 + 1;
+                if (t0 < T) {
+                    float * ya = y + (size_t) t0 * rows + row0 + gid;
+                    ya[0] = sg ? __fadd_rn(ya[0], acc[f][0]) : acc[f][0];
+                    ya[8] = sg ? __fadd_rn(ya[8], acc[f][2]) : acc[f][2];
+                }
+                if (t1 < T) {
+                    float * yb = y + (size_t) t1 * rows + row0 + gid;
+                    yb[0] = sg ? __fadd_rn(yb[0], acc[f][1]) : acc[f][1];
+                    yb[8] = sg ? __fadd_rn(yb[8], acc[f][3]) : acc[f][3];
+                }
+            }
+        }
+    }
+}
+
 // One warp per (token, super-block): the 256 activations rounded to float16, and their sum in float32. Lane j owns
 // the elements 8j .. 8j + 7 and adds them in order; the 32 lane sums are added in a fixed tree.
 __global__ void q4k_tc_prep_k(const float * x, long n_warps, int cols, __half * xh, float * s0, int nb) {
@@ -335,6 +448,14 @@ void q4k_tc_prep(const float * d_x, int T, TcIn & in) {
     ck(cudaGetLastError(), "q4k_tc_prep launch");
 }
 
+template <int NB, int WB> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S) {
+    const dim3 grid((m.rows + WB * 16 - 1) / (WB * 16), (T + NB * 8 - 1) / (NB * 8));
+    const size_t sh = 2 * ((size_t) NB * 8 * kStageStride * 8 + (size_t) WB * 16 * 144 + (size_t) NB * 8 * 4);
+    static bool set = false;
+    if (!set) ck(cudaFuncSetAttribute(q4k_tc_big<NB, WB>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
+    q4k_tc_big<NB, WB><<<grid, WB * 32, sh, hs()>>>(m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S);
+}
+
 int q4k_tc_segments(int cols) {
     const int nb = cols / 256;
     return std::max(1, (nb + 6) / 13);
@@ -349,6 +470,16 @@ TcTiling q4k_tc_default_tiling(const Q4KMat & m, int T) {
     const int tiles = m.rows / 16, S = q4k_tc_segments(m.cols);
     const bool few_rows = tiles < 1024 && S > 1;
     auto staged_blocks = [&](int nb) { return (long) ((tiles + 7) / 8) * ((T + nb * 8 - 1) / (nb * 8)); };
+    // HOUSHO_MUSE_TC_BIG=1 (experiments): the large tiling where its blocks can fill half the device
+    static const bool big = getenv("HOUSHO_MUSE_TC_BIG") && atoi(getenv("HOUSHO_MUSE_TC_BIG"));
+    if (big && T > 32) {
+        const long passes = (T + 63) / 64;
+        for (int w : {16, 8})
+            if ((long) ((tiles + w - 1) / w) * passes >= 54) {
+                tl.nb = 8, tl.stage = 3, tl.wpb = w;
+                return tl;
+            }
+    }
     if (T <= 8) tl.nb = 1, tl.pf = 2, tl.split = few_rows, tl.wpb = few_rows ? 8 : 4;
     else if (T <= 16) tl.nb = 2, tl.pf = 1, tl.split = few_rows, tl.wpb = few_rows ? 8 : 4;
     else if (T <= 32) {
@@ -366,6 +497,19 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
     if (m.rows % 16 || m.cols != in.cols || T > in.max_tokens) throw std::logic_error("q4k_tc_matmul: shape");
     const int S = segments > 0 ? segments : q4k_tc_segments(m.cols);
     if (tl.wpb < 1 || S > m.cols / 256 || (tl.split && tl.stage) || (tl.split && S > 32)) throw std::logic_error("q4k_tc_matmul: tiling");
+    if (tl.stage == 3) {            // the large tiling: wpb = 8, 12 or 16
+        if (tl.split || tl.repacked) throw std::logic_error("q4k_tc_matmul: tiling");
+        switch (tl.nb * 100 + tl.wpb) {
+            case 408: launch_big<4, 8>(m, in, T, d_y, S); break;
+            case 416: launch_big<4, 16>(m, in, T, d_y, S); break;
+            case 808: launch_big<8, 8>(m, in, T, d_y, S); break;
+            case 812: launch_big<8, 12>(m, in, T, d_y, S); break;
+            case 816: launch_big<8, 16>(m, in, T, d_y, S); break;
+            default: throw std::logic_error("q4k_tc_matmul: tiling not built");
+        }
+        ck(cudaGetLastError(), "q4k_tc_matmul launch");
+        return;
+    }
     const int key = tl.nb * 100 + tl.stage * 10 + tl.pf;
     switch (key) {
 #define TC_CASE(NB, ST, PF) case NB * 100 + ST * 10 + PF: launch<NB, ST, PF>(m, in, T, d_y, tl, S); break;
