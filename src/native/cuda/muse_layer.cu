@@ -44,6 +44,15 @@ __device__ __forceinline__ float kv_load(const __half * p) { return __half2float
 __device__ __forceinline__ float kv_load(const float * p) { return *p; }
 __device__ __forceinline__ void kv_store(__half * p, float v) { *p = __float2half_rn(v); }
 __device__ __forceinline__ void kv_store(float * p, float v) { *p = v; }
+// 16-bit fixed point (HOUSHO_MUSE_KV_I16): the scale of a head whose largest magnitude is m, and a value's integer.
+__device__ __forceinline__ __half kv_scale(float m) {
+    if (!(m > 0.0f)) return __float2half_rn(1.0f);
+    const float sf = m / 32767.0f;
+    __half h = __float2half_rn(sf);
+    if (__half2float(h) < sf) h = __ushort_as_half((unsigned short) (__half_as_ushort(h) + 1));     // the next float16 above
+    return h;
+}
+__device__ __forceinline__ short kv_fix(float x, float s) { return (short) fminf(32767.0f, fmaxf(-32767.0f, rintf(x / s))); }
 // The low term of a value stored as two float16 terms: x - float16(x) (exact in float32), rounded to float16 by kv_store.
 __device__ __forceinline__ float kv_lo(float x) { return __fsub_rn(x, __half2float(__float2half_rn(x))); }
 
@@ -113,8 +122,9 @@ __global__ void k_rms2(const float * b, int n, float eps1, const float * gain1, 
 // copy the V values of the head (v) to the V row as float16. (KT = float: the diagnostic float32 pool.)
 template <typename KT>
 __global__ void k_qk_prep(float * x, int n_units, int hd, float eps, const float * gain, const double * inv_freq, const int * pos, const int * slots, KT * kdst,
-                          KT * vdst, const float * v, const int * table, int max_pages, int n_attn, int page_len, int kv_width, int layer, int layer_lo = -1, int lo_terms = 3) {
+                          KT * vdst, const float * v, const int * table, int max_pages, int n_attn, int page_len, int kv_width, int layer, int layer_lo = -1, int lo_terms = 3, KT * idx = nullptr, int idx_width = 0) {
     __shared__ double part[64];
+    __shared__ float mxk[64], mxv[64];
     const int t = blockIdx.y, u = blockIdx.x, i = threadIdx.x;
     float * xh = x + ((size_t) t * n_units + u) * hd;
     const double a = xh[2 * i], b = xh[2 * i + 1];
@@ -136,8 +146,28 @@ __global__ void k_qk_prep(float * x, int n_units, int hd, float eps, const float
     }
     const int p = pos[t], page = table[(size_t) slots[t] * max_pages + p / page_len];
     const size_t at = ((((size_t) page * n_attn + layer) * page_len) + p % page_len) * kv_width + (size_t) u * hd;
-    kv_store(kdst + at + 2 * i, ya), kv_store(kdst + at + 2 * i + 1, yb);
     const float * vh = v + ((size_t) t * n_units + u) * hd;
+    if (idx) {
+        // HOUSHO_MUSE_KV_I16: 16-bit fixed point per head. scale = the smallest float16 >= max|x| / 32767 (1 if the
+        // head is all zero), n = rint(x / scale) in [-32767, 32767]; scales in the index plane, K heads then V heads.
+        mxk[i] = fmaxf(fabsf(ya), fabsf(yb)), mxv[i] = fmaxf(fabsf(vh[2 * i]), fabsf(vh[2 * i + 1]));
+        __syncthreads();
+        for (int w = 32; w > 0; w >>= 1) {
+            if (i < w) mxk[i] = fmaxf(mxk[i], mxk[i + w]), mxv[i] = fmaxf(mxv[i], mxv[i + w]);
+            __syncthreads();
+        }
+        const __half hk = kv_scale(mxk[0]), hv = kv_scale(mxv[0]);
+        const float sk = __half2float(hk), sv = __half2float(hv);
+        short * ki = (short *) (kdst + at), * vi = (short *) (vdst + at);
+        ki[2 * i] = kv_fix(ya, sk), ki[2 * i + 1] = kv_fix(yb, sk);
+        vi[2 * i] = kv_fix(vh[2 * i], sv), vi[2 * i + 1] = kv_fix(vh[2 * i + 1], sv);
+        if (i == 0) {
+            __half * sc = (__half *) idx + ((((size_t) page * n_attn + layer) * page_len) + p % page_len) * idx_width;
+            sc[u] = hk, sc[idx_width / 2 + u] = hv;
+        }
+        return;
+    }
+    kv_store(kdst + at + 2 * i, ya), kv_store(kdst + at + 2 * i + 1, yb);
     kv_store(vdst + at + 2 * i, vh[2 * i]), kv_store(vdst + at + 2 * i + 1, vh[2 * i + 1]);
     if (layer_lo >= 0) {
         // HOUSHO_MUSE_KV_LO: the low terms, in the plane layer_lo of the same page and row
@@ -534,7 +564,8 @@ namespace {
 // The attention part between the projections and the output matrix, for a pool of float16 rows (KT = __half, the
 // engine) or of float32 rows (KT = float, diagnosis: reference attention kernel only).
 template <typename KT>
-void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, int plane, bool fast, int plane_lo = -1) {
+void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, int plane, bool fast, int plane_lo = -1,
+               bool kv_i16 = false) {
     const int hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv, kvd = c.kv_dim();
     const double * inv_freq = w.sliding ? s.inv_freq : nullptr;
     static const int lo_terms = [] {
@@ -548,13 +579,14 @@ void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvP
                                                    kvd, plane);
     muse_prof_mark(w.sliding ? kProfQPrepLocal : kProfQkPrep);
     k_qk_prep<KT><<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.k, Hkv, hd, c.eps, w.k_norm, inv_freq, d_pos, d_slots, (KT *) kv.k, (KT *) kv.v, s.v, kv.table, kv.max_pages_per_seq,
-                                                     kv.n_attn, kv.page_len, kvd, plane, plane_lo, lo_terms);
+                                                     kv.n_attn, kv.page_len, kvd, plane, plane_lo, lo_terms, kv_i16 ? (KT *) kv.idx : nullptr, kv.idx_width);
     muse_prof_mark(w.sliding ? kProfKPrepLocal : kProfKPrep);
     const int window = w.sliding ? c.sliding_window : 0;
     const float scale = (float) (1.0 / std::sqrt((double) hd));
-    if (plane_lo >= 0) {
-        // HOUSHO_MUSE_KV_LO: the Tensor-Core kernel with the two float16 terms of every K / V value
+    if (plane_lo >= 0 || kv_i16) {
+        // HOUSHO_MUSE_KV_LO / HOUSHO_MUSE_KV_I16: the Tensor-Core kernel with two float16 terms of every K / V value
         MuseAttnArgs F;
+        if (kv_i16) F.idx = kv.idx, F.idx_width = kv.idx_width;
         F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
         F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = plane, F.layer_lo = plane_lo;
         F.n_head = H, F.hd = hd, F.per_kv = H / Hkv, F.window = window, F.scale = scale;
@@ -654,12 +686,13 @@ void diag_count(const std::vector<float> & x, MuseDiagCount & n) {
 } // namespace
 
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T, const MuseLayerW * next,
-                        MuseDiag * diag, int plane, int plane_lo) {
+                        MuseDiag * diag, int plane, int plane_lo, bool kv_i16) {
     const int d = c.n_embd, hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv;
     if (plane < 0) plane = w.index;
     const bool jn = split_joined();
     if (T > s.max_tokens) throw std::logic_error("muse layer: more tokens than the workspace holds");
     const bool kv_f32 = kv.kv_width == 2 * c.kv_dim();     // diagnosis: a row of float32 values in twice the bytes
+    if (kv_i16 && (kv.idx_width != 2 * c.n_head_kv || plane_lo >= 0 || kv_f32 || c.key_length != 128)) throw std::logic_error("muse layer: int16 K/V rows need the scales' index plane");
     if ((kv.kv_width != c.kv_dim() && !kv_f32) || plane >= kv.n_attn || plane_lo >= kv.n_attn || (plane_lo >= 0 && kv_f32))
         throw std::logic_error("muse layer: page pool of another shape");
     const bool dmp = diag && diag->dump && (diag->layers.empty() || diag_on(diag->layers, w.index));
@@ -716,7 +749,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         // the reference kernel (the fast kernels read float16 rows); diagnosis of the tensor-core kernel: its float32-row form
         attention<float>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() == kMuseAttnTc);
     } else {
-        attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef, plane_lo);
+        attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef, plane_lo, kv_i16);
     }
     prep(s, s.att, T, s.tc_q, c.q_dim(), 1, sp(kSplitO, s.tc_q_lo), jn);
     muse_prof_mark(kProfPrep);

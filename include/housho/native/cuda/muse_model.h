@@ -159,6 +159,7 @@ class MuseGpu final : public GpuModel {
     // pages and are unchanged; a page has more planes (GpuModelTraits::kv_bytes_per_position counts them).
     std::vector<int> plane_lo_;         // per layer: the plane of its low terms (-1: none)
     int n_lo_local_ = 0, n_lo_global_ = 0;
+    std::vector<char> kv_i16_;          // per layer: HOUSHO_MUSE_KV_I16 (int16 rows + scales in the index plane)
     bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK
     long chk_steps_ = 0, chk_read_[2] = {0, 0}, chk_held_[2] = {0, 0};
     // HOUSHO_MUSE_STEP_STATS=1: host time of the launches and of the wait for the GPU per step, by kind of step, row

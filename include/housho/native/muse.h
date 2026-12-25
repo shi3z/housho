@@ -51,6 +51,11 @@ struct MuseConfig {
     // HOUSHO_MUSE_KV_LO=<layers> (default off; "all", "0-39", "0-15+20-39"): per layer, 1 if its K / V rows are kept
     // as two float16 terms (a second plane of the page pool; cuda/muse_model.h). Throws on a malformed value.
     std::vector<char> kv_lo_layers() const;
+    // HOUSHO_MUSE_KV_I16=<layers> (default off; same syntax): per layer, 1 if its K / V rows are stored as 16-bit
+    // fixed point, an int16 per value and a float16 scale per (position, K/V head) in the pool's index plane
+    // (2 * n_head_kv more float16 per layer and position): same bytes per value as float16, about 15 bits relative
+    // to the largest value of the head instead of 11 bits relative to each value.
+    std::vector<char> kv_i16_layers() const;
     // bytes of one position in the page pool with these planes (what sizes the pool; without the ring's trimming)
     size_t kv_pool_bytes_per_position() const;
 

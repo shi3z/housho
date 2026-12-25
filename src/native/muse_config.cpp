@@ -154,9 +154,10 @@ std::string MuseConfig::describe() const {
 
 namespace housho::native {
 
-std::vector<char> MuseConfig::kv_lo_layers() const {
+namespace {
+std::vector<char> layer_list(const char * env, int n_layer) {
     std::vector<char> on((size_t) n_layer, 0);
-    const char * e = getenv("HOUSHO_MUSE_KV_LO");
+    const char * e = getenv(env);
     const std::string spec = e ? e : "";
     if (spec.empty() || spec == "0") return on;
     if (spec == "all") return std::vector<char>((size_t) n_layer, 1);
@@ -164,7 +165,7 @@ std::vector<char> MuseConfig::kv_lo_layers() const {
     while (at <= spec.size()) {
         const size_t plus = std::min(spec.find('+', at), spec.size());
         const std::string part = spec.substr(at, plus - at);
-        if (part.empty() || part.find_first_not_of("0123456789-") != std::string::npos) throw std::runtime_error("HOUSHO_MUSE_KV_LO: layers as a-b+c-d or all");
+        if (part.empty() || part.find_first_not_of("0123456789-") != std::string::npos) throw std::runtime_error(std::string(env) + ": layers as a-b+c-d or all");
         const size_t dash = part.find('-');
         const int a = atoi(part.c_str()), b = dash == std::string::npos ? a : atoi(part.c_str() + dash + 1);
         for (int l = std::max(0, a); l <= b && l < n_layer; ++l) on[(size_t) l] = 1;
@@ -173,10 +174,17 @@ std::vector<char> MuseConfig::kv_lo_layers() const {
     return on;
 }
 
+} // namespace
+
+std::vector<char> MuseConfig::kv_lo_layers() const { return layer_list("HOUSHO_MUSE_KV_LO", n_layer); }
+std::vector<char> MuseConfig::kv_i16_layers() const { return layer_list("HOUSHO_MUSE_KV_I16", n_layer); }
+
 size_t MuseConfig::kv_pool_bytes_per_position() const {
     size_t n = (size_t) n_layer;
+    bool i16 = false;
     for (char c : kv_lo_layers()) n += c ? 1 : 0;
-    return n * 2 * (size_t) kv_dim() * 2;
+    for (char c : kv_i16_layers()) i16 = i16 || c;
+    return n * (2 * (size_t) kv_dim() + (i16 ? 2 * (size_t) n_head_kv : 0)) * 2;       // every plane carries the scales' index columns
 }
 
 } // namespace housho::native

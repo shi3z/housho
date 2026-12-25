@@ -34,6 +34,11 @@ struct MuseAttnArgs {
     // >= 0 (HOUSHO_MUSE_KV_LO, default off; muse_attn_tc only): the plane of the same pool that holds the low
     // float16 term of this layer's K / V rows (value = hi + lo, lo = float16(x - hi)): both terms enter the products.
     int layer_lo = -1;
+    // != null (HOUSHO_MUSE_KV_I16, default off; muse_attn_tc only): K / V hold int16 values and idx the float16 scales
+    // [page][attn layer][row][idx_width], K heads first, then V heads; a value is n * scale in float32, split into two
+    // float16 terms for the products (as the float32-row form).
+    const void * idx = nullptr;
+    int idx_width = 0;
 };
 
 // HOUSHO_MUSE_ATTN, read once per process: fast (default; the ref arithmetic, bit-identical to ref), ref or flash

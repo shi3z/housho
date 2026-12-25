@@ -86,6 +86,18 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     // HOUSHO_MUSE_KV_LO (default off): layers whose K / V rows get a second float16 plane (see muse_model.h)
     plane_lo_.assign((size_t) c_.n_layer, -1);
     const std::vector<char> lo_on = c_.kv_lo_layers();
+    kv_i16_ = c_.kv_i16_layers();
+    int n_i16 = 0;
+    for (int l = 0; l < c_.n_layer; ++l) {
+        n_i16 += kv_i16_[(size_t) l] ? 1 : 0;
+        if (kv_i16_[(size_t) l] && lo_on[(size_t) l]) throw std::runtime_error("HOUSHO_MUSE_KV_I16 and HOUSHO_MUSE_KV_LO name the same layer");
+    }
+    if (n_i16 > 0) {
+        if (getenv("HOUSHO_MUSE_KV_F32") && atoi(getenv("HOUSHO_MUSE_KV_F32"))) throw std::runtime_error("HOUSHO_MUSE_KV_I16 and HOUSHO_MUSE_KV_F32 exclude each other");
+        idx_width_ = 2 * c_.n_head_kv;
+        fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_I16=%s: K/V of %d layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)\n",
+                getenv("HOUSHO_MUSE_KV_I16"), n_i16);
+    }
     for (int l = 0; l < c_.n_layer; ++l)
         if (lo_on[(size_t) l]) (c_.sliding[(size_t) l] ? n_lo_local_ : n_lo_global_)++;
     if (n_lo_local_ + n_lo_global_ > 0)
@@ -307,7 +319,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     ws_.h_ready = false;
     for (size_t l = 0; l < layers_.size(); ++l) {
         muse_layer_forward(layers_[l], c_, ws_, kvl_ && layers_[l].sliding ? kvl_->dev() : kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr, diag_,
-                           plane_[(size_t) layers_[l].index], plane_lo_[(size_t) layers_[l].index]);
+                           plane_[(size_t) layers_[l].index], plane_lo_[(size_t) layers_[l].index], kv_i16_[(size_t) layers_[l].index] != 0);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");
