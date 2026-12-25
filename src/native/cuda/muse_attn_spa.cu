@@ -37,9 +37,6 @@ struct DevArgs {
     int idx_width;
     int lo8;            // DG & 64: 0 / 1 = the residuals are in the K / V array of the plane layer_lo
     int lo8_recent;     // DG & 64, > 0: residuals only of positions s with p - s < lo8_recent
-    const __half * lo_K, * lo_V;        // DG & 64, lo_table != null: the residual plane is in this other pool
-    const int * lo_table;
-    int lo_max_pages, lo_n_attn;
 };
 struct DevWs {
     float * S, * mx, * P, * C;
@@ -460,12 +457,6 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __glo
                 const __half * sc = A.idx + ((((size_t) tab[s0 / A.page_len] * A.n_attn + A.layer) * A.page_len) + s0 % A.page_len) * A.idx_width;
                 const int n_kv = A.idx_width / 2;
                 const signed char * lsrc = (const signed char *) attn_row_lo(A, tab, A.lo8 ? A.V : A.K, s0);
-                if (A.lo_table) {
-                    // the residuals live in the other pool: its page of s0, only if a row of it is recent enough
-                    const bool any = jl >= j0 && p - (s0 + jl) < A.lo8_recent;
-                    const int lp = any ? A.lo_table[(size_t) A.slots[row0] * A.lo_max_pages + s0 / A.page_len] : 0;
-                    lsrc = (const signed char *) ((A.lo8 ? A.lo_V : A.lo_K) + (((size_t) lp * A.lo_n_attn + A.layer_lo) * A.page_len) * A.kv_width);
-                }
                 for (int u = tid; u < PL * (HD / 8); u += NT) {
                     const int r = u / (HD / 8), c = u % (HD / 8) * 8;
                     const bool in = r >= j0 && r <= jl;
@@ -919,7 +910,7 @@ int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, f
     A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
     A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
     A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
-    A.layer_lo = -1, A.idx = nullptr, A.idx_width = 0, A.lo8 = -1, A.lo8_recent = 0, A.lo_K = nullptr, A.lo_V = nullptr, A.lo_table = nullptr, A.lo_max_pages = 0, A.lo_n_attn = 0;
+    A.layer_lo = -1, A.idx = nullptr, A.idx_width = 0, A.lo8 = -1, A.lo8_recent = 0;
     DevWs W;
     W.S = d.S, W.mx = d.mx, W.P = d.P, W.C = d.C, W.qh = (const __half *) d.qh, W.ql = (const __half *) d.ql;
     W.sp_cap = (max_pos / PL + 1) * PL, W.n_seg = max_pos / PL / SEG + 1;
@@ -996,8 +987,6 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
     A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
     A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
     A.layer_lo = a.layer_lo, A.idx = (const __half *) a.idx, A.idx_width = a.idx_width, A.lo8 = a.lo8, A.lo8_recent = a.lo8_recent;
-    A.lo_K = (const __half *) a.lo_K, A.lo_V = (const __half *) a.lo_V, A.lo_table = a.lo_table, A.lo_max_pages = a.lo_max_pages, A.lo_n_attn = a.lo_n_attn;
-    if (a.lo_table && (a.lo8 < 0 || a.lo8_recent <= 0 || !a.lo_K || !a.lo_V)) throw std::logic_error("muse_attn_tc: residuals in another pool need the int8 form and the recent rule");
     if (dg & 1) A.kv_width = a.kv_width * 2;        // a.kv_width counts float32 values; the kernel steps in float16 units
     // segments a row of this step can have
     const int pages = max_pos < 0 ? 0 : a.window > 0 ? std::min(max_pos / PL + 1, (a.window + PL - 2) / PL + 1) : max_pos / PL + 1;

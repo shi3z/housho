@@ -124,7 +124,7 @@ __global__ void k_rms2(const float * b, int n, float eps1, const float * gain1, 
 template <typename KT>
 __global__ void k_qk_prep(float * x, int n_units, int hd, float eps, const float * gain, const double * inv_freq, const int * pos, const int * slots, KT * kdst,
                           KT * vdst, const float * v, const int * table, int max_pages, int n_attn, int page_len, int kv_width, int layer, int layer_lo = -1, int lo_terms = 3, KT * idx = nullptr, int idx_width = 0,
-                          int lo8 = -1, KT * lo_k = nullptr, KT * lo_v = nullptr, const int * lo_table = nullptr, int lo_max_pages = 0, int lo_n_attn = 0, int lo8_lim = 127 | 127 << 8) {
+                          int lo8 = -1, int lo8_lim = 127 | 127 << 8) {
     __shared__ double part[64];
     __shared__ float mxk[64], mxv[64];
     const int t = blockIdx.y, u = blockIdx.x, i = threadIdx.x;
@@ -166,10 +166,8 @@ __global__ void k_qk_prep(float * x, int n_units, int hd, float eps, const float
         const float sk = __half2float(hk), sv = __half2float(hv);
         kv_store(kdst + at + 2 * i, ya), kv_store(kdst + at + 2 * i + 1, yb);
         kv_store(vdst + at + 2 * i, vh[2 * i]), kv_store(vdst + at + 2 * i + 1, vh[2 * i + 1]);
-        // lo_table: the residual plane is in another pool (the ring of the sliding layers), same row of its page
-        const int lpage = lo_table ? lo_table[(size_t) slots[t] * lo_max_pages + p / page_len] : page;
-        const size_t row = ((((size_t) lpage * (lo_table ? lo_n_attn : n_attn) + layer_lo) * page_len) + p % page_len) * kv_width;
-        signed char * lo = (signed char *) ((lo_table ? (lo8 ? lo_v : lo_k) : (lo8 ? vdst : kdst)) + row);
+        const size_t row = ((((size_t) page * n_attn + layer_lo) * page_len) + p % page_len) * kv_width;
+        signed char * lo = (signed char *) ((lo8 ? vdst : kdst) + row);
         auto fix8 = [](float x, float s, float lim) { return (signed char) fminf(lim, fmaxf(-lim, rintf(x / s))); };
         signed char * lk = lo + (size_t) u * hd, * lv = lo + (size_t) (n_units + u) * hd;
         lk[2 * i] = fix8(ka, sk, limk), lk[2 * i + 1] = fix8(kb, sk, limk);
@@ -612,7 +610,7 @@ namespace {
 // engine) or of float32 rows (KT = float, diagnosis: reference attention kernel only).
 template <typename KT>
 void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, int plane, bool fast, int plane_lo = -1,
-               int kv_fmt = 0, const KvPoolDev * kv_lo = nullptr) {
+               int kv_fmt = 0) {
     const bool kv_i16 = kv_fmt == 1;
     const int lo8 = kv_fmt >= 2 ? kv_fmt - 2 : -1;      // HOUSHO_MUSE_KV_LO8: the half of the plane plane_lo
     const int hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv, kvd = c.kv_dim();
@@ -643,9 +641,7 @@ void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvP
                                                    kvd, plane);
     muse_prof_mark(w.sliding ? kProfQPrepLocal : kProfQkPrep);
     k_qk_prep<KT><<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.k, Hkv, hd, c.eps, w.k_norm, inv_freq, d_pos, d_slots, (KT *) kv.k, (KT *) kv.v, s.v, kv.table, kv.max_pages_per_seq,
-                                                     kv.n_attn, kv.page_len, kvd, plane, plane_lo, lo_terms, kv_fmt ? (KT *) kv.idx : nullptr, kv.idx_width, lo8,
-                                                     kv_lo ? (KT *) kv_lo->k : nullptr, kv_lo ? (KT *) kv_lo->v : nullptr, kv_lo ? kv_lo->table : nullptr, kv_lo ? kv_lo->max_pages_per_seq : 0,
-                                                     kv_lo ? kv_lo->n_attn : 0, lo8_lim[w.sliding ? 1 : 0]);
+                                                     kv.n_attn, kv.page_len, kvd, plane, plane_lo, lo_terms, kv_fmt ? (KT *) kv.idx : nullptr, kv.idx_width, lo8, lo8_lim[w.sliding ? 1 : 0]);
     muse_prof_mark(w.sliding ? kProfKPrepLocal : kProfKPrep);
     const int window = w.sliding ? c.sliding_window : 0;
     const float scale = (float) (1.0 / std::sqrt((double) hd));
@@ -661,11 +657,6 @@ void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvP
             return n;
         }();
         if (lo8 >= 0 && !w.sliding) F.lo8_recent = lo8_recent;
-        if (kv_lo) {
-            if (lo8 < 0 || w.sliding || lo8_recent <= 0 || kv_lo->page_len != kv.page_len || kv_lo->kv_width != kv.kv_width)
-                throw std::logic_error("muse layer: residuals in the ring pool need a global layer, the int8 form and HOUSHO_MUSE_KV_LO8_RECENT");
-            F.lo_K = kv_lo->k, F.lo_V = kv_lo->v, F.lo_table = kv_lo->table, F.lo_max_pages = kv_lo->max_pages_per_seq, F.lo_n_attn = kv_lo->n_attn;
-        }
         F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
         F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = plane, F.layer_lo = plane_lo;
         F.n_head = H, F.hd = hd, F.per_kv = H / Hkv, F.window = window, F.scale = scale;
@@ -765,7 +756,7 @@ void diag_count(const std::vector<float> & x, MuseDiagCount & n) {
 } // namespace
 
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T, const MuseLayerW * next,
-                        MuseDiag * diag, int plane, int plane_lo, int kv_fmt, const KvPoolDev * kv_lo) {
+                        MuseDiag * diag, int plane, int plane_lo, int kv_fmt) {
     const bool kv_i16 = kv_fmt == 1;
     const int d = c.n_embd, hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv;
     if (plane < 0) plane = w.index;
@@ -774,7 +765,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     const bool kv_f32 = kv.kv_width == 2 * c.kv_dim();     // diagnosis: a row of float32 values in twice the bytes
     if (kv_i16 && (kv.idx_width != 2 * c.n_head_kv || plane_lo >= 0 || kv_f32 || c.key_length != 128)) throw std::logic_error("muse layer: int16 K/V rows need the scales' index plane");
     if (kv_fmt >= 2 && (kv_fmt > 3 || kv.idx_width != 2 * c.n_head_kv || plane_lo < 0 || kv_f32 || c.key_length != 128)) throw std::logic_error("muse layer: int8 K/V residuals need their plane and the scales' index plane");
-    if ((kv.kv_width != c.kv_dim() && !kv_f32) || plane >= kv.n_attn || plane_lo >= (kv_lo ? kv_lo->n_attn : kv.n_attn) || (plane_lo >= 0 && kv_f32))
+    if ((kv.kv_width != c.kv_dim() && !kv_f32) || plane >= kv.n_attn || plane_lo >= kv.n_attn || (plane_lo >= 0 && kv_f32))
         throw std::logic_error("muse layer: page pool of another shape");
     const bool dmp = diag && diag->dump && (diag->layers.empty() || diag_on(diag->layers, w.index));
     std::vector<int> lsel;
@@ -830,7 +821,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         // the reference kernel (the fast kernels read float16 rows); diagnosis of the tensor-core kernel: its float32-row form
         attention<float>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() == kMuseAttnTc);
     } else {
-        attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef, plane_lo, kv_fmt, kv_lo);
+        attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef, plane_lo, kv_fmt);
     }
     prep(s, s.att, T, s.tc_q, c.q_dim(), 1, sp(kSplitO, s.tc_q_lo), jn);
     muse_prof_mark(kProfPrep);

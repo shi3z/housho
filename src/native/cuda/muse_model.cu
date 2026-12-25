@@ -165,19 +165,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         for (int l = 0, a = 0, b = 0; l < c_.n_layer; ++l) plane_[(size_t) l] = c_.sliding[(size_t) l] ? a++ : b++;
         for (int l = 0, a = n_layers_kind_local, b = n_layers_kind_global; l < c_.n_layer; ++l)
             if (lo_on[(size_t) l]) plane_lo_[(size_t) l] = c_.sliding[(size_t) l] ? a++ : b++;
-        // HOUSHO_MUSE_KV_LO8_RECENT = the sliding window (and not HOUSHO_MUSE_KV_LO8_RECENT_FULL=1, the study form
-        // that stores every residual): the residual planes of the GLOBAL layers live in the ring of the sliding
-        // layers, which holds exactly the positions the rule reads.
-        const long recent = getenv("HOUSHO_MUSE_KV_LO8_RECENT") ? atol(getenv("HOUSHO_MUSE_KV_LO8_RECENT")) : 0;
-        const bool full = getenv("HOUSHO_MUSE_KV_LO8_RECENT_FULL") && atoi(getenv("HOUSHO_MUSE_KV_LO8_RECENT_FULL"));
-        const int g8 = (n8_global + 1) / 2;
-        if (g8 > 0 && recent == c_.sliding_window && !full) {
-            lo8_in_ring_ = true;
-            n_lo_global_ -= g8, n_lo_local_ += g8;
-            assign_lo8(n_layers_kind_local + n_lo_f16_local + g8, n_layers_kind_local + n_lo_f16_local);
-            fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_LO8_RECENT=%ld = the sliding window: the K/V residuals of the %d global layers are stored in the ring pool (%d planes)\n", recent, n8_global, g8);
-        } else
-            assign_lo8(n_layers_kind_local + n_lo_f16_local, n_layers_kind_global + (n_lo_f16 - n_lo_f16_local));
+        assign_lo8(n_layers_kind_local + n_lo_f16_local, n_layers_kind_global + (n_lo_f16 - n_lo_f16_local));
         // from here on n_local / n_global count the PLANES of the two pools (the byte budget below is in plane-pages)
         n_local += n_lo_local_, n_global += n_lo_global_;
         // The budget, in plane-pages (a page of the single pool is n_layer of them): split so that the number of
@@ -357,12 +345,9 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     muse_prof_mark(kProfEmbed);
     if (trace_) trace_->assign(layers_.size(), {});
     ws_.h_ready = false;
-    KvPoolDev kvl_dev;
-    if (kvl_) kvl_dev = kvl_->dev();
     for (size_t l = 0; l < layers_.size(); ++l) {
         muse_layer_forward(layers_[l], c_, ws_, kvl_ && layers_[l].sliding ? kvl_->dev() : kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr, diag_,
-                           plane_[(size_t) layers_[l].index], plane_lo_[(size_t) layers_[l].index], (int) kv_i16_[(size_t) layers_[l].index],
-                           lo8_in_ring_ && !layers_[l].sliding && kv_i16_[(size_t) layers_[l].index] >= 2 ? &kvl_dev : nullptr);
+                           plane_[(size_t) layers_[l].index], plane_lo_[(size_t) layers_[l].index], (int) kv_i16_[(size_t) layers_[l].index]);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");

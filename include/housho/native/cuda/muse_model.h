@@ -159,7 +159,6 @@ class MuseGpu final : public GpuModel {
     // pages and are unchanged; a page has more planes (GpuModelTraits::kv_bytes_per_position counts them).
     std::vector<int> plane_lo_;         // per layer: the plane of its low terms (-1: none)
     int n_lo_local_ = 0, n_lo_global_ = 0;
-    bool lo8_in_ring_ = false;          // HOUSHO_MUSE_KV_LO8_RECENT: the residual planes of the global layers are in kvl_
     std::vector<char> kv_i16_;          // per layer: 1 = HOUSHO_MUSE_KV_I16 (int16 rows + scales in the index plane); 2, 3 = HOUSHO_MUSE_KV_LO8 (int8 residuals in the K / V half of plane_lo_)
     bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK
     long chk_steps_ = 0, chk_read_[2] = {0, 0}, chk_held_[2] = {0, 0};
