@@ -280,6 +280,16 @@ __global__ void k_q_split(const float * q, __half * qh, __half * ql, size_t n) {
     qh[i] = h, ql[i] = __float2half_rn(__fsub_rn(q[i], __half2float(h)));
 }
 
+// DIAGNOSIS: q = hi + lo + lo2
+__global__ void k_q_split3(const float * q, __half * qh, __half * ql, __half * qm, size_t n) {
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const __half h = __float2half_rn(q[i]);
+    const float r1 = __fsub_rn(q[i], __half2float(h));
+    const __half l = __float2half_rn(r1);
+    qh[i] = h, ql[i] = l, qm[i] = __float2half_rn(__fsub_rn(r1, __half2float(l)));
+}
+
 // c += a * b; a 16 x 16 (row-major fragments), b 16 x 8, float16; c 16 x 8 float32
 __device__ __forceinline__ void mma(float * c, const uint32_t * a, uint32_t b0, uint32_t b1) {
     asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
@@ -310,10 +320,18 @@ __device__ __forceinline__ void cp_async16(void * smem, const void * gmem) {
 constexpr int kTcBuf = PL * HD;     // float16 values of a page of one K/V head
 // IMPL: no items; the block is (K/V head, row[, segment of the row]) and attends the row's own positions (a window
 // layer: from lo = p - window + 1; segments keep their absolute boundaries). The engine's form (HOUSHO_MUSE_ATTN=tc).
-template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k_tc(DevArgs A, const SpaItem * items, DevWs W, const float * gate, float * out) {
+// DG (DIAGNOSIS ONLY, HOUSHO_MUSE_ATTN_TC_DIAG; needs NW > 1, LO, no ASYNC; 0 = the kernel as validated, no code changes):
+//   1  the pool holds float32 K / V rows: each value enters the products as two float16 terms (hi + lo)
+//   2  q and the weights as three float16 terms
+//   4  weights multiplied by 2^14 before they are split (no float16 underflow of small weights; t and a carry the
+//      same factor, which cancels in a / t)
+//   8  scores as float32 fma chains from the float32 q (W.S) instead of Tensor-Core products
+template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __global__ void k_tc(DevArgs A, const SpaItem * items, DevWs W, const float * gate, float * out) {
     constexpr int NT = NW * 32;
     extern __shared__ __align__(16) __half tc_sm[];     // V page(s), then K page(s) (K only when NW > 1)
     __half * Vs = tc_sm, * Ks = tc_sm + (ASYNC ? 2 : 1) * kTcBuf;
+    __half * Vl = tc_sm + 2 * kTcBuf, * Kl = tc_sm + 3 * kTcBuf;      // DG & 1: the lo terms
+    constexpr int EW = (DG & 1) ? 2 : 1;        // float16 units per K / V value in the pool
     const int tid = threadIdx.x, wp = tid >> 5, lane = tid & 31, gid = lane >> 2, tig = lane & 3;
     int n_rows, t, row0, pa, pb, plim, flags, kvh, lo = 0, seg0 = 0;
     if (IMPL) {
@@ -338,6 +356,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k
     const size_t rh0 = (size_t) t * A.n_head + h0 + gid, rh1 = rh0 + 8;
 
     uint32_t qa[8][4], qb[8][4];      // qb, wb, hl: used with LO only (full size: no index of dead code leaves an array)
+    uint32_t qc[8][4];                // DG & 2
     if (active) {
         const __half * q0 = W.qh + rh0 * HD + tig * 2, * q1 = q0 + 8 * HD;
         for (int kk = 0; kk < 8; ++kk) {
@@ -349,6 +368,13 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k
             for (int kk = 0; kk < 8; ++kk) {
                 qb[kk][0] = *(const uint32_t *) (l0 + kk * 16), qb[kk][1] = *(const uint32_t *) (l1 + kk * 16);
                 qb[kk][2] = *(const uint32_t *) (l0 + kk * 16 + 8), qb[kk][3] = *(const uint32_t *) (l1 + kk * 16 + 8);
+            }
+        }
+        if (DG & 2) {
+            const __half * l0 = (const __half *) W.mx + rh0 * HD + tig * 2, * l1 = l0 + 8 * HD;
+            for (int kk = 0; kk < 8; ++kk) {
+                qc[kk][0] = *(const uint32_t *) (l0 + kk * 16), qc[kk][1] = *(const uint32_t *) (l1 + kk * 16);
+                qc[kk][2] = *(const uint32_t *) (l0 + kk * 16 + 8), qc[kk][3] = *(const uint32_t *) (l1 + kk * 16 + 8);
             }
         }
     }
@@ -378,13 +404,25 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k
         const bool empty = sg > sg_b;       // serial form, an item without pages: the carry record becomes the output
         for (int pg = max(pa, sg * SEG); !empty && pg <= min(pb, sg * SEG + SEG - 1); ++pg) {
             const int s0 = pg * PL, j0 = max(lo, s0) - s0, jl = min(plim, s0 + PL - 1) - s0, j1 = min(p, s0 + PL - 1) - s0;
-            const __half * ksrc = attn_row(A, tab, A.K, s0) + (size_t) kvh * HD, * vsrc = attn_row(A, tab, A.V, s0) + (size_t) kvh * HD;
+            const __half * ksrc = attn_row(A, tab, A.K, s0) + (size_t) kvh * HD * EW, * vsrc = attn_row(A, tab, A.V, s0) + (size_t) kvh * HD * EW;
             __syncthreads();        // the previous page has been used by every warp
             if (ASYNC) {
                 if (pg < pb) {
                     issue(pg + 1);
                     asm volatile("cp.async.wait_group 1;\n" ::: "memory");
                 } else asm volatile("cp.async.wait_group 0;\n" ::: "memory");
+            } else if (DG & 1) {
+                for (int u = tid; u < PL * (HD / 8); u += NT) {
+                    const int r = u / (HD / 8), c = u % (HD / 8) * 8;
+                    const bool in = r >= j0 && r <= jl;
+                    const float * vf = (const float *) (vsrc + (size_t) r * A.kv_width) + c, * kf = (const float *) (ksrc + (size_t) r * A.kv_width) + c;
+                    for (int e = 0; e < 8; ++e) {
+                        const float xv = in ? vf[e] : 0.0f, xk = in ? kf[e] : 0.0f;
+                        const __half hv = __float2half_rn(xv), hk = __float2half_rn(xk);
+                        Vs[r * HD + c + e] = hv, Vl[r * HD + c + e] = __float2half_rn(__fsub_rn(xv, __half2float(hv)));
+                        Ks[r * HD + c + e] = hk, Kl[r * HD + c + e] = __float2half_rn(__fsub_rn(xk, __half2float(hk)));
+                    }
+                }
             } else
                 for (int u = tid; u < PL * (HD / 8); u += NT) {
                     const int r = u / (HD / 8), c = u % (HD / 8) * 8;
@@ -409,9 +447,27 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k
                 const __half * kr = (NW > 1 ? Kp + row * HD : ksrc + (size_t) min(max(row, j0), jl) * A.kv_width) + tig * 2;
                 for (int kk = 0; kk < 8; ++kk) {
                     const uint32_t b0 = *(const uint32_t *) (kr + kk * 16), b1 = *(const uint32_t *) (kr + kk * 16 + 8);
+                    if (DG & 8) continue;
                     mma(c, qa[kk], b0, b1);
                     if (LO) mma(c, qb[kk], b0, b1);
+                    if (DG & 2) mma(c, qc[kk], b0, b1);
+                    if (DG & 1) {
+                        const __half * kl = Kl + row * HD + tig * 2;
+                        mma(c, qa[kk], *(const uint32_t *) (kl + kk * 16), *(const uint32_t *) (kl + kk * 16 + 8));
+                    }
                 }
+                if (DG & 8)
+                    for (int e = 0; e < 4; ++e) {
+                        const float * qf = W.S + (e < 2 ? rh0 : rh1) * HD;
+                        const int pr = nt * 8 + tig * 2 + (e & 1);
+                        float sum = 0.0f;
+                        for (int dd = 0; dd < HD; ++dd) {
+                            float kv = __half2float(Kp[pr * HD + dd]);
+                            if (DG & 1) kv = __fadd_rn(kv, __half2float(Kl[pr * HD + dd]));
+                            sum = __fmaf_rn(qf[dd], kv, sum);
+                        }
+                        c[e] = sum;
+                    }
                 const int c0 = nt * 8 + tig * 2;
                 const bool in0 = c0 >= j0 && c0 <= j1, in1 = c0 + 1 >= j0 && c0 + 1 <= j1;
                 sc[nt][0] = in0 ? __fmul_rn(c[0], A.scale) : -INFINITY;
@@ -430,17 +486,22 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k
                 }
                 t0 = __fmul_rn(t0, f0), t1 = __fmul_rn(t1, f1), M0 = Mn0, M1 = Mn1;
             }
-            uint32_t wa[4][4], wb[4][4];
+            uint32_t wa[4][4], wb[4][4], wc[4][4];
             float tp0 = 0.0f, tp1 = 0.0f;
             for (int nt = 0; nt < 8; ++nt) {
-                __half hh[4], hl[4];
+                __half hh[4], hl[4], hm[4];
                 for (int e = 0; e < 4; ++e) {
-                    const float wv = expf(__fsub_rn(sc[nt][e], e < 2 ? M0 : M1));
+                    float wv = expf(__fsub_rn(sc[nt][e], e < 2 ? M0 : M1));
+                    if (DG & 4) wv = __fmul_rn(wv, 16384.0f);
                     hh[e] = __float2half_rn(wv);
                     float rep = __half2float(hh[e]);
                     if (LO) {
                         hl[e] = __float2half_rn(__fsub_rn(wv, rep));
                         rep = __fadd_rn(rep, __half2float(hl[e]));
+                    }
+                    if (DG & 2) {
+                        hm[e] = __float2half_rn(__fsub_rn(wv, rep));
+                        rep = __fadd_rn(rep, __half2float(hm[e]));
                     }
                     if (e < 2) tp0 = __fadd_rn(tp0, rep);
                     else tp1 = __fadd_rn(tp1, rep);
@@ -448,6 +509,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k
                 const int ks = nt >> 1, o = (nt & 1) * 2;
                 wa[ks][o] = pack2(hh[0], hh[1]), wa[ks][o + 1] = pack2(hh[2], hh[3]);
                 if (LO) wb[ks][o] = pack2(hl[0], hl[1]), wb[ks][o + 1] = pack2(hl[2], hl[3]);
+                if (DG & 2) wc[ks][o] = pack2(hm[0], hm[1]), wc[ks][o + 1] = pack2(hm[2], hm[3]);
             }
             tp0 = __fadd_rn(tp0, __shfl_xor_sync(0xffffffffu, tp0, 1)), tp0 = __fadd_rn(tp0, __shfl_xor_sync(0xffffffffu, tp0, 2));
             tp1 = __fadd_rn(tp1, __shfl_xor_sync(0xffffffffu, tp1, 1)), tp1 = __fadd_rn(tp1, __shfl_xor_sync(0xffffffffu, tp1, 2));
@@ -459,6 +521,11 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k
                     const uint32_t b0 = pack2(v[0], v[HD]), b1 = pack2(v[8 * HD], v[9 * HD]);
                     mma(acc[n], wa[ks], b0, b1);
                     if (LO) mma(acc[n], wb[ks], b0, b1);
+                    if (DG & 2) mma(acc[n], wc[ks], b0, b1);
+                    if (DG & 1) {
+                        const __half * vl = Vl + (ks * 16 + tig * 2) * HD + gid + n * 8;
+                        mma(acc[n], wa[ks], pack2(vl[0], vl[HD]), pack2(vl[8 * HD], vl[9 * HD]));
+                    }
                 }
             }
         }
@@ -568,9 +635,28 @@ void launch_atc_shape(int nw, int serial, int async, const DevArgs & A, int T, i
         default: throw std::logic_error("muse_attn_tc: 1, 2 or 4 warps per block");
     }
 }
+// DIAGNOSIS: 4 warps per block, pages through shared memory, no cp.async
+template <bool SERIAL, int DG> void launch_dtc(const DevArgs & A, int T, int n_seg, const DevWs & W, const float * gate, float * out) {
+    const size_t sh = (size_t) ((DG & 1) ? 4 : 2) * kTcBuf * 2;
+    static bool set = false;
+    if (!set) ck(cudaFuncSetAttribute(k_tc<4, true, SERIAL, false, true, DG>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
+    k_tc<4, true, SERIAL, false, true, DG><<<dim3((unsigned) (A.n_head / A.per_kv), (unsigned) T, (unsigned) (SERIAL ? 1 : n_seg)), 4 * 32, sh, hs()>>>(A, nullptr, W, gate, out);
+    ck(cudaGetLastError(), "launch of the tensor-core attention (diagnosis)");
+}
+void launch_dtc_shape(int dg, int serial, const DevArgs & A, int T, int n_seg, const DevWs & W, const float * gate, float * out) {
+    switch (dg * 10 + serial) {
+#define HOUSHO_SPA(N) \
+    case N * 10: return launch_dtc<false, N>(A, T, n_seg, W, gate, out); \
+    case N * 10 + 1: return launch_dtc<true, N>(A, T, n_seg, W, gate, out);
+        HOUSHO_SPA(1) HOUSHO_SPA(2) HOUSHO_SPA(4) HOUSHO_SPA(6) HOUSHO_SPA(7) HOUSHO_SPA(8) HOUSHO_SPA(14) HOUSHO_SPA(15)
+#undef HOUSHO_SPA
+        default: throw std::logic_error("muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG is one of 1, 2, 4, 6, 7, 8, 14, 15");
+    }
+}
+int g_tc_diag = -1;
 struct TcWs {
     float * P = nullptr, * C = nullptr;
-    __half * qh = nullptr, * ql = nullptr;
+    __half * qh = nullptr, * ql = nullptr, * qm = nullptr;
     size_t P_floats = 0;
     int rows = 0;
 } g_tc;
@@ -794,7 +880,15 @@ int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, f
 
 size_t muse_attn_tc_ws_bytes() { return g_tc.P_floats * 4 + (size_t) g_tc.rows * 32 * (CW * 4 + HD * 4); }
 
+void muse_attn_tc_diag(int mask) { g_tc_diag = mask; }
+
 void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, int max_pos, int form, int nw, int async) {
+    if (g_tc_diag < 0) {
+        const char * e = getenv("HOUSHO_MUSE_ATTN_TC_DIAG");
+        g_tc_diag = e && *e ? atoi(e) : 0;
+        if (g_tc_diag) fprintf(stderr, "muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG=%d (DIAGNOSIS ONLY: other arithmetic, slow)\n", g_tc_diag);
+    }
+    const int dg = g_tc_diag;
     if (a.hd != HD || a.page_len != PL || a.kv_width % 8 || a.per_kv != 16 || a.n_head != 32)
         throw std::logic_error("muse_attn_tc: 32 query heads of 128 values, 16 per K/V head, pages of 64 positions expected");
     if (T < 1) return;
@@ -809,11 +903,12 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
         // the rows' q as two float16 terms and the carry records: grown to the largest step seen (a step is never
         // being computed with the old buffers: the stream is drained first)
         ck(cudaStreamSynchronize(hs()), "synchronize");
-        if (g_tc.C) cudaFree(g_tc.C), cudaFree(g_tc.qh), cudaFree(g_tc.ql);
+        if (g_tc.C) cudaFree(g_tc.C), cudaFree(g_tc.qh), cudaFree(g_tc.ql), cudaFree(g_tc.qm);
         g_tc.rows = std::max(T, 1024);
         ck(cudaMalloc(&g_tc.C, (size_t) g_tc.rows * 32 * CW * 4), "carry records");
         ck(cudaMalloc(&g_tc.qh, (size_t) g_tc.rows * 32 * HD * 2), "q hi");
         ck(cudaMalloc(&g_tc.ql, (size_t) g_tc.rows * 32 * HD * 2), "q lo");
+        ck(cudaMalloc(&g_tc.qm, (size_t) g_tc.rows * 32 * HD * 2), "q lo2");
     }
     if (!g_tc.P && ws_mb) {
         g_tc.P_floats = ws_mb * 1048576 / 4;
@@ -823,6 +918,7 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
     A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
     A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
     A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
+    if (dg & 1) A.kv_width = a.kv_width * 2;        // a.kv_width counts float32 values; the kernel steps in float16 units
     // segments a row of this step can have
     const int pages = max_pos < 0 ? 0 : a.window > 0 ? std::min(max_pos / PL + 1, (a.window + PL - 2) / PL + 1) : max_pos / PL + 1;
     const int n_seg = (pages + SEG - 2) / SEG + 1;
@@ -832,6 +928,14 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
     DevWs W;
     W.S = nullptr, W.mx = nullptr, W.P = g_tc.P, W.C = g_tc.C, W.qh = g_tc.qh, W.ql = g_tc.ql, W.sp_cap = 0, W.n_seg = n_seg;
     const size_t nq = (size_t) T * a.n_head * HD;
+    if (dg) {
+        // W.S: the float32 q (DG & 8); W.mx: the third float16 term of q (DG & 2)
+        W.S = const_cast<float *>(q), W.mx = (float *) g_tc.qm;
+        k_q_split3<<<(unsigned) ((nq + 255) / 256), 256, 0, hs()>>>(q, g_tc.qh, g_tc.ql, g_tc.qm, nq);
+        launch_dtc_shape(dg, par ? 0 : 1, A, T, n_seg, W, gate, out);
+        if (par) k_spa_merge<<<dim3((unsigned) (a.n_head / 4), (unsigned) T), 4 * PL, 0, hs()>>>(A, W, gate, out);
+        return;
+    }
     k_q_split<<<(unsigned) ((nq + 255) / 256), 256, 0, hs()>>>(q, g_tc.qh, g_tc.ql, nq);
     // few blocks: 4 warps load a page (one computes); many: one warp per block, K read straight from the pool
     const long blocks = (long) T * 2 * (par ? n_seg : 1);

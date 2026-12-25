@@ -389,6 +389,144 @@ static Cell decode_cell(int B, int prefix, int suffix, int n_shared, int n_group
     return c;
 }
 
+
+// ---- acc: the attention output of every kernel family against a float64 evaluation of the same sum.
+// One sequence of 32,768 positions with float32 K / V (normal, sigma 1) and their float16 rounding; 16 rows at
+// spread positions; q normal with sigma qs (score sigma = qs: 3 = sharp, 0.5 = flat softmax).
+//   ref16: float64 arithmetic on the float16 K / V (what a kernel that reads float16 rows should give)
+//   ref32: float64 arithmetic on the float32 K / V (what float32 storage would give)
+static void ref64(const std::vector<float> & K, const std::vector<float> & V, const std::vector<float> & q, const std::vector<float> & gate, const std::vector<int> & pos, int window,
+                  std::vector<double> & out) {
+    const int T = (int) pos.size();
+    out.assign((size_t) T * ROW, 0.0);
+    const double scale = 1.0 / std::sqrt((double) HD);
+    #pragma omp parallel for schedule(dynamic)
+    for (int th = 0; th < T * H; ++th) {
+        const int t = th / H, h = th % H, kvh = h / (H / HKV), p = pos[(size_t) t], lo = window > 0 ? std::max(0, p - window + 1) : 0;
+        const float * qr = q.data() + ((size_t) t * H + h) * HD;
+        std::vector<double> sc((size_t) (p - lo + 1));
+        double m = -1e300;
+        for (int j = lo; j <= p; ++j) {
+            const float * kr = K.data() + ((size_t) j * HKV + kvh) * HD;
+            double a = 0;
+            for (int d = 0; d < HD; ++d) a += (double) qr[d] * (double) kr[d];
+            sc[(size_t) (j - lo)] = a * scale, m = std::max(m, a * scale);
+        }
+        double tot = 0, acc[HD];
+        for (int d = 0; d < HD; ++d) acc[d] = 0;
+        for (int j = lo; j <= p; ++j) {
+            const double w = std::exp(sc[(size_t) (j - lo)] - m);
+            const float * vr = V.data() + ((size_t) j * HKV + kvh) * HD;
+            tot += w;
+            for (int d = 0; d < HD; ++d) acc[d] += w * (double) vr[d];
+        }
+        for (int d = 0; d < HD; ++d) {
+            const size_t at = ((size_t) t * H + h) * HD + d;
+            out[at] = acc[d] / tot / (1.0 + std::exp(-(double) gate[at]));
+        }
+    }
+}
+static void acc_line(const char * what, const char * against, const std::vector<float> & o, const std::vector<double> & r, const char * extra) {
+    double dmax = 0, dsum = 0, d2 = 0, r2 = 0, rabs = 0;
+    bool nan = false;
+    for (size_t i = 0; i < o.size(); ++i) {
+        const double d = std::fabs((double) o[i] - r[i]);
+        if (!(d == d)) nan = true;
+        dmax = std::max(dmax, d), dsum += d, d2 += d * d, r2 += r[i] * r[i], rabs += std::fabs(r[i]);
+    }
+    printf("ACC %s kernel=%s against=%s max_abs=%.3e mean_abs=%.3e rel_rms=%.3e ref_mean_abs=%.3e%s\n", extra, what, against, dmax, dsum / (double) o.size(), std::sqrt(d2 / r2),
+           rabs / (double) o.size(), nan ? " NAN" : "");
+}
+static void acc_section() {
+    const int NP = 32768, T = 16;
+    const std::vector<int> pos = {33, 700, 2047, 2048, 4095, 5000, 8191, 12000, 16383, 20000, 24000, 28000, 30000, 32000, 32700, 32767};
+    const size_t n = (size_t) NP * KW;
+    std::vector<float> K32(n), V32(n), K16(n), V16(n);
+    std::vector<__half> hk(n), hv(n);
+    std::mt19937 rng(11);
+    std::normal_distribution<float> nd(0.0f, 1.0f);
+    for (size_t i = 0; i < n; ++i) {
+        K32[i] = nd(rng), V32[i] = nd(rng);
+        hk[i] = __float2half(K32[i]), hv[i] = __float2half(V32[i]);
+        K16[i] = __half2float(hk[i]), V16[i] = __half2float(hv[i]);
+    }
+    __half * dK16, * dV16;
+    float * dK32, * dV32, * dq, * dg, * dout;
+    int * dtab, * dsl, * dpos;
+    CK(cudaMalloc(&dK16, n * 2)); CK(cudaMalloc(&dV16, n * 2)); CK(cudaMalloc(&dK32, n * 4)); CK(cudaMalloc(&dV32, n * 4));
+    CK(cudaMalloc(&dq, (size_t) T * ROW * 4)); CK(cudaMalloc(&dg, (size_t) T * ROW * 4)); CK(cudaMalloc(&dout, (size_t) T * ROW * 4));
+    CK(cudaMalloc(&dtab, NP / PL * 4)); CK(cudaMalloc(&dsl, T * 4)); CK(cudaMalloc(&dpos, T * 4));
+    CK(cudaMemcpy(dK16, hk.data(), n * 2, cudaMemcpyHostToDevice)); CK(cudaMemcpy(dV16, hv.data(), n * 2, cudaMemcpyHostToDevice));
+    CK(cudaMemcpy(dK32, K32.data(), n * 4, cudaMemcpyHostToDevice)); CK(cudaMemcpy(dV32, V32.data(), n * 4, cudaMemcpyHostToDevice));
+    std::vector<int> tab(NP / PL), sl(T, 0);
+    for (int i = 0; i < NP / PL; ++i) tab[(size_t) i] = i;
+    CK(cudaMemcpy(dtab, tab.data(), tab.size() * 4, cudaMemcpyHostToDevice)); CK(cudaMemcpy(dsl, sl.data(), T * 4, cudaMemcpyHostToDevice));
+    CK(cudaMemcpy(dpos, pos.data(), T * 4, cudaMemcpyHostToDevice));
+    std::vector<float> hg((size_t) T * ROW), hq((size_t) T * ROW), o((size_t) T * ROW);
+    for (float & v : hg) v = nd(rng);
+    CK(cudaMemcpy(dg, hg.data(), hg.size() * 4, cudaMemcpyHostToDevice));
+    for (double qs : {3.0, 1.0, 0.3})
+        for (int window : {0, 2048}) {
+            std::mt19937 r2(101);
+            for (float & v : hq) v = nd(r2) * (float) qs;
+            CK(cudaMemcpy(dq, hq.data(), hq.size() * 4, cudaMemcpyHostToDevice));
+            std::vector<double> ref16, ref32;
+            ref64(K16, V16, hq, hg, pos, window, ref16);
+            ref64(K32, V32, hq, hg, pos, window, ref32);
+            char ex[96];
+            snprintf(ex, sizeof ex, "score_sigma=%.1f window=%d rows=%d", qs, window, T);
+            {
+                std::vector<float> f16(ref16.size());
+                for (size_t i = 0; i < f16.size(); ++i) f16[i] = (float) ref16[i];
+                acc_line("float64_on_float16_KV(storage_rounding_only)", "ref32", f16, ref32, ex);
+            }
+            MuseAttnArgs a;
+            a.K = dK16, a.V = dV16, a.table = dtab, a.slots = dsl, a.pos = dpos;
+            a.max_pages = NP / PL, a.n_attn = 1, a.page_len = PL, a.kv_width = KW, a.layer = 0;
+            a.n_head = H, a.hd = HD, a.per_kv = H / HKV, a.window = window, a.scale = (float) (1.0 / std::sqrt((double) HD));
+            auto run = [&](const char * name, const std::function<void()> & f, bool f32) {
+                CK(cudaMemset(dout, 0xff, o.size() * 4));
+                try {
+                    f();
+                    CK(cudaDeviceSynchronize());
+                } catch (const std::exception & e) {
+                    printf("ACC %s kernel=%s NOT RUN: %s\n", ex, name, e.what());
+                    cudaGetLastError();
+                    return;
+                }
+                CK(cudaMemcpy(o.data(), dout, o.size() * 4, cudaMemcpyDeviceToHost));
+                if (!f32) acc_line(name, "ref16", o, ref16, ex);
+                acc_line(name, "ref32", o, ref32, ex);
+            };
+            run("ref", [&] { muse_attn_ref(a, dq, dg, dout, T); }, false);
+            for (int fam : {0, 1, 2}) {
+                MuseAttnPlan pl;
+                pl.family = fam, pl.max_pos = 32767;
+                muse_attn_tc_diag(0);
+                run(fam == 0 ? "fast" : fam == 1 ? "flash" : "tc", [&] { muse_attn_fast(a, dq, dg, dout, T, pl); }, false);
+            }
+            for (int dgm : {2, 4, 6, 8, 14}) {
+                char nm[32];
+                snprintf(nm, sizeof nm, "tc_diag%d", dgm);
+                muse_attn_tc_diag(dgm);
+                run(nm, [&] { muse_attn_tc(a, dq, dg, dout, T, 32767); }, false);
+            }
+            MuseAttnArgs a32 = a;
+            a32.K = dK32, a32.V = dV32;
+            for (int dgm : {1, 7, 15}) {
+                char nm[32];
+                snprintf(nm, sizeof nm, "tc_diag%d_float32KV", dgm);
+                muse_attn_tc_diag(dgm);
+                run(nm, [&] { muse_attn_tc(a32, dq, dg, dout, T, 32767); }, true);
+            }
+            muse_attn_tc_diag(0);
+            fflush(stdout);
+        }
+    printf("# ACC kernels: ref, fast = exact maximum first, float32 sums in position order; flash = float32 online softmax by page, 512-position segments merged; tc = Tensor Cores,\n"
+           "# q and weights as two float16 terms; tc_diag bits: 1 float32 K/V rows (two float16 terms each), 2 three float16 terms of q and weights, 4 weights scaled by 2^14 before the split,\n"
+           "# 8 scores as float32 fma chains (no Tensor-Core QK product)\n");
+}
+
 static std::vector<int> ints(const std::string & s) {
     std::vector<int> v;
     std::stringstream ss(s);
@@ -523,6 +661,7 @@ int main(int argc, char ** argv) {
                     c.name = ex;
                     measure(b, c, "forkpf", ex);
                 }
+    if (has("acc")) acc_section();
     if (has("tci")) {
         // the engine's form: decode rows and prompt chunks, global and window layers
         auto own = [] {

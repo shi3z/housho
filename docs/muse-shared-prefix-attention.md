@@ -10,11 +10,11 @@ are counted from what the kernels are asked to load, not from hardware counters.
    make attention faster: the current kernel takes the same time on shared and on private pages (ratio 0.99,
    0.97..1.08 over 496 cells, MEASURED), and kernels that load a group's page once are slower than or equal to the
    same kernels without grouping. The best case is +2..6 % at a 32K prefix with groups of 4 or more.
-2. **Why:** global attention is compute-bound, not memory-bound. The current kernel runs at 5..7 TFLOPS of
-   float32 fused multiply-adds (peak 19.5); reading the same K/V alone is 3..4 times faster than the kernel
+2. **Why:** global attention is compute-bound, not memory-bound. The current kernel runs at about 6 TFLOPS of
+   float32 fused multiply-adds (6.1 measured at 64 rows x 8,000; peak 19.5); reading the same K/V alone is 3..4 times faster than the kernel
    (section 1). Repeated reads of a shared page are served by the L2 cache already.
 3. **What does help is moving the two products to Tensor Cores** (`mma.sync` m16n8k16: the 16 query heads of a K/V
-   head are exactly the m dimension): 3.3..7.4x on one global layer for decode rows, 3.3..5.2x for prompt chunks,
+   head are exactly the m dimension): 2.4..7.4x on one global layer for decode rows of 8..128 sequences (median 4.3..4.6x), 4.6..5.1x for prompt chunks,
    5.3..7.1x on the shape of the real agent runs (MEASURED, one layer). No grouping is needed for it.
 4. That kernel is **not bit-identical** to the default: class TOLERANCE (max abs difference of the attention
    output 2.2e-4, mean 2.2e-6 at an output magnitude of 0.073; the existing `flash` kernel: 2.1e-4 / 2.0e-6). A
@@ -223,7 +223,7 @@ that shares nothing:
 
 | kernel | share 25 % | 50 % | 75 % | 90 % | 100 % |
 |---|---:|---:|---:|---:|---:|
-| current `fast` (default) | 1.00 | 1.00 | 1.00 | 1.01 | 1.01 |
+| current `fast` (default) | 0.99 (0.97..1.08) over all shares; not resolved per share | | | | |
 | `tc` ungrouped (L2 only) | 1.02 | 1.05 | 1.08 | 1.11 | 1.16 (up to 1.39 at 32K) |
 | `tc` grouped on top | x 0.91 | x 0.88 | x 0.91 | x 0.89 | x 0.87 (best 1.02..1.06 at 32K, g >= 4) |
 

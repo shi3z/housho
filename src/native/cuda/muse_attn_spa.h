@@ -94,5 +94,10 @@ int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, f
 //   async  1: the next page is loaded with cp.async while the current one is computed; -1: chosen
 void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, int max_pos, int form = -1, int nw = 0, int async = -1);
 size_t muse_attn_tc_ws_bytes();
+// DIAGNOSIS ONLY (also HOUSHO_MUSE_ATTN_TC_DIAG): other arithmetic of muse_attn_tc, slow; never a product setting.
+// Bits: 1 = the pool holds float32 K / V rows (a.kv_width counts float32 values; both float16 terms of every value
+// enter the products), 2 = q and weights as three float16 terms, 4 = weights scaled by 2^14 before the split,
+// 8 = scores as float32 fma chains. Combinations built: 0, 1, 2, 4, 6, 7, 8, 14, 15.
+void muse_attn_tc_diag(int mask);
 
 } // namespace housho::native::cuda

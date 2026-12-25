@@ -2,6 +2,7 @@
 #include "housho/native/cuda/muse_layer.h"
 #include "housho/native/cuda/muse_attn.h"
 #include "housho/native/cuda/stream.h"
+#include "muse_attn_spa.h"
 #include "housho/native/muse_ref.h"
 
 #include <cuda_fp16.h>
@@ -442,7 +443,13 @@ void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvP
         F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
         F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = plane;
         F.n_head = H, F.hd = hd, F.per_kv = H / Hkv, F.window = window, F.scale = scale;
-        muse_attn_fast(F, s.q, s.gate, s.att, T);
+        if (sizeof(KT) == 4) {
+            // DIAGNOSIS (HOUSHO_MUSE_KV_F32=1 with HOUSHO_MUSE_ATTN=tc): the tensor-core kernel on float32 rows, both
+            // float16 terms of every K / V value in the products (docs/muse-shared-prefix-attention.md, section 8)
+            static const int dg = [] { const char * e = getenv("HOUSHO_MUSE_ATTN_TC_DIAG"); const int v = (e && *e ? atoi(e) : 0) | 1; muse_attn_tc_diag(v); return v; }();
+            (void) dg;
+            muse_attn_tc(F, s.q, s.gate, s.att, T, -1);
+        } else muse_attn_fast(F, s.q, s.gate, s.att, T);
     } else {
         AttnArgs<KT> A;
         A.K = (const KT *) kv.k, A.V = (const KT *) kv.v, A.table = kv.table, A.slots = d_slots, A.pos = d_pos;
@@ -513,7 +520,8 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         diag_count(diag_rows(*diag, w.index, "v", s.v, T, kvd, diag->dump), diag->v[(size_t) w.index]);
     }
     if (kv_f32) {
-        attention<float>(w, c, s, kv, d_slots, d_pos, T, plane, false);     // always the reference kernel: the fast kernels read float16 rows
+        // the reference kernel (the fast kernels read float16 rows); diagnosis of the tensor-core kernel: its float32-row form
+        attention<float>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() == kMuseAttnTc);
     } else {
         attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef);
     }
