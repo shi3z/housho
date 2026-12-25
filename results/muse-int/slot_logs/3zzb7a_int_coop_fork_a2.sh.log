@@ -1,0 +1,27 @@
+start 2026-12-25T09:39:50+09:00 gpu 84, 1410 MHz, 427 MiB
+9a1ce7d31b3c4720489030f2f89b2ae514ad684d107f4fa6b76dac7388a24abf  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/coop_bench.v18
+cooled: 68, 1410 MHz, 427 MiB
+  gpu 85, 1215 MHz, 53167 MiB
+  gpu 84, 795 MHz, 53167 MiB
+  gpu 84, 1125 MHz, 53167 MiB
+  gpu 84, 885 MHz, 53167 MiB
+  gpu 84, 1275 MHz, 53167 MiB
+  gpu 84, 1065 MHz, 53167 MiB
+  gpu 84, 885 MHz, 53167 MiB
+  gpu 84, 675 MHz, 53167 MiB
+  gpu 84, 1035 MHz, 53167 MiB
+  gpu 84, 885 MHz, 53167 MiB
+  gpu 84, 1035 MHz, 53167 MiB
+  gpu 84, 1110 MHz, 53167 MiB
+COOP arm fork common 2048 children 64 private 128 | logical prompt tokens 144575, dedup ratio 0.892 | prompt rows evaluated 15551 (submitted 13503, by snapshot 131072) repeated 0 | preload 1.20 s, all started 10.99 s, ttft p50 10.89 p95 10.90 max 10.99 | wall 42.4 s, generated 19614 = 462.4 tok/s wall | completed 64 success 64 of 64, 0.66 s wall per completed | kv positions 37184 | global 0.49 GB in use, 1.74 GB saved, share 0.78 | local 1.48 GB in use, 3.99 GB saved, share 0.73
+COOP arm fork common 8192 children 8 private 128 | logical prompt tokens 67218, dedup ratio 0.853 | prompt rows evaluated 9874 (submitted 1682, by snapshot 65536) repeated 0 | preload 8.11 s, all started 10.18 s, ttft p50 10.18 p95 10.18 max 10.18 | wall 23.0 s, generated 2339 = 101.5 tok/s wall | completed 8 success 8 of 8, 2.88 s wall per completed | kv positions 12480 | global 0.17 GB in use, 0.87 GB saved, share 0.84 | local 0.25 GB in use, 0.50 GB saved, share 0.67
+COOP arm fork common 8192 children 32 private 128 | logical prompt tokens 268881, dedup ratio 0.944 | prompt rows evaluated 14929 (submitted 6737, by snapshot 262144) repeated 0 | preload 9.81 s, all started 19.46 s, ttft p50 19.45 p95 19.46 max 19.46 | wall 51.1 s, generated 8777 = 171.7 tok/s wall | completed 32 success 32 of 32, 1.60 s wall per completed | kv positions 24768 | global 0.33 GB in use, 3.49 GB saved, share 0.91 | local 0.74 GB in use, 2.04 GB saved, share 0.73
+COOP arm fork common 8192 children 64 private 128 | logical prompt tokens 537791, dedup ratio 0.960 | prompt rows evaluated 21695 (submitted 13503, by snapshot 524288) repeated 0 | preload 9.38 s, all started 27.72 s, ttft p50 27.57 p95 27.57 max 27.72 | wall 70.5 s, generated 18969 = 269.2 tok/s wall | completed 64 success 64 of 64, 1.10 s wall per completed | kv positions 42688 | global 0.57 GB in use, 6.98 GB saved, share 0.92 | local 1.46 GB in use, 4.02 GB saved, share 0.73
+COOP arm fork common 16384 children 8 private 128 | logical prompt tokens 132754, dedup ratio 0.864 | prompt rows evaluated 18066 (submitted 1682, by snapshot 131072) repeated 0 | preload 22.82 s, all started 25.92 s, ttft p50 25.92 p95 25.92 max 25.92 | wall 40.5 s, generated 2061 = 50.8 tok/s wall | completed 8 success 8 of 8, 5.07 s wall per completed | kv positions 20416 | global 0.27 GB in use, 1.74 GB saved, share 0.87 | local 0.24 GB in use, 0.51 GB saved, share 0.68
+COOP arm fork common 16384 children 32 private 128 | logical prompt tokens 531025, dedup ratio 0.956 | prompt rows evaluated 23121 (submitted 6737, by snapshot 524288) repeated 0 | preload 24.19 s, all started 36.70 s, ttft p50 36.70 p95 36.70 max 36.70 | wall 70.4 s, generated 8976 = 127.6 tok/s wall | completed 32 success 32 of 32, 2.20 s wall per completed | kv positions 33280 | global 0.44 GB in use, 6.98 GB saved, share 0.94 | local 0.76 GB in use, 2.02 GB saved, share 0.73
+COOP arm fork common 16384 children 64 private 128 | logical prompt tokens 1062079, dedup ratio 0.972 | prompt rows evaluated 29887 (submitted 13503, by snapshot 1048576) repeated 0 | preload 22.36 s, all started 46.88 s, ttft p50 46.70 p95 46.71 max 46.88 | wall 97.2 s, generated 18903 = 194.6 tok/s wall | completed 64 success 64 of 64, 1.52 s wall per completed | kv positions 51008 | global 0.68 GB in use, 13.96 GB saved, share 0.95 | local 1.46 GB in use, 4.02 GB saved, share 0.73
+COOP arm fork common 32768 children 8 private 128 | logical prompt tokens 263826, dedup ratio 0.869 | prompt rows evaluated 34450 (submitted 1682, by snapshot 262144) repeated 0 | preload 56.69 s, all started 60.99 s, ttft p50 60.99 p95 60.99 max 60.99 | wall 81.1 s, generated 2307 = 28.4 tok/s wall | completed 8 success 8 of 8, 10.14 s wall per completed | kv positions 36992 | global 0.49 GB in use, 3.49 GB saved, share 0.88 | local 0.25 GB in use, 0.50 GB saved, share 0.67
+COOP arm fork common 32768 children 32 private 128 | logical prompt tokens 1055313, dedup ratio 0.963 | prompt rows evaluated 39505 (submitted 6737, by snapshot 1048576) repeated 0 | preload 58.50 s, all started 74.79 s, ttft p50 74.78 p95 74.79 max 74.79 | wall 118.0 s, generated 9510 = 80.6 tok/s wall | completed 32 success 32 of 32, 3.69 s wall per completed | kv positions 50112 | global 0.67 GB in use, 13.96 GB saved, share 0.95 | local 0.77 GB in use, 2.00 GB saved, share 0.72
+COOP arm fork common 32768 children 64 private 128 | logical prompt tokens 2110655, dedup ratio 0.978 | prompt rows evaluated 46271 (submitted 13503, by snapshot 2097152) repeated 0 | preload 56.75 s, all started 90.51 s, ttft p50 90.24 p95 90.24 max 90.51 | wall 157.7 s, generated 20176 = 127.9 tok/s wall | completed 64 success 64 of 64, 2.46 s wall per completed | kv positions 68416 | global 0.91 GB in use, 27.92 GB saved, share 0.97 | local 1.51 GB in use, 3.97 GB saved, share 0.73
+exit 0 2026-12-25T09:54:35+09:00 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-25T09:54:35+09:00 gpu 83, 1410 MHz, 427 MiB
