@@ -34,7 +34,7 @@ pass in float64 (`emu.py --f64 1`), the yardstick for float32 passes.
    sources: `HOUSHO_MUSE_TC_SPLIT=all` (new, default off: activations as two float16 terms, two TC products) +
    `HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc` (existing diagnosis switches: float32 K/V rows read by the TC
    attention as two float16 terms). Cost (MEASURED): decode step 2.44x / 2.29x / 1.83x / 1.88x slower at
-   1 / 8 / 32 / 64 rows, prompt chunk 1.80x slower, K/V memory 2x. Either half alone does not help at all.
+   1 / 8 / 32 / 64 rows, prompt chunk 1.80x slower, K/V memory 2x. Either half alone leaves the tail.
    With the split in layers 0..39 only: 2.32x / 2.17x / 1.69x / 1.74x and 1.65x. Not proposed as a default.
    No cheaper selective placement was found: every product class and the early layers are needed (section 4).
 6. **Reference B is itself wrong by up to 0.3 logit at sensitive positions of long prompts** (against f64): it
