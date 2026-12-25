@@ -1,0 +1,38 @@
+{
+ "live": true,
+ "goal": "Answer each sub-question from the text of the named RFC as published by the RFC Editor. Every answer needs a verbatim quote from the RFC as its source.",
+ "background_urls": [],
+ "seed_urls": [
+  "https://www.rfc-editor.org/rfc/rfc9309.txt",
+  "https://www.rfc-editor.org/rfc/rfc6585.txt",
+  "https://www.rfc-editor.org/rfc/rfc8615.txt",
+  "https://www.rfc-editor.org/rfc/rfc8259.txt"
+ ],
+ "questions": [
+  {
+   "id": "robots-errors",
+   "mock_url": "https://www.rfc-editor.org/rfc/rfc9309.txt",
+   "instructions": "RFC 9309 (Robots Exclusion Protocol), https://www.rfc-editor.org/rfc/rfc9309.txt : what must a crawler assume when robots.txt is unreachable because of server or network errors, and what when it is unavailable (4xx status)?"
+  },
+  {
+   "id": "status-429",
+   "mock_url": "https://www.rfc-editor.org/rfc/rfc6585.txt",
+   "instructions": "RFC 6585 (Additional HTTP Status Codes), https://www.rfc-editor.org/rfc/rfc6585.txt : which status code means that the user has sent too many requests, and which header field may the response carry to say how long to wait?"
+  },
+  {
+   "id": "well-known",
+   "mock_url": "https://www.rfc-editor.org/rfc/rfc8615.txt",
+   "instructions": "RFC 8615 (Well-Known URIs), https://www.rfc-editor.org/rfc/rfc8615.txt : which path prefix does it reserve, and which organisation maintains the registry of the names under it?"
+  },
+  {
+   "id": "json-encoding",
+   "mock_url": "https://www.rfc-editor.org/rfc/rfc8259.txt",
+   "instructions": "RFC 8259 (JSON), https://www.rfc-editor.org/rfc/rfc8259.txt : which character encoding must JSON text use when it is exchanged between systems that are not part of a closed ecosystem?"
+  },
+  {
+   "id": "robots-cache",
+   "mock_url": "https://www.rfc-editor.org/rfc/rfc9309.txt",
+   "instructions": "RFC 9309 (Robots Exclusion Protocol), https://www.rfc-editor.org/rfc/rfc9309.txt : for how long may a crawler use a cached copy of robots.txt, and which rule wins when an allow and a disallow rule match equally?"
+  }
+ ]
+}

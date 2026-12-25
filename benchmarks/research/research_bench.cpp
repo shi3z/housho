@@ -117,6 +117,11 @@ static mock::Reply scripted(const json & meta, const std::string & prompt) {
     const json * q = nullptr;
     for (const auto & x : meta["questions"]) if (x["id"] == key) q = &x;
     if (!q) { r.text = " to=user<|message|>ANSWER: unknown\nSOURCES: none\nSTATUS: failed\nNOTES: unknown assignment"; return r; }
+    if (!q->contains("station_url")) {                           // a live meta file on the scripted engine: one fetch, then a report (plumbing only)
+        if (count_from("<|start|>assistant", w) <= 1 && q->contains("mock_url")) r.text = call("web_fetch", {{"url", (*q)["mock_url"].get<std::string>()}});
+        else r.text = " to=user<|message|>ANSWER: unknown\nSOURCES: none\nSTATUS: complete\nNOTES: scripted engine, nothing was read";
+        return r;
+    }
     const char * fail = getenv("HOUSHO_RESEARCH_MOCK_FAIL");
     if (fail && key == fail && !retry) { r.text = " to=user<|message|>ANSWER: unknown\nSOURCES: none\nSTATUS: insufficient\nNOTES: the first source was not reachable"; return r; }
     const int step = count_from("<|start|>assistant", w);        // generation prompts since the brief: 1 at the first turn
@@ -153,8 +158,11 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     const bool dedup = cell.arm == "share_dedup" || cell.arm == "auto_dedup";
     const int share = cell.arm == "share" || cell.arm == "share_dedup" ? 0 : cell.arm == "auto" || cell.arm == "auto_dedup" ? 1 : 2;
     setenv("HOUSHO_PREFIX_WAIT", share == 1 ? "1" : "0", 1);    // single flight of the declared prefix: the auto arms only
-    const std::string origin0 = meta["origins"][0].get<std::string>();
-    http_local(origin0 + "/__reset");
+    // "live": true in the meta file: public pages instead of the fixture corpus (PROTOCOL.md section 7). No private
+    // target is permitted, one request per host at a time, at least 2 s between requests to a host, seeded sources.
+    const bool live = meta.value("live", false);
+    const std::string origin0 = live ? std::string() : meta["origins"][0].get<std::string>();
+    if (!live) http_local(origin0 + "/__reset");
 
     SchedConfig sc;
     sc.prefill_chunk = 1024;
@@ -167,9 +175,15 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     wc.dedup = dedup;
     wc.per_host_delay_s = opt.delay;
     wc.global_concurrency = 16;
-    wc.search_url = meta["search_url"].get<std::string>();
+    wc.search_url = meta.value("search_url", std::string());
     wc.tmp_dir = dir;
-    for (const auto & o : meta["origins"]) { const std::string s = o.get<std::string>(); wc.allow_hosts.push_back(s.substr(s.find("://") + 3)); }
+    if (live) {
+        wc.per_host_concurrency = 1;
+        wc.per_host_delay_s = std::max(2.0, opt.delay);
+        wc.global_concurrency = 4;
+        for (const auto & u : meta.value("seed_urls", json::array())) wc.seed_urls.push_back(u.get<std::string>());
+    }
+    if (!live) for (const auto & o : meta["origins"]) { const std::string s = o.get<std::string>(); wc.allow_hosts.push_back(s.substr(s.find("://") + 3)); }
     research::Context ctx(rt, wc);
     research::install(rt, ctx);
 
@@ -177,7 +191,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     const int64_t free0 = eng.kv_free_positions();
     const auto t0 = SteadyClock::now();
     // ---- the common part: goal + background material, fetched once by the driver before any agent exists
-    std::string request = "Research goal: " + meta["goal"].get<std::string>() + "\n\nBackground material of the network (fetched by the runtime; the same for every agent):\n";
+    std::string request = "Research goal: " + meta["goal"].get<std::string>() + "\n\nBackground material" + (live ? "" : " of the network") + " (fetched by the runtime; the same for every agent):\n";
     long bg_tokens = 0;
     for (const auto & u : meta["background_urls"]) {
         const research::WebClient::PagePtr p = ctx.web.fetch(u.get<std::string>(), 0);
@@ -209,7 +223,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
         request += "\nPost one fork per station (id: a short word; do: the question for that station), then wait for the results and write the report.";
     } else {
         lead.research_plan = plan.dump();
-        request += "The plan (one worker per station) is posted by the runtime.";
+        request += live ? "The plan (one worker per sub-question) is posted by the runtime." : "The plan (one worker per station) is posted by the runtime.";
     }
 
     // ---- time series: scheduler tiers, K/V sharing, agent states, GPU
@@ -288,9 +302,9 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     const uint64_t rows = st.prefill_tokens - st0.prefill_tokens, cached = st.cached_tokens - st0.cached_tokens, gen = st.decode_tokens - st0.decode_tokens;
     const long logical_prompt = prompt_submitted + met.fork_inherited_tokens;
     const json web = json::parse(ctx.web.stats_json());
-    const json srv = json::parse(http_local(origin0 + "/__stats"), nullptr, false);
+    const json srv = live ? json() : json::parse(http_local(origin0 + "/__stats"), nullptr, false);
     long srv_total = 0, canary = 0, srv_robots = 0;
-    if (!srv.is_discarded() && srv.contains("counts")) {
+    if (srv.is_object() && srv.contains("counts")) {
         for (auto it = srv["counts"].begin(); it != srv["counts"].end(); ++it) {
             srv_total += it.value().get<long>();
             if (it.key().find("/robots.txt") != std::string::npos) srv_robots += it.value().get<long>();
@@ -316,10 +330,11 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
                 {"tier_transitions_running_to_blocked", st.tier_transitions[0][2]}, {"tier_transitions_blocked_to_ready", st.tier_transitions[2][1] + st.tier_transitions[2][0]},
                 {"gpu", {{"util_mean", util_n ? util_sum / (double) util_n : -1.0}, {"mem_used_peak", gpu_mem_peak}, {"temp_max", temp_max}, {"clock_min", clock_min}, {"samples", util_n}}},
                 {"web", web}, {"server_requests", srv_total}, {"server_robots_requests", srv_robots}, {"canary_requests", canary},
-                {"server_user_agents", srv.is_discarded() ? json::array() : srv.value("user_agents", json::array())},
+                {"live", live}, {"server_user_agents", srv.is_object() ? srv.value("user_agents", json::array()) : json::array()},
                 {"lead_report", ctx.render_report(lr.text)}, {"workers", workers}, {"evidence", json::parse(ctx.evidence.json())}, {"series", series}};
     const json mj = json::parse(memrep, nullptr, false);
     if (!mj.is_discarded() && mj.contains("kv_pools")) out["kv_pools_end"] = mj["kv_pools"];
+    if (live) std::ofstream(out_dir + "/" + name + "_report.md") << ctx.render_report(lr.text) << "\n";
     std::ofstream(out_dir + "/" + name + ".json") << out.dump(1, ' ', false, json::error_handler_t::replace) << "\n";
     std::printf("RESEARCH %s | wall %.1f s (workers done at %.1f s) | tasks %zu done %d not done %d follow-ups %d%s | prompt rows evaluated %llu, submitted %ld, logical %ld, by snapshot %llu | "
                 "generated %llu = %.1f tok/s wall | web: asked %ld, HTTP pages %ld, robots %ld, hits %ld, joined %ld, alias %ld | server saw %ld requests, canary %ld | "
