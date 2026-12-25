@@ -1115,6 +1115,12 @@ int main(int argc, char ** argv) {
         out["prefix_waits"] = st.prefix_waits;
         out["prefix_wait_hits"] = st.prefix_wait_hits;
         out["prefix_wait_takeovers"] = st.prefix_wait_takeovers;
+        // Logical against physical, never mixed: physical = rows the GPU evaluated; logical = prompt tokens made
+        // available to contexts, those served by a snapshot or a fork included. Decode: logical = physical.
+        out["sharing"] = {{"prompt_tokens_physical", st.prefill_tokens}, {"prompt_tokens_logical", st.prefill_tokens + st.cached_tokens},
+                          {"dedup_ratio", st.prefill_tokens + st.cached_tokens ? (double) st.cached_tokens / (double) (st.prefill_tokens + st.cached_tokens) : 0.0},
+                          {"prefix_constructions", st.snapshot_misses}, {"prefix_reuses", st.snapshot_hits}, {"prefix_waits", st.prefix_waits},
+                          {"prefix_wait_hits", st.prefix_wait_hits}, {"decode_tokens_physical", st.decode_tokens}, {"decode_tokens_logical", st.decode_tokens}};
         if (st.census_requests)
             out["dup_census"] = {{"requests", st.census_requests}, {"same_context", st.census_same_context}, {"same_request", st.census_same_request}, {"same_greedy", st.census_same_greedy},
                                  {"fresh", st.census_fresh}, {"fresh_tokens", st.census_fresh_tokens}, {"fresh_reused", st.census_fresh_reused}, {"fresh_lcp", st.census_fresh_lcp},
