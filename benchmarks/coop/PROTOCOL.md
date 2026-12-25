@@ -76,9 +76,30 @@ Every cell above is ONE run. The main conditions are measured three more times u
 | 3 | 8,192 | 32 | 128 |
 | 4 | 8,192 | 32 | 2,048 |
 | 5 | 16,384 | 8 | 128 |
+| 6 | 2,048 | 64 | 128 |
+
+(Condition 6 was added at 11:40, before any of these runs: in the single runs the automatic arm had 27 % more wall
+than the fork arm at 2K x 64 on identical rows and identical generated tokens (19,614 in both); both phases were
+slower by a similar factor and the clock samples of the two scripts differed (915 vs 1,215 MHz at 60 s), so the
+hypothesis is thermal state. The repeats from <= 68 C decide it.)
+
+Revision 11:40 (before any of these runs), after a review of the single runs:
+
+- IDENTICAL PROMPTS. In drivers up to v18 the independent arm put the assignment BEFORE the common material (the
+  layout of a prefix-unaware harness) while fork and auto put it after: a different prompt, and the workers generated
+  a different number of tokens (mean 204-206 against 286-306 at 2K), so per-assignment times were confounded. From
+  driver v20 on the independent arm submits exactly the token sequence a fork worker holds (same text, same order,
+  same seeds), with no declared prefix; the old layout is kept as the separate arm `unaware` and all earlier
+  `independent` cells are relabelled `unaware` in the summary.
+- ONE BUILD. All arms of all repetitions use `coop_bench.v20`. The single runs came from v16 and v18.
+- WORK-NORMALISED METRICS, reported next to wall per assignment: `generated_per_completed`,
+  `prompt_rows_per_completed`, `work_rows_per_completed` (prompt rows evaluated + generated tokens, i.e. the rows the
+  GPU computed), `wall_ms_per_work_row`.
+- Until the repeats exist every ratio from this workload is PROVISIONAL (one run, thermal state and generated tokens
+  not matched).
 
 - Arms: independent start (`HOUSHO_PREFIX_WAIT=0`), automatic prefix sharing (declared prefix, `HOUSHO_PREFIX_WAIT=1`),
-  preload and fork. Everything else equal (binary `coop_bench.v19`, batch 1,024 / 128, pool 48 GiB, official sampling,
+  preload and fork. Everything else equal (binary `coop_bench.v20`, batch 1,024 / 128, pool 48 GiB, official sampling,
   the same seeds per worker).
 - Every arm of every repetition is its own process (model loaded anew), started only when the GPU is at <= 68 C
   (wait of at most 10 minutes; the start temperature is printed). Order of the arms: repetition 1 independent, auto,
@@ -87,7 +108,7 @@ Every cell above is ONE run. The main conditions are measured three more times u
   reasons. Reported per run for the samples with utilisation >= 50 %.
 - Reported per condition and arm: mean and min-max over the three repetitions. The earlier single runs are not
   mixed into these statistics (they ran back to back on a hot GPU, several cells per process).
-- Generator: `scripts/gpu_slot/int/gen_coop_rep.sh` (45 scripts).
+- Generator: `scripts/gpu_slot/int/gen_coop_rep.sh` (54 scripts).
 
 Metric definitions (as computed by `coop_bench.cpp`):
 

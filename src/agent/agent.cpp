@@ -2734,6 +2734,7 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     body += "\n\nContinue the current request from here. Do not redo what the activity above shows as done.";
     rt_.sched().release(ctx_);                                   // first: the new context can then take the same place
     ctx_ = rt_.sched().create();
+    if (cfg_.share_scope) rt_.sched().set_scope(ctx_, cfg_.share_scope);
     if (led_) rt_.sched().set_account(ctx_, led_->main);
     const ChatFormat & fmt = eng.chat();
     const std::string sys = rt_.system_prompt(cfg_);
@@ -2852,6 +2853,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         pages_.push_back({"inherited", sch.length(ctx_), 0, 0, true});
     } else {
         ctx_ = sch.create();
+        if (cfg_.share_scope) sch.set_scope(ctx_, cfg_.share_scope);
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
         pending = fmt.user_message(task);

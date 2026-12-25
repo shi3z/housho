@@ -296,6 +296,9 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         }
         sess->valid = false;
         sess->ctx = sched.create();
+        if (const uint64_t sc = share_scope_of(o.contains("share_scope") && o["share_scope"].is_string() ? o["share_scope"].get<std::string>() : std::string(),
+                                               req.get_header_value("Authorization"), "chat:" + (sid.empty() ? std::to_string(sess->ctx) : sid)))
+            sched.set_scope(sess->ctx, sc);
     }
     if (reused + (int) toks.size() + 16 > eng.n_ctx_seq()) {
         const int n = reused + (int) toks.size();

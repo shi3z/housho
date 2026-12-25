@@ -530,6 +530,48 @@ int main(int argc, char ** argv) {
         check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "sweep: nothing is held at the end");
         std::fflush(stdout);
     }
+    if (!only_sweep) {
+        // sharing scope: a parked snapshot and a prefix in flight are shared inside a scope and never across scopes
+        std::printf("case scope: two scopes, the same prompts\n");
+        for (int wait = 0; wait < 2; ++wait) {
+            setenv("HOUSHO_PREFIX_WAIT", wait ? "1" : "0", 1);
+            Scheduler sched(eng, SchedConfig{});
+            std::vector<Token> prompt = P;
+            for (int i = 0; i < n_suffix; ++i) prompt.push_back(P[(size_t) (i * 7 % n_prefix)]);
+            GenParams g;
+            g.max_tokens = gen, g.temperature = 0, g.cache_prefix = n_prefix;
+            const uint64_t scope[6] = {0, 0, 11, 11, 22, 22};
+            std::vector<CtxId> ctx;
+            std::vector<std::shared_future<GenResult>> fut;
+            if (!wait) {                                         // sequential: the second of a scope finds the snapshot of the first
+                for (int i = 0; i < 6; ++i) {
+                    ctx.push_back(sched.create());
+                    sched.set_scope(ctx.back(), scope[i]);
+                    fut.push_back(sched.generate(ctx.back(), prompt, g));
+                    fut.back().wait();
+                }
+            } else {                                             // together: one creator per scope, the other waits for it
+                for (int i = 0; i < 6; ++i) ctx.push_back(sched.create()), sched.set_scope(ctx.back(), scope[i]);
+                for (int i = 0; i < 6; ++i) fut.push_back(sched.generate(ctx[(size_t) i], prompt, g));
+            }
+            bool eq = true, cached = true;
+            for (int i = 0; i < 6; ++i) {
+                const GenResult r = fut[(size_t) i].get();
+                eq = eq && r.tokens == fut[0].get().tokens && r.reason != StopReason::Error;
+                cached = cached && r.n_prompt_cached == (i % 2 ? n_prefix : 0);
+            }
+            const Stats st = sched.stats();
+            check(eq, wait ? "single flight: all replies equal" : "sequential: all replies equal");
+            check(cached, "the second context of each scope starts from its scope's snapshot, the first of each scope from nothing");
+            check(st.prefill_tokens == (uint64_t) 3 * n_prefix + (uint64_t) 6 * n_suffix, "the prefix is evaluated once per scope (3 times)");
+            check(st.snapshot_hits == 3, "three snapshot hits");
+            if (!wait) check(st.scope_denied == 2, "the first context of scopes 2 and 3 matched another scope's snapshot and was refused");
+            else check(st.prefix_waits == 3 && st.prefix_wait_hits == 3, "one waiter per scope, each served by its own scope's creator");
+            for (CtxId c : ctx) sched.release(c);
+            sched.drop_snapshots();
+        }
+        unsetenv("HOUSHO_PREFIX_WAIT");
+    }
     std::printf(g_fail ? "PREFIX_WAIT_TEST FAILED (%d)\n" : "PREFIX_WAIT_TEST ALL PASS\n", g_fail);
     return g_fail ? 1 : 0;
 }

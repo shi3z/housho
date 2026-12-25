@@ -1,10 +1,10 @@
 #!/bin/bash
 # Generates the slot scripts of the repeated cooperative measurements (benchmarks/coop/PROTOCOL.md, addendum 2):
-# 5 conditions x 3 arms x 3 repetitions, every arm in its own process started at <= 68 C, the order of the arms
+# 6 conditions x 3 arms x 3 repetitions, every arm in its own process started at <= 68 C, the order of the arms
 # rotated across the repetitions (1: independent, auto, fork; 2: auto, fork, independent; 3: fork, independent, auto).
 # usage: gen_coop_rep.sh <queue dir>
 D=${1:?queue dir}
-conds=("2048:32:128" "2048:32:2048" "8192:32:128" "8192:32:2048" "16384:8:128")
+conds=("2048:32:128" "2048:32:2048" "8192:32:128" "8192:32:2048" "16384:8:128" "2048:64:128")
 orders=("independent auto fork" "auto fork independent" "fork independent auto")
 for r in 1 2 3; do
   ci=0
@@ -19,7 +19,7 @@ for r in 1 2 3; do
 # repetition $r, condition $c (common:workers:private), arm $arm, position $oi of 3 in this repetition.
 # One process, started at <= 68 C; official sampling; GPU sampled every 5 s. At most 20 minutes.
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-muse-int
-BIN=\$S/int/bin/coop_bench.v19
+BIN=\$S/int/bin/coop_bench.v20
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used,power.draw --format=csv,noheader"
 OUT=\$W/results/coop/raw/rep$r; mkdir -p \$OUT

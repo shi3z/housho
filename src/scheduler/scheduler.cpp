@@ -82,6 +82,7 @@ struct Scheduler::Ctx {
     Clock::time_point evicted_at, resident_since, mem_since;
     bool ran_since_resident = false;        // in a pass since it was created or came back
     bool mem_held = false;                  // its job is held back for memory right now (mem_since: since when)
+    uint64_t scope = 0;                     // sharing scope (set_scope); snapshots and single flight stay inside it
     uint64_t pfx_key = 0;                   // HOUSHO_PREFIX_WAIT: hash and length of the prefix this context evaluates for a snapshot
     int pfx_len = 0;
     bool pfx_waited = false;                // it is (or was) held back for a prefix in flight
@@ -108,6 +109,7 @@ struct Scheduler::Snapshot {
     std::shared_ptr<Span> tail;
     int len = 0;
     uint64_t hash = 0;
+    uint64_t scope = 0;
     uint64_t last_use = 0;
     uint64_t hits = 0;
 };
@@ -487,6 +489,7 @@ CtxId Scheduler::create(CtxId parent) {
                 }
                 c->tail = p.tail;
                 c->len = p.len;
+                c->scope = p.scope;
                 c->pending.assign(p.pending.begin() + p.pend_i, p.pending.end());
                 st_.forks++;
                 st_.cached_tokens += p.len;
@@ -506,6 +509,13 @@ CtxId Scheduler::create(CtxId parent) {
         ctxs_[id] = std::move(c);
     });
     return id;
+}
+
+void Scheduler::set_scope(CtxId id, uint64_t scope) {
+    post([this, id, scope] {
+        auto it = ctxs_.find(id);
+        if (it != ctxs_.end()) it->second->scope = scope;
+    });
 }
 
 void Scheduler::set_account(CtxId id, std::shared_ptr<Account> acct, bool fork_moves) {
@@ -552,7 +562,7 @@ void Scheduler::release(CtxId id) {
 
 bool Scheduler::park_snapshot(Ctx & c) {
     for (const auto & s : snaps_) {
-        if (s->len == c.len && s->tail == c.tail) return true; // already parked
+        if (s->len == c.len && s->tail == c.tail && s->scope == c.scope) return true; // already parked
     }
     if (cfg_.max_snapshots <= 0) return false;                   // none are kept (and the loop below would not end)
     while ((int) snaps_.size() >= cfg_.max_snapshots && evict_snapshot()) {}
@@ -562,7 +572,7 @@ bool Scheduler::park_snapshot(Ctx & c) {
         uint64_t h = 0;
         for (Token t : mine) h = mix(h, t);
         for (const auto & s : snaps_) {
-            if (s->len != c.len || s->hash != h) continue;
+            if (s->len != c.len || s->hash != h || s->scope != c.scope) continue;
             Ctx tmp;
             tmp.tail = s->tail, tmp.len = s->len;
             if (collect(tmp) == mine) return true;
@@ -581,6 +591,7 @@ bool Scheduler::park_snapshot(Ctx & c) {
     tmp.len = c.len;
     for (Token t : collect(tmp)) h = mix(h, t);
     s->hash = h;
+    s->scope = c.scope;
     s->last_use = ++tick_;
     snaps_.push_back(std::move(s));
     ++snap_gen_;
@@ -593,15 +604,19 @@ bool Scheduler::try_reuse(Ctx & c, const std::vector<Token> & prompt) {
     std::vector<uint64_t> h(prompt.size() + 1, 0);
     for (size_t i = 0; i < prompt.size(); ++i) h[i + 1] = mix(h[i], prompt[i]);
     Snapshot * best = nullptr;
+    bool denied = false;
     for (auto & s : snaps_) {
         if (s->len < (int) prompt.size() && h[s->len] == s->hash && (!best || s->len > best->len)) {
             Ctx tmp;
             tmp.tail = s->tail;
             tmp.len = s->len;
             const std::vector<Token> toks = collect(tmp);
-            if (std::equal(toks.begin(), toks.end(), prompt.begin())) best = s.get();
+            if (!std::equal(toks.begin(), toks.end(), prompt.begin())) continue;
+            if (s->scope != c.scope) { denied = true; continue; }   // the same tokens, but not this context's to see
+            best = s.get();
         }
     }
+    if (denied && !best) st_.scope_denied++;
     if (!best) return false;
     copy_seq(best->seq, c.seq);
     c.tail = best->tail;
@@ -1363,7 +1378,7 @@ bool Scheduler::step() {
             for (Ctx * c : waiting) {
                 if (c->pfx_alone || c->len != 0 || c->pend_i != 0 || c->snapshot_at <= 0 || (int) c->pending.size() <= c->snapshot_at) { go.push_back(c); continue; }
                 if (c->pfx_len != c->snapshot_at || !c->pfx_toks) {
-                    uint64_t h = 0;
+                    uint64_t h = c->scope ? mix(mix(0x5c09e5c09e5c09e5ull, (Token) (c->scope >> 32)), (Token) c->scope) : 0;   // another scope is another prefix
                     for (int i = 0; i < c->snapshot_at; ++i) h = mix(h, c->pending[(size_t) i]);
                     c->pfx_key = h, c->pfx_len = c->snapshot_at;
                     c->pfx_toks = std::make_shared<const std::vector<Token>>(c->pending.begin(), c->pending.begin() + c->snapshot_at);
@@ -1374,7 +1389,7 @@ bool Scheduler::step() {
                 if (f != in_flight.end()) {
                     const Ctx & l = *f->second;
                     if (c->pfx_same != l.pfx_toks && *c->pfx_toks == *l.pfx_toks) c->pfx_same = l.pfx_toks;
-                    hold = c->pfx_same == l.pfx_toks;           // same hash, other tokens: not the same prefix, it goes on its own
+                    hold = c->pfx_same == l.pfx_toks && c->scope == l.scope;           // same hash, other tokens: not the same prefix, it goes on its own
                 }
                 if (hold && pfx_failed_.count(key)) {
                     hold = false, c->pfx_alone = true;

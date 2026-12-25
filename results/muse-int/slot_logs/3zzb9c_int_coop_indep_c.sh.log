@@ -1,0 +1,5 @@
+start 2026-12-25T11:02:44+09:00 gpu 83, 1410 MHz, 427 MiB
+9a1ce7d31b3c4720489030f2f89b2ae514ad684d107f4fa6b76dac7388a24abf  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/coop_bench.v18
+cooled: 68, 1410 MHz, 427 MiB
+  gpu 84, 915 MHz, 27949 MiB
+  gpu 84, 675 MHz, 27949 MiB

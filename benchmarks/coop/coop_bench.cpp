@@ -86,7 +86,7 @@ int main(int argc, char ** argv) {
                 while (std::getline(nums, num, ':')) v.push_back(atoi(num.c_str()));
                 if (v.size() < 2) { std::fprintf(stderr, "bad cell %s\n", one.c_str()); return 2; }
                 c.L = v[0], c.N = v[1], c.P = v.size() > 2 ? v[2] : 0;        // P: tokens of private context of each worker (0: none)
-                if (c.arm != "independent" && c.arm != "fork" && c.arm != "auto" && !hier_arm(c.arm)) { std::fprintf(stderr, "unknown arm %s\n", c.arm.c_str()); return 2; }
+                if (c.arm != "independent" && c.arm != "unaware" && c.arm != "fork" && c.arm != "auto" && !hier_arm(c.arm)) { std::fprintf(stderr, "unknown arm %s\n", c.arm.c_str()); return 2; }
                 cells.push_back(c);
             }
         }
@@ -259,8 +259,10 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
                 if (arm == "auto3") g.cache_prefix = (int) prompt.size();
                 prompt.insert(prompt.end(), tail.begin(), tail.end());
             }
-        } else if (arm == "independent") {
-            // the worker has its assignment first and fetches the material itself: the material follows it
+        } else if (arm == "unaware") {
+            // prefix-unaware layout: the worker has its assignment first and fetches the material itself, the material
+            // follows it. A DIFFERENT prompt from the other arms (other replies, other token counts): not comparable
+            // per assignment, kept for the layout audit only.
             ctx[(size_t) k] = sched.create();
             prompt = sys_toks;
             const std::vector<Token> head = eng.tokenize(fmt.user_open() + fmt.user_text("# Assignment\n" + q + "\n\n" + priv_text(k) + "# Common material\n"));
@@ -274,10 +276,12 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
                 ctx[(size_t) k] = sched.create(parent);
                 prompt = tail;
             } else {
+                // independent and auto submit exactly the token sequence a fork worker holds (same text, same order,
+                // same seed); independent declares no prefix, so nothing is parked or reused
                 ctx[(size_t) k] = sched.create();
                 prompt = common;
                 prompt.insert(prompt.end(), tail.begin(), tail.end());
-                g.cache_prefix = (int) common.size();
+                if (arm == "auto") g.cache_prefix = (int) common.size();
             }
         }
         fut[(size_t) k] = sched.generate(ctx[(size_t) k], prompt, g);
@@ -313,7 +317,7 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
     const uint64_t rows = st.prefill_tokens - st0.prefill_tokens;
     // how often the common material was evaluated, and the rows beyond once: what an engine that computes common
     // work once does not evaluate (independent: every worker evaluates it, by construction of the arm)
-    const double common_evals = h ? -1.0 : arm == "independent" ? (double) N : arm == "fork" ? 1.0 : ((double) rows - (double) (prompt_submitted - (long) N * L)) / (double) L;
+    const double common_evals = h ? -1.0 : arm == "independent" || arm == "unaware" ? (double) N : arm == "fork" ? 1.0 : ((double) rows - (double) (prompt_submitted - (long) N * L)) / (double) L;
     const uint64_t repeated = (uint64_t) std::max(0.0, (common_evals - 1.0) * (double) L + 0.5);
     // Logical against physical (never mixed): physical prefill = rows the GPU evaluated; logical prefill = prompt
     // tokens the workers have in their contexts, the shared ones included. Decode: logical = physical (no
@@ -329,6 +333,10 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
                 {"done_mean_s", mean(done_at)}, {"done_p50_s", pct(done_at, 0.5)}, {"done_p95_s", pct(done_at, 0.95)},
                 {"own_mean_s", mean(done_own)}, {"own_p50_s", pct(done_own, 0.5)}, {"own_p95_s", pct(done_own, 0.95)},
                 {"preload_s", preload_s}, {"all_started_s", pct(ttft, 1.0)}, {"ttft_p50_s", pct(ttft, 0.5)}, {"ttft_p95_s", pct(ttft, 0.95)}, {"ttft_max_s", pct(ttft, 1.0)},
+                {"layout", arm == "unaware" ? "assignment_first" : "assignment_last"}, {"driver", "v20"},
+                {"generated_per_completed", (double) generated / std::max(1, completed)}, {"prompt_rows_per_completed", (double) rows / std::max(1, completed)},
+                {"work_rows_per_completed", (double) (rows + (uint64_t) generated) / std::max(1, completed)},      // rows the GPU evaluated: prompt + generated
+                {"wall_ms_per_work_row", 1000.0 * wall / (double) std::max<uint64_t>(1, rows + (uint64_t) generated)},
                 {"wall_s", wall}, {"generated", generated}, {"tok_s_wall", (double) generated / wall}, {"completed", completed}, {"success", success}, {"errors", errors},
                 {"wall_s_per_completed", completed ? wall / completed : 0.0}, {"wall_s_per_success", success ? wall / success : 0.0},
                 {"kv_positions_used", used}, {"prefix_waits", st.prefix_waits}, {"prefix_wait_hits", st.prefix_wait_hits}, {"snapshot_hits", st.snapshot_hits},

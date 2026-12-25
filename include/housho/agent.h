@@ -220,6 +220,7 @@ struct AgentConfig {
     bool  output_ref     = false;        // output by reference (docs/tool-dedup-study.md, default off): a result longer than
                                          // output_ref_chars is shown as head, tail, error lines and a handle (#N); the tools
                                          // out_read / out_grep page and search the stored output of this session
+    uint64_t share_scope = 0;            // sharing scope of this agent's contexts (Scheduler::set_scope); 0: the common scope
     int   output_ref_chars = 3000;       // bytes; only read when output_ref is set
     bool  output_ref_files = false;      // also for read_file results (which can already be paged with offset / limit)
     int   priority       = 0;

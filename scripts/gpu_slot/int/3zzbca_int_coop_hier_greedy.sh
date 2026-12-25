@@ -2,7 +2,7 @@
 # muse-int, COOPERATIVE workload (not Terminal-Bench): three-level cell (PROTOCOL.md addendum 3), greedy.
 # Four arms, each its own process started at <= 68 C. Stated: up to 40 minutes (uncached arm ~ 460K prompt rows).
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-muse-int
-BIN=$S/int/bin/coop_bench.v19
+BIN=$S/int/bin/coop_bench.v20
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used,power.draw --format=csv,noheader"
 OUT=$W/results/coop/raw/hier_greedy; mkdir -p $OUT

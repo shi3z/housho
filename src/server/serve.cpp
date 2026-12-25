@@ -67,8 +67,24 @@ struct ExecReq {
     int sandbox = 0;
 };
 
+// Sharing scope of a client (permission boundary of automatic prefix sharing: parked snapshots, single flight).
+// HOUSHO_SHARE_SCOPE = client (default): the request's "share_scope" string if given, else its Authorization header,
+// else the common scope of anonymous clients; session: every session (chat: every conversation) alone; server: one
+// scope for everything (the behaviour before the scope existed).
+static uint64_t share_scope_of(const std::string & declared, const std::string & auth, const std::string & unique) {
+    const char * e = getenv("HOUSHO_SHARE_SCOPE");
+    const std::string mode = e ? e : "client";
+    if (mode == "server") return 0;
+    const std::string key = mode == "session" ? "s:" + unique : !declared.empty() ? "d:" + declared : !auth.empty() ? "a:" + auth : "";
+    if (key.empty()) return 0;
+    uint64_t h = 1469598103934665603ull;
+    for (unsigned char ch : key) h = (h ^ ch) * 1099511628211ull;
+    return h ? h : 1;
+}
+
 struct Session {
     std::string id;
+    uint64_t share_scope = 0;
     json options;
     std::string state = "queued";        // queued, running, done
     int places = 1;                      // sequences reserved for it
@@ -441,6 +457,7 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         ::close(fd);
     };
     AgentConfig ac;
+    ac.share_scope = sp->share_scope;
     const int agents = o.value("agents", 1);             // 1: single agent; N > 1: up to N-1 workers; 0: the runtime decides
     ac.can_spawn = agents != 1;
     ac.max_workers = agents > 1 ? agents - 1 : 0;
@@ -846,6 +863,7 @@ int main(int argc, char ** argv) {
         s->id = "s" + std::to_string(S.seq.fetch_add(1));
         s->options = o;
         s->created_ms = unix_ms();
+        s->share_scope = share_scope_of(o.value("share_scope", std::string()), req.get_header_value("Authorization"), s->id);
         const int agents = o.value("agents", 1);
         // a thought fork needs a place per branch and one for the kept state
         s->places = std::min(S.capacity, (agents == 1 ? 1 : agents > 1 ? agents : 5) + (o.value("btf", false) ? std::max(2, std::min(4, o.value("btf_branches", 3))) + 2 :
@@ -1112,6 +1130,7 @@ int main(int argc, char ** argv) {
         out["seat_state_evictions"] = st.seat_state_evictions;
         out["idle_state_evictions"] = st.idle_state_evictions;
         out["snapshot_misses"] = st.snapshot_misses;
+        out["scope_denied"] = st.scope_denied;
         out["prefix_waits"] = st.prefix_waits;
         out["prefix_wait_hits"] = st.prefix_wait_hits;
         out["prefix_wait_takeovers"] = st.prefix_wait_takeovers;

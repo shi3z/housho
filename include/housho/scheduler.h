@@ -216,6 +216,7 @@ struct Stats {
     uint64_t prefix_wait_takeovers = 0;     //   of them became the creator because the creator ended, paused or ran out of memory
     uint64_t prefix_wait_timeouts = 0;      //   of them went on alone after HOUSHO_PREFIX_WAIT_MAX_S
     uint64_t prefix_wait_unshared = 0;      //   of them went on alone because the snapshot could not be parked
+    uint64_t scope_denied = 0;              // a parked snapshot matched the tokens of a new prompt but belongs to another scope
     uint64_t prefix_wait_park_failed = 0;   // creators whose snapshot could not be parked
     uint64_t prefix_wait_ended = 0;         // waits that are over (hit, takeover, timeout, unshared, cancelled)
     double   prefix_wait_s = 0, prefix_wait_max_s = 0;   // time spent held back: sum and longest
@@ -368,6 +369,9 @@ public:
     // Callbacks run on the scheduler thread and may call these, but not the waiting calls (pause, length, history,
     // stats).
     CtxId create(CtxId parent = -1);
+    // Sharing scope (permission boundary) of a context: parked snapshots are only reused, and a prefix in flight is only
+    // waited for, between contexts of the same scope. 0 (default) is the common scope; a fork inherits its parent's.
+    void  set_scope(CtxId id, uint64_t scope);
     // Whose account the context's cost is counted in from now on. A fork starts in its parent's account; what the
     // fork itself was counted for (forks, fork_inherited_tokens) moves with the context.
     // fork_moves: the record of the fork that made the context goes to the new account (a context received by fork).
