@@ -1,0 +1,31 @@
+start 2026-12-25T08:47:48+09:00 gpu 68, 1410 MHz, 427 MiB
+0cb928bae68e456f90cdebba7afe32202971342d08821e5f56944fa21abf706c  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/prefix_wait_test.v14
+cooled: 68, 1410 MHz, 427 MiB
+=== prefix 32768
+SWEEP n 1 submitted 32832 | wait: evaluated 32832 (0.0 % fewer than measured base 32832) waits 0 hits 0 takeovers 0 timeouts 0 wait_mean_s 0.000 wait_max_s 0.000 ttft_p50 50.776 p95 50.776 max 50.776 wall 51.368 kv_positions_used_live 2176 | base: ttft_p50 40.310 p95 40.310 max 40.310 wall 40.878 kv_positions_used_live 2176 equal_replies yes
+SWEEP n 1 prefix 32768: evaluations of the common prefix 1.00 (switch off: 1), prompt tokens not evaluated 0, all started after 50.776 s
+SWEEP n 1 pool global: gpu_bytes_in_use 437911552 pages_shared 512 references 1026 bytes_saved_by_sharing 436207616 (base gpu_bytes_in_use 437911552)
+SWEEP n 1 pool local: gpu_bytes_in_use 86900736 pages_shared 31 references 65 bytes_saved_by_sharing 79233024 (base gpu_bytes_in_use 86900736)
+SWEEP n 8 submitted 262669 | wait: evaluated 33293 (87.3 % fewer than arithmetic base 262669) waits 7 hits 7 takeovers 0 timeouts 0 wait_mean_s 54.646 wait_max_s 55.381 ttft_p50 56.702 p95 56.702 max 56.702 wall 57.468 kv_positions_used_live 3072 | base of the first 1: evaluated 32832 ttft_p50 53.602 max 53.602 wall 54.208 equal_replies yes
+SWEEP n 8 prefix 32768: evaluations of the common prefix 1.00 (switch off: 8), prompt tokens not evaluated 229376, all started after 56.702 s
+SWEEP n 8 pool global: gpu_bytes_in_use 449839104 pages_shared 512 references 4624 bytes_saved_by_sharing 3489660928 (base gpu_bytes_in_use -)
+SWEEP n 8 pool local: gpu_bytes_in_use 122683392 pages_shared 31 references 296 bytes_saved_by_sharing 633864192 (base gpu_bytes_in_use -)
+SWEEP n 32 submitted 1050685 | wait: evaluated 34877 (96.7 % fewer than arithmetic base 1050685) waits 31 hits 31 takeovers 0 timeouts 0 wait_mean_s 53.966 wait_max_s 54.755 ttft_p50 60.009 p95 60.010 max 60.010 wall 61.853 kv_positions_used_live 6144 | base of the first 1: evaluated 32832 ttft_p50 55.529 max 55.529 wall 56.130 equal_replies yes
+SWEEP n 32 prefix 32768: evaluations of the common prefix 1.00 (switch off: 32), prompt tokens not evaluated 1015808, all started after 60.010 s
+SWEEP n 32 pool global: gpu_bytes_in_use 490733568 pages_shared 512 references 16960 bytes_saved_by_sharing 13958643712 (base gpu_bytes_in_use -)
+SWEEP n 32 pool local: gpu_bytes_in_use 245366784 pages_shared 31 references 1088 bytes_saved_by_sharing 2535456768 (base gpu_bytes_in_use -)
+SWEEP n 64 submitted 2101374 | wait: evaluated 36990 (98.2 % fewer than arithmetic base 2101374) waits 63 hits 63 takeovers 0 timeouts 0 wait_mean_s 54.650 wait_max_s 55.480 ttft_p50 65.823 p95 65.824 max 65.824 wall 68.377 kv_positions_used_live 10240 | base of the first 1: evaluated 32832 ttft_p50 55.600 max 55.600 wall 56.206 equal_replies yes
+SWEEP n 64 prefix 32768: evaluations of the common prefix 1.00 (switch off: 64), prompt tokens not evaluated 2064384, all started after 65.824 s
+SWEEP n 64 pool global: gpu_bytes_in_use 545259520 pages_shared 512 references 33408 bytes_saved_by_sharing 27917287424 (base gpu_bytes_in_use -)
+SWEEP n 64 pool local: gpu_bytes_in_use 408944640 pages_shared 31 references 2144 bytes_saved_by_sharing 5070913536 (base gpu_bytes_in_use -)
+SWEEP n 128 submitted 4202749 | wait: evaluated 41213 (99.0 % fewer than arithmetic base 4202749) waits 127 hits 127 takeovers 0 timeouts 0 wait_mean_s 56.304 wait_max_s 57.273 ttft_p50 77.068 p95 77.071 max 77.072 wall 82.422 kv_positions_used_live 18432 | base of the first 1: evaluated 32832 ttft_p50 56.279 max 56.279 wall 56.903 equal_replies yes
+SWEEP n 128 prefix 32768: evaluations of the common prefix 1.00 (switch off: 128), prompt tokens not evaluated 4161536, all started after 77.072 s
+SWEEP n 128 pool global: gpu_bytes_in_use 654311424 pages_shared 512 references 66304 bytes_saved_by_sharing 55834574848 (base gpu_bytes_in_use -)
+SWEEP n 128 pool local: gpu_bytes_in_use 736100352 pages_shared 31 references 4256 bytes_saved_by_sharing 10141827072 (base gpu_bytes_in_use -)
+SWEEP n 256 submitted 8405502 | wait: evaluated 49662 (99.4 % fewer than arithmetic base 8405502) waits 255 hits 255 takeovers 0 timeouts 0 wait_mean_s 53.825 wait_max_s 54.814 ttft_p50 95.643 p95 95.649 max 95.650 wall 106.506 kv_positions_used_live 34816 | base of the first 1: evaluated 32832 ttft_p50 57.210 max 57.210 wall 57.813 equal_replies yes
+SWEEP n 256 prefix 32768: evaluations of the common prefix 1.00 (switch off: 256), prompt tokens not evaluated 8355840, all started after 95.650 s
+SWEEP n 256 pool global: gpu_bytes_in_use 872415232 pages_shared 512 references 132096 bytes_saved_by_sharing 111669149696 (base gpu_bytes_in_use -)
+SWEEP n 256 pool local: gpu_bytes_in_use 1390411776 pages_shared 31 references 8480 bytes_saved_by_sharing 20283654144 (base gpu_bytes_in_use -)
+PREFIX_WAIT_TEST ALL PASS
+exit 0 2026-12-25T09:00:21+09:00 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-25T09:00:21+09:00 gpu 83, 1410 MHz, 427 MiB

@@ -48,7 +48,17 @@ for path in sys.argv[1:]:
                 r[m.group(2) + "_share"] = round(saved / (use + saved), 3) if use + saved else 0
             except ValueError:
                 pass
-cols = ["prefix", "prefix_tokens", "n", "submitted", "evaluated", "prefix_evaluations", "base_kind", "base_rows", "waits", "hits", "takeovers", "timeouts", "ttft_p50", "ttft_p95",
+# which part of the uncached (switch-off) comparison was run for the cell
+for r in rows.values():
+    if "base_n" not in r:
+        r["uncached_run"] = "none"
+    elif r.get("base_wall", 0) >= 119.9 and r.get("equal") == "NO" and r.get("base_rows", 1) == 0:
+        r["uncached_run"] = "invalid_deadline"          # the switch-off run passed the test's deadline: no comparison
+    elif r["base_n"] == r["n"]:
+        r["uncached_run"] = "full"
+    else:
+        r["uncached_run"] = "first_%d" % r["base_n"]
+cols = ["prefix", "prefix_tokens", "n", "uncached_run", "submitted", "evaluated", "prefix_evaluations", "base_kind", "base_rows", "waits", "hits", "takeovers", "timeouts", "ttft_p50", "ttft_p95",
         "ttft_max", "wall", "base_n", "base_ttft_p50", "base_ttft_max", "base_wall", "equal", "kv_positions", "base_kv_positions", "global_gb", "global_saved_gb", "global_share",
         "local_gb", "local_saved_gb", "local_share"]
 print(",".join(cols))
