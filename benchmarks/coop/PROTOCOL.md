@@ -64,3 +64,58 @@ that share history in the same pass).
 with fewer successes is not a gain. With one run per cell at temperature 1.0, a difference of success of less than
 about 2 sqrt(N p (1 - p)) workers between arms is within sampling noise and is reported as "no difference shown".
 The combination with shared-prefix attention is measured when branch `muse-spa` delivers a validated kernel.
+
+## Addendum 2 (registered 2026-12-25 11:05, before any of these runs): repeated measurements and metric definitions
+
+Every cell above is ONE run. The main conditions are measured three more times under identical conditions:
+
+| condition | common | workers | private |
+|---|---|---|---|
+| 1 | 2,048 | 32 | 128 |
+| 2 | 2,048 | 32 | 2,048 |
+| 3 | 8,192 | 32 | 128 |
+| 4 | 8,192 | 32 | 2,048 |
+| 5 | 16,384 | 8 | 128 |
+
+- Arms: independent start (`HOUSHO_PREFIX_WAIT=0`), automatic prefix sharing (declared prefix, `HOUSHO_PREFIX_WAIT=1`),
+  preload and fork. Everything else equal (binary `coop_bench.v19`, batch 1,024 / 128, pool 48 GiB, official sampling,
+  the same seeds per worker).
+- Every arm of every repetition is its own process (model loaded anew), started only when the GPU is at <= 68 C
+  (wait of at most 10 minutes; the start temperature is printed). Order of the arms: repetition 1 independent, auto,
+  fork; repetition 2 auto, fork, independent; repetition 3 fork, independent, auto.
+- During the process `nvidia-smi` is sampled every 5 s: temperature, SM clock, power draw, utilisation, throttle
+  reasons. Reported per run for the samples with utilisation >= 50 %.
+- Reported per condition and arm: mean and min-max over the three repetitions. The earlier single runs are not
+  mixed into these statistics (they ran back to back on a hot GPU, several cells per process).
+- Generator: `scripts/gpu_slot/int/gen_coop_rep.sh` (45 scripts).
+
+Metric definitions (as computed by `coop_bench.cpp`):
+
+- `wall_s`: from the start of the cell (before the preload of the fork arm, before the first submission of the other
+  arms) until the last worker's result has been collected. Model loading is not included.
+- `wall_s_per_completed` ("wall per assignment") = `wall_s` / number of assignments whose turn ended. It is total
+  elapsed time divided by completed assignments, NOT the time one assignment takes.
+- `done_*_s`: per assignment, time from the start of the cell to the completion of that assignment (for the fork arm
+  the preload is included); mean, p50, p95 over the workers.
+- `own_*_s`: per assignment, time from the first batch that carried the worker's own job to its completion
+  (`t_total - t_queue` of the scheduler; for an automatic-sharing waiter the time held back for the prefix is NOT
+  included, it is part of `done_*_s`); mean, p50, p95.
+
+## Addendum 3 (registered 2026-12-25 11:05, before any of these runs): three-level cell
+
+Question: can the existing snapshot/fork mechanism express several levels of common context without a new manager?
+Cell: level 1 = the 2,048-token common part (system turn, structure, API index), level 2 = the next 8,192 material
+tokens ("project"), level 3 = 4,096 material tokens per work group (2 groups, taken from material tokens 16,000 and
+24,000 on), 16 workers per group (32 in all), each with one assignment (`arm:2048:32:0`). Arms, all submitting or
+inheriting exactly the same token sequence per worker:
+
+- `uncached3`: every worker submits all three levels itself (independent start, single flight off);
+- `flat3`: levels 1+2 preloaded once and forked; every worker evaluates its group's level 3 itself;
+- `hier`: fork of a fork of a fork: level 1 context -> level 2 context -> one context per group -> workers;
+- `auto3`: every worker submits everything with ONE declared boundary at the end of level 3, single flight on.
+
+Checks: (i) identity: with `--greedy` the replies of all four arms must be token-identical (reply hash; first
+differing worker reported otherwise). (ii) official sampling: rows, wall, completion distribution, success, K/V in
+use, one run per arm, each its own process at <= 68 C. Expected rows (arithmetic, before the run): uncached3
+32 x 14,336 + tails; flat3 10,240 + 32 x 4,096 + tails; hier 10,240 + 2 x 4,096 + tails; auto3 2 x 14,336 + tails
+(the single declared boundary cannot share levels 1+2 across the groups).
