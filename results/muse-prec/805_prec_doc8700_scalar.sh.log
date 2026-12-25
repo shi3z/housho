@@ -1,0 +1,13 @@
+start 2026-12-25T12:33:06+09:00 gpu 74, 1410 MHz, 0x0000000000000000, 427 MiB
+60b47ac921011466cdec05a5fd781f01cdf870f38be942a95c7efa0e1db673df  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p2
+==== RUN doc8700/A: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+  8192 / 8699 positions, 223.2 s
+  8699 / 8699 positions, 238.4 s
+MUSE_DIAG_DUMP DONE
+EXIT doc8700/A 0
+==== RUN doc8700/B: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_ATTN=ref
+  8192 / 8699 positions, 225.5 s
+  8699 / 8699 positions, 239.9 s
+MUSE_DIAG_DUMP DONE
+EXIT doc8700/B 0
+end 2026-12-25T12:41:27+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB

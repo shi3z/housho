@@ -42,6 +42,7 @@ import torch_ref as R  # noqa: E402
 from gguf import GGUFReader  # noqa: E402
 
 K, P, DRAWS = 64, 0.95, int(opt["--draws"])
+LIVE = 1e-3                            # "live" candidate: reference probability >= LIVE (additional view, not a limit)
 BUCKETS = [0.0, 0.01, 0.05, 0.2, 1.0, float("inf")]
 torch.set_num_threads(int(opt["--threads"]))
 torch.set_grad_enabled(False)
@@ -89,7 +90,7 @@ T = xe.shape[0]
 X = {n: final(s) for n, s in runs.items()}
 U = torch.rand((T, DRAWS), generator=torch.Generator().manual_seed(20261225), dtype=torch.float64)
 keys = ("kl", "js", "tv", "s_js", "s_tv", "topk_set", "topp_set", "argmax", "sample", "sample_id", "mass_ref_only", "mass_run_only", "topp_mass_ref_only", "head_check",
-        "lim_sum", "lim_cnt", "lim_max", "r20_max", "margin")
+        "lim_sum", "lim_cnt", "lim_max", "r20_max", "margin", "hid", "hid_num", "hid_den", "live_max", "live_sum", "live_cnt")
 acc = {n: {k: [] for k in keys} for n in runs}
 r20 = {n: [] for n in runs}            # |d| at the reference top-20 ids, [T][20]
 inv = {n: [] for n in runs}            # (gap, swapped) of adjacent reference pairs
@@ -136,6 +137,11 @@ for b in range(0, T, 128):
         dd = (vr20 - ve20).abs()
         r20[n].append(dd)
         a["r20_max"].append(dd.amax(-1))
+        live = (torch.gather(pe, 1, ie[:, :20]) >= LIVE).double()   # candidates that carry reference probability
+        a["live_max"].append((dd * live).amax(-1)), a["live_sum"].append((dd * live).sum(-1)), a["live_cnt"].append(live.sum(-1))
+        hn = (xr[b:b + 128].double() - xe[b:b + 128].double()).pow(2).sum(-1)
+        hd = xe[b:b + 128].double().pow(2).sum(-1)
+        a["hid"].append((hn / hd).sqrt()), a["hid_num"].append(hn), a["hid_den"].append(hd)
         in_r20 = torch.zeros_like(le, dtype=torch.bool).scatter_(1, ir[:, :20], True)
         both = torch.gather(in_r20, 1, ie[:, :20])                 # reference top-20 ids that are in the run's top-20
         a["lim_sum"].append((dd * both).sum(-1)), a["lim_cnt"].append(both.double().sum(-1)), a["lim_max"].append((dd * both).amax(-1))
@@ -177,6 +183,12 @@ for n in runs:
         x = d20[lo:hi].reshape(-1)
         o["r20"] = {"mean": float(x.mean()), "rms": float(x.pow(2).mean().sqrt()), "p99": q(x, 0.99), "p999": q(x, 0.999), "max": float(x.max()), "argmax": lo + int(a["r20_max"][lo:hi].argmax())}
         o["limit"] = {"mean": float(a["lim_sum"][lo:hi].sum() / a["lim_cnt"][lo:hi].sum()), "max": float(a["lim_max"][lo:hi].max()), "argmax": lo + int(a["lim_max"][lo:hi].argmax())}
+        x = a["hid"][lo:hi]
+        o["hidden"] = {"total": float((a["hid_num"][lo:hi].sum() / a["hid_den"][lo:hi].sum()).sqrt()), "median": float(x.median()), "p99": q(x, 0.99), "max": float(x.max()),
+                       "argmax": lo + int(x.argmax()), "over_3e-3": int((x > 3e-3).sum())}
+        o["live"] = {"mean": float(a["live_sum"][lo:hi].sum() / a["live_cnt"][lo:hi].sum()), "max": float(a["live_max"][lo:hi].max()), "argmax": lo + int(a["live_max"][lo:hi].argmax()),
+                     "over_0.05": int((a["live_max"][lo:hi] > 0.05).sum()), "over_0.5": int((a["live_max"][lo:hi] > 0.5).sum()), "min_prob": LIVE}
+        o["r20_over"] = {"0.05": int((a["r20_max"][lo:hi] > 0.05).sum()), "0.5": int((a["r20_max"][lo:hi] > 0.5).sum())}
         fl = [(lo + int(i), float(a["margin"][lo + int(i)])) for i in torch.nonzero(a["argmax"][lo:hi] == 0).reshape(-1)]
         o["flips"] = fl
         o["flips_margin_ge_0.05"] = sum(1 for _, mg in fl if mg >= 0.05)
@@ -191,6 +203,10 @@ for n in runs:
         print(f"== {n} [{rn}: {lo}..{hi - 1}]")
         print(f"  limit metric (ids in both top-20): mean {o['limit']['mean']:.5f} max {o['limit']['max']:.4f} @{o['limit']['argmax']}   top-1 {100 * o['argmax']['mean']:.3f} %  flips {[(p, round(mg, 4)) for p, mg in fl]}")
         print(f"  ref-top-20 |d|: mean {o['r20']['mean']:.5f} rms {o['r20']['rms']:.5f} p99 {o['r20']['p99']:.4f} p99.9 {o['r20']['p999']:.4f} max {o['r20']['max']:.4f} @{o['r20']['argmax']}")
+        print(f"  positions with a ref-top-20 |d| > 0.05: {o['r20_over']['0.05']}, > 0.5: {o['r20_over']['0.5']}; candidates with reference probability >= {LIVE:g} only: "
+              f"mean {o['live']['mean']:.5f} max {o['live']['max']:.4f} @{o['live']['argmax']}, positions > 0.05: {o['live']['over_0.05']}, > 0.5: {o['live']['over_0.5']}")
+        print(f"  hidden (final residual) relative L2: all positions together {o['hidden']['total']:.2e}; per position median {o['hidden']['median']:.2e} p99 {o['hidden']['p99']:.2e} "
+              f"max {o['hidden']['max']:.2e} @{o['hidden']['argmax']}, positions > 3e-3: {o['hidden']['over_3e-3']}")
         print("  worst positions (pos, |d|, ref rank, ref margin): " + "; ".join(f"{p} {e:.3f} r{rk} {mg:.2f}" for p, e, rk, mg in o["worst"]))
         print("  rank inversions by reference gap: " + "; ".join(f"[{lo_},{hi_}) {s}/{c}" for lo_, hi_, c, s in o["inversions"]))
         for k in ("kl", "js", "tv", "s_js", "s_tv"):

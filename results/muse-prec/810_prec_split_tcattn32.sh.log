@@ -1,0 +1,30 @@
+start 2026-12-25T13:33:57+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 117.34 W, 427 MiB
+f294abf6a8f795c35d1d862d4153e56fac6d5b8a0f8a6f6ec18023994a012df1  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p3
+736b7a0f11616545ae3fc81c2db4d437f3665e37f523047f3e7bd3837d26c018  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_attn_forkgrid.p3
+==== RUN long2675/split_all_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/split_all_tc32 0
+==== RUN ja3100/split_all_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT ja3100/split_all_tc32 0
+==== RUN code1500/split_all_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT code1500/split_all_tc32 0
+==== ARM dec_split_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc | before: 78, 1410 MHz, 0x0000000000000000, 111.32 W, 427 MiB
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall     82.12 ms =     12.2 tok/s | linears    42.82  attn global     7.13  attn local    21.37  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.93  f16 prep   2.15  SiLU   0.33  embed  0.08  head+argmax   1.28  host/launch/sync   2.27 | 74, 1410 MHz, 30475 MiB -> 75, 1410 MHz, 30475 MiB | full clock
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall     84.98 ms =     94.1 tok/s | linears    42.70  attn global     7.12  attn local    21.31  Q norm(+RoPE) g   0.09 l   0.29  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   7.27  f16 prep   2.31  SiLU   0.39  embed  0.12  head+argmax   1.65  host/launch/sync   1.33 | 72, 1410 MHz, 30475 MiB -> 73, 1410 MHz, 30475 MiB | full clock
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall    125.70 ms =    254.6 tok/s | linears    75.94  attn global     7.21  attn local    21.57  Q norm(+RoPE) g   0.10 l   0.32  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   4.99  f16 prep   3.06  SiLU   0.58  embed  0.13  head+argmax   2.26  host/launch/sync   9.13 | 70, 1410 MHz, 30475 MiB -> 71, 1410 MHz, 30475 MiB | full clock
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall    137.65 ms =    464.9 tok/s | linears    83.75  attn global     9.54  attn local    28.58  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   3.91  f16 prep   4.27  SiLU   0.82  embed  0.13  head+argmax   3.26  host/launch/sync   2.50 | 68, 1410 MHz, 30475 MiB -> 72, 1410 MHz, 30475 MiB | full clock
+MUSE_ATTN_FORKGRID DONE
+EXIT dec_split_tc32 0 | after: 69, 1410 MHz, 0x0000000000000000, 99.04 W, 427 MiB
+==== ARM pre_split_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc | before: 69, 1410 MHz, 0x0000000000000000, 98.62 W, 427 MiB
+PREFILL chunk=1024 at=2048               wall   1373.18 ms =    745.7 tok/s | linears   868.52  attn global   143.22  attn local   291.49  Q norm(+RoPE) g   0.45 l   1.77  K norm(+RoPE)+KV write g   0.15 l   0.47  RMSNorm  13.74  f16 prep  38.96  SiLU   9.88  embed  0.54  head+argmax   1.30  host/launch/sync   2.69 | 68, 1410 MHz, 30475 MiB -> 72, 1380 MHz, 30475 MiB | THROTTLED
+MUSE_ATTN_FORKGRID DONE
+EXIT pre_split_tc32 0 | after: 69, 1410 MHz, 0x0000000000000000, 98.91 W, 427 MiB
+end 2026-12-25T13:36:30+09:00 gpu 69, 1410 MHz, 0x0000000000000000, 98.91 W, 427 MiB

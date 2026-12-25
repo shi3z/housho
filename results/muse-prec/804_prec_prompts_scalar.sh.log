@@ -1,0 +1,43 @@
+start 2026-12-25T12:19:35+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+60b47ac921011466cdec05a5fd781f01cdf870f38be942a95c7efa0e1db673df  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p2
+==== RUN gen615/A: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+muse_diag_dump: 615 tokens, 1024 per step, K/V rows float32 (DIAGNOSIS), page 6815744 B, loaded in 5.1 s
+  615 / 615 positions, 9.4 s
+MUSE_DIAG_DUMP DONE
+EXIT gen615/A 0
+==== RUN gen615/B: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_ATTN=ref
+muse_diag_dump: 615 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 4.2 s
+  615 / 615 positions, 9.7 s
+MUSE_DIAG_DUMP DONE
+EXIT gen615/B 0
+==== RUN code1500/A: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+  1024 / 1499 positions, 21.0 s
+  1499 / 1499 positions, 30.7 s
+MUSE_DIAG_DUMP DONE
+EXIT code1500/A 0
+==== RUN code1500/B: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_ATTN=ref
+  1024 / 1499 positions, 20.6 s
+  1499 / 1499 positions, 30.6 s
+MUSE_DIAG_DUMP DONE
+EXIT code1500/B 0
+==== RUN ja3100/A: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+  3072 / 3099 positions, 74.2 s
+  3099 / 3099 positions, 75.0 s
+MUSE_DIAG_DUMP DONE
+EXIT ja3100/A 0
+==== RUN ja3100/B: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_ATTN=ref
+  3072 / 3099 positions, 76.0 s
+  3099 / 3099 positions, 76.6 s
+MUSE_DIAG_DUMP DONE
+EXIT ja3100/B 0
+==== RUN agent4200/A: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+  4096 / 4199 positions, 103.8 s
+  4199 / 4199 positions, 106.9 s
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/A 0
+==== RUN agent4200/B: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_ATTN=ref
+  4096 / 4199 positions, 103.0 s
+  4199 / 4199 positions, 105.8 s
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/B 0
+end 2026-12-25T12:27:52+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB

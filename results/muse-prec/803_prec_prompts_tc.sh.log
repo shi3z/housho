@@ -1,0 +1,79 @@
+start 2026-12-25T12:07:46+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+60b47ac921011466cdec05a5fd781f01cdf870f38be942a95c7efa0e1db673df  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p2
+==== RUN genseed/D:  --gen 400
+muse_diag_dump: 215 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 4.8 s
+  215 / 215 positions, 0.3 s
+greedy continuation: 400 tokens after the 215 of the prompt
+MUSE_DIAG_DUMP DONE
+EXIT genseed/D 0
+==== RUN gen615/D:  --tbt 215
+muse_diag_dump: 615 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 5.2 s
+  615 / 615 positions, 1.0 s
+muse_diag_dump: kv pool: the step does not fit (its sequences and new positions need more pages than the pool can free)
+EXIT gen615/D 1
+==== RUN gen615/C: HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref 
+muse_diag_dump: 615 tokens, 1024 per step, K/V rows float32 (DIAGNOSIS), page 6815744 B, loaded in 4.4 s
+  615 / 615 positions, 1.6 s
+MUSE_DIAG_DUMP DONE
+EXIT gen615/C 0
+==== RUN code1500/D:  
+muse_diag_dump: 1499 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 3.5 s
+  1024 / 1499 positions, 1.4 s
+  1499 / 1499 positions, 2.1 s
+MUSE_DIAG_DUMP DONE
+EXIT code1500/D 0
+==== RUN code1500/C: HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref 
+muse_diag_dump: 1499 tokens, 1024 per step, K/V rows float32 (DIAGNOSIS), page 6815744 B, loaded in 4.9 s
+  1024 / 1499 positions, 2.9 s
+  1499 / 1499 positions, 5.3 s
+MUSE_DIAG_DUMP DONE
+EXIT code1500/C 0
+==== RUN ja3100/D:  
+muse_diag_dump: 3099 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 5.2 s
+  1024 / 3099 positions, 1.5 s
+  2048 / 3099 positions, 3.1 s
+  3072 / 3099 positions, 4.6 s
+  3099 / 3099 positions, 4.7 s
+MUSE_DIAG_DUMP DONE
+EXIT ja3100/D 0
+==== RUN ja3100/C: HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref 
+muse_diag_dump: 3099 tokens, 1024 per step, K/V rows float32 (DIAGNOSIS), page 6815744 B, loaded in 5.9 s
+  1024 / 3099 positions, 3.4 s
+  2048 / 3099 positions, 9.2 s
+  3072 / 3099 positions, 17.5 s
+  3099 / 3099 positions, 17.8 s
+MUSE_DIAG_DUMP DONE
+EXIT ja3100/C 0
+==== RUN agent4200/D:  
+  1024 / 4199 positions, 1.5 s
+  2048 / 4199 positions, 2.9 s
+  3072 / 4199 positions, 4.6 s
+  4096 / 4199 positions, 6.1 s
+  4199 / 4199 positions, 6.4 s
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/D 0
+==== RUN agent4200/C: HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref 
+  1024 / 4199 positions, 3.2 s
+  2048 / 4199 positions, 9.1 s
+  3072 / 4199 positions, 17.4 s
+  4096 / 4199 positions, 26.6 s
+  4199 / 4199 positions, 27.7 s
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/C 0
+==== RUN doc8700/D:  
+  5120 / 8699 positions, 7.1 s
+  6144 / 8699 positions, 8.7 s
+  7168 / 8699 positions, 10.2 s
+  8192 / 8699 positions, 12.0 s
+  8699 / 8699 positions, 13.1 s
+MUSE_DIAG_DUMP DONE
+EXIT doc8700/D 0
+==== RUN doc8700/C: HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref 
+  5120 / 8699 positions, 37.4 s
+  6144 / 8699 positions, 49.2 s
+  7168 / 8699 positions, 61.2 s
+  8192 / 8699 positions, 74.2 s
+  8699 / 8699 positions, 81.3 s
+MUSE_DIAG_DUMP DONE
+EXIT doc8700/C 0
+end 2026-12-25T12:11:38+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB

@@ -1,0 +1,25 @@
+start 2026-12-25T13:12:28+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 114.32 W, 427 MiB
+736b7a0f11616545ae3fc81c2db4d437f3665e37f523047f3e7bd3837d26c018  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_attn_forkgrid.p3
+==== ARM dec_split_kv32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref | before: 82, 1410 MHz, 0x0000000000000000, 114.35 W, 427 MiB
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall    168.30 ms =      5.9 tok/s | linears    34.02  attn global    13.60  attn local    40.37  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   5.96  f16 prep  62.89  SiLU   0.32  embed  0.08  head+argmax   1.28  host/launch/sync   9.04 | 78, 1410 MHz, 30161 MiB -> 78, 1410 MHz, 30161 MiB | full clock
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall    151.55 ms =     52.8 tok/s | linears    34.39  attn global    21.10  attn local    62.76  Q norm(+RoPE) g   0.08 l   0.28  K norm(+RoPE)+KV write g   1.25 l   0.30  RMSNorm   3.66  f16 prep  24.25  SiLU   0.37  embed  0.07  head+argmax   1.66  host/launch/sync   1.36 | 75, 1410 MHz, 30161 MiB -> 76, 1410 MHz, 30161 MiB | full clock
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall    332.89 ms =     96.1 tok/s | linears    67.64  attn global    57.53  attn local   171.90  Q norm(+RoPE) g   0.09 l   0.30  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.76  f16 prep  21.55  SiLU   0.56  embed  0.08  head+argmax   2.26  host/launch/sync   6.81 | 72, 1410 MHz, 30161 MiB -> 75, 1410 MHz, 30161 MiB | full clock
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall    581.90 ms =    110.0 tok/s | linears    80.08  attn global   110.16  attn local   345.92  Q norm(+RoPE) g   0.10 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   3.82  f16 prep  35.14  SiLU   0.79  embed  0.10  head+argmax   3.26  host/launch/sync   1.76 | 71, 1410 MHz, 30161 MiB -> 73, 1410 MHz, 30161 MiB | full clock
+MUSE_ATTN_FORKGRID DONE
+EXIT dec_split_kv32 0 | after: 71, 1410 MHz, 0x0000000000000000, 95.94 W, 427 MiB
+==== ARM pre_split_kv32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref | before: 71, 1410 MHz, 0x0000000000000000, 95.94 W, 427 MiB
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+PREFILL chunk=1024 at=2048               wall   8173.05 ms =    125.3 tok/s | linears   832.25  attn global  2415.06  attn local  4858.12  Q norm(+RoPE) g   0.43 l   1.70  K norm(+RoPE)+KV write g   0.14 l   0.46  RMSNorm  13.50  f16 prep  37.17  SiLU   9.61  embed  0.55  head+argmax   1.29  host/launch/sync   2.76 | 68, 1410 MHz, 30161 MiB -> 73, 1410 MHz, 30161 MiB | full clock
+MUSE_ATTN_FORKGRID DONE
+EXIT pre_split_kv32 0 | after: 72, 1410 MHz, 0x0000000000000000, 100.78 W, 427 MiB
+==== ARM dec_default_b: HOUSHO_MUSE_ATTN=fast | before: 72, 1410 MHz, 0x0000000000000000, 103.61 W, 427 MiB
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall    110.13 ms =      9.1 tok/s | linears    48.44  attn global     1.14  attn local     3.41  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm  36.47  f16 prep   6.65  SiLU   0.34  embed  0.05  head+argmax   0.68  host/launch/sync  12.21 | 68, 1410 MHz, 22441 MiB -> 68, 1410 MHz, 22441 MiB | full clock
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall     33.95 ms =    235.6 tok/s | linears    17.97  attn global     1.51  attn local     4.53  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.68  f16 prep   1.39  SiLU   0.39  embed  0.07  head+argmax   0.87  host/launch/sync   2.77 | 68, 1410 MHz, 22441 MiB -> 68, 1410 MHz, 22441 MiB | full clock
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall     63.47 ms =    504.2 tok/s | linears    34.11  attn global     3.88  attn local    11.62  Q norm(+RoPE) g   0.10 l   2.25  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.85  f16 prep   1.79  SiLU   0.57  embed  0.08  head+argmax   1.20  host/launch/sync   3.63 | 68, 1410 MHz, 22441 MiB -> 68, 1410 MHz, 22441 MiB | full clock
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall    102.34 ms =    625.4 tok/s | linears    52.92  attn global     4.99  attn local    14.91  Q norm(+RoPE) g   3.63 l   0.35  K norm(+RoPE)+KV write g   4.34 l   0.31  RMSNorm   3.90  f16 prep   2.39  SiLU   0.80  embed  0.07  head+argmax   1.71  host/launch/sync  12.00 | 68, 1410 MHz, 22441 MiB -> 69, 1410 MHz, 22441 MiB | full clock
+MUSE_ATTN_FORKGRID DONE
+EXIT dec_default_b 0 | after: 68, 1410 MHz, 0x0000000000000000, 92.21 W, 427 MiB
+end 2026-12-25T13:15:46+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 92.21 W, 427 MiB

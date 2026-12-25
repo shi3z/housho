@@ -1,0 +1,40 @@
+start 2026-12-25T12:45:22+09:00 gpu 79, 1410 MHz, 0x0000000000000000, 427 MiB
+f294abf6a8f795c35d1d862d4153e56fac6d5b8a0f8a6f6ec18023994a012df1  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p3
+==== RUN long2675/D_p3:  --special 872,964,1856,1882,2078,2420,2441,1021,1883,2674
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 5.8 s
+  1024 / 2675 positions, 1.9 s
+  2048 / 2675 positions, 3.6 s
+  2675 / 2675 positions, 4.5 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/D_p3 0
+DEFAULT BITS UNCHANGED (all logits of all positions, new binary against the dump of the muse-spa binary)
+==== RUN long2675/split_all: HOUSHO_MUSE_TC_SPLIT=all --dump --layers 51 --special 872,964,1856,1882,2078,2420,2441,1021,1883,2674
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 5.7 s
+  1024 / 2675 positions, 1.9 s
+  2048 / 2675 positions, 4.1 s
+  2675 / 2675 positions, 5.6 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/split_all 0
+==== RUN long2675/split_all_kv32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref --dump --layers 51 --special 872,964,1856,1882,2078,2420,2441,1021,1883,2674
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float32 (DIAGNOSIS), page 6815744 B, loaded in 6.3 s
+  1024 / 2675 positions, 3.6 s
+  2048 / 2675 positions, 10.8 s
+  2675 / 2675 positions, 16.4 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/split_all_kv32 0
+==== RUN long2675/inject:  --dump --layers 19-23,25-27,31,35-37 --inject /home/shi3z/git/housho-ext/muse-study/ref/diag/long --inject-layers 19-23,25-27,31,35-37
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 6.9 s
+  1024 / 2675 positions, 3.1 s
+  2048 / 2675 positions, 6.9 s
+  2675 / 2675 positions, 10.0 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/inject 0
+==== RUN gen615/D_tbt:  --tbt 215
+muse_diag_dump: 615 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 6.8 s
+  615 / 615 positions, 1.7 s
+PREFILL vs DECODE: positions 215 .. 614 one token per step (23.6 ms per step) against the 1024-row chunks: 400 / 400 bit-identical (all 202048 logits)
+MUSE_DIAG_DUMP DONE
+EXIT gen615/D_tbt 0
+end 2026-12-25T12:46:46+09:00 gpu 77, 1410 MHz, 0x0000000000000000, 427 MiB

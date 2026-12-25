@@ -15,6 +15,10 @@ chosen places. CPU only. With no switch the arithmetic is that of torch_ref.py (
   --k16/--v16    layers whose K / V rows are rounded to float16 before the attention ("all", "none", ranges)
   --keep N       rounding variant: the N largest-magnitude elements of every rounded row stay float32 (a split
                  representation of a few channels); 0 = off
+  --bits N       significand bits of every rounding above (default 11 = float16; no exponent limits for other N):
+                 the required-precision sweep
+  --f64 1        the whole pass in float64 (weights, gains, RoPE angles, softmax): the yardstick for float32 passes;
+                 final.f32 is that result rounded to float32
   --sel          positions whose residual is saved after both branches of every layer (sel_xa.f32, sel_xf.f32:
                  [n_layer][n_sel][6656])
   --layers-all   1: the residual after every layer at every position (L<k>.xf.f32, 71 MB per layer at 2,675 tokens)
@@ -33,7 +37,7 @@ import torch
 
 args = sys.argv[1:]
 path, ids_path, out_dir, tools_dir = args[:4]
-opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0"}
+opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0"}
 for i, a in enumerate(args):
     if a in opt:
         opt[a] = args[i + 1]
@@ -76,11 +80,22 @@ K16, V16 = layer_set(opt["--k16"]), layer_set(opt["--v16"])
 KEEP = int(opt["--keep"])
 
 
+BITS = int(opt["--bits"])
+
+
+def rnd(x):
+    """round to float16, or to BITS significand bits (round to nearest even)"""
+    if BITS == 11:
+        return x.half().float()
+    m, e = torch.frexp(x.double())
+    return torch.ldexp(torch.round(m * (1 << BITS)) / (1 << BITS), e).float()
+
+
 def r16(x, cls, il):
     """the input of product class cls in layer il, rounded to float16 if switched on"""
     if il not in ACT[cls]:
         return x
-    y = x.half().float()
+    y = rnd(x)
     if KEEP > 0:
         idx = x.abs().topk(KEEP, dim=-1).indices
         y.scatter_(-1, idx, x.gather(-1, idx))
@@ -96,7 +111,25 @@ def main():
     sel = [int(v) for v in opt["--sel"].split(",") if v]
     r = GGUFReader(path, "r")
     ts = {t.name: t for t in r.tensors}
-    f32, dq, rms = R.f32, R.dequant_q4k, R.rms
+    F64 = opt["--f64"] == "1"
+    rms = R.rms
+    if F64:
+        torch.set_default_dtype(torch.float64)
+
+        def f32(t):
+            return R.f32(t).double()
+
+        def dq(t):
+            return R.dequant_q4k(t).double()
+
+        def rope(x, p):
+            inv = 1.0 / (R.ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float64) / HD))
+            ang = p.double()[:, None] * inv[None, :]
+            cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
+            x1, x2 = x[..., 0::2], x[..., 1::2]
+            return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).flatten(-2)
+    else:
+        f32, dq, rope = R.f32, R.dequant_q4k, R.rope_interleaved
     t0 = time.time()
     te = ts["token_embd.weight"]
     raw = np.asarray(te.data).reshape(202048, -1)
@@ -123,11 +156,11 @@ def main():
         q = rms(q, EPS) * f32(ts[p + "attn_q_norm.weight"])
         k = rms(k, EPS) * f32(ts[p + "attn_k_norm.weight"])
         if is_swa:
-            q, k = R.rope_interleaved(q, pos), R.rope_interleaved(k, pos)
+            q, k = rope(q, pos), rope(k, pos)
         if il in K16:
-            k = k.half().float()
+            k = rnd(k)
         if il in V16:
-            v = v.half().float()
+            v = rnd(v)
         a = torch.empty((T, N_HEAD, HD))
         BQ = 2048 if T > 4096 else T                      # query rows per block (memory); reference B: one block
         for kvh in range(N_KV):
@@ -155,13 +188,13 @@ def main():
         if sel:
             sel_xf[il] = x[sel].numpy()
         if opt["--layers-all"] == "1":
-            x.numpy().tofile(os.path.join(out_dir, f"L{il}.xf.f32"))
+            x.float().numpy().tofile(os.path.join(out_dir, f"L{il}.xf.f32"))
         print(f"layer {il} t={time.time() - t0:.0f}s", flush=True)
-    x.numpy().tofile(os.path.join(out_dir, "final.f32"))
+    x.float().numpy().tofile(os.path.join(out_dir, "final.f32"))
     if sel:
         sel_xa.tofile(os.path.join(out_dir, "sel_xa.f32"))
         sel_xf.tofile(os.path.join(out_dir, "sel_xf.f32"))
-    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "head16": 0 in ACT["head"], "ids": ids_path,
+    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "head16": 0 in ACT["head"], "ids": ids_path,
                "seconds": time.time() - t0}, open(os.path.join(out_dir, "meta.json"), "w"))
     print(f"total {time.time() - t0:.0f}s")
 
