@@ -227,8 +227,8 @@ engines were not scraped. Measured: 64.1 s; 5 HTTP requests in total (1 robots.t
 workers needed the same RFC: one request); 0 refused, 0 failed; 10 evidence records, each with a quote found
 verbatim in the fetched text. The five answers were read by the author against the quoted sentences and are
 correct; that is a reading, not a mechanical score, and no accuracy figure is claimed. Report with its sources:
-`results/research/live_rfc_report.md`; counters: `results/research/live_rfc_run.json`. A CPU-only dry run of the
-same file made 5 more requests to the site earlier the same day.
+`results/research/live_rfc_report.md`; counters: `results/research/live_rfc_run.json`. Two CPU-only dry runs of
+the same file (scripted engine) made 7 more requests to the site earlier the same day.
 
 ### 6.3 Not run
 
