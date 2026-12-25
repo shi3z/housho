@@ -1,4 +1,5 @@
-# Cooperative multi-agent workload: protocol (registered 2026-12-25, before any GPU run of it)
+# Cooperative multi-agent workload: protocol (registered 2026-12-25, before any GPU run of it;
+# revised 2026-12-25 09:20, still before any GPU run: private context per worker added on the owner's direction)
 
 **What this is.** Throughput of COOPERATIVE multi-agent work: N workers on ONE repository, each with a different
 assignment, all needing the same common material. It is a separate family from the Terminal-Bench runs, which measure
@@ -17,6 +18,11 @@ material, so a longer common context is the shorter one plus more material.
 index (inside every common context; the driver refuses to run otherwise): "reply with exactly one line: the
 declaration of `f` as it stands in the index". Worker k of every cell gets assignment k.
 
+**Private context (suffix after the fork).** Besides the common part every worker has P tokens of its own before
+its assignment: short 128, medium 512, long 2,048 tokens ("private notes": an excerpt of the same repository's
+material from behind every common context, token 33,000 on, a different excerpt for every worker; excerpts overlap
+when P is long). Nobody shares them. The assignment (about 60 tokens) and the generated part follow.
+
 **Scoring (mechanical, fixed here).** A worker succeeds if it ends its turn within 1,024 generated tokens and its
 user-visible answer, all whitespace removed, contains the expected declaration (return type, name, parameter list),
 all whitespace removed. Nothing else counts; the scoring is not changed after a run. "Completed" = ended its turn.
@@ -28,7 +34,7 @@ all whitespace removed. Nothing else counts; the scoring is not changed after a 
   (existing mechanism: `Scheduler::create(parent)`, page tables only, copy on write) and gets its assignment.
 * `auto` - no parent: every worker submits common part + assignment at once and declares the common part as its
   prefix (existing mechanism: prefix snapshot + `HOUSHO_PREFIX_WAIT=1`).
-The assignment stands before the material in `independent` and after it in the other two: that difference belongs
+The assignment and the private notes stand before the material in `independent` and after it in the other two: that difference belongs
 to the approaches and is part of what the success count compares.
 
 **Settings.** Muse Glimmer 1.5 30B Q4_K, native engine of `muse-int` (binary sha256 per run), ring on, pool 48 GiB,
@@ -36,12 +42,18 @@ official sampling (1.0 / 0.95 / 64), the template's default reasoning strength, 
 every arm, at most 1,024 generated tokens, prefill chunk 1,024, `HOUSHO_DUP_CENSUS=1` (counters only). One run per
 cell. Cells of one script run back to back on a hot GPU (sustained load; temperature and clock printed).
 
-**Cells.** L = 2K, 8K, 16K, 32K (2,048 / 8,192 / 16,384 / 32,768 tokens) x N = 8, 32, 64.
-`fork` and `auto`: all 12. `independent`: 2K x {8, 32, 64}, 8K x {8, 32, 64}, 16K x {8, 32}, 32K x 8.
-Not run, for GPU time only (25, 35 and 70 minutes of prefill each): `independent` 16K x 64, 32K x 32, 32K x 64;
-their prompt rows are given as arithmetic (N x prompt length) and marked so; no time or success is claimed for them.
+**Cells** (L = 2K, 8K, 16K, 32K = 2,048 / 8,192 / 16,384 / 32,768 common tokens; N workers; P private tokens).
+* Agent count, short private context (P = 128), N = 8, 32, 64: `fork` and `auto` all 12 cells; `independent`
+  2K x {8, 32, 64}, 8K x {8, 32, 64}, 16K x {8, 32}, 32K x 8.
+* Private-context length at N = 32, P = 512 and 2,048: `fork` at all four L; `independent` at 2K and 8K.
+* Not run, for GPU time only (0.5 M to 2.2 M prompt rows = 12 to 70 minutes of prefill each): `independent`
+  16K x 64, 32K x 32, 32K x 64 at P = 128, and 16K / 32K x 32 at P = 512 / 2,048; `auto` at P > 128 (its rows equal
+  `fork`'s). Their prompt rows are arithmetic (N x prompt length), marked so; no time or success is claimed for them.
 
-**Reported per cell.** Prompt rows evaluated; rows of the common part evaluated beyond once (repeated); time until
+**Reported per cell, logical and physical never mixed.** Physical prefill tok/s (rows the GPU evaluated per
+second of the cell's wall time); logical prefill tok/s (prompt tokens the workers have in their contexts, shared
+ones included, per second); physical decode tok/s (generated tokens per second; logical decode is the same number,
+no same-state forward sharing exists); dedup ratio = 1 - physical / logical prompt tokens. Prompt rows evaluated; rows of the common part evaluated beyond once (repeated); time until
 all workers started (from the start of the run, the preload included); TTFT p50 / p95 / max; generated tokens/s
 over wall; wall seconds per completed assignment and per successful assignment (one process owns the GPU, so wall =
 GPU time); completed and success of N; KV in use per pool (global / local), bytes saved by sharing and share ratio

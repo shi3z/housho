@@ -48,9 +48,9 @@ static double pct(std::vector<double> v, double p) {
     return v[std::min(v.size() - 1, (size_t) (p * (double) (v.size() - 1) + 0.5))];
 }
 
-struct Cell { std::string arm; int L = 0, N = 0; };
+struct Cell { std::string arm; int L = 0, N = 0, P = 0; };
 
-static int run_cell(Engine & eng, const std::string & material, const json & as, const std::string & arm, int L, int N, int max_tokens, int chunk, const std::string & reasoning,
+static int run_cell(Engine & eng, const std::string & material, const json & as, const std::string & arm, int L, int N, int P, int max_tokens, int chunk, const std::string & reasoning,
                     double deadline, const std::string & out_path);
 
 int main(int argc, char ** argv) {
@@ -71,7 +71,13 @@ int main(int argc, char ** argv) {
                 Cell c;
                 const size_t p1 = one.find(':'), p2 = one.rfind(':');
                 if (p1 == std::string::npos || p2 == p1) { std::fprintf(stderr, "bad cell %s\n", one.c_str()); return 2; }
-                c.arm = one.substr(0, p1), c.L = atoi(one.substr(p1 + 1, p2 - p1 - 1).c_str()), c.N = atoi(one.substr(p2 + 1).c_str());
+                c.arm = one.substr(0, p1);
+                std::vector<int> v;
+                std::stringstream nums(one.substr(p1 + 1));
+                std::string num;
+                while (std::getline(nums, num, ':')) v.push_back(atoi(num.c_str()));
+                if (v.size() < 2) { std::fprintf(stderr, "bad cell %s\n", one.c_str()); return 2; }
+                c.L = v[0], c.N = v[1], c.P = v.size() > 2 ? v[2] : 0;        // P: tokens of private context of each worker (0: none)
                 if (c.arm != "independent" && c.arm != "fork" && c.arm != "auto") { std::fprintf(stderr, "unknown arm %s\n", c.arm.c_str()); return 2; }
                 cells.push_back(c);
             }
@@ -89,7 +95,7 @@ int main(int argc, char ** argv) {
     if (material.empty() || aj.is_discarded() || !aj.contains("assignments")) { std::fprintf(stderr, "cannot read the material or the assignments\n"); return 2; }
     const json & as = aj["assignments"];
     int N_max = 0, L_max = 0;
-    for (const Cell & c : cells) N_max = std::max(N_max, c.N), L_max = std::max(L_max, c.L);
+    for (const Cell & c : cells) N_max = std::max(N_max, c.N), L_max = std::max(L_max, c.L + c.P);
     if (N_max > (int) as.size()) { std::fprintf(stderr, "only %zu assignments\n", as.size()); return 2; }
 
     EngineConfig ec;
@@ -121,14 +127,14 @@ int main(int argc, char ** argv) {
 #endif
     int rc = 0;
     for (const Cell & c : cells) {
-        const std::string out = out_dir.empty() ? std::string() : out_dir + "/coop_" + c.arm + "_L" + std::to_string(c.L) + "_N" + std::to_string(c.N) + ".json";
-        rc |= run_cell(eng, material, as, c.arm, c.L, c.N, max_tokens, chunk, reasoning, deadline, out);
+        const std::string out = out_dir.empty() ? std::string() : out_dir + "/coop_" + c.arm + "_L" + std::to_string(c.L) + "_N" + std::to_string(c.N) + "_P" + std::to_string(c.P) + ".json";
+        rc |= run_cell(eng, material, as, c.arm, c.L, c.N, c.P, max_tokens, chunk, reasoning, deadline, out);
         std::fflush(stdout);
     }
     return rc;
 }
 
-static int run_cell(Engine & eng, const std::string & material, const json & as, const std::string & arm, int L, int N, int max_tokens, int chunk, const std::string & reasoning,
+static int run_cell(Engine & eng, const std::string & material, const json & as, const std::string & arm, int L, int N, int P, int max_tokens, int chunk, const std::string & reasoning,
                     double deadline, const std::string & out_path) {
     const ChatFormat & fmt = eng.chat();
     ChatSystem sys;
@@ -141,6 +147,15 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
     // the common part is exactly L tokens: system turn + opening + material cut to what is left
     const int n_mat = L - (int) sys_toks.size() - (int) open_fork.size();
     if (n_mat <= 0 || n_mat > (int) mat.size()) { std::fprintf(stderr, "common length %d does not fit the material (%zu tokens)\n", L, mat.size()); return 2; }
+    // Private context of worker k: P tokens of the material from behind every common context (token 33,000 on), a
+    // different excerpt for every worker (start moved by a fixed stride; excerpts overlap when P is large).
+    const size_t priv0 = 33000, priv_stride = mat.size() > priv0 + 2048 + 64 ? (mat.size() - priv0 - 2048) / 64 : 0;
+    if (P > 0 && (P > 2048 || priv_stride == 0)) { std::fprintf(stderr, "private context %d: the material is too short (%zu tokens)\n", P, mat.size()); return 2; }
+    auto priv_text = [&, all = mat](int k) {
+        if (P <= 0) return std::string();
+        const std::vector<Token> t(all.begin() + (long) (priv0 + (size_t) k * priv_stride), all.begin() + (long) (priv0 + (size_t) k * priv_stride) + P);
+        return "# Private notes of worker " + std::to_string(k + 1) + " (only this worker has them)\n" + eng.detokenize(t, false) + "\n\n";
+    };
     mat.resize((size_t) n_mat);
     const std::string mat_text = eng.detokenize(mat, false);
     for (int k = 0; k < N; ++k) {
@@ -187,13 +202,13 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
             // the worker has its assignment first and fetches the material itself: the material follows it
             ctx[(size_t) k] = sched.create();
             prompt = sys_toks;
-            const std::vector<Token> head = eng.tokenize(fmt.user_open() + fmt.user_text("# Assignment\n" + q + "\n\n# Common material\n"));
+            const std::vector<Token> head = eng.tokenize(fmt.user_open() + fmt.user_text("# Assignment\n" + q + "\n\n" + priv_text(k) + "# Common material\n"));
             prompt.insert(prompt.end(), head.begin(), head.end());
             prompt.insert(prompt.end(), mat.begin(), mat.end());
             const std::vector<Token> tail = eng.tokenize(fmt.user_close() + fmt.generation_prompt(reasoning));
             prompt.insert(prompt.end(), tail.begin(), tail.end());
         } else {
-            const std::vector<Token> tail = eng.tokenize(fmt.user_text("\n\n# Assignment\n" + q) + fmt.user_close() + fmt.generation_prompt(reasoning));
+            const std::vector<Token> tail = eng.tokenize(fmt.user_text("\n\n" + priv_text(k) + "# Assignment\n" + q) + fmt.user_close() + fmt.generation_prompt(reasoning));
             if (arm == "fork") {
                 ctx[(size_t) k] = sched.create(parent);
                 prompt = tail;
@@ -207,7 +222,7 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
         fut[(size_t) k] = sched.generate(ctx[(size_t) k], prompt, g);
     }
     std::vector<double> ttft, done_at;
-    int completed = 0, success = 0;
+    int completed = 0, success = 0, errors = 0;
     long generated = 0, prompt_cached = 0, prompt_submitted = 0;
     bool hung = false;
     json per = json::array();
@@ -217,7 +232,8 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
         const ParsedTurn t = fmt.parse_turn(r.tokens);
         const bool ended = r.reason == StopReason::Eog || r.reason == StopReason::StopToken;
         const bool ok = ended && squeeze(t.visible).find(squeeze(as[(size_t) k]["expect"].get<std::string>())) != std::string::npos;
-        completed += ended, success += ok;
+        completed += ended, success += ok, errors += r.reason == StopReason::Error;
+        if (r.reason == StopReason::Error && errors == 1) std::fprintf(stderr, "worker %d: error: %s\n", k, r.error.c_str());
         generated += (long) r.tokens.size(), prompt_cached += r.n_prompt_cached, prompt_submitted += r.n_prompt;
         ttft.push_back(r.ttft + (arm == "fork" ? preload_s : 0));     // from the start of the run, the preload included
         per.push_back({{"id", k}, {"reason", to_string(r.reason)}, {"tokens", r.tokens.size()}, {"reasoning_tokens", t.reasoning_tokens}, {"visible_tokens", t.visible_tokens},
@@ -233,11 +249,19 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
     // work once does not evaluate (independent: every worker evaluates it, by construction of the arm)
     const double common_evals = arm == "independent" ? (double) N : arm == "fork" ? 1.0 : ((double) rows - (double) (prompt_submitted - (long) N * L)) / (double) L;
     const uint64_t repeated = (uint64_t) std::max(0.0, (common_evals - 1.0) * (double) L + 0.5);
-    json out = {{"arm", arm}, {"common_tokens", L}, {"children", N}, {"max_tokens", max_tokens}, {"reasoning", reasoning.empty() ? "default" : reasoning},
+    // Logical against physical (never mixed): physical prefill = rows the GPU evaluated; logical prefill = prompt
+    // tokens the workers have in their contexts, the shared ones included. Decode: logical = physical (no
+    // same-state forward sharing exists). Rates over the wall time of the cell.
+    const long tail_tokens = arm == "fork" ? prompt_submitted : prompt_submitted - (long) N * (arm == "auto" ? L : 0);
+    const long logical_prompt = arm == "independent" ? prompt_submitted : (long) N * L + tail_tokens;
+    json out = {{"arm", arm}, {"common_tokens", L}, {"children", N}, {"private_tokens", P},
+                {"physical_prefill_tok_s", (double) rows / wall}, {"logical_prefill_tok_s", (double) logical_prompt / wall}, {"logical_prompt_tokens", logical_prompt},
+                {"physical_decode_tok_s", (double) generated / wall}, {"logical_decode_tok_s", (double) generated / wall},
+                {"dedup_ratio", logical_prompt > 0 ? 1.0 - (double) rows / (double) logical_prompt : 0.0}, {"max_tokens", max_tokens}, {"reasoning", reasoning.empty() ? "default" : reasoning},
                 {"prompt_rows_evaluated", rows}, {"prompt_rows_served_by_snapshot", st.cached_tokens - st0.cached_tokens}, {"prompt_tokens_submitted", prompt_submitted},
                 {"common_evaluations", common_evals}, {"repeated_rows", repeated},
                 {"preload_s", preload_s}, {"all_started_s", pct(ttft, 1.0)}, {"ttft_p50_s", pct(ttft, 0.5)}, {"ttft_p95_s", pct(ttft, 0.95)}, {"ttft_max_s", pct(ttft, 1.0)},
-                {"wall_s", wall}, {"generated", generated}, {"tok_s_wall", (double) generated / wall}, {"completed", completed}, {"success", success},
+                {"wall_s", wall}, {"generated", generated}, {"tok_s_wall", (double) generated / wall}, {"completed", completed}, {"success", success}, {"errors", errors},
                 {"wall_s_per_completed", completed ? wall / completed : 0.0}, {"wall_s_per_success", success ? wall / success : 0.0},
                 {"kv_positions_used", used}, {"prefix_waits", st.prefix_waits}, {"prefix_wait_hits", st.prefix_wait_hits}, {"snapshot_hits", st.snapshot_hits},
                 {"census", {{"requests", st.census_requests}, {"same_context", st.census_same_context}, {"decode_rows", st.census_decode_rows}, {"rows_sharing", st.census_rows_sharing},
@@ -253,9 +277,9 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
                                {"copies_on_write", p.value("copies_on_write", 0)}, {"share_ratio", in_use + saved > 0 ? saved / (in_use + saved) : 0.0}};
         }
     }
-    std::printf("COOP arm %s common %d children %d | prompt rows evaluated %llu (submitted %ld, by snapshot %llu) repeated %llu | preload %.2f s, all started %.2f s, ttft p50 %.2f p95 %.2f max %.2f | "
+    std::printf("COOP arm %s common %d children %d private %d | logical prompt tokens %ld, dedup ratio %.3f | prompt rows evaluated %llu (submitted %ld, by snapshot %llu) repeated %llu | preload %.2f s, all started %.2f s, ttft p50 %.2f p95 %.2f max %.2f | "
                 "wall %.1f s, generated %ld = %.1f tok/s wall | completed %d success %d of %d, %.2f s wall per completed | kv positions %lld",
-                arm.c_str(), L, N, (unsigned long long) rows, prompt_submitted, (unsigned long long) (st.cached_tokens - st0.cached_tokens), (unsigned long long) repeated,
+                arm.c_str(), L, N, P, logical_prompt, logical_prompt > 0 ? 1.0 - (double) rows / (double) logical_prompt : 0.0, (unsigned long long) rows, prompt_submitted, (unsigned long long) (st.cached_tokens - st0.cached_tokens), (unsigned long long) repeated,
                 preload_s, pct(ttft, 1.0), pct(ttft, 0.5), pct(ttft, 0.95), pct(ttft, 1.0), wall, generated, (double) generated / wall, completed, success, N,
                 completed ? wall / completed : 0.0, (long long) used);
     if (out.contains("kv"))
@@ -264,6 +288,7 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
                 std::printf(" | %s %.2f GB in use, %.2f GB saved, share %.2f", pool, out["kv"][pool]["gpu_bytes_in_use"].get<double>() / 1e9, out["kv"][pool]["bytes_saved_by_sharing"].get<double>() / 1e9,
                             out["kv"][pool]["share_ratio"].get<double>());
     std::printf("\n");
+    if (errors) std::printf("COOP arm %s common %d children %d private %d: %d workers ended with an ERROR (cell not valid)\n", arm.c_str(), L, N, P, errors);
     if (!out_path.empty()) std::ofstream(out_path) << out.dump(1) << "\n";
     for (int k = 0; k < N; ++k) sched.release(ctx[(size_t) k]);
     if (parent >= 0) sched.release(parent);
