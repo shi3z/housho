@@ -140,3 +140,66 @@ differing worker reported otherwise). (ii) official sampling: rows, wall, comple
 use, one run per arm, each its own process at <= 68 C. Expected rows (arithmetic, before the run): uncached3
 32 x 14,336 + tails; flat3 10,240 + 32 x 4,096 + tails; hier 10,240 + 2 x 4,096 + tails; auto3 2 x 14,336 + tails
 (the single declared boundary cannot share levels 1+2 across the groups).
+
+## Addendum 4 (registered 2026-12-26, before any of these runs): hierarchical prefix scaling
+
+Driver `benchmarks/coop/hier_bench.cpp` (frozen as `hier_bench.v24`), mode `tree`. Cooperative workload, not
+Terminal-Bench. A level is a context; a deeper level is `Scheduler::create(parent)` followed by
+`generate(extra tokens, max_tokens = 0)`; a worker is `create(group context)`. Nothing else is used: no prefix
+manager exists or is added. These are the entry points other lanes may rely on (stable):
+
+    CtxId root  = sched.create();                 sched.generate(root,  level1_tokens, {max_tokens = 0}).get();
+    CtxId group = sched.create(root);             sched.generate(group, group_tokens,  {max_tokens = 0}).get();
+    CtxId w     = sched.create(group);            sched.generate(w, private_tokens + question, params);
+    sched.release(...) in any order: a context keeps the K/V pages it needs when its parent is released.
+
+Every arm gives each worker exactly the same token sequence (levels of its path, private tokens, question):
+`hier` (every level once per node), `flat` (level 1 shared only), `uncached` (nothing shared, no declared prefix),
+`auto` (one declared boundary at the end of the last level, single flight). Official sampling, default reasoning
+strength, `--max-tokens 256` (a reply that reaches 256 tokens counts as completed; the question has no scored answer:
+this cell measures cost, not success - success was measured in the three-level cell of addendum 3).
+
+STAR DESIGN around the centre cell (levels 2,048 + 8,192 + 4,096; branch 1,1,2; 32 workers; private 0). One factor
+at a time; a full grid is not run.
+
+| factor | values | arms |
+|---|---|---|
+| workers | 8, 16, 32, 64, 128, 256 | hier, auto at every N; flat at N <= 64; uncached at N <= 32 |
+| depth (same 14,336 tokens per path, one chain, 32 workers) | 1, 2, 3, 4, 8 levels of equal length | hier |
+| level-1 (common) length | 2,048, 8,192, 16,384 | hier, flat |
+| group length (last level) | 1,024, 4,096, 16,384 | hier, flat |
+| private length per worker | 0, 512, 2,048 | hier, flat |
+
+Recorded per run: prompt rows evaluated, logical prompt tokens, wall, preload time, fork time (creating all worker
+contexts, until the scheduler has applied them), release time (all contexts released and the pool counted back),
+K/V positions and bytes in use while everything is alive, bytes saved by sharing, share ratio, completion p50 / p95
+(from the start of the cell, and from the worker's own first pass), whether the pool is back at its start.
+
+MAIN CONDITIONS, 3 repetitions each, every run its own process started at <= 68 C, arm order rotated across the
+repetitions, temperature / clock / power / throttle reasons sampled every 5 s:
+ M1 centre cell: hier, flat, auto, uncached;  M2 128 workers: hier, auto;  M3 depth 8 against depth 1: hier.
+All other cells of the star are single runs (each its own process from <= 68 C) and are reported as such.
+NOT RUN (stated in advance): combinations of two varied factors; flat above 64 workers and uncached above 32 (1-4 M
+prompt rows each); depth above 8; more than 2 groups per level except where the depth series needs none; workers
+above 256.
+
+## Addendum 5 (registered 2026-12-26, before the runs): dynamic groups, fit estimate, progress bound
+
+- DYNAMIC HIERARCHY (`hier_bench --mode dynamic`, greedy): root; group A and 4 workers; group B created from the
+  root while A generates; one worker of A cancelled; the root released while its descendants live; group C forked
+  from the state of a worker of A after its turn; group A and its workers released (its private positions must come
+  back, what C needs must stay) and C's workers generate after that; a declared prefix parked and reused; everything
+  released. Checks: cells in use fall at the end of group A and are 0 at the end, the pool is back, no K/V page is
+  referenced, every reply (11) equals an uncached context evaluating the same tokens alone. CPU: scripted engine.
+  GPU: with `HOUSHO_MUSE_KV_CHECK=1` (strict page table: a step that reads a page its sequence does not hold is
+  refused) and once without. Existing API only; no switch was needed.
+- FIT ESTIMATE DEFAULT (`HOUSHO_MUSE_KV_FIT_CAP`, on by default for Muse from this commit): `hier_bench --mode
+  mixed`, 32 independent workers submitted together, every 4th with a long prompt (16,384 tokens; second cell: every
+  8th with 32,768), the others 512 tokens, official sampling, 128 generated tokens. On against off, order on, off,
+  off, on, each run its own process from <= 68 C. Reported per class (short, long): wait for the first pass, first
+  token, completion (mean, p50, p95, max), the admission order, memory deferrals, errors. Reading rule fixed in
+  advance: the default "worsens fairness" if the short class's p95 completion or wait grows by more than the on / on
+  and off / off spread, or the long class is admitted later on average; whatever is found is reported.
+- PROGRESS BOUND regression (`prefix_wait_test`, CPU cases added: creator cancelled, released, paused under the
+  short bound; advancing creator under the short bound): GPU re-run of the whole case list with the defaults, the
+  pressure cases, and 64K x 8 with nothing set.

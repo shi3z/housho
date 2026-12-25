@@ -385,6 +385,26 @@ int main(int argc, char ** argv) {
             check(s.prefill_tokens == sum_prompt - (uint64_t) (n - 1) * n_prefix, "the prefix was evaluated exactly once");
             check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
         }
+        // Regression of the progress-based bound (the 64K failure of 2026-12-25): with a bound far shorter than the
+        // prefix takes, a creator that advances is waited for (above); a creator that is cancelled, released or stands
+        // still (paused) must not hold the waiters: one of them takes over, nobody hangs, replies stay equal.
+        for (const auto & ac : {std::make_pair("cancelled", Opt::Cancel), std::make_pair("released", Opt::Release), std::make_pair("stalled (paused)", Opt::Pause)}) {
+            std::printf("  progress bound, creator %s (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)\n", ac.first);
+            Opt o = on;
+            o.max_s = timeout_s, o.act = ac.second;
+            setenv("HOUSHO_PREFIX_WAIT_PROGRESS", "1", 1);
+            const Out r = run(eng, L, o);
+            unsetenv("HOUSHO_PREFIX_WAIT_PROGRESS");
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu, waits %llu, hits %llu, takeovers %llu, timeouts %llu, wait max %.4f s\n", (unsigned long long) s.prefill_tokens, (unsigned long long) s.prefix_waits,
+                        (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers, (unsigned long long) s.prefix_wait_timeouts, s.prefix_wait_max_s);
+            check(!r.hung, "every context ends");
+            check(same(r, ref, ac.second == Opt::Pause ? -1 : 0), "every reply that was produced equals the reference");
+            check(s.prefix_wait_takeovers + s.prefix_wait_timeouts >= 1, "the waiters did not stay behind the creator that left or stood still");
+            check(s.prefill_tokens <= sum_prompt - (uint64_t) (n - 3) * n_prefix || s.prefix_wait_timeouts > 0, "without a time-out the prefix was evaluated at most three times (the creator's part, the takeover, the resumed creator)");
+            check(s.prefix_wait_timeouts + s.prefix_wait_hits + s.prefix_wait_takeovers + s.prefix_wait_unshared >= s.prefix_waits, "every wait ended");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
         std::printf("  nopark (no snapshot can be parked)\n");
         {
             Opt o = on, o_off = off;
