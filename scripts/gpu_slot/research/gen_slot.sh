@@ -4,6 +4,8 @@
 # The slot: own corpus server on loopback ports (checked free, checked that the answering server is this slot's),
 # waits a bounded time for <= 68 C, samples the GPU every 2 s, one research_bench process (one model load), scores the
 # cells mechanically, stops the corpus server. BIN / MODEL can be overridden (dry run: BIN=.../research_bench_mock).
+# SECOND="<arguments>" at generation time adds a second process in the slot (e.g. '--meta $OUT/meta.json --cells
+# share_dedup:4 --plan model'), THIRD one that writes to $OUT/live (the live-web run: never scored, never mixed).
 D=${1:?queue dir}; NAME=${2:?name}; CELLS=${3:?cells}; PORT=${4:-18410}; TMO=${5:-900}; shift 5 2>/dev/null || shift $#
 EXTRA="$*"
 cat > "$D/$NAME.sh" <<EOS
@@ -30,6 +32,8 @@ G=\$OUT/gpu.csv
 TP=\$!
 timeout $TMO \$BIN \$M --meta \$OUT/meta.json --out-dir \$OUT --cells $CELLS $EXTRA 2>&1 | grep -E "RESEARCH|rror|what\(\)|terminate" | cut -c1-900
 echo "exit \${PIPESTATUS[0]} \$(date -Is) gpu \$(\$Q)"
+$( [ -n "${SECOND:-}" ] && echo "timeout ${SECOND_TMO:-300} \$BIN \$M --out-dir \$OUT $SECOND 2>&1 | grep -E \"RESEARCH|rror|what\\(\\)|terminate\" | cut -c1-900; echo \"second exit \${PIPESTATUS[0]} \$(date -Is) gpu \$(\$Q)\"" )
+$( [ -n "${THIRD:-}" ] && echo "timeout ${THIRD_TMO:-300} \$BIN \$M --out-dir \$OUT/live $THIRD 2>&1 | grep -E \"RESEARCH|rror|what\\(\\)|terminate\" | cut -c1-900; echo \"third exit \${PIPESTATUS[0]} \$(date -Is) gpu \$(\$Q)\"" )
 kill \$TP 2>/dev/null
 kill \$CP 2>/dev/null; wait \$CP 2>/dev/null
 ls \$OUT/*_N*.json > /dev/null 2>&1 && python3 -B \$W/benchmarks/research/score.py --meta \$OUT/meta.json --label $NAME --csv \$S/research/csv/$NAME.csv \$OUT/*_N*.json

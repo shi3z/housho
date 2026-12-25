@@ -44,12 +44,13 @@ def axes(title, xlabel, ylabel, ns):
 
 
 def series(ax, cells, col, ns, scale=1.0, label_last=True, fmt="%.0f"):
-    for arm, name, colour, marker in ARMS:
+    # arms whose values coincide are drawn one over the other: earlier arms get the wider line, so both stay visible
+    for i, (arm, name, colour, marker) in enumerate(ARMS):
         xs = [n for n in ns if (arm, n) in cells]
         if not xs:
             continue
         ys = [sum(float(r[col]) for r in cells[(arm, n)]) / len(cells[(arm, n)]) * scale for n in xs]
-        ax.plot(xs, ys, color=colour, marker=marker, markersize=7, linewidth=2, label=name, markeredgecolor="white", markeredgewidth=1.2)
+        ax.plot(xs, ys, color=colour, marker=marker, markersize=9 - i, linewidth=[5.0, 4.0, 3.0, 2.0, 1.2][i], label=name, markeredgecolor="white", markeredgewidth=1.2)
         for n in xs:
             if len(cells[(arm, n)]) > 1:
                 ax.scatter([n] * len(cells[(arm, n)]), [float(r[col]) * scale for r in cells[(arm, n)]], s=9, color=colour, zorder=3)
