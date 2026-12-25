@@ -1,0 +1,150 @@
+start 2026-12-25T11:02:08+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+a75e10da8e2836a095c0c8ce50151e3b3f62af5ad35cc69c9c1c3cdb3e52dfc9  /tmp/claude-1000/s/361883821474/scratchpad/spa/bin/muse_cuda_check.v9
+==== RUN kv16_tc: HOUSHO_MUSE_ATTN=tc
+attention kernel: tc (EXPERIMENTAL: Tensor Cores, q and weights as two float16 terms, online softmax by page, 512-position segments merged; other bits than ref)
+GPU before load: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.007648 (pos 26) mean 0.0014554
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.009659  mean |d| 0.0020785  argmax 13884 / 13884
+  GPU vs the GPU run of the other kernel family            positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.010708 (pos 33) mean 0.0014511
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.013243  mean |d| 0.0020046  argmax 13884 / 13884
+  GPU vs reference B (float32, independent)                positions   957  top-1  99.7910 %  top-5 set  99.2685 %  |dlogit| over shared top-20: max 0.187379 (pos 858) mean 0.0037025
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (666, 0.0005)
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.030979  mean |d| 0.0024256  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (666, 0.0005)
+    argmax differs at (position, reference top1 - top2): (526, 0.0006) (666, 0.0007)
+  GPU vs the GPU run of the other kernel family            positions   957  top-1  99.8955 %  top-5 set  99.3730 %  |dlogit| over shared top-20: max 0.175065 (pos 917) mean 0.0037444
+    argmax differs at (position, reference top1 - top2): (526, 0.0021)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.009581  mean |d| 0.0016144  argmax 328 / 328
+  GPU vs reference B (float32, independent)                positions  2675  top-1  99.8505 %  top-5 set  98.8411 %  |dlogit| over shared top-20: max 0.700020 (pos 1882) mean 0.0060447
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (666, 0.0005) (872, 0.2183) (1102, 0.0017)
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (666, 0.0005) (872, 0.2183) (1102, 0.0017)
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.041268  mean |d| 0.0031201  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (666, 0.0005) (872, 0.2162) (1102, 0.0018)
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (666, 0.0005) (872, 0.2162) (1102, 0.0018)
+    argmax differs at (position, reference top1 - top2): (526, 0.0006) (666, 0.0007) (872, 0.2178) (1883, 0.0009) (2410, 0.0003)
+    argmax differs at (position, reference top1 - top2): (526, 0.0006) (666, 0.0007) (872, 0.2178) (1883, 0.0009)
+    argmax differs at (position, reference top1 - top2): (2410, 0.0003)
+  GPU vs the GPU run of the other kernel family            positions  2675  top-1  99.8879 %  top-5 set  98.7664 %  |dlogit| over shared top-20: max 0.841010 (pos 2078) mean 0.0069105
+    argmax differs at (position, reference top1 - top2): (526, 0.0021) (872, 0.2006) (1102, 0.0008)
+    argmax differs at (position, reference top1 - top2): (526, 0.0021) (872, 0.2006) (1102, 0.0008)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.014159  mean |d| 0.0018923  argmax 328 / 328
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT kv16_tc 0
+==== RUN kv16_tc_diag14: HOUSHO_MUSE_ATTN=tc HOUSHO_MUSE_ATTN_TC_DIAG=14
+attention kernel: tc (EXPERIMENTAL: Tensor Cores, q and weights as two float16 terms, online softmax by page, 512-position segments merged; other bits than ref)
+GPU before load: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG=14 (DIAGNOSIS ONLY: other arithmetic, slow)
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.006054 (pos 10) mean 0.0012092
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.008142  mean |d| 0.0011188  argmax 13884 / 13884
+  GPU vs the GPU run of the other kernel family            positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.008663 (pos 23) mean 0.0013191
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.009843  mean |d| 0.0016231  argmax 13884 / 13884
+  GPU vs reference B (float32, independent)                positions   957  top-1  99.8955 %  top-5 set  99.4775 %  |dlogit| over shared top-20: max 0.169182 (pos 426) mean 0.0037447
+    argmax differs at (position, reference top1 - top2): (526, 0.0055)
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.036847  mean |d| 0.0023811  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (526, 0.0055)
+    argmax differs at (position, reference top1 - top2): (526, 0.0006)
+  GPU vs the GPU run of the other kernel family            positions   957  top-1  99.7910 %  top-5 set  99.4775 %  |dlogit| over shared top-20: max 0.152092 (pos 917) mean 0.0037218
+    argmax differs at (position, reference top1 - top2): (526, 0.0021) (666, 0.0008)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.012589  mean |d| 0.0016109  argmax 328 / 328
+  GPU vs reference B (float32, independent)                positions  2675  top-1  99.7009 %  top-5 set  98.7664 %  |dlogit| over shared top-20: max 2.604601 (pos 1856) mean 0.0084220
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (872, 0.2183) (1102, 0.0017) (1420, 0.0809) (1883, 0.1479) (1902, 0.0205) (2351, 0.0023) (2410, 0.0070)
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (872, 0.2183) (1102, 0.0017) (1420, 0.0809) (1883, 0.1479) (1902, 0.0205)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0023) (2410, 0.0070)
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.050888  mean |d| 0.0035152  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (872, 0.2162) (1102, 0.0018) (1420, 0.0804) (1883, 0.1488) (1902, 0.0207) (2351, 0.0023) (2410, 0.0071)
+    argmax differs at (position, reference top1 - top2): (526, 0.0055) (872, 0.2162) (1102, 0.0018) (1420, 0.0804) (1883, 0.1488) (1902, 0.0207)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0023) (2410, 0.0071)
+    argmax differs at (position, reference top1 - top2): (526, 0.0006) (872, 0.2178) (1420, 0.1483) (1902, 0.0063) (2351, 0.0020)
+    argmax differs at (position, reference top1 - top2): (526, 0.0006) (872, 0.2178) (1420, 0.1483) (1902, 0.0063)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0020)
+  GPU vs the GPU run of the other kernel family            positions  2675  top-1  99.6636 %  top-5 set  98.6168 %  |dlogit| over shared top-20: max 2.621128 (pos 1856) mean 0.0083211
+    argmax differs at (position, reference top1 - top2): (526, 0.0021) (666, 0.0008) (872, 0.2006) (1102, 0.0008) (1420, 0.1418) (1883, 0.0714) (1902, 0.0095) (2351, 0.0037) (2410, 0.0147)
+    argmax differs at (position, reference top1 - top2): (526, 0.0021) (666, 0.0008) (872, 0.2006) (1102, 0.0008) (1420, 0.1418) (1883, 0.0714) (1902, 0.0095)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0037) (2410, 0.0147)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.023266  mean |d| 0.0031506  argmax 328 / 328
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT kv16_tc_diag14 0
+==== RUN kv16_tc_diag8: HOUSHO_MUSE_ATTN=tc HOUSHO_MUSE_ATTN_TC_DIAG=8
+attention kernel: tc (EXPERIMENTAL: Tensor Cores, q and weights as two float16 terms, online softmax by page, 512-position segments merged; other bits than ref)
+GPU before load: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG=8 (DIAGNOSIS ONLY: other arithmetic, slow)
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.005992 (pos 33) mean 0.0011055
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.006942  mean |d| 0.0008620  argmax 13884 / 13884
+  GPU vs the GPU run of the other kernel family            positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.007763 (pos 33) mean 0.0012924
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.010021  mean |d| 0.0012903  argmax 13884 / 13884
+  GPU vs reference B (float32, independent)                positions   957  top-1 100.0000 %  top-5 set  99.6865 %  |dlogit| over shared top-20: max 0.160116 (pos 858) mean 0.0035745
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.027091  mean |d| 0.0018521  argmax 328 / 328
+  GPU vs the GPU run of the other kernel family            positions   957  top-1  99.8955 %  top-5 set  99.4775 %  |dlogit| over shared top-20: max 0.172856 (pos 917) mean 0.0034598
+    argmax differs at (position, reference top1 - top2): (666, 0.0008)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.008226  mean |d| 0.0011004  argmax 328 / 328
+  GPU vs reference B (float32, independent)                positions  2675  top-1  99.9626 %  top-5 set  99.4019 %  |dlogit| over shared top-20: max 0.955635 (pos 1856) mean 0.0065269
+    argmax differs at (position, reference top1 - top2): (2351, 0.0023)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0023)
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.043487  mean |d| 0.0036996  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (2351, 0.0023)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0023)
+    argmax differs at (position, reference top1 - top2): (1102, 0.0025) (1883, 0.0009) (2351, 0.0020) (2410, 0.0003)
+    argmax differs at (position, reference top1 - top2): (1102, 0.0025) (1883, 0.0009)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0020) (2410, 0.0003)
+  GPU vs the GPU run of the other kernel family            positions  2675  top-1  99.9252 %  top-5 set  99.0654 %  |dlogit| over shared top-20: max 0.918703 (pos 1856) mean 0.0069840
+    argmax differs at (position, reference top1 - top2): (666, 0.0008) (2351, 0.0037)
+    argmax differs at (position, reference top1 - top2): (666, 0.0008)
+    argmax differs at (position, reference top1 - top2): (2351, 0.0037)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.018483  mean |d| 0.0042213  argmax 328 / 328
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT kv16_tc_diag8 0
+==== RUN kv16_tc_diag2: HOUSHO_MUSE_ATTN=tc HOUSHO_MUSE_ATTN_TC_DIAG=2
+attention kernel: tc (EXPERIMENTAL: Tensor Cores, q and weights as two float16 terms, online softmax by page, 512-position segments merged; other bits than ref)
+GPU before load: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG=2 (DIAGNOSIS ONLY: other arithmetic, slow)
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.009549 (pos 33) mean 0.0014174
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.010284  mean |d| 0.0014541  argmax 13884 / 13884
+  GPU vs the GPU run of the other kernel family            positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.008379 (pos 33) mean 0.0012764
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.012487  mean |d| 0.0015701  argmax 13884 / 13884
+  GPU vs reference B (float32, independent)                positions   957  top-1 100.0000 %  top-5 set  99.5820 %  |dlogit| over shared top-20: max 0.198954 (pos 426) mean 0.0037885
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.044006  mean |d| 0.0030907  argmax 328 / 328
+  GPU vs the GPU run of the other kernel family            positions   957  top-1  99.8955 %  top-5 set  99.3730 %  |dlogit| over shared top-20: max 0.154034 (pos 917) mean 0.0037644
+    argmax differs at (position, reference top1 - top2): (666, 0.0008)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.019933  mean |d| 0.0025159  argmax 328 / 328
+  GPU vs reference B (float32, independent)                positions  2675  top-1 100.0000 %  top-5 set  99.1776 %  |dlogit| over shared top-20: max 0.620861 (pos 2420) mean 0.0056407
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.060159  mean |d| 0.0046244  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (1102, 0.0025) (1883, 0.0009) (2410, 0.0003)
+    argmax differs at (position, reference top1 - top2): (1102, 0.0025) (1883, 0.0009)
+    argmax differs at (position, reference top1 - top2): (2410, 0.0003)
+  GPU vs the GPU run of the other kernel family            positions  2675  top-1  99.9626 %  top-5 set  98.8411 %  |dlogit| over shared top-20: max 0.750447 (pos 2078) mean 0.0064045
+    argmax differs at (position, reference top1 - top2): (666, 0.0008)
+    argmax differs at (position, reference top1 - top2): (666, 0.0008)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.032537  mean |d| 0.0046198  argmax 328 / 328
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT kv16_tc_diag2 0
+==== RUN kv16_tc_diag4: HOUSHO_MUSE_ATTN=tc HOUSHO_MUSE_ATTN_TC_DIAG=4
+attention kernel: tc (EXPERIMENTAL: Tensor Cores, q and weights as two float16 terms, online softmax by page, 512-position segments merged; other bits than ref)
+GPU before load: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG=4 (DIAGNOSIS ONLY: other arithmetic, slow)
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.007370 (pos 26) mean 0.0012136
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.011707  mean |d| 0.0011921  argmax 13884 / 13884
+  GPU vs the GPU run of the other kernel family            positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.009720 (pos 33) mean 0.0013049
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.009720  mean |d| 0.0013401  argmax 13884 / 13884
+  GPU vs reference B (float32, independent)                positions   957  top-1  99.8955 %  top-5 set  99.3730 %  |dlogit| over shared top-20: max 0.210629 (pos 426) mean 0.0036315
+    argmax differs at (position, reference top1 - top2): (666, 0.0005)
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.043229  mean |d| 0.0027110  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (666, 0.0005)
+    argmax differs at (position, reference top1 - top2): (666, 0.0007)
+  GPU vs the GPU run of the other kernel family            positions   957  top-1 100.0000 %  top-5 set  99.0596 %  |dlogit| over shared top-20: max 0.156693 (pos 917) mean 0.0039209
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.018667  mean |d| 0.0016879  argmax 328 / 328
+  GPU vs reference B (float32, independent)                positions  2675  top-1  99.8879 %  top-5 set  98.9907 %  |dlogit| over shared top-20: max 0.694610 (pos 872) mean 0.0062340
+    argmax differs at (position, reference top1 - top2): (666, 0.0005) (872, 0.2183) (1102, 0.0017)
+    argmax differs at (position, reference top1 - top2): (666, 0.0005) (872, 0.2183) (1102, 0.0017)
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.054941  mean |d| 0.0038363  argmax 328 / 328
+    argmax differs at (position, reference top1 - top2): (666, 0.0005) (872, 0.2162) (1102, 0.0018)
+    argmax differs at (position, reference top1 - top2): (666, 0.0005) (872, 0.2162) (1102, 0.0018)
+    argmax differs at (position, reference top1 - top2): (666, 0.0007) (872, 0.2178) (1883, 0.0009) (2410, 0.0003)
+    argmax differs at (position, reference top1 - top2): (666, 0.0007) (872, 0.2178) (1883, 0.0009)
+    argmax differs at (position, reference top1 - top2): (2410, 0.0003)
+  GPU vs the GPU run of the other kernel family            positions  2675  top-1  99.9252 %  top-5 set  98.6916 %  |dlogit| over shared top-20: max 0.935619 (pos 2078) mean 0.0068551
+    argmax differs at (position, reference top1 - top2): (872, 0.2006) (1102, 0.0008)
+    argmax differs at (position, reference top1 - top2): (872, 0.2006) (1102, 0.0008)
+  GPU vs the GPU run of the other kernel family            all 202048 logits of the last position: max |d| 0.027319  mean |d| 0.0026146  argmax 328 / 328
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT kv16_tc_diag4 0
+end 2026-12-25T11:02:44+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
