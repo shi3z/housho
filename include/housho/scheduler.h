@@ -454,6 +454,7 @@ private:
     void tier_place(Clock::time_point now, int64_t submit_need);   // submit_need > 0: positions a job being submitted needs
     bool pfx_wait_ = false;                 // HOUSHO_PREFIX_WAIT (see step())
     double pfx_wait_max_s_ = 60;            // HOUSHO_PREFIX_WAIT_MAX_S
+    bool pfx_wait_progress_ = false;   // HOUSHO_PREFIX_WAIT_PROGRESS: the wait bound counts from the creator's last progress
     uint64_t snap_gen_ = 0;                 // counts parked snapshots
     std::map<std::pair<uint64_t, int>, Clock::time_point> pfx_failed_;   // prefixes whose snapshot could not be parked, and when
     std::shared_ptr<std::atomic<int64_t>> cells_;

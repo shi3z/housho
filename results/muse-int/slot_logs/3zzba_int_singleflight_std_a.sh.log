@@ -1,0 +1,75 @@
+start 2026-12-25T21:19:01+09:00 gpu 83, 1410 MHz, 427 MiB
+7f50e3d8d26b27b7316727a003441999337b03139c98e547b5b8d979f3e2fcc6  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/prefix_wait_test.v17
+  during: 78, 1410 MHz, 427 MiB
+  during: 74, 1410 MHz, 427 MiB
+  during: 71, 1410 MHz, 427 MiB
+  during: 68, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== pressure: pool 2 GiB + host tier 16 GiB, 24 contexts holding 2,415 tokens each, 16 contexts with the common prefix; page-table check, poisoned freed pages
+  during: 82, 1335 MHz, 17193 MiB
+  during: 84, 855 MHz, 17195 MiB
+  during: 84, 735 MHz, 17199 MiB
+  during: 84, 765 MHz, 17199 MiB
+  during: 84, 780 MHz, 17199 MiB
+  pressure (24 other contexts holding 2415 tokens each; 16 contexts with the common prefix)
+    switch off: evaluated 99214, wall 38.81 s, mem_waits 0, engine evictions 100, bytes to host 4466016256, to gpu 2736521216
+    switch on:  evaluated 62989, wall 7.28 s, mem_waits 0, engine evictions 142 (counters run on from the first run), waits 15 hits 15 takeovers 0 timeouts 0 unshared 0, wait max 3.25 s
+    ok   pressure: every context ends in both runs
+    ok   pressure: no context ends with an error
+    ok   pressure: every reply equal to the switch-off run
+    ok   pressure: contexts waited for the prefix
+    ok   pressure: every wait ended
+    ok   pressure: fewer prompt rows than with the switch off
+    ok   pressure: nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 2026-12-25T21:23:43+09:00 gpu 83, 1410 MHz, 427 MiB
+  during: 81, 1410 MHz, 427 MiB
+  during: 77, 1410 MHz, 427 MiB
+  during: 73, 1410 MHz, 427 MiB
+  during: 70, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== the same without a host tier, pool 12 GiB (everything fits): reference that the case itself is sound
+  during: 75, 1290 MHz, 21697 MiB
+  during: 84, 1125 MHz, 21697 MiB
+  during: 84, 915 MHz, 21697 MiB
+  during: 85, 1020 MHz, 21697 MiB
+  during: 84, 705 MHz, 21697 MiB
+  during: 84, 780 MHz, 21697 MiB
+  pressure (24 other contexts holding 2415 tokens each; 16 contexts with the common prefix)
+    switch off: evaluated 99214, wall 37.93 s, mem_waits 0, engine evictions 0, bytes to host 0, to gpu 0
+    switch on:  evaluated 62989, wall 7.12 s, mem_waits 0, engine evictions 0 (counters run on from the first run), waits 15 hits 15 takeovers 0 timeouts 0 unshared 0, wait max 4.53 s
+    ok   pressure: every context ends in both runs
+    ok   pressure: no context ends with an error
+    ok   pressure: every reply equal to the switch-off run
+    ok   pressure: contexts waited for the prefix
+    ok   pressure: every wait ended
+    ok   pressure: fewer prompt rows than with the switch off
+    ok   pressure: nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 2026-12-25T21:28:34+09:00 gpu 83, 1410 MHz, 427 MiB
+  during: 80, 1410 MHz, 427 MiB
+  during: 76, 1410 MHz, 427 MiB
+  during: 73, 1410 MHz, 427 MiB
+  during: 70, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== 128 contexts, prefix 2,415, FULL uncached run (the cell that was invalid in 3zza: deadline now 500 s)
+  during: 75, 1290 MHz, 33709 MiB
+  during: 84, 1200 MHz, 33709 MiB
+  during: 84, 825 MHz, 33709 MiB
+  during: 84, 840 MHz, 33709 MiB
+  during: 84, 780 MHz, 33709 MiB
+  during: 84, 840 MHz, 33709 MiB
+  during: 84, 825 MHz, 33709 MiB
+  during: 84, 810 MHz, 33709 MiB
+  during: 84, 735 MHz, 33709 MiB
+  during: 84, 870 MHz, 33709 MiB
+SWEEP n 128 submitted 317565 | wait: evaluated 10860 (96.6 % fewer than measured base 317565) waits 127 hits 127 takeovers 0 timeouts 0 wait_mean_s 1.657 wait_max_s 2.433 ttft_p50 12.246 p95 12.246 max 12.246 wall 14.761 kv_positions_used_live 22016 | base: ttft_p50 259.762 p95 285.097 max 285.532 wall 286.124 kv_positions_used_live 322944 equal_replies yes
+SWEEP n 128 prefix 2415: evaluations of the common prefix 1.00 (switch off: 128), prompt tokens not evaluated 306705, all started after 12.246 s
+SWEEP n 128 pool global: gpu_bytes_in_use 293076992 pages_shared 37 references 5080 bytes_saved_by_sharing 4034920448 (base gpu_bytes_in_use 4299030528)
+SWEEP n 128 pool local: gpu_bytes_in_use 866451456 pages_shared 31 references 4205 bytes_saved_by_sharing 9881124864 (base gpu_bytes_in_use 10691346432)
+    ok   sweep: every context ends
+    ok   sweep: every reply equal to the switch-off run
+    ok   sweep: nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 2026-12-25T21:35:57+09:00 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-25T21:35:57+09:00 gpu 83, 1410 MHz, 427 MiB

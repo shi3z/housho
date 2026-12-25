@@ -1,0 +1,31 @@
+start 2026-12-25T21:06:14+09:00 gpu 79, 1410 MHz, 427 MiB
+4e5144db96f7ba5497902b763cdd5d8d998d1e974831b3b435ef4c00311a5eb7  /tmp/claude-1000/s/361883821474/scratchpad/int/bin_serve15/housho-serve
+int prompt 0 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 181, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 381} reply sha 3c52aae1d99046b8 chars 925 
+int prompt 1 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 1968, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 2168} reply sha dea7b384d9fcad32 chars 827 
+int prompt 2 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 7635, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 7835} reply sha e4893afd78d1c79e chars 820 
+int: gpu 85, 1305 MHz, 16311 MiB
+14bbdcaa245e26c266056528ec9c4c838fa92898ceffd7f93532a77c6dd03563  /tmp/claude-1000/s/361883821474/scratchpad/int/bin_prec2/housho-serve
+prec_default prompt 0 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 181, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 381} reply sha 3c52aae1d99046b8 chars 925 
+prec_default prompt 1 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 1968, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 2168} reply sha dea7b384d9fcad32 chars 827 
+prec_default prompt 2 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 7635, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 7835} reply sha e4893afd78d1c79e chars 820 
+prec_default: gpu 84, 1230 MHz, 16311 MiB
+14bbdcaa245e26c266056528ec9c4c838fa92898ceffd7f93532a77c6dd03563  /tmp/claude-1000/s/361883821474/scratchpad/int/bin_prec2/housho-serve
+prec_high prompt 0 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 181, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 381} reply sha 3c52aae1d99046b8 chars 925 
+prec_high prompt 1 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 1968, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 2168} reply sha dea7b384d9fcad32 chars 827 
+prec_high prompt 2 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 7635, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 7835} reply sha e4893afd78d1c79e chars 820 
+prec_high: gpu 84, 1200 MHz, 18623 MiB
+14bbdcaa245e26c266056528ec9c4c838fa92898ceffd7f93532a77c6dd03563  /tmp/claude-1000/s/361883821474/scratchpad/int/bin_prec2/housho-serve
+prec_j3 prompt 0 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 181, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 381} reply sha 3c52aae1d99046b8 chars 925 
+prec_j3 prompt 1 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 1968, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 2168} reply sha dea7b384d9fcad32 chars 827 
+prec_j3 prompt 2 usage {"completion_tokens": 200, "completion_tokens_details": {"framing_tokens": 0, "reasoning_tokens": 200, "tool_call_tokens": 0, "visible_tokens": 0}, "prompt_tokens": 7635, "prompt_tokens_details": {"cached_tokens": 0}, "total_tokens": 7835} reply sha e4893afd78d1c79e chars 820 
+prec_j3: gpu 84, 1200 MHz, 18071 MiB
+IDENTITY prompt 0: muse-prec default EQUAL to muse-int
+  high-precision arm: equal reply
+  j3_28 arm: equal reply
+IDENTITY prompt 1: muse-prec default EQUAL to muse-int
+  high-precision arm: equal reply
+  j3_28 arm: equal reply
+IDENTITY prompt 2: muse-prec default EQUAL to muse-int
+  high-precision arm: equal reply
+  j3_28 arm: equal reply
+end 2026-12-25T21:08:38+09:00 gpu 83, 1410 MHz, 427 MiB

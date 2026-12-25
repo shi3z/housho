@@ -367,6 +367,22 @@ int main(int argc, char ** argv) {
             check(s.prefix_wait_timeouts + s.prefix_wait_hits + s.prefix_wait_takeovers == s.prefix_waits, "every wait ended as a timeout, a hit or a takeover");
             check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
         }
+        std::printf("  timeout with HOUSHO_PREFIX_WAIT_PROGRESS=1 (the same short bound, but the creator keeps advancing)\n");
+        {
+            Opt o = on;
+            o.max_s = timeout_s;
+            setenv("HOUSHO_PREFIX_WAIT_PROGRESS", "1", 1);
+            const Out r = run(eng, L, o);
+            unsetenv("HOUSHO_PREFIX_WAIT_PROGRESS");
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu, waits %llu, timeouts %llu, from the snapshot %llu, wait max %.4f s\n", (unsigned long long) s.prefill_tokens, (unsigned long long) s.prefix_waits,
+                        (unsigned long long) s.prefix_wait_timeouts, (unsigned long long) s.prefix_wait_hits, s.prefix_wait_max_s);
+            check(!r.hung, "every context ends");
+            check(same(r, ref), "every reply equal to the reference");
+            check(s.prefix_wait_timeouts == 0 && s.prefix_wait_hits == s.prefix_waits && s.prefix_waits >= 1, "nobody gave up: every waiter started from the snapshot");
+            check(s.prefill_tokens == sum_prompt - (uint64_t) (n - 1) * n_prefix, "the prefix was evaluated exactly once");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
         std::printf("  nopark (no snapshot can be parked)\n");
         {
             Opt o = on, o_off = off;

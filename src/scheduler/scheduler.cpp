@@ -168,6 +168,7 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     if (const char * e = std::getenv("HOUSHO_TIER_MIN_RESIDENT_S")) tier_min_resident_s_ = std::atof(e);
     if (const char * e = std::getenv("HOUSHO_TIER_MAX_WAIT_S")) tier_max_wait_s_ = std::atof(e);
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_MAX_S")) pfx_wait_max_s_ = std::atof(e);
+    if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_PROGRESS")) pfx_wait_progress_ = std::atoi(e) != 0;
     // HOUSHO_PREFILL_POLICY (unset or "fixed": the rule of SchedConfig, nothing changes). All of them only decide how
     // many prompt rows a step carries and in which order prompts get them; what a context evaluates does not change.
     //   decode_first:<rows>                       with contexts decoding, at most <rows> prompt rows per step (128)
@@ -1394,7 +1395,10 @@ bool Scheduler::step() {
                 if (hold && pfx_failed_.count(key)) {
                     hold = false, c->pfx_alone = true;
                     st_.prefix_wait_unshared++;
-                } else if (hold && c->pfx_waited && pfx_wait_max_s_ > 0 && std::chrono::duration<double>(now - c->pfx_since).count() > pfx_wait_max_s_) {
+                } else if (hold && c->pfx_waited && pfx_wait_max_s_ > 0 &&
+                           std::chrono::duration<double>(now - (pfx_wait_progress_ ? std::max(c->pfx_since, f->second->touch) : c->pfx_since)).count() > pfx_wait_max_s_) {
+                    // (HOUSHO_PREFIX_WAIT_PROGRESS=1: the bound counts from the creator's last evaluated pass, so a long
+                    // prefix that is advancing is waited for and only a creator that stands still is given up on)
                     hold = false, c->pfx_alone = true;
                     st_.prefix_wait_timeouts++;
                 }

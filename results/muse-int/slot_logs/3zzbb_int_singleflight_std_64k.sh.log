@@ -1,0 +1,57 @@
+start 2026-12-25T21:35:57+09:00 gpu 83, 1410 MHz, 427 MiB
+7f50e3d8d26b27b7316727a003441999337b03139c98e547b5b8d979f3e2fcc6  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/prefix_wait_test.v17
+  during: 79, 1410 MHz, 427 MiB
+  during: 75, 1410 MHz, 427 MiB
+  during: 72, 1410 MHz, 427 MiB
+  during: 69, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== prefix 64000
+  during: 80, 1380 MHz, 64311 MiB
+  during: 84, 1080 MHz, 64311 MiB
+  during: 84, 1095 MHz, 64311 MiB
+  during: 84, 1095 MHz, 64311 MiB
+  during: 84, 945 MHz, 64311 MiB
+  during: 84, 960 MHz, 64311 MiB
+  during: 84, 1005 MHz, 64311 MiB
+  during: 84, 975 MHz, 64311 MiB
+  during: 84, 780 MHz, 64311 MiB
+  during: 84, 1035 MHz, 64311 MiB
+  during: 84, 915 MHz, 64311 MiB
+  during: 84, 975 MHz, 64311 MiB
+  during: 84, 975 MHz, 64311 MiB
+  during: 84, 1050 MHz, 64311 MiB
+  during: 84, 840 MHz, 64311 MiB
+  during: 84, 975 MHz, 64311 MiB
+  during: 84, 1050 MHz, 64311 MiB
+  during: 84, 990 MHz, 64311 MiB
+  during: 84, 1020 MHz, 64311 MiB
+  during: 84, 1050 MHz, 64311 MiB
+  during: 84, 1035 MHz, 64311 MiB
+  during: 84, 855 MHz, 64311 MiB
+  during: 84, 900 MHz, 64311 MiB
+  during: 84, 1050 MHz, 64311 MiB
+  during: 84, 885 MHz, 64311 MiB
+  during: 84, 1035 MHz, 64311 MiB
+  during: 84, 975 MHz, 64311 MiB
+  during: 84, 1065 MHz, 64311 MiB
+  during: 84, 1065 MHz, 64311 MiB
+  during: 84, 915 MHz, 64311 MiB
+  during: 84, 915 MHz, 64311 MiB
+  during: 84, 1065 MHz, 64311 MiB
+  during: 84, 825 MHz, 64311 MiB
+  during: 84, 630 MHz, 64311 MiB
+  during: 84, 1065 MHz, 64311 MiB
+  during: 84, 885 MHz, 64311 MiB
+  during: 84, 1080 MHz, 64311 MiB
+  during: 84, 915 MHz, 64311 MiB
+  during: 84, 1065 MHz, 64311 MiB
+  during: 84, 1080 MHz, 64311 MiB
+  during: 84, 840 MHz, 64311 MiB
+  during: 84, 1080 MHz, 64311 MiB
+SWEEP n 8 submitted 512525 | wait: evaluated 0 (100.0 % fewer than arithmetic base 512525) waits 0 hits 0 takeovers 0 timeouts 0 wait_mean_s 0.000 wait_max_s 0.000 ttft_p50 0.000 p95 537.271 max 537.271 wall 600.000 kv_positions_used_live 118848 | base of the first 1: evaluated 64064 ttft_p50 134.528 max 134.528 wall 135.354 equal_replies yes
+SWEEP n 8 prefix 64000: evaluations of the common prefix -0.01 (switch off: 8), prompt tokens not evaluated 512525, all started after 537.271 s
+    ok   sweep: replies equal to the switch-off run of the first contexts
+    FAIL sweep: every context ends
+    FAIL sweep: nothing is held at the end
+exit 124 2026-12-25T21:59:08+09:00 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-25T21:59:08+09:00 gpu 83, 1410 MHz, 427 MiB
