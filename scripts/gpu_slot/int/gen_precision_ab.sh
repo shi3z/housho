@@ -13,5 +13,7 @@ for run in 1101:A 1101:B 2202:B 2202:A 3303:A 3303:B; do      # amendment 1: thr
   if [ $arm = A ]; then kv=$KVA; env=""; else kv=$KVB; env="$FIX"; fi
   "$D/gen_agent_run.sh" $name muse_prec_p8_${arm}_s$seed precision 8 1 48000 48 $kv $BIN ",\"seed\":$seed" "$env" "precision PILOT, arm $arm, seed $seed (docs/muse-precision-ab-protocol.md, amendment 1)"
   sed -i 's/-le 70 \] \&\& break/-le 68 ] \&\& break/' "$D/$name.sh"
+  # amendment 2: peak VRAM, temperature and clock sampled every 30 s
+  sed -i 's|^HL=\$!$|HL=$!\n( while true; do nvidia-smi -i 0 --query-gpu=memory.used,temperature.gpu,clocks.sm --format=csv,noheader,nounits; sleep 30; done ) > $OUT/${JOB}_gpu.csv 2>/dev/null \&\nGS=$!|; s|^kill \$HL \$SL 2>/dev/null$|kill $HL $SL $GS 2>/dev/null\necho "peak VRAM $(sort -n $OUT/${JOB}_gpu.csv \| tail -1 \| cut -d, -f1) MiB, max temperature $(cut -d, -f2 $OUT/${JOB}_gpu.csv \| sort -n \| tail -1) C, min clock $(cut -d, -f3 $OUT/${JOB}_gpu.csv \| sort -n \| head -1) MHz"|' "$D/$name.sh"
   echo "$D/$name.sh"
 done

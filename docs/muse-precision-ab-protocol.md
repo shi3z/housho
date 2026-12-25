@@ -87,3 +87,30 @@ Where this amendment and the text above differ, the amendment holds.
    from <= 68 C.
 
 Generator updated accordingly (`gen_precision_ab.sh <bin> <kv A> <kv B> '<fix env>'` writes six scripts, queues none).
+
+## Amendment 2 (2026-12-25 14:55, settings from the `muse-prec` agent, before any run; NOT queued)
+
+Where this amendment and the text above differ, the amendment holds.
+
+- **One binary for all arms**: built from branch `muse-prec` at `bc52af8` or later (the default's bits are unchanged
+  there). Before the first agent run the default arm's identity check is run on THAT binary and its result and the
+  binary's hash recorded here. The binary differs from the `muse-int` builds: runs of this pilot are NOT compared
+  with any earlier real-agent run.
+- **Arm A (default)**: none of the precision variables set.
+- **Arm B (high precision)**: `HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all`.
+  `HOUSHO_MUSE_KV_F32` and `HOUSHO_MUSE_ATTN` are NOT set (this replaces the environment named in the background
+  section and in "Arms" above). Ring stays on (default) in both arms.
+- **K/V pool**: `HOUSHO_NATIVE_KV_GIB=54` in BOTH arms (not 58: arm B's workspace is about 1.1 GiB larger by
+  arithmetic; peak VRAM is unmeasured, so peak VRAM is recorded in every run). K/V bytes per held position are 2 x
+  in arm B (a 48K sequence about 1,447 MB against 723 MB); 16 x 48K fits by arithmetic. The same GiB therefore means
+  half the positions in arm B: K/V-full and deferral counters are reported per run (as already required).
+- **Step-time cost of arm B against the default, measured by `muse-prec` at a 2,048 prefix**: 1.09-1.46 x decode,
+  1.52 x on a 1,024-row chunk (this replaces the 1.8-2.4 x of the earlier float32 arm in the expectations above).
+- **Verified by `muse-prec` at full depth**: chunk / batch invariance, fork + copy on write + eviction round trip,
+  prefill = decode, ring on = off.
+- **Still pending on their side (their slot 819)**: single flight / cancel / pause and 4 agent sessions through the
+  scheduler. The pilot is NOT queued until they report that 819 passed (amendment 1, item 7). The disk tier forces
+  one pool as in the default.
+- Generator call once released: `gen_precision_ab.sh <bin dir of the muse-prec build> 54 54
+  'HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all'`; each script also records peak
+  VRAM (`memory.used` sampled every 30 s).
