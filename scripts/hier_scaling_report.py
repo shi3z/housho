@@ -14,6 +14,7 @@ import sys
 
 raw, out_dir, fig_dir = sys.argv[1], sys.argv[2], sys.argv[3]
 ARMS = ["hier", "auto", "flat", "uncached"]
+ORDER = ARMS + ["autolcp"]
 COLOR = {"hier": "#257de0", "auto": "#f47230", "flat": "#00b894", "uncached": "#f2a600"}   # default categorical slots 1-4
 NAME = {"hier": "hierarchical (fork of fork)", "auto": "automatic (one boundary)", "flat": "flat (level 1 shared)", "uncached": "uncached"}
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
@@ -25,7 +26,7 @@ for f in sorted(glob.glob(raw + "/*.json")):
         continue
     tag = os.path.basename(f)[:-5]
     m = re.match(r"r(\d)_(.*)", tag)
-    r = {"tag": tag, "rep": int(m.group(1)) if m else 0, "cell": re.sub(r"_(hier|auto|flat|uncached)$", "", m.group(2) if m else tag), "arm": j["arm"],
+    r = {"tag": tag, "rep": int(m.group(1)) if m else 0, "cell": re.sub(r"_(hier|auto|flat|uncached|autolcp)\d?$", "", m.group(2) if m else tag), "arm": "autolcp" if "autolcp" in tag else j["arm"],
          "levels": "+".join(str(x) for x in j["levels"]), "branch": "x".join(str(x) for x in j["branch"]), "depth": j["depth"], "workers": j["workers"],
          "private_tokens": j["private_tokens"], "path_tokens": sum(j["levels"])}
     for k in ("logical_prompt_tokens", "prompt_rows_evaluated", "dedup_ratio", "preload_s", "fork_s", "release_s", "all_started_s", "wall_s", "generated", "completed", "errors",
@@ -36,7 +37,19 @@ for f in sorted(glob.glob(raw + "/*.json")):
         r[pool + "_gb_in_use"] = p.get("gpu_bytes_in_use", 0) / 1e9 if p else ""
         r[pool + "_gb_saved"] = p.get("bytes_saved_by_sharing", 0) / 1e9 if p else ""
         r[pool + "_share_ratio"] = p.get("share_ratio", "") if p else ""
+    # Global and Local K/V are separate columns, and neither is total VRAM: the pools are allocated in full at start
+    # (HOUSHO_NATIVE_KV_GIB), so nvidia-smi shows weights + pools + work space whatever the pools hold.
+    if r["global_gb_in_use"] != "" and r["local_gb_in_use"] != "":
+        r["kv_gb_in_use_global_plus_local"] = r["global_gb_in_use"] + r["local_gb_in_use"]
     r["pool_back"] = j.get("kv_free_back", "")
+    r["gen_tok_s_wall"] = j.get("tok_s_wall", "")              # generated tokens / wall (prefill included): not a decode speed
+    if j.get("wall_s", 0) > j.get("all_started_s", 0) > 0:      # arithmetic: tokens / time after the last worker started
+        r["gen_tok_s_after_all_started"] = j["generated"] / (j["wall_s"] - j["all_started_s"])
+    q = sorted(w.get("queue_s", 0.0) for w in j.get("workers_detail", []))
+    if q:
+        r.update(queue_mean_s=sum(q) / len(q), queue_p50_s=q[len(q) // 2], queue_p95_s=q[min(len(q) - 1, int(0.95 * len(q)))], queue_max_s=q[-1])
+    for k in ("prefix_waits", "prefix_wait_hits", "prefix_auto_waits", "prefix_auto_parks", "prefix_wait_timeouts", "prefix_wait_handovers", "snapshot_evictions", "prefix_wait_s", "prefix_wait_max_s"):
+        r[k] = j.get(k, "")
     g = f[:-5] + ".gpu.csv"
     if os.path.exists(g):
         rows = [[x.strip() for x in l.split(",")] for l in open(g) if l.count(",") >= 5]
@@ -44,26 +57,31 @@ for f in sorted(glob.glob(raw + "/*.json")):
         if load:
             r.update(temp_start_c=float(rows[0][1]), temp_max_c=max(float(x[1]) for x in load), clock_mean_mhz=sum(float(x[2]) for x in load) / len(load),
                      clock_min_mhz=min(float(x[2]) for x in load), power_mean_w=sum(float(x[3]) for x in load) / len(load), throttle=" ".join(sorted(set(x[5] for x in load))))
+            v = [float(x[6]) for x in rows if len(x) > 6]       # (samplers before 2026-12-26 did not record memory.used)
+            if v:
+                r["vram_peak_mib_nvidia_smi"] = max(v)
     runs.append(r)
 if not runs:
     sys.exit("no tree runs in " + raw)
-cols = list(runs[0].keys()) + [c for c in ("temp_start_c", "temp_max_c", "clock_mean_mhz", "clock_min_mhz", "power_mean_w", "throttle") if c not in runs[0]]
+cols = []
+for r in runs:
+    cols += [c for c in r if c not in cols]
 fmt = lambda x: f"{x:.5g}" if isinstance(x, float) else str(x)
 with open(out_dir + "/hier_runs.csv", "w", newline="") as f:
     w = csv.writer(f)
     w.writerow(cols)
-    for r in sorted(runs, key=lambda r: (r["cell"], ARMS.index(r["arm"]), r["rep"])):
+    for r in sorted(runs, key=lambda r: (r["cell"], ORDER.index(r["arm"]), r["rep"])):
         w.writerow([fmt(r.get(c, "")) for c in cols])
 
 main = {}
 for r in runs:
     if r["rep"]:
         main.setdefault((r["cell"], r["arm"]), []).append(r)
-metrics = ["wall_s", "preload_s", "fork_s", "release_s", "all_started_s", "done_p50_s", "done_p95_s", "prompt_rows_evaluated", "generated", "global_gb_in_use", "clock_mean_mhz", "temp_max_c", "power_mean_w"]
+metrics = ["wall_s", "preload_s", "fork_s", "release_s", "all_started_s", "done_p50_s", "done_p95_s", "prompt_rows_evaluated", "generated", "global_gb_in_use", "local_gb_in_use", "vram_peak_mib_nvidia_smi", "queue_mean_s", "queue_p95_s", "gen_tok_s_wall", "gen_tok_s_after_all_started", "clock_mean_mhz", "temp_max_c", "power_mean_w"]
 with open(out_dir + "/hier_main.csv", "w", newline="") as f:
     w = csv.writer(f)
     w.writerow(["cell", "arm", "repetitions", "hashes_equal_across_arms"] + [f"{m}_{s}" for m in metrics for s in ("mean", "min", "max")])
-    for (cell, arm), rs in sorted(main.items(), key=lambda kv: (kv[0][0], ARMS.index(kv[0][1]))):
+    for (cell, arm), rs in sorted(main.items(), key=lambda kv: (kv[0][0], ORDER.index(kv[0][1]))):
         same = len({r["replies_hash"] for (c2, a2), rr in main.items() if c2 == cell for r in rr}) == 1
         row = [cell, arm, len(rs), "yes" if same else "no"]
         for m in metrics:

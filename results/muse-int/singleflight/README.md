@@ -78,3 +78,38 @@ still is given up on after `HOUSHO_PREFIX_WAIT_MAX_S` (60).
 on the default build: prefix_wait_test (scripted) ALL PASS, agent_tier_test, sched_policy_test, serve_mock_test,
 chat_format_test 106 / 106, agent prompt goldens of both models IDENTICAL. Not yet measured: on / off in real agent
 load at 8 and 16 agents under the official sampling (runs `3zzbd`, `3zzbe` against the queued on-runs).
+
+## Ownership of a prefix in flight (2026-12-26, commit 25c9dad)
+
+What the code guaranteed already, and the evidence:
+
+| requirement | before 25c9dad | evidence |
+|---|---|---|
+| at most one creator per prefix | yes: `in_flight` holds one entry per (scope, tokens, length), rebuilt every pass on the scheduler thread | every single-flight case: prefix evaluated once (`3zzba`-`3zzbcc`, CPU list) |
+| transitions are atomic | yes: one thread decides inside one pass; no lock is released between "creator gone" and "next creator entered" | code: `Scheduler::step()`, hold loop |
+| creator cancelled / released / paused / out of memory: the right moves to exactly one waiter | yes (oldest waiter, same pass) | CPU and GPU cases "creator cancelled / released / paused": takeovers 1 |
+| ... and the others wait for the NEW creator's progress | NO: they compared their wait with the new creator's submission time and all gave up at once | GPU `3zzbe4`: takeovers 1, time-outs 14; fixed in 2cb4292+ (`3zzbf1z2`: time-outs 0) |
+| a long prefix that advances is never given up on | yes since the progress bound (`3zzbcc`, 64K) | CPU case "creator advances, bound 5 passes" |
+| creator stands still (admitted, no progress): safe hand-over | NO: every waiter timed out and evaluated the prefix alone | CPU case "creator STANDS STILL": old behaviour 15 time-outs |
+| late notification from a former creator | partly: a snapshot is matched by tokens and scope, so one parked late is valid; a park FAILURE of a former creator switched sharing off for 5 s | code |
+| all waiters cancel: no unneeded computation | yes: the creator evaluates the prefix for its own job; with it cancelled too, nothing is left to run | CPU case: 576 rows of a 1,024-row prefix, then nothing |
+
+Added (no new table or thread; three fields per context, one counter map):
+
+- hand-over: a creator that did not advance for `HOUSHO_PREFIX_WAIT_MAX_S` is deposed and exactly ONE waiter (the
+  first to notice) becomes the creator; the others keep waiting, measured against it (`prefix_wait_handovers`);
+- epoch: `pfx_epoch_` counts the creators of a prefix; a park failure reported by a former creator is ignored
+  (`prefix_wait_stale_reports`);
+- progress is stamped only by an evaluated pass or by becoming the creator (`pfx_progress`, no longer `touch`);
+- test tools: `HOUSHO_PREFIX_WAIT_VCLOCK=1` (the bound counts passes), `Scheduler::test_stall()` (injected stall),
+  `HOUSHO_PREFIX_WAIT_TEST_OLD=1` (the old behaviour, to show the tests catch it).
+
+Deterministic CPU reproduction (`build/prefix_wait_test_mock <gguf> --n 16`, three runs each, identical):
+
+| case (16 contexts, prefix 1,024, bound 5 passes) | old behaviour | 25c9dad |
+|---|---|---|
+| creator cancelled after the waiters waited longer than the bound | takeovers 1, time-outs 14, 16,686 rows, 0 from a snapshot: FAIL | takeovers 1, time-outs 0: pass |
+| creator stands still | hand-overs 0, time-outs 15, 17,182 rows: FAIL | hand-overs 1, time-outs 0, 14 from the new creator's snapshot: pass |
+| whole list | FAILED (6 checks) | ALL PASS |
+
+GPU regression of this build: slot `3zzbf2a` (result below when it has run).

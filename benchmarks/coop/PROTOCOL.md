@@ -203,3 +203,27 @@ above 256.
 - PROGRESS BOUND regression (`prefix_wait_test`, CPU cases added: creator cancelled, released, paused under the
   short bound; advancing creator under the short bound): GPU re-run of the whole case list with the defaults, the
   pressure cases, and 64K x 8 with nothing set.
+
+## Addendum 6 (registered 2026-12-26 08:05, before the runs): ownership regression, undeclared common beginnings, memory columns
+
+- OWNERSHIP of a prefix in flight (commit 25c9dad, `tests/prefix_wait_test.cpp` "ownership (virtual clock)" cases).
+  `HOUSHO_PREFIX_WAIT_VCLOCK=1` makes the bound count scheduler passes (one pass = one second) and
+  `Scheduler::test_stall()` keeps an admitted context from advancing, so the cases do not depend on machine speed.
+  `HOUSHO_PREFIX_WAIT_TEST_OLD=1` restores the behaviour before the fix and exists only to show that the cases catch
+  it. GPU slot `3zzbf2a`: case list with the defaults (prefill chunk 1,024 and 128), the same list with the old
+  behaviour (expected: the ownership checks FAIL), memory pressure, 64K x 8. A new tag is added only if the first,
+  third and fourth parts pass and the second fails as expected.
+- UNDECLARED COMMON BEGINNINGS (`HOUSHO_PREFIX_AUTO_LCP`, default off, commit 46f2b67). Arm `auto` declares one
+  boundary per worker (the end of its last level) and nothing about the levels. With the switch, a context whose
+  prefix nobody is creating is held for a creator IN THE SAME SCOPE whose prefix begins with the same tokens (at
+  least `HOUSHO_PREFIX_AUTO_MIN` = 512) and has not yet passed that point; the creator parks there as well. Slot
+  `3zzbf2b`: centre cell in the order autolcp, hier, auto, hier, autolcp; a tree of 16 groups under 4 (levels
+  2,048 / 4,096 / 4,096, 64 workers) hier, autolcp, auto. Question fixed in advance: does `auto` + switch evaluate
+  the same number of prompt rows as `hier` (19,455 in the centre cell), with equal replies, and what does it cost in
+  waiting (queue p95) and wall. Single runs except the centre cell (two each); no claim beyond these two shapes.
+- MEMORY COLUMNS (all tree runs from here on): Global K/V and Local K/V in use are separate columns; total VRAM is
+  its own column (peak `memory.used` of nvidia-smi, sampled every 5 s; runs before this addendum did not sample it).
+  The pools are allocated in full at start, so a smaller Global K/V does NOT show as a smaller total VRAM; a
+  reduction of Global K/V is never reported as a reduction of total VRAM. Also per run: wait of each worker for its
+  first pass (mean, p50, p95, max), generated tokens / wall, and generated tokens / time after the last worker
+  started (arithmetic, an approximation of the decode phase, not a measured decode speed).
