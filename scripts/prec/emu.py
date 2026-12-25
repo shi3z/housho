@@ -19,6 +19,8 @@ chosen places. CPU only. With no switch the arithmetic is that of torch_ref.py (
                  the required-precision sweep
   --f64 1        the whole pass in float64 (weights, gains, RoPE angles, softmax): the yardstick for float32 passes;
                  final.f32 is that result rounded to float32
+  --rope64 1     float32 pass with the RoPE angle, sine and cosine computed in float64 (as the engine does; the
+                 reference computes pos * inv_freq in float32, an angle error that grows with the position)
   --sel          positions whose residual is saved after both branches of every layer (sel_xa.f32, sel_xf.f32:
                  [n_layer][n_sel][6656])
   --layers-all   1: the residual after every layer at every position (L<k>.xf.f32, 71 MB per layer at 2,675 tokens)
@@ -37,7 +39,7 @@ import torch
 
 args = sys.argv[1:]
 path, ids_path, out_dir, tools_dir = args[:4]
-opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0"}
+opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0", "--rope64": "0"}
 for i, a in enumerate(args):
     if a in opt:
         opt[a] = args[i + 1]
@@ -128,6 +130,15 @@ def main():
             cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
             x1, x2 = x[..., 0::2], x[..., 1::2]
             return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).flatten(-2)
+    elif opt["--rope64"] == "1":
+        f32, dq = R.f32, R.dequant_q4k
+
+        def rope(x, p):
+            inv = 1.0 / (R.ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float64) / HD))
+            ang = p.double()[:, None] * inv[None, :]
+            cos, sin = ang.cos().float()[:, None, :], ang.sin().float()[:, None, :]
+            x1, x2 = x[..., 0::2], x[..., 1::2]
+            return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).flatten(-2)
     else:
         f32, dq, rope = R.f32, R.dequant_q4k, R.rope_interleaved
     t0 = time.time()
@@ -194,7 +205,7 @@ def main():
     if sel:
         sel_xa.tofile(os.path.join(out_dir, "sel_xa.f32"))
         sel_xf.tofile(os.path.join(out_dir, "sel_xf.f32"))
-    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "head16": 0 in ACT["head"], "ids": ids_path,
+    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "rope64": opt["--rope64"] == "1", "head16": 0 in ACT["head"], "ids": ids_path,
                "seconds": time.time() - t0}, open(os.path.join(out_dir, "meta.json"), "w"))
     print(f"total {time.time() - t0:.0f}s")
 

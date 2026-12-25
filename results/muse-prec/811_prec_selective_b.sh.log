@@ -1,0 +1,47 @@
+start 2026-12-25T13:37:23+09:00 gpu 75, 1410 MHz, 0x0000000000000000, 427 MiB
+f294abf6a8f795c35d1d862d4153e56fac6d5b8a0f8a6f6ec18023994a012df1  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p3
+==== RUN agent4200/sel_0-39: HOUSHO_MUSE_TC_SPLIT=all@0-39,head HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-39,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/sel_0-39 0
+==== RUN agent4200/split_all: HOUSHO_MUSE_TC_SPLIT=all
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/split_all 0
+==== RUN agent4200/split_all_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/split_all_tc32 0
+==== RUN agent4200/sel_0-39_tc32: HOUSHO_MUSE_TC_SPLIT=all@0-39,head HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-39,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT agent4200/sel_0-39_tc32 0
+==== RUN gen615/sel_0-39: HOUSHO_MUSE_TC_SPLIT=all@0-39,head HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-39,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT gen615/sel_0-39 0
+==== RUN gen615/split_all_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT gen615/split_all_tc32 0
+==== RUN doc8700/split_all_kv32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT doc8700/split_all_kv32 0
+==== RUN doc8700/sel_0-39: HOUSHO_MUSE_TC_SPLIT=all@0-39,head HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=ref
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-39,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT doc8700/sel_0-39 0
+==== RUN doc8700/split_all_tc32: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_F32=1 HOUSHO_MUSE_ATTN=tc
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel; HOUSHO_MUSE_KV_RING ignored)
+MUSE_DIAG_DUMP DONE
+EXIT doc8700/split_all_tc32 0
+end 2026-12-25T13:43:31+09:00 gpu 81, 1410 MHz, 0x0000000000000000, 427 MiB
