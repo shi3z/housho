@@ -94,7 +94,7 @@ function thinking(text, open) {
 
 // Markdown のうちモデルがよく使う記法だけを DOM にする (innerHTML は使わない)
 const URL_RE = /https?:\/\/[A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]+/;
-const INLINE_RE = new RegExp(`\`([^\`]+)\`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)|(${URL_RE.source})`, "g");
+const INLINE_RE = new RegExp(`\`([^\`]+)\`|\\*\\*(.+?)\\*\\*|\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)|!\\[([^\\]]*)\\]\\(([^\\s)]+)\\)|(${URL_RE.source})`, "g");
 
 function link(url, label = url) {
   const a = el("a", "", label);
@@ -104,15 +104,29 @@ function link(url, label = url) {
   return a;
 }
 
+// 作業ディレクトリの図を表示する。外部の画像は勝手に読み込まず、リンクにする
+function figure(alt, src) {
+  if (/^https?:/.test(src)) return link(src, alt || src);
+  const url = `/api/tasks/${current}/image?path=${encodeURIComponent(src)}`;
+  const a = link(url, "");
+  const img = el("img", "figure");
+  img.src = url;
+  img.alt = alt;
+  img.onerror = () => a.replaceWith(`[図を表示できません: ${src}]`);
+  a.append(img);
+  return a;
+}
+
 // text を解釈して node の子にする
 function inline(node, text) {
   let last = 0;
   for (const m of text.matchAll(INLINE_RE)) {
-    let [all, code, bold, label, href, url] = m;
+    let [all, code, bold, label, href, alt, src, url] = m;
     node.append(text.slice(last, m.index));
     if (code !== undefined) node.append(inline(el("code"), code));
     else if (bold !== undefined) node.append(inline(el("strong"), bold));
     else if (href) node.append(link(href, label));
+    else if (src !== undefined) node.append(figure(alt, src));
     else {
       url = url.replace(/[.,:;!?'\]]+$/, "");
       // 「(詳細は http://…)」の閉じ括弧は URL に含めない

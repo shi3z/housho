@@ -57,6 +57,7 @@ summary { cursor:pointer; }
 .seen-entry.unseen { border-color:var(--line); } .seen-entry.unseen img { opacity:.35; filter:grayscale(1); }
 .usage, .notice { color:var(--dim); font-size:11px; margin:0 0 12px; }
 .notice { color:var(--warn); font-size:13px; }
+.figure { display:block; max-width:100%; margin:6px 0; border:1px solid var(--line); border-radius:6px; background:#fff; }
 .stamp { display:block; margin-top:4px; color:var(--dim); font-size:11px; }
 .finish { border:1px solid var(--ok); border-radius:10px; padding:10px 14px; }
 .finish.needs-user { border-color:var(--warn); }

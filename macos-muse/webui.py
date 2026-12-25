@@ -581,12 +581,31 @@ class Handler(BaseHTTPRequestHandler):
             if not self.app.claude.get(m[1]):
                 return self._send(404, {"error": "タスクがありません"})
             return self._follow(m[1])
-        m = re.fullmatch(r"/api/tasks/(\w+)/(events|file)", url.path)
+        m = re.fullmatch(r"/api/tasks/(\w+)/(events|file|image)", url.path)
         if not m or not (task := self._task(m[1])):
             return None if m else self._send(404, {"error": "not found"})
         if m[2] == "events":
             return self._stream(task)
+        if m[2] == "image":
+            return self._image(task, parse_qs(url.query).get("path", [""])[0])
         return self._file(task, parse_qs(url.query).get("path", [""])[0])
+
+    def _image(self, task, path):
+        """報告の Markdown にある図を返す。作業ディレクトリ内の画像だけ"""
+        ctype = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                 ".gif": "image/gif", ".webp": "image/webp"}.get(os.path.splitext(path)[1].lower())
+        with task.lock:
+            written = [str(e["args"].get("path", "")) for e in task.events
+                       if e.get("type") == "tool" and e.get("name") in ("write_file", "edit_file")]
+        # 図の相対パスは、報告ファイルを書いたサブフォルダが基準のことがある
+        bases = [task.cwd] + [os.path.join(task.cwd, os.path.dirname(p)) for p in reversed(written)]
+        root = os.path.join(os.path.realpath(task.cwd), "")
+        for base in bases if ctype else []:
+            real = os.path.realpath(os.path.join(base, path))
+            if real.startswith(root) and os.path.isfile(real):
+                with open(real, "rb") as f:
+                    return self._send(200, f.read(), ctype)
+        return self._send(404, {"error": "画像がありません"})
 
     def _file(self, task, path):
         """作業ディレクトリ内のファイルだけ、テキストとして返す"""
