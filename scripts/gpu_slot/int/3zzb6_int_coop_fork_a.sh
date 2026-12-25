@@ -4,7 +4,7 @@
 # Cells arm:common tokens:workers:private tokens. Official sampling, default reasoning strength, one run per cell,
 # cells back to back on a hot GPU (sustained load). Stated: up to 28 minutes (longer than 20).
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-muse-int
-BIN=$S/int/bin/coop_bench.v16
+BIN=$S/int/bin/coop_bench.v18
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used --format=csv,noheader"
 OUT=$W/results/coop/raw; mkdir -p $OUT

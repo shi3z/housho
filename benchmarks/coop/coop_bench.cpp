@@ -191,7 +191,7 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
         GenParams g;
         g.max_tokens = 0;
         const GenResult r = sched.generate(parent, common, g).get();
-        if (r.reason == StopReason::Error) { std::fprintf(stderr, "preload failed: %s\n", r.error.c_str()); return 1; }
+        if (r.reason == StopReason::Error) { std::printf("COOP arm %s common %d children %d private %d: ERROR, preload failed: %s\n", arm.c_str(), L, N, P, r.error.c_str()); return 1; }
         preload_s = since(t0);
     }
     for (int k = 0; k < N; ++k) {
@@ -233,7 +233,7 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
         const bool ended = r.reason == StopReason::Eog || r.reason == StopReason::StopToken;
         const bool ok = ended && squeeze(t.visible).find(squeeze(as[(size_t) k]["expect"].get<std::string>())) != std::string::npos;
         completed += ended, success += ok, errors += r.reason == StopReason::Error;
-        if (r.reason == StopReason::Error && errors == 1) std::fprintf(stderr, "worker %d: error: %s\n", k, r.error.c_str());
+        if (r.reason == StopReason::Error && errors == 1) std::printf("COOP arm %s common %d children %d private %d: ERROR of worker %d: %s\n", arm.c_str(), L, N, P, k, r.error.c_str());
         generated += (long) r.tokens.size(), prompt_cached += r.n_prompt_cached, prompt_submitted += r.n_prompt;
         ttft.push_back(r.ttft + (arm == "fork" ? preload_s : 0));     // from the start of the run, the preload included
         per.push_back({{"id", k}, {"reason", to_string(r.reason)}, {"tokens", r.tokens.size()}, {"reasoning_tokens", t.reasoning_tokens}, {"visible_tokens", t.visible_tokens},
@@ -292,5 +292,19 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
     if (!out_path.empty()) std::ofstream(out_path) << out.dump(1) << "\n";
     for (int k = 0; k < N; ++k) sched.release(ctx[(size_t) k]);
     if (parent >= 0) sched.release(parent);
-    return 0;
+    sched.stats();                                               // (a call: the releases above have been carried out)
+    sched.drop_snapshots();
+    // a sequence that was the source of a copy is removed after the next pass: two small jobs make those passes, so
+    // that the next cell starts with every sequence and every page free
+    for (int i = 0; i < 2; ++i) {
+        const CtxId c = sched.create();
+        GenParams g;
+        g.max_tokens = 1;
+        sched.generate(c, std::vector<Token>(sys_toks.begin(), sys_toks.begin() + 2), g).get();
+        sched.release(c);
+    }
+    sched.stats();
+    if (eng.kv_free_positions() != free0)
+        std::printf("COOP arm %s common %d children %d private %d: note: %lld K/V positions are still held after the cell\n", arm.c_str(), L, N, P, (long long) (free0 - eng.kv_free_positions()));
+    return errors ? 1 : 0;
 }

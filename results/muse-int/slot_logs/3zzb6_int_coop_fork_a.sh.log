@@ -1,0 +1,7 @@
+start 2026-12-25T09:23:59+09:00 gpu 72, 1410 MHz, 427 MiB
+e7a36fb19cdba0d0abc618523b7d60de9cfb9f94434ca791e648ae990cd29ec7  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/coop_bench.v16
+cooled: 68, 1410 MHz, 427 MiB
+COOP arm fork common 2048 children 8 private 128 | logical prompt tokens 18066, dedup ratio 0.794 | prompt rows evaluated 3730 (submitted 1682, by snapshot 16384) repeated 0 | preload 1.20 s, all started 2.46 s, ttft p50 2.46 p95 2.46 max 2.46 | wall 12.2 s, generated 2292 = 187.4 tok/s wall | completed 8 success 8 of 8, 1.53 s wall per completed | kv positions 6272 | global 0.08 GB in use, 0.22 GB saved, share 0.72 | local 0.25 GB in use, 0.51 GB saved, share 0.67
+COOP arm fork common 2048 children 32 private 128 | logical prompt tokens 72273, dedup ratio 0.878 | prompt rows evaluated 8785 (submitted 6737, by snapshot 65536) repeated 0 | preload 1.21 s, all started 6.16 s, ttft p50 6.15 p95 6.15 max 6.16 | wall 31.2 s, generated 9142 = 293.1 tok/s wall | completed 32 success 32 of 32, 0.97 s wall per completed | kv positions 18816 | global 0.25 GB in use, 0.87 GB saved, share 0.78 | local 0.75 GB in use, 2.03 GB saved, share 0.73
+exit 1 2026-12-25T09:25:15+09:00 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-25T09:25:15+09:00 gpu 83, 1410 MHz, 427 MiB
