@@ -194,8 +194,7 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
 - **Prefill in real load** (`3zzb2`): 813 rows/s against 1,716 for a fresh chunk; the whole gap is attention at
   positions past 2,048 (0.21 -> 0.54-1.04 ms per row). Launch latency and gaps: 3.0-3.5 % of a small decode step.
 - **Duplication census** (`docs/muse-duplication-census.md`): stall rebuilds are the largest remaining duplicate
-  (70-91 % of rows evaluated again at 48,000); tool output is 60 % of prompt rows (`docs/tool-dedup-study.md`).
-  Startup prefix precomputation: not built (2 s once per server start). Workspace sizes 272 / 1,100 MiB: equal.
+  (70-91 % of rows again at 48,000); tool output is 60 % of prompt rows. Startup precomputation: not built (2 s).
 - **Registered, queued:** cooperative workload (`benchmarks/coop/PROTOCOL.md`, kept apart from Terminal-Bench),
   single flight on / off in real agent load, budget sweep, append-only step A, output-by-reference A/B, tiers A/B,
   merged-main checks. Not started: `flash`, reasoning strength, agents above 16, K/V precision fix.
