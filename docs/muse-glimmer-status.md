@@ -186,8 +186,9 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
 - **Single flight (`HOUSHO_PREFIX_WAIT=1`, still default off), GPU-verified** (`results/muse-int/singleflight/`):
   cases pass (creator cancelled / released / paused, time-out, no snapshot, one token different, offset, nested);
   grid 2K / 3,160 / 8K / 16K / 32K x 1-256 contexts: the prefix evaluated once in every cell, replies equal to
-  uncached where an uncached run exists (column `uncached_run`). 32K x 256: 49,662 of 8.4 M rows evaluated. Open
-  before a default: host tier under pressure, 64K, full 128 cell, the 32K one-context time (`3zzb5z`, `3zzba`-`bc`).
+  uncached where an uncached run exists (column `uncached_run`). 32K x 256: 49,662 of 8.4 M rows evaluated. One
+  32K context, cold, either order: 40.4 s off, 40.4-40.6 s on (no overhead of the wait path). Open
+  before a default: host tier under pressure, 64K, full 128 cell (`3zzba`-`3zzbc`).
 - **CUDA graph: measured, not built** (`results/muse-int/graph/README.md`): 1,099 launches per decode step; the most
   a graph could gain is 4.9 % of a step at 1 row, 0.5-0.7 % at 128, 0 for prefill. Dropped as a target.
 - **Prefill in real load** (`3zzb2`): 813 rows/s against 1,716 for a fresh chunk; the whole gap is attention at

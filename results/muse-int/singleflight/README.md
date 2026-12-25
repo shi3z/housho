@@ -10,8 +10,8 @@ unless the column says otherwise.
 83 C. The logs sample `clocks.sm` only before a block and after its process has ended, when the GPU is idle: the
 1,410 MHz in every sample says nothing about the clock DURING the block, and no throttle reason was recorded. Other
 runs of this GPU with samples during load show 600-1,250 MHz at 83-84 C, so throttling inside the longer blocks is
-likely but was not measured here. Do not call the times either "cold" or "throttled"; within one block the first
-run after cooling is the fastest (see the 32K one-context cell below). Scripts from `3zzb5z` on sample during load.
+likely but was not measured in those logs; within one block the first run after cooling is the fastest (see the
+32K one-context cell below, where the clock during load WAS sampled). Scripts from `3zzb5z` on sample during load.
 
 **Which system prompt.** `harness` (3,160 tokens) is the agent runtime's system prompt with the `AgentConfig`
 defaults: remote workspace, reasoning strength xhigh, memory tools, and `can_spawn` = true (the tools and
@@ -19,10 +19,13 @@ instructions for posting plans to workers are declared). The 2,415 tokens of the
 Terminal-Bench run are the same prompt as a server session with `agents` = 1 renders it (`can_spawn` = false; the
 benchmark adapter's sessions; everything else default) - verified on the tokenizer: 2,415 against 3,160.
 
-**32K, one context: 50.8 s with the switch on, 40.3 s off, identical rows.** In that block the off run came first,
-right after cooling, and the on run second; with one context the wait path has nothing to wait for. The same order
-at 16K / 8K / 2K gave 15.30 / 15.10, 6.32 / 6.28, 1.271 / 1.268 s. Whether the 10 s are thermal state or the wait
-path is being measured cold in both orders, one arm per process (`3zzb5z`); until then it is OPEN.
+**32K, one context: 50.8 s with the switch on, 40.3 s off in grid c - thermal state, not the wait path
+(MEASURED, `3zzb5z`).** In grid c the off run came first, right after cooling, and the on run second in the same
+hot process. Measured again with one arm per process, each started at 68 C, order off, on, on, off: time to first
+token 40.38 / 40.37 / 40.62 / 40.38 s for the identical 32,832 rows. The switch adds nothing
+with one context. The same log shows the clock DURING load: 1,410 MHz only at the start, 1,230-1,365 MHz from 74 C
+on with throttle reason 0x4 (software power cap), and 0x20 (software thermal slowdown) once 84-85 C is reached
+after about 35 s. So every block of the grid longer than about half a minute ran partly thermally throttled.
 
 **Startup prefix precomputation and snapshot persistence: NOT built (decision 2026-12-25).** Measured: the first
 agent's time to first token with the 3,160-token prompt is 2.113 s, of which about 2.0 s is the prefix (2,415
