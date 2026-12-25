@@ -1,0 +1,37 @@
+start 2026-12-25T11:40:12+09:00 gpu 80, 1410 MHz, 0x0000000000000000, 427 MiB
+7a5671518f85e0086a655235570941b41c1424ea03dd5b4266f84b97bd9cbc92  /tmp/claude-1000/s/361883821474/scratchpad/spa/bin/muse_diag_dump.v10
+==== RUN fast: HOUSHO_MUSE_ATTN=fast
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 1.9 s
+  compute workspace                               1.165 GiB
+  positional pages, full layers (K, V float16) + tables    0.070 GiB
+  positional pages, sliding layers: window pool (K, V float16) + tables    0.200 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  14.595 GiB
+  1024 / 2675 positions, 2.4 s
+  2048 / 2675 positions, 4.5 s
+  2675 / 2675 positions, 5.9 s
+float16 cast of the float32 K rows, all layers: 35609600 elements, 0 beyond 65,504, 2945 subnormal, 2 to zero, 0 not finite, largest |K| 9.06834
+float16 cast of the float32 V rows, all layers: 35609600 elements, 0 beyond 65,504, 2939 subnormal, 2 to zero, 0 not finite, largest |V| 33.9098
+MUSE_DIAG_DUMP DONE
+EXIT fast 0
+==== RUN tc: HOUSHO_MUSE_ATTN=tc
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 1.9 s
+  compute workspace                               1.165 GiB
+  positional pages, full layers (K, V float16) + tables    0.070 GiB
+  positional pages, sliding layers: window pool (K, V float16) + tables    0.200 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  14.595 GiB
+  1024 / 2675 positions, 2.2 s
+  2048 / 2675 positions, 4.3 s
+  2675 / 2675 positions, 5.5 s
+float16 cast of the float32 K rows, all layers: 35609600 elements, 0 beyond 65,504, 2963 subnormal, 2 to zero, 0 not finite, largest |K| 9.06837
+float16 cast of the float32 V rows, all layers: 35609600 elements, 0 beyond 65,504, 2968 subnormal, 1 to zero, 0 not finite, largest |V| 33.9127
+MUSE_DIAG_DUMP DONE
+EXIT tc 0
+end 2026-12-25T11:40:28+09:00 gpu 80, 1410 MHz, 0x0000000000000000, 427 MiB

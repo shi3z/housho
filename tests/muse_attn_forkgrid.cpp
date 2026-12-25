@@ -84,7 +84,10 @@ int main(int argc, char ** argv) {
     std::vector<int> prefixes = {2048, 8192, 16384, 32768}, privates = {512, 2048, 8192}, seqs = {8, 32, 64};
     double kv_gib = 40;
     long budget = 140000;      // private positions evaluated per (prefix, private size): larger cells are pruned (slot time)
-    int steps = 8, dry = 0;
+    int steps = 8, dry = 0, distinct = 0, cool_max = 10, ref_ctx = 4096;
+    std::string mode = "forkdec";
+    std::vector<int> chunks = {1024}, ats = {2048, 8192, 16384, 32768};
+    double seconds = 210;
     for (int a = 3; a < argc; ++a) {
         const std::string s = argv[a];
         auto val = [&] { return a + 1 < argc ? argv[++a] : ""; };
@@ -95,6 +98,13 @@ int main(int argc, char ** argv) {
         else if (s == "--steps") steps = atoi(val());
         else if (s == "--budget") budget = atol(val());
         else if (s == "--dry-run") dry = 1;
+        else if (s == "--mode") mode = val();
+        else if (s == "--distinct") distinct = 1;
+        else if (s == "--chunks") chunks = list(val());
+        else if (s == "--at") ats = list(val());
+        else if (s == "--seconds") seconds = atof(val());
+        else if (s == "--cool-max") cool_max = atoi(val());
+        else if (s == "--ref-ctx") ref_ctx = atoi(val());
         else return 2;
     }
     try {
@@ -113,46 +123,125 @@ int main(int argc, char ** argv) {
         for (int S : privates)
             for (int n : seqs)
                 if (n > n_for(S)) printf("PRUNED (slot time, %ld private positions per cell set): %d forks x private %d at every prefix\n", budget, n, S);
+        if (mode != "forkdec" && mode != "prefill" && mode != "sustain") return 2;
+        std::sort(ats.begin(), ats.end());
+        printf("mode %s%s; cool-down before a cell: at most %d s for <= 68 C\n", mode.c_str(), distinct ? ", every fork made private (plain sequences)" : "", cool_max);
         if (dry) {
             printf("dry run: %zu ids read, arguments parsed; nothing loaded\n", pr.size());
             return 0;
         }
         Gguf g(argv[1]);
         const size_t pos_bytes = gpu_model_traits(g).kv_bytes_per_position, page_bytes = pos_bytes * 64;
-        const int max_ctx = prefixes.back() + privates.back() + 64;
+        const int max_ctx = mode == "prefill" ? ats.back() + 2048 : mode == "sustain" ? 16384 : prefixes.back() + privates.back() + 64;
         EngineOptions o;
         o.max_tokens = 2048, o.max_outputs = 1024, o.n_slots = max_seq + 4;
         o.max_positions = max_ctx + 4096;
         o.kv_pages = (int) (kv_gib * 1073741824.0 / (double) page_bytes);
         // the pool split between full and sliding layers: many forks with a private window each need the sliding part
-        if (!getenv("HOUSHO_MUSE_KV_REF_CTX")) setenv("HOUSHO_MUSE_KV_REF_CTX", "4096", 1);
+        if (!getenv("HOUSHO_MUSE_KV_REF_CTX")) setenv("HOUSHO_MUSE_KV_REF_CTX", std::to_string(ref_ctx > 0 ? ref_ctx : max_ctx).c_str(), 1);
         printf("products %s, attention %s; page pool %d pages = %.2f GiB\n", muse_gemm_name(muse_gemm_family()), muse_attn_name(muse_attn_mode()), o.kv_pages, o.kv_pages * (double) page_bytes / 1073741824.0);
         printf("GPU before load: %s (temperature C, SM clock, memory used)\n", smi().c_str());
         MuseGpu m(g, o);
         printf("loaded in %.1f s; GPU after load: %s\n", m.load_seconds, smi().c_str());
-        const int B = max_seq + 1;
+        const int B = max_seq + 1, F = max_seq + 2;
         std::vector<int32_t> am;
         int at = 0;
-        for (int P : prefixes) {
-            {
-                const double t0 = now();
-                const int from = at;
-                while (at < P) {
-                    const int n = std::min(1024, P - at);
-                    std::vector<int32_t> toks;
-                    for (int i = 0; i < n; ++i) toks.push_back(token_at((long) at + i));
-                    std::vector<char> w((size_t) n, 0);
-                    w.back() = 1;
-                    m.decode(toks, std::vector<int>((size_t) n, B), w, &am);
-                    at += n;
-                }
-                m.synchronize();
-                printf("  (base sequence %d -> %d positions in %.1f s; GPU %s)\n", from, at, now() - t0, smi().c_str());
+        auto fill = [&](int P) {
+            const double t0 = now();
+            const int from = at;
+            while (at < P) {
+                const int n = std::min(1024, P - at);
+                std::vector<int32_t> toks;
+                for (int i = 0; i < n; ++i) toks.push_back(token_at((long) at + i));
+                std::vector<char> w((size_t) n, 0);
+                w.back() = 1;
+                m.decode(toks, std::vector<int>((size_t) n, B), w, &am);
+                at += n;
             }
-            for (int s = 0; s < max_seq; ++s) m.fork(B, s);
+            m.synchronize();
+            if (at > from) printf("  (base sequence %d -> %d positions in %.1f s; GPU %s)\n", from, at, now() - t0, smi().c_str());
+        };
+        if (mode == "prefill") {
+            // 2,048 new positions in chunks of C rows on top of a sequence that holds P positions (as tests/muse_grid.cpp)
+            for (int P : ats) {
+                if (P <= 0) throw std::runtime_error("prefill: --at positions must be > 0");
+                fill(P);
+                for (int cs : chunks) {
+                    if (smi_temp(smi()) > 68) cool(68, cool_max);
+                    m.fork(B, F);
+                    const std::string before = smi();
+                    m.synchronize(), muse_prof_reset(), muse_prof_enable(true);
+                    const double t0 = now();
+                    for (int k = 0; k < 2048; k += cs) {
+                        std::vector<int32_t> toks;
+                        for (int i = 0; i < cs; ++i) toks.push_back(token_at((long) P + k + i));
+                        std::vector<char> want((size_t) cs, 0);
+                        want.back() = 1;
+                        m.decode(toks, std::vector<int>((size_t) cs, F), want, &am);
+                    }
+                    m.synchronize();
+                    const double dt = now() - t0;
+                    muse_prof_enable(false);
+                    char what[96];
+                    snprintf(what, sizeof what, "PREFILL chunk=%d at=%d", cs, P);
+                    line(what, dt * 1000 / (2048 / cs), cs, before, smi());
+                    m.release(F);
+                }
+            }
+            printf("MUSE_ATTN_FORKGRID DONE\n");
+            return 0;
+        }
+        if (mode == "sustain") {
+            const int n = max_seq;
+            fill(2048);
+            for (int s = 0; s < n; ++s) {
+                m.fork(B, s);
+                if (distinct) m.kv_privatize(s);
+            }
+            std::vector<int32_t> toks;
+            std::vector<int> slots;
+            for (int s = 0; s < n; ++s) slots.push_back(s), toks.push_back(token_at(1000 + 37 * s));
+            m.decode(toks, slots, {}, &am), toks = am;
+            m.synchronize();
+            if (smi_temp(smi()) > 68) cool(68, cool_max);
+            printf("sustained decode: %d sequences from context %d, no pause, %.0f s; one line per 30 s\n", n, at, seconds);
+            const double t_start = now();
+            double t_win = t_start;
+            long steps_win = 0, steps_all = 0;
+            std::string before = smi();
+            muse_prof_reset(), muse_prof_enable(true);
+            while (now() - t_start < seconds) {
+                m.decode(toks, slots, {}, &am), toks = am;
+                ++steps_win, ++steps_all;
+                if (now() - t_win >= 30) {
+                    m.synchronize();
+                    const double dt = now() - t_win;
+                    muse_prof_enable(false);
+                    const std::string after = smi();
+                    char what[96];
+                    snprintf(what, sizeof what, "SUSTAIN t=%.0f-%.0f ctx=%d n=%d", t_win - t_start, t_win - t_start + dt, m.position(0), n);
+                    line(what, dt * 1000 / steps_win, n, before, after);
+                    before = after, t_win = now(), steps_win = 0;
+                    muse_prof_reset(), muse_prof_enable(true);
+                }
+            }
+            m.synchronize();
+            muse_prof_enable(false);
+            const double total = now() - t_start;
+            printf("SUSTAINED %d sequences: %ld steps in %.1f s = %.1f tok/s overall; context -> %d; GPU end %s\n", n, steps_all, total, n * steps_all / total, m.position(0), smi().c_str());
+            printf("MUSE_ATTN_FORKGRID DONE\n");
+            return 0;
+        }
+        for (int P : prefixes) {
+            fill(P);
+            for (int s = 0; s < max_seq; ++s) {
+                m.fork(B, s);
+                if (distinct) m.kv_privatize(s);
+            }
+            m.synchronize();
             try {
                 for (int S : privates) {
-                    const int nS = n_for(S);
+                    const int nS = S == 0 ? max_seq : n_for(S);
                     if (!nS) continue;
                     // private context: every fork of this cell set up to prefix + S positions (its own tokens)
                     const double t0 = now();
@@ -180,7 +269,7 @@ int main(int argc, char ** argv) {
                         for (int s = 0; s < n; ++s) slots.push_back(s), toks.push_back(token_at(5000 + 37 * s));
                         m.decode(toks, slots, {}, &am), toks = am;      // warm-up
                         m.synchronize();
-                        if (smi_temp(smi()) > 68) cool(68, 10);
+                        if (smi_temp(smi()) > 68) cool(68, cool_max);
                         const std::string before = smi();
                         muse_prof_reset(), muse_prof_enable(true);
                         const double t1 = now();
@@ -189,7 +278,7 @@ int main(int argc, char ** argv) {
                         const double dt = (now() - t1) / steps;
                         muse_prof_enable(false);
                         char what[96];
-                        snprintf(what, sizeof what, "FORKDEC n=%d prefix=%d private=%d", n, P, S);
+                        snprintf(what, sizeof what, "FORKDEC n=%d prefix=%d private=%d kind=%s", n, P, S, distinct ? "plain" : "forks");
                         line(what, dt * 1000, n, before, smi());
                     }
                 }

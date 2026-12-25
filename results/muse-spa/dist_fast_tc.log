@@ -1,0 +1,26 @@
+== fast
+  kl     mean 2.412e-05  p99 3.793e-04  max 6.084e-03 @1648  (positions counted 2675)
+  js     mean 6.063e-06  p99 9.471e-05  max 1.517e-03 @1648  (positions counted 2675)
+  tv     mean 8.804e-04  p99 9.864e-03  max 5.141e-02 @1411  (positions counted 2675)
+  s_js   mean 8.670e-05  p99 2.691e-03  max 1.817e-02 @2065  (positions counted 2675)
+  s_tv   mean 8.962e-04  p99 1.095e-02  max 5.312e-02 @1411  (positions counted 2675)
+  s_kl   mean 7.092e-06  p99 1.463e-04  max 1.503e-03 @2054  (positions counted 2589)
+  topk_set agreement 86.8785 %  (worst position value 0.0000)
+  topp_set agreement 96.7850 %  (worst position value 0.0000)
+  argmax   agreement 99.9626 %  (worst position value 0.0000)
+  sample   agreement 99.2699 %  (worst position value 0.4375)
+  sample_id agreement 99.5175 %  (worst position value 0.5625)
+  check: exact head on the run's final residual against the GPU's own top-20 logits: max 0.00204, mean 0.000719
+== tc
+  kl     mean 3.377e-05  p99 4.382e-04  max 2.380e-02 @872  (positions counted 2675)
+  js     mean 8.393e-06  p99 1.090e-04  max 5.877e-03 @872  (positions counted 2675)
+  tv     mean 9.036e-04  p99 1.049e-02  max 8.965e-02 @872  (positions counted 2675)
+  s_js   mean 8.596e-05  p99 2.353e-03  max 2.136e-02 @872  (positions counted 2675)
+  s_tv   mean 9.044e-04  p99 1.113e-02  max 1.010e-01 @872  (positions counted 2675)
+  s_kl   mean 6.951e-06  p99 1.131e-04  max 1.752e-03 @1883  (positions counted 2587)
+  topk_set agreement 86.6542 %  (worst position value 0.0000)
+  topp_set agreement 96.7103 %  (worst position value 0.0000)
+  argmax   agreement 99.8505 %  (worst position value 0.0000)
+  sample   agreement 99.1367 %  (worst position value 0.0000)
+  sample_id agreement 99.4965 %  (worst position value 0.5312)
+  check: exact head on the run's final residual against the GPU's own top-20 logits: max 0.00162, mean 0.000729

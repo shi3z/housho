@@ -12,8 +12,9 @@ Per position, run against exact:
   full distribution (softmax over the vocabulary): KL(exact || run), Jensen-Shannon divergence, total variation
   sampling distribution (after top_k and top_p):   Jensen-Shannon, total variation; KL where the candidate sets agree
   top-k candidate set equal; candidate set after top-p equal; argmax equal
-  sampled token equal with the SAME uniform random numbers (inverse CDF over the candidates in descending probability,
-  --draws numbers per position, fixed seed)
+  sampled token equal with the SAME uniform random numbers (--draws numbers per position, fixed seed): "sample" =
+  inverse CDF over the candidates in descending probability (a sampler that sorts; two nearly equal candidates that
+  swap places then give other tokens), "sample_id" = inverse CDF over the candidates in token-id order
 These metrics are additional; the fixed acceptance limits on logits are not replaced by them.
 """
 import json
@@ -71,7 +72,7 @@ T = xe.shape[0]
 xr = {n: final(d) for n, d in runs.items()}
 gen = torch.Generator().manual_seed(20261225)
 U = torch.rand((T, DRAWS), generator=gen, dtype=torch.float64)
-acc = {n: {k: [] for k in ("kl", "js", "tv", "s_js", "s_tv", "s_kl", "topk_set", "topp_set", "argmax", "sample", "head_check")} for n in runs}
+acc = {n: {k: [] for k in ("kl", "js", "tv", "s_js", "s_tv", "s_kl", "topk_set", "topp_set", "argmax", "sample", "sample_id", "head_check")} for n in runs}
 for b in range(0, T, 128):
     le = head(xe[b:b + 128])
     lpe = torch.log_softmax(le, -1)
@@ -104,6 +105,10 @@ for b in range(0, T, 128):
         a["argmax"].append((ie[:, 0] == ir[:, 0]).double())
         tok_r = torch.gather(ir, 1, torch.searchsorted(sr.cumsum(-1).contiguous(), U[b:b + 128].contiguous()).clamp_max(K - 1))
         a["sample"].append((tok_e == tok_r).double().mean(-1))
+        # the same numbers with the candidates in token-id order (an order that does not depend on the run)
+        tid_e = torch.searchsorted(de.cumsum(-1).contiguous(), U[b:b + 128].contiguous()).clamp_max(de.shape[1] - 1)
+        tid_r = torch.searchsorted(dr.cumsum(-1).contiguous(), U[b:b + 128].contiguous()).clamp_max(dr.shape[1] - 1)
+        a["sample_id"].append((tid_e == tid_r).double().mean(-1))
         tv_path = os.path.join(runs[n], "top_vals.f32")
         if os.path.exists(tv_path) and os.path.getsize(tv_path) == T * 20 * 4:
             gv = torch.from_numpy(np.fromfile(tv_path, np.float32).reshape(-1, 20)[b:b + 128]).double()
@@ -126,7 +131,7 @@ for n, a in acc.items():
     print(f"== {n}")
     for k in ("kl", "js", "tv", "s_js", "s_tv", "s_kl"):
         print(f"  {k:6s} mean {o[k]['mean']:.3e}  p99 {o[k]['p99']:.3e}  max {o[k]['max']:.3e} @{o[k]['argmax_pos']}  (positions counted {o[k]['n']})")
-    for k in ("topk_set", "topp_set", "argmax", "sample"):
+    for k in ("topk_set", "topp_set", "argmax", "sample", "sample_id"):
         print(f"  {k:8s} agreement {100 * o[k]['mean']:.4f} %  (worst position value {o[k]['min']:.4f})")
     if "head_check" in o:
         print(f"  check: exact head on the run's final residual against the GPU's own top-20 logits: max {o['head_check']['max']:.5f}, mean {o['head_check']['mean']:.6f}")
