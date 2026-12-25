@@ -1,5 +1,5 @@
 #!/bin/bash
-L=/tmp/claude-1000/s/361883821474/scratchpad/gpu_slot.done/3zzbf0_int_prec_identity2.sh.log; [ "$(grep -c "default EQUAL to muse-int" $L 2>/dev/null)" = 3 ] || { echo "identity guard of the default arm on this binary missing or failed: not started"; exit 6; }
+L=/tmp/claude-1000/s/361883821474/scratchpad/gpu_slot.done/3zzb9e35z_int_prec_identity2.sh.log; [ "$(grep -c "default EQUAL to muse-int" $L 2>/dev/null)" = 3 ] || { echo "identity guard of the default arm on this binary missing or failed: not started"; exit 6; }
 # muse-int, REAL AGENTS (development measurement, not an official score): precision PILOT, arm B, seed 2202, binary b2 (docs/muse-precision-ab-protocol.md, amendment 4)
 # 8 concurrent, 8 pilot tasks x 1, context budget 48000, server bin_prec2, HOUSHO_PREFIX_WAIT=1, ring on (default).
 # Official task definitions, limits and verifiers unchanged. Host load / memory every 30 s, /v1/stats every 30 s,

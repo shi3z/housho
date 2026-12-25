@@ -8,7 +8,7 @@ BIN=${1:?serve bin dir}; KV=${2:?kv gib}; TAG=${3:?binary tag}
 D=$(dirname "$0")
 envB='HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all'
 envC='HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO8=0-27'
-G='L=/tmp/claude-1000/s/361883821474/scratchpad/gpu_slot.done/3zzbf0_int_prec_identity2.sh.log; [ "$(grep -c "default EQUAL to muse-int" $L 2>/dev/null)" = 3 ] || { echo "identity guard of the default arm on this binary missing or failed: not started"; exit 6; }'
+G='L=/tmp/claude-1000/s/361883821474/scratchpad/gpu_slot.done/3zzb9e35z_int_prec_identity2.sh.log; [ "$(grep -c "default EQUAL to muse-int" $L 2>/dev/null)" = 3 ] || { echo "identity guard of the default arm on this binary missing or failed: not started"; exit 6; }'
 i=0
 for run in 2202:B 2202:C 2202:A 3303:C 3303:A 3303:B 1101:C 1101:A; do
   i=$((i + 1)); seed=${run%%:*}; arm=${run##*:}
