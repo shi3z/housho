@@ -39,6 +39,7 @@
 #include <future>
 #include <string>
 #include <thread>
+#include <set>
 #include <vector>
 
 using namespace housho;
@@ -749,6 +750,75 @@ int main(int argc, char ** argv) {
             sched.drop_snapshots();
             check(sched.stats().cells_unique == 0, "nothing is held at the end");
         }
+        unsetenv("HOUSHO_PREFIX_WAIT");
+        unsetenv("HOUSHO_PREFIX_AUTO_LCP");
+        // HOUSHO_PREFIX_AUTO_FULL: the same prompts with NO boundary declared. The ideal is the size of the token trie
+        // of the prompts of a scope: every distinct beginning evaluated once.
+        std::printf("case auto full: no boundary declared (same prompts as above)\n");
+        auto trie = [&](const std::vector<int> & ids) {
+            std::set<std::vector<Token>> seen;
+            uint64_t nodes = 0;
+            // (distinct prefixes = sum over prompts, in sorted order, of length - common beginning with the previous one)
+            std::vector<std::vector<Token>> v;
+            for (int i : ids) v.push_back(prompt[(size_t) i]);
+            std::sort(v.begin(), v.end());
+            for (size_t i = 0; i < v.size(); ++i) {
+                size_t k = 0;
+                if (i) while (k < v[i].size() && k < v[i - 1].size() && v[i][k] == v[i - 1][k]) ++k;
+                nodes += v[i].size() - k;
+            }
+            return nodes;
+        };
+        setenv("HOUSHO_PREFIX_WAIT", "1", 1);
+        setenv("HOUSHO_PREFIX_AUTO_FULL", "1", 1);
+        for (int wave = 0; wave < 2; ++wave) {                  // 0: all together; 1: context 0 alone first, then all others but 5, then 5 (added last)
+            SchedConfig sc;
+            sc.prefill_chunk = chunk;
+            Scheduler sched(eng, sc);
+            GenParams g;
+            g.max_tokens = gen, g.temperature = 0;
+            std::vector<CtxId> ctx;
+            std::vector<std::shared_future<GenResult>> fut((size_t) 8);
+            for (int i = 0; i < 8; ++i) ctx.push_back(sched.create()), sched.set_scope(ctx.back(), scope[i]);
+            uint64_t ideal = 0, rows_last = 0;
+            if (!wave) {
+                sched.test_stall(ctx[0], 1 << 30);
+                for (int i = 0; i < 8; ++i) fut[(size_t) i] = sched.generate(ctx[(size_t) i], prompt[(size_t) i], g);
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                sched.test_stall(ctx[0], 0);
+                ideal = trie({0, 1, 2, 3, 4, 5}) + trie({6, 7});
+            } else {
+                fut[0] = sched.generate(ctx[0], prompt[0], g);
+                fut[0].wait();                                   // it is past every common point and parked nothing: nobody had asked
+                sched.test_stall(ctx[1], 1 << 30);
+                for (int i = 1; i < 8; ++i) if (i != 5) fut[(size_t) i] = sched.generate(ctx[(size_t) i], prompt[(size_t) i], g);
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                sched.test_stall(ctx[1], 0);
+                for (int i = 1; i < 8; ++i) if (i != 5) fut[(size_t) i].wait();
+                const uint64_t before = sched.stats().prefill_tokens;
+                fut[5] = sched.generate(ctx[5], prompt[5], g);   // added after everything else ended: only parked snapshots are left
+                fut[5].wait();
+                rows_last = sched.stats().prefill_tokens - before;
+                ideal = (uint64_t) prompt[0].size() + trie({1, 2, 3, 4}) + trie({6, 7}) + rows_last;
+            }
+            bool eq = true;
+            for (int i = 0; i < 8; ++i) {
+                const GenResult r = fut[(size_t) i].get();
+                eq = eq && r.reason != StopReason::Error && r.tokens == ref_toks[(size_t) i];
+            }
+            const Stats st = sched.stats();
+            std::printf("    %s: evaluated %llu (trie %llu, in full %llu), undeclared %llu, auto waits %llu, auto parks %llu, snapshot hits %llu, last context %llu rows\n", wave ? "arriving in three waves" : "together",
+                        (unsigned long long) st.prefill_tokens, (unsigned long long) ideal, (unsigned long long) (8 * px.size() + 8 * (uint64_t) n_suffix), (unsigned long long) st.prefix_auto_undeclared,
+                        (unsigned long long) st.prefix_auto_waits, (unsigned long long) st.prefix_auto_parks, (unsigned long long) st.snapshot_hits, (unsigned long long) rows_last);
+            check(eq, "every reply equal to the reference");
+            check(st.prefill_tokens == ideal, wave ? "the first context alone in full, the second wave as one trie, the scopes apart" : "every distinct beginning of a scope evaluated once (the token trie), the scopes apart");
+            if (wave) check(rows_last < (uint64_t) prompt[5].size() - (uint64_t) lcp, "the context added last started from a snapshot parked for its group in the second wave (beyond the common beginning of the groups)");
+            check(st.prefix_wait_timeouts == 0 && st.prefix_auto_giveups == 0, "nobody gave up");
+            for (CtxId c : ctx) sched.release(c);
+            sched.drop_snapshots();
+            check(sched.stats().cells_unique == 0, "nothing is held at the end");
+        }
+        unsetenv("HOUSHO_PREFIX_AUTO_FULL");
         unsetenv("HOUSHO_PREFIX_WAIT");
         unsetenv("HOUSHO_PREFIX_AUTO_LCP");
     }

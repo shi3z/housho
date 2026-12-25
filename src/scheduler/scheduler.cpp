@@ -89,6 +89,7 @@ struct Scheduler::Ctx {
     std::set<int> auto_snap;                // HOUSHO_PREFIX_AUTO_LCP, creator: positions before snapshot_at at which to park as well
     std::map<const void *, int> lcp;        //   waiter: prefixes (pfx_toks.get()) it was compared with -> common beginning
     bool auto_held = false, auto_off = false;
+    bool pfx_virtual = false;               // HOUSHO_PREFIX_AUTO_FULL: its boundary was not declared: nothing is parked there unless asked for
     int stall_left = 0;                     // test_stall()
     uint64_t scope = 0;                     // sharing scope (set_scope); snapshots and single flight stay inside it
     uint64_t pfx_key = 0;                   // HOUSHO_PREFIX_WAIT: hash and length of the prefix this context evaluates for a snapshot
@@ -184,6 +185,8 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_PROGRESS")) pfx_wait_progress_ = std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_VCLOCK")) pfx_vclock_ = std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_LCP")) pfx_auto_lcp_ = pfx_wait_ && std::atoi(e) != 0;
+    if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_FULL")) pfx_auto_full_ = pfx_wait_ && std::atoi(e) != 0;
+    if (pfx_auto_full_) pfx_auto_lcp_ = true;
     if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_DIAG")) pfx_diag_ = pfx_wait_ && std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_MIN")) pfx_auto_min_ = std::max(1, std::atoi(e));
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_TEST_OLD")) pfx_old_takeover_ = std::atoi(e) != 0;
@@ -688,7 +691,8 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         // HOUSHO_PREFIX_AUTO_LCP: a prompt with a declared prefix is not started from a parked snapshot here but in the
         // scheduler pass, which first looks whether a longer part of it is being created (taking a short snapshot now
         // would leave the context non-empty: it could not start from the longer one and nobody could wait for it)
-        const bool defer_reuse = pfx_auto_lcp_ && fresh && params.cache_prefix > 0 && (int) prompt.size() > params.cache_prefix;
+        const bool undeclared = pfx_auto_full_ && fresh && params.cache_prefix <= 0 && (int) prompt.size() > pfx_auto_min_ + 1 && params.max_tokens > 0;
+        const bool defer_reuse = undeclared || (pfx_auto_lcp_ && fresh && params.cache_prefix > 0 && (int) prompt.size() > params.cache_prefix);
         if (defer_reuse) {
             st_.snapshot_misses++;
         } else if (fresh && !prompt.empty()) {
@@ -723,6 +727,8 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         c.pending.insert(c.pending.end(), prompt.begin(), prompt.end());
         c.decoding = false;
         c.snapshot_at = params.cache_prefix > 0 ? base + params.cache_prefix : -1;
+        c.pfx_virtual = undeclared;
+        if (undeclared) c.snapshot_at = (int) prompt.size() - 1, st_.prefix_auto_undeclared++;
         if (c.snapshot_at >= 0 && c.snapshot_at <= c.len) c.snapshot_at = -1;
         if (census_) {
             // counting only: the token sequence this job will have evaluated when its generation starts
@@ -969,7 +975,7 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     if (cfg_.state_evict_idle && eng_.state_seats() > 0 && st_.parked_now > 0 && eng_.state_free() == 0) { eng_.evict_state(c.seq); st_.idle_state_evictions++; }
     j.promise.set_value(std::move(j.r));
     if (c.pfx_waited && !j.admitted) pfx_wait_end(c);          // cancelled (or failed) while it was held back
-    c.pfx_len = 0, c.pfx_waited = c.pfx_alone = c.pfx_deposed = c.auto_held = c.auto_off = false, c.stall_left = 0, c.pfx_toks.reset(), c.pfx_same.reset();
+    c.pfx_len = 0, c.pfx_waited = c.pfx_alone = c.pfx_deposed = c.auto_held = c.auto_off = c.pfx_virtual = false, c.stall_left = 0, c.pfx_toks.reset(), c.pfx_same.reset();
     c.auto_snap.clear(), c.lcp.clear();
     c.job.reset();
 }
@@ -1451,6 +1457,7 @@ bool Scheduler::step() {
                     const Ctx & l = *f->second;
                     if (c->pfx_same != l.pfx_toks && *c->pfx_toks == *l.pfx_toks) c->pfx_same = l.pfx_toks;
                     hold = c->pfx_same == l.pfx_toks && c->scope == l.scope;           // same hash, other tokens: not the same prefix, it goes on its own
+                    if (hold && l.pfx_virtual) const_cast<Ctx &>(l).pfx_virtual = false;   // exactly its prefix is wanted: it parks it after all
                 }
                 // HOUSHO_PREFIX_AUTO_LCP: nobody is creating THIS prefix, but a creator of another prefix in the same scope
                 // has not yet reached the point up to which the two are the same tokens (the longest such point wins).
@@ -1476,6 +1483,7 @@ bool Scheduler::step() {
                     }
                     if (peer) {
                         if (peer_lcp != peer->snapshot_at) const_cast<Ctx *>(peer)->auto_snap.insert(peer_lcp);
+                        else const_cast<Ctx *>(peer)->pfx_virtual = false;
                         hold = true;
                         if (c->pfx_waited && pfx_wait_max_s_ > 0 && std::chrono::duration<double>(now - std::max(c->pfx_since, peer->pfx_progress)).count() > pfx_wait_max_s_) {
                             hold = false, c->auto_off = true;   // the other creator stands still: this one creates its prefix itself
@@ -1813,7 +1821,8 @@ bool Scheduler::step() {
                 int left = (int) c->n_pending() - already;
                 if (rp_on && c->grant >= 0) left = std::min(left, c->grant - already);
                 for (int a : c->auto_snap) if (a > c->len + already) { left = std::min(left, a - c->len - already); break; }   // stop at a common beginning asked for
-                if (c->snapshot_at > c->len + already) left = std::min(left, c->snapshot_at - c->len - already);
+                if (c->pfx_virtual) {}                                       // (no stop at a boundary nobody asked for)
+                else if (c->snapshot_at > c->len + already) left = std::min(left, c->snapshot_at - c->len - already);
                 else if (c->snapshot_at == c->len + already && already > 0) left = 0;
                 if (already > 0 && c->auto_snap.count(c->len + already)) left = 0;   // stop at the snapshot boundary
                 int n = std::min({left, budget, pass == 0 ? share : budget});
@@ -1999,6 +2008,7 @@ bool Scheduler::step() {
                 st_.snapshot_copy_s += seconds_since(t_snap);
             }
         }
+        if (c.pfx_virtual && c.snapshot_at > 0 && c.len >= c.snapshot_at) c.snapshot_at = -1, c.pfx_virtual = false, c.pfx_toks.reset();
         if (c.snapshot_at == c.len) {
             const auto t_snap = Clock::now();
             const bool parked = park_snapshot(c);

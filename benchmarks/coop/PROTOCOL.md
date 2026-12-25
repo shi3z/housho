@@ -247,3 +247,16 @@ above 256.
   late (a creator was past the common point), concurrent (another context is evaluating the same rows and was not
   waited for), overlap (a parked snapshot begins alike but is not a prefix), evicted, gave up, short (< minimum).
   Diagnostic runs are separate from timed runs (tags `_diag`).
+
+## Addendum 8 (registered 2026-12-26 10:05, before the runs): no declared boundary
+
+`HOUSHO_PREFIX_AUTO_FULL=1` (default off, implies the switch of addendum 7): a fresh context whose job declares no
+boundary is searched as if its whole prompt but the last token were its prefix; nothing is parked there unless
+another context asks for exactly that. Same scope only; fresh contexts only (position 0, nothing before).
+CPU cases (`prefix_wait_test` "auto full"): together (ideal = the token trie of a scope), three waves (first alone,
+then the rest, then one added last), two scopes. GPU slot `3zzbf2f` (binary v30): that case list with the strict
+page table; centre cell, arm `uncached` + switch at 32 workers (twice) and 128 against `hier`; the mixed workload
+of addendum 5 (independent prompts, no common beginning above the minimum) switch on / off / off / on for the cost
+of looking: wall, pass-planning time, completion p95. Reading rule: "not worth it" for a workload if the wall or
+the short class's p95 with the switch is above the off / off spread. Not covered: contexts that are not fresh; a
+context that ran alone leaves no snapshot, so one arriving after it shares nothing with it.

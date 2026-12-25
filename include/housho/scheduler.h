@@ -225,6 +225,7 @@ struct Stats {
     uint64_t prefix_miss_concurrent_rows = 0; // another context is evaluating the same rows at this moment and was not waited for
     uint64_t prefix_miss_short_rows = 0;    //   the common beginning is shorter than HOUSHO_PREFIX_AUTO_MIN
     uint64_t prefix_miss_contexts = 0;      //   contexts with any of these
+    uint64_t prefix_auto_undeclared = 0;    // HOUSHO_PREFIX_AUTO_FULL: jobs without a declared boundary taken into the search
     uint64_t prefix_auto_waits = 0;         // HOUSHO_PREFIX_AUTO_LCP: contexts held for the common beginning of ANOTHER prefix in flight
     uint64_t prefix_auto_parks = 0;         //   snapshots parked at such a common beginning (no boundary was declared there)
     uint64_t prefix_auto_giveups = 0;       //   held contexts that stopped waiting because the other creator stood still
@@ -479,6 +480,10 @@ private:
     int pfx_auto_min_ = 512;
     // HOUSHO_PREFIX_AUTO_DIAG=1 (default off): when a context with a declared prefix starts, the rows of that prefix
     // it must evaluate although another sequence holds or held them are counted under ONE cause (Stats::prefix_miss_*)
+    // HOUSHO_PREFIX_AUTO_FULL=1 (default off, implies HOUSHO_PREFIX_AUTO_LCP): a fresh context whose job declares NO
+    // boundary is treated as if it had declared its whole prompt but the last token, without parking a snapshot there
+    // unless another context asks for exactly that; so common beginnings are found from the token sequences alone
+    bool pfx_auto_full_ = false;
     bool pfx_diag_ = false;
     struct Evicted { uint64_t hash; int len; uint64_t scope; };
     std::deque<Evicted> evicted_;           // the last evicted snapshots (diagnostics only)

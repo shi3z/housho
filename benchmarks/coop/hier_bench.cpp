@@ -196,7 +196,7 @@ static int run_tree(Ctl & c, const std::vector<int> & levels, const std::vector<
            {"forks", st.forks - st0.forks}, {"snapshot_hits", st.snapshot_hits}, {"prefix_waits", st.prefix_waits}, {"prefix_wait_hits", st.prefix_wait_hits},
            {"prefix_wait_takeovers", st.prefix_wait_takeovers}, {"prefix_wait_handovers", st.prefix_wait_handovers}, {"prefix_wait_timeouts", st.prefix_wait_timeouts},
            {"prefix_wait_unshared", st.prefix_wait_unshared}, {"prefix_wait_park_failed", st.prefix_wait_park_failed}, {"snapshot_evictions", st.snapshot_evictions},
-           {"prefix_auto_waits", st.prefix_auto_waits}, {"prefix_auto_parks", st.prefix_auto_parks}, {"prefix_auto_giveups", st.prefix_auto_giveups},
+           {"prefix_auto_waits", st.prefix_auto_waits}, {"prefix_auto_undeclared", st.prefix_auto_undeclared}, {"prefix_auto_parks", st.prefix_auto_parks}, {"prefix_auto_giveups", st.prefix_auto_giveups},
            {"prefix_miss_late_rows", st.prefix_miss_late_rows}, {"prefix_miss_overlap_rows", st.prefix_miss_overlap_rows}, {"prefix_miss_evicted_rows", st.prefix_miss_evicted_rows},
            {"prefix_miss_gaveup_rows", st.prefix_miss_gaveup_rows}, {"prefix_miss_concurrent_rows", st.prefix_miss_concurrent_rows}, {"prefix_miss_short_rows", st.prefix_miss_short_rows}, {"prefix_miss_contexts", st.prefix_miss_contexts},
            {"prefix_wait_s", st.prefix_wait_s}, {"snapshot_copy_s", st.snapshot_copy_s}, {"step_plan_s", st.step_plan_s}, {"scope_denied", st.scope_denied}, {"prefix_wait_max_s", st.prefix_wait_max_s},
@@ -410,7 +410,8 @@ static int run_mixed(Ctl & c, int N, int long_every, int long_len, int short_len
                                       {"ttft_p50_s", pct(t, 0.5)}, {"ttft_p95_s", pct(t, 0.95)}, {"done_mean_s", mean(d)}, {"done_p50_s", pct(d, 0.5)}, {"done_p95_s", pct(d, 0.95)}, {"done_max_s", pct(d, 1.0)}};
     }
     out = {{"mode", "mixed"}, {"workers", N}, {"long_every", long_every}, {"long_tokens", long_len}, {"short_tokens", short_len}, {"wall_s", wall}, {"generated", generated}, {"completed", completed},
-           {"errors", errors}, {"prompt_rows_evaluated", st.prefill_tokens - st0.prefill_tokens}, {"mem_defers", st.mem_defers}, {"admission_order", adm},
+           {"errors", errors}, {"prompt_rows_evaluated", st.prefill_tokens - st0.prefill_tokens}, {"mem_defers", st.mem_defers}, {"step_plan_s", st.step_plan_s}, {"steps", st.steps}, {"prefix_auto_undeclared", st.prefix_auto_undeclared}, {"prefix_auto_waits", st.prefix_auto_waits},
+           {"prefix_auto_parks", st.prefix_auto_parks}, {"prefix_waits", st.prefix_waits}, {"snapshot_hits", st.snapshot_hits}, {"admission_order", adm},
            {"mean_admission_rank_long", n_long ? rank_long / n_long : 0.0}, {"mean_admission_rank_short", N > n_long ? rank_short / (N - n_long) : 0.0}, {"classes", cls},
            {"replies_hash", std::to_string(hash)}, {"greedy", c.greedy}};
     std::printf("HIER mixed workers %d (every %d-th long: %d tokens, others %d) | wall %.1f s, completed %d, errors %d, memory deferrals %llu | admission order %s | mean rank long %.1f short %.1f\n", N, long_every, long_len, short_len,
