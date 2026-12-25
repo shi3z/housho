@@ -540,6 +540,24 @@ __global__ void q4k_tc_prep_k(const float * x, long n_warps, int cols, __half * 
     if (lane == 0) s0[(size_t) t * nb + b] = s;
 }
 
+// The low part of a split representation: as q4k_tc_prep_k on (x - float(hi)) * 4096 (exact difference, exact scaling).
+__global__ void q4k_tc_prep_lo_k(const float * x, const __half * hi, long n_warps, int cols, __half * xh, float * s0, int nb) {
+    const long w = ((long) blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    if (w >= n_warps) return;
+    const int lane = threadIdx.x & 31;
+    const long t = w / nb;
+    const int b = (int) (w % nb);
+    const size_t at = (size_t) t * cols + (size_t) b * 256 + lane * 8;
+    float s = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        const __half h = __float2half_rn(__fmul_rn(__fsub_rn(x[at + i], __half2float(hi[at + i])), kTcSplitScale));
+        xh[at + i] = h;
+        s = __fadd_rn(s, __half2float(h));
+    }
+    for (int o = 16; o > 0; o >>= 1) s = __fadd_rn(s, __shfl_xor_sync(0xffffffffu, s, o));
+    if (lane == 0) s0[(size_t) t * nb + b] = s;
+}
+
 // The repacked layout: word i of (row tile, super-block). Words 0..511: [ch][half][gid][tid] = code word 4 + 4 ch + tid
 // of row 8 half + gid; 512..527: float32 d of the 16 rows; 528..543: float32 e of the 16 rows.
 __global__ void q4k_tc_repack_k(const uint8_t * W, long n_words, int nb, uint32_t * out) {
@@ -636,6 +654,15 @@ void q4k_tc_prep(const float * d_x, int T, TcIn & in) {
     const long n_warps = (long) T * nb;
     q4k_tc_prep_k<<<(unsigned) ((n_warps + 7) / 8), 256, 0, hs()>>>(d_x, n_warps, in.cols, (__half *) in.xh, in.s0, nb);
     ck(cudaGetLastError(), "q4k_tc_prep launch");
+}
+
+void q4k_tc_prep_lo(const float * d_x, const TcIn & hi, int T, TcIn & lo) {
+    if (T < 1) return;
+    if (T > lo.max_tokens || hi.cols != lo.cols) throw std::logic_error("q4k_tc_prep_lo: buffers");
+    const int nb = lo.cols / 256;
+    const long n_warps = (long) T * nb;
+    q4k_tc_prep_lo_k<<<(unsigned) ((n_warps + 7) / 8), 256, 0, hs()>>>(d_x, (const __half *) hi.xh, n_warps, lo.cols, (__half *) lo.xh, lo.s0, nb);
+    ck(cudaGetLastError(), "q4k_tc_prep_lo launch");
 }
 
 template <int NB, int WB, int X = 0, int R = 1> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S, int order, int dbg, const uint32_t * rp = nullptr) {

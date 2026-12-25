@@ -76,7 +76,7 @@ int main(int argc, char ** argv) {
         EngineOptions o;
         o.max_tokens = chunk, o.max_outputs = chunk, o.n_slots = 2;
         o.max_positions = ((T + gen + 63) / 64 + 1) * 64;
-        o.kv_pages = 2 * ((T + gen + 63) / 64) + 4;
+        o.kv_pages = (tbt >= 0 ? 4 : 2) * ((T + gen + 63) / 64) + (tbt >= 0 ? 40 : 4);     // --tbt: a second sequence, with room for both pools
         o.kv_poison = true;
         MuseGpu m(g, o);
         const MuseConfig & c = m.config();

@@ -53,6 +53,9 @@ struct MuseWs {
     // forms of the three kinds of product inputs
     int gemm = 0;
     TcIn tc_d, tc_q, tc_ff;     // inputs of width n_embd, q_dim, n_ff
+    // Precision study (HOUSHO_MUSE_TC_SPLIT, default off): low parts of a split representation and a second output
+    TcIn tc_d_lo, tc_q_lo, tc_ff_lo;
+    float * y2 = nullptr;       // [T][n_ff]
     bool h_ready = false;       // h already holds the next layer's normalised input (fused norms; see muse_layer_forward)
     size_t bytes = 0;
 };
@@ -65,6 +68,14 @@ struct MuseWs {
 // Throws std::runtime_error for another value.
 constexpr int kMuseGemmScalar = 0, kMuseGemmTc = 1;
 int muse_gemm_family();
+// Precision study, default off: HOUSHO_MUSE_TC_SPLIT=<spec> computes the chosen Tensor-Core products with a split
+// representation of their input activations (two float16 parts, two products, q4k_tc_prep_lo): float32-grade input
+// precision at twice the product's cost. spec: comma list of class[@layers], class in q, k, v, gate, o, fgate, fup,
+// fdown, head, or h1 (= q,k,v,gate), h2 (= fgate,fup), all; layers = ranges a-b joined by '+' (default: every layer);
+// a leading '-' removes. Example: all@0-39   h1,o   all,-fdown
+enum { kSplitQ = 0, kSplitK, kSplitV, kSplitGate, kSplitO, kSplitFGate, kSplitFUp, kSplitFDown, kSplitHead, kSplitN };
+bool muse_tc_split(int cls, int layer);
+bool muse_tc_split_any();
 const char * muse_gemm_name(int family);
 
 // Time of a step by component (HOUSHO_MUSE_PROFILE=1 or muse_prof_enable): events recorded on the compute stream

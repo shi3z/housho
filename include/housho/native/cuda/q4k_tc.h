@@ -43,6 +43,11 @@ void q4k_tc_in_free(TcIn & in);
 
 // in = prepared form of d_x (float32 [T][cols]). Launch only. A row's prepared form depends on that row only.
 void q4k_tc_prep(const float * d_x, int T, TcIn & in);
+// The low part of a split representation (precision study, HOUSHO_MUSE_TC_SPLIT): lo = prepared form of
+// (x - xh) * 4096, where xh is the float16 value in `hi` (the difference is exact in float32). Then
+// W x = q4k_tc_matmul(hi) + q4k_tc_matmul(lo) / 4096 with a float16 rounding of the low part only (relative 2^-23 of x).
+void q4k_tc_prep_lo(const float * d_x, const TcIn & hi, int T, TcIn & lo);
+constexpr float kTcSplitScale = 4096.0f;
 
 // y[t] = W x[t] for t < T. d_y: float32 [T][rows]. rows must be a multiple of 16. Launch only.
 void q4k_tc_matmul(const Q4KMat & m, const TcIn & in, int T, float * d_y);

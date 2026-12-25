@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -268,18 +269,80 @@ bool tc_stats_on() {
     return on;
 }
 
+// y += a * x, per element (the low part of a split product)
+__global__ void k_axpy(float * y, const float * x, float a, size_t n) {
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) y[i] = __fmaf_rn(a, x[i], y[i]);
+}
+
 // The one place that chooses the kernel of a product: y[t] = W x[t]; in = the prepared form of x (tc family).
-void prep(const MuseWs & s, const float * x, int T, TcIn & in, int cols, int stat) {
+// lo != null: also the low part of the split representation (precision study).
+void prep(const MuseWs & s, const float * x, int T, TcIn & in, int cols, int stat, TcIn * lo = nullptr) {
     if (s.gemm != kMuseGemmTc) return;
     if (tc_stats_on()) g_tc_stats[stat] = std::max(g_tc_stats[stat], q4k_tc_max_abs(x, (size_t) T * cols));
     q4k_tc_prep(x, T, in);
+    if (lo) q4k_tc_prep_lo(x, in, T, *lo);
 }
-void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in, int T, float * y) {
-    if (s.gemm == kMuseGemmTc) q4k_tc_matmul(m, in, T, y);
-    else q4k_matmul_f32(m, x, T, y);
+void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in, int T, float * y, const TcIn * lo = nullptr, float * y2 = nullptr) {
+    if (s.gemm == kMuseGemmTc) {
+        q4k_tc_matmul(m, in, T, y);
+        if (lo) {
+            q4k_tc_matmul(m, *lo, T, y2);
+            const size_t n = (size_t) T * m.rows;
+            k_axpy<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(y, y2, 1.0f / kTcSplitScale, n);
+        }
+    } else q4k_matmul_f32(m, x, T, y);
+}
+
+struct SplitSpec {
+    bool any = false;
+    std::vector<char> on[kSplitN];
+};
+const SplitSpec & split_spec() {
+    static const SplitSpec sp = [] {
+        SplitSpec r;
+        const int NL = 256;
+        for (auto & v : r.on) v.assign(NL, 0);
+        const char * e = getenv("HOUSHO_MUSE_TC_SPLIT");
+        if (!e || !*e || std::string(e) == "0") return r;
+        static const char * names[kSplitN] = {"q", "k", "v", "gate", "o", "fgate", "fup", "fdown", "head"};
+        std::stringstream ss(e);
+        std::string item;
+        while (std::getline(ss, item, ',')) {
+            const bool neg = !item.empty() && item[0] == '-';
+            if (neg) item = item.substr(1);
+            const size_t at = item.find('@');
+            const std::string name = item.substr(0, at), ls = at == std::string::npos ? "" : item.substr(at + 1);
+            std::vector<char> layers(NL, ls.empty() ? 1 : 0);
+            std::stringstream ls_s(ls);
+            std::string part;
+            while (std::getline(ls_s, part, '+')) {
+                const size_t dash = part.find('-');
+                const int a = atoi(part.c_str()), b = dash == std::string::npos ? a : atoi(part.c_str() + dash + 1);
+                for (int i = std::max(0, a); i <= b && i < NL; ++i) layers[(size_t) i] = 1;
+            }
+            bool known = false;
+            for (int c = 0; c < kSplitN; ++c) {
+                const bool in = name == names[c] || name == "all" || (name == "h1" && c <= kSplitGate) || (name == "h2" && (c == kSplitFGate || c == kSplitFUp));
+                if (!in) continue;
+                known = true;
+                for (int i = 0; i < NL; ++i)
+                    if (layers[(size_t) i]) r.on[c][(size_t) i] = neg ? 0 : 1;
+            }
+            if (!known) throw std::runtime_error("HOUSHO_MUSE_TC_SPLIT: unknown class " + name);
+        }
+        for (auto & v : r.on)
+            for (char c : v) r.any = r.any || c;
+        if (r.any) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_TC_SPLIT=%s: split activations for the chosen Tensor-Core products (precision study, default off)\n", e);
+        return r;
+    }();
+    return sp;
 }
 
 } // namespace
+
+bool muse_tc_split(int cls, int layer) { return muse_gemm_family() == kMuseGemmTc && layer >= 0 && layer < 256 && split_spec().on[cls][(size_t) layer]; }
+bool muse_tc_split_any() { return muse_gemm_family() == kMuseGemmTc && split_spec().any; }
 
 int muse_gemm_family() {
     static const int f = [] {
@@ -405,6 +468,11 @@ MuseWs muse_workspace(const MuseConfig & c, int max_tokens) {
             throw std::runtime_error("muse-glimmer: matrix shapes not supported by the Tensor-Core kernels");
         s.tc_d = q4k_tc_in_alloc(max_tokens, c.n_embd), s.tc_q = q4k_tc_in_alloc(max_tokens, c.q_dim()), s.tc_ff = q4k_tc_in_alloc(max_tokens, c.n_ff);
         s.bytes += s.tc_d.bytes + s.tc_q.bytes + s.tc_ff.bytes;
+        if (muse_tc_split_any()) {
+            s.tc_d_lo = q4k_tc_in_alloc(max_tokens, c.n_embd), s.tc_q_lo = q4k_tc_in_alloc(max_tokens, c.q_dim()), s.tc_ff_lo = q4k_tc_in_alloc(max_tokens, c.n_ff);
+            s.bytes += s.tc_d_lo.bytes + s.tc_q_lo.bytes + s.tc_ff_lo.bytes;
+            s.y2 = dalloc<float>(T * c.n_ff, s.bytes);
+        }
     }
     return s;
 }
@@ -559,14 +627,17 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     if (!s.h_ready) rms(d_x, T, d, c.eps, w.attn_norm, s.h, 0);     // else: done with the previous layer's last norm
     s.h_ready = false;
     muse_prof_mark(kProfNorm);
-    prep(s, s.h, T, s.tc_d, d, 0);
+    const int li = w.index;
+    auto sp = [&](int cls, TcIn & lo) -> TcIn * { return muse_tc_split(cls, li) ? &lo : nullptr; };
+    const bool sp_h1 = muse_tc_split(kSplitQ, li) || muse_tc_split(kSplitK, li) || muse_tc_split(kSplitV, li) || muse_tc_split(kSplitGate, li);
+    prep(s, s.h, T, s.tc_d, d, 0, sp_h1 ? &s.tc_d_lo : nullptr);
     muse_prof_mark(kProfPrep);
-    matmul(s, w.q, s.h, s.tc_d, T, s.q);
+    matmul(s, w.q, s.h, s.tc_d, T, s.q, sp(kSplitQ, s.tc_d_lo), s.y2);
     muse_prof_mark(kProfQ);
-    matmul(s, w.k, s.h, s.tc_d, T, s.k);
-    matmul(s, w.v, s.h, s.tc_d, T, s.v);
+    matmul(s, w.k, s.h, s.tc_d, T, s.k, sp(kSplitK, s.tc_d_lo), s.y2);
+    matmul(s, w.v, s.h, s.tc_d, T, s.v, sp(kSplitV, s.tc_d_lo), s.y2);
     muse_prof_mark(kProfKV);
-    matmul(s, w.gate, s.h, s.tc_d, T, s.gate);
+    matmul(s, w.gate, s.h, s.tc_d, T, s.gate, sp(kSplitGate, s.tc_d_lo), s.y2);
     muse_prof_mark(kProfGate);
     if (!lsel.empty()) {
         lin_input(*diag, w.index, "h1", s.h, d, lsel);
@@ -591,9 +662,9 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     } else {
         attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef);
     }
-    prep(s, s.att, T, s.tc_q, c.q_dim(), 1);
+    prep(s, s.att, T, s.tc_q, c.q_dim(), 1, sp(kSplitO, s.tc_q_lo));
     muse_prof_mark(kProfPrep);
-    matmul(s, w.o, s.att, s.tc_q, T, s.br);
+    matmul(s, w.o, s.att, s.tc_q, T, s.br, sp(kSplitO, s.tc_q_lo), s.y2);
     muse_prof_mark(kProfO);
     if (!lsel.empty()) lin_input(*diag, w.index, "att", s.att, c.q_dim(), lsel), lin_output(*diag, w.index, "o", w.o, s.br, lsel);
     // ---- feed-forward
@@ -603,11 +674,11 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         diag_rows(*diag, w.index, "xa", d_x, T, d, true);
     }
     muse_prof_mark(kProfNorm);
-    prep(s, s.h, T, s.tc_d, d, 2);
+    prep(s, s.h, T, s.tc_d, d, 2, muse_tc_split(kSplitFGate, li) || muse_tc_split(kSplitFUp, li) ? &s.tc_d_lo : nullptr);
     muse_prof_mark(kProfPrep);
-    matmul(s, w.ffn_gate, s.h, s.tc_d, T, s.fg);
+    matmul(s, w.ffn_gate, s.h, s.tc_d, T, s.fg, sp(kSplitFGate, s.tc_d_lo), s.y2);
     muse_prof_mark(kProfFfnGate);
-    matmul(s, w.ffn_up, s.h, s.tc_d, T, s.fu);
+    matmul(s, w.ffn_up, s.h, s.tc_d, T, s.fu, sp(kSplitFUp, s.tc_d_lo), s.y2);
     muse_prof_mark(kProfFfnUp);
     if (!lsel.empty()) {
         lin_input(*diag, w.index, "h2", s.h, d, lsel);
@@ -616,9 +687,9 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     const size_t n = (size_t) T * c.n_ff;
     k_silu_mul<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(s.fg, s.fu, n);
     muse_prof_mark(kProfSilu);
-    prep(s, s.fg, T, s.tc_ff, c.n_ff, 3);
+    prep(s, s.fg, T, s.tc_ff, c.n_ff, 3, sp(kSplitFDown, s.tc_ff_lo));
     muse_prof_mark(kProfPrep);
-    matmul(s, w.ffn_down, s.fg, s.tc_ff, T, s.br);
+    matmul(s, w.ffn_down, s.fg, s.tc_ff, T, s.br, sp(kSplitFDown, s.tc_ff_lo), s.y2);
     muse_prof_mark(kProfFfnDown);
     if (!lsel.empty()) lin_input(*diag, w.index, "ff", s.fg, c.n_ff, lsel), lin_output(*diag, w.index, "ffn_down", w.ffn_down, s.br, lsel);
     if (next && norm_fused() && !diag) {
@@ -648,8 +719,11 @@ long muse_kv_table_check(const KvPoolDev & kv, int n_pages, const int * d_slots,
 
 void muse_head_forward(const MuseHeadW & w, const MuseConfig & c, MuseWs & s, const float * d_x, int T, float * d_y, float * d_logits) {
     rms(d_x, T, c.n_embd, c.eps, w.out_norm, d_y, 0);
-    prep(s, d_y, T, s.tc_d, c.n_embd, 4);
-    matmul(s, w.out, d_y, s.tc_d, T, d_logits);
+    const bool sph = muse_tc_split(kSplitHead, 0);
+    static float * y2h = nullptr;       // precision study only: the low product of the head, [max_tokens][n_vocab]
+    if (sph && !y2h) ck(cudaMalloc(&y2h, (size_t) s.max_tokens * c.n_vocab * 4), "cudaMalloc");
+    prep(s, d_y, T, s.tc_d, c.n_embd, 4, sph ? &s.tc_d_lo : nullptr);
+    matmul(s, w.out, d_y, s.tc_d, T, d_logits, sph ? &s.tc_d_lo : nullptr, y2h);
     const size_t n = (size_t) T * c.n_vocab;
     k_softcap<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(d_logits, n, (double) c.logit_scale, (double) c.final_logit_softcapping);
     ck(cudaGetLastError(), "muse head");
