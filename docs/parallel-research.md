@@ -101,10 +101,13 @@ run). Results: section 6. Reproduce: `scripts/gpu_slot/research/gen_slot.sh` gen
 session; `GET /v1/research/<id>` is the live state the page polls every second: per agent its assignment, state,
 the URL in flight or the last URL, pages fetched, findings, context tokens and how many of them are shared; K/V
 sharing ratio; GPU utilisation, memory, temperature, clock and power; HTTP counters; the newest evidence; and the
-Markdown report with its sources. Rendering was verified with headless Chrome against `housho-serve-mock` and the
-fixture corpus (`scripts/research_ui_test.sh`; screenshots `docs/figures/research/research_ui_running.png`,
-`research_ui_done.png`). Unverified: the page against the real model in a browser driven by a person; the
-automatic prefix mode from the page.
+Markdown report with its sources. Rendering was verified with headless Chrome in two ways: against
+`housho-serve-mock` and the fixture corpus on the CPU (`scripts/research_ui_test.sh`), and against the real model
+in GPU slots `710` and `711` (4 forked workers on the fixture corpus, session done in 48-49 s, 9 evidence records;
+the screenshots `docs/figures/research/research_ui_running.png` (taken 40 s into the run: K/V shared 80 %, GPU
+99 %) and `research_ui_done.png` are from slot 711). Unverified: the page operated by a person in a desktop browser
+(form input, Cancel), the automatic prefix mode and a model-made plan started from the page, a live-web session
+started from the page.
 
 ## 6. Results
 
