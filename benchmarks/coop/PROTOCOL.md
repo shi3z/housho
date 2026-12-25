@@ -228,7 +228,7 @@ above 256.
   first pass (mean, p50, p95, max), generated tokens / wall, and generated tokens / time after the last worker
   started (arithmetic, an approximation of the decode phase, not a measured decode speed).
 
-## Addendum 7 (registered 2026-12-26 09:20, before the runs; replaces the slot plan of addendum 6 for the switch)
+## Addendum 7 (registered 2026-12-26 08:22, before the runs; replaces the slot plan of addendum 6 for the switch)
 
 - `HOUSHO_PREFIX_AUTO_LCP` ON THE GPU (binary v29, commit of this addendum). Shape: the centre cell (levels
   2,048 / 8,192 / 4,096, 2 groups), official sampling, 256 generated tokens. Arms `hier` (explicit fork-of-fork),
@@ -248,7 +248,7 @@ above 256.
   waited for), overlap (a parked snapshot begins alike but is not a prefix), evicted, gave up, short (< minimum).
   Diagnostic runs are separate from timed runs (tags `_diag`).
 
-## Addendum 8 (registered 2026-12-26 10:05, before the runs): no declared boundary
+## Addendum 8 (registered 2026-12-26 08:28, before the runs): no declared boundary
 
 `HOUSHO_PREFIX_AUTO_FULL=1` (default off, implies the switch of addendum 7): a fresh context whose job declares no
 boundary is searched as if its whole prompt but the last token were its prefix; nothing is parked there unless

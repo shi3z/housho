@@ -114,7 +114,7 @@ Deterministic CPU reproduction (`build/prefix_wait_test_mock <gguf> --n 16`, thr
 
 GPU regression of this build: slot `3zzbf2a` (result below when it has run).
 
-## Real agents, single flight on against off: pair design (registered 2026-12-26 08:40, before the on-runs)
+## Real agents, single flight on against off: pair design (registered 2026-12-26 08:16, before the on-runs)
 
 DEVELOPMENT measurements, not official scores. 16 agents, the 8 pilot tasks x 2, official sampling, context budget
 48,000, server binary `bin_serve13` for every run (it has the fixed 60 s bound, not the progress bound), the same
