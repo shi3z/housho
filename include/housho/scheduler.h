@@ -217,6 +217,8 @@ struct Stats {
     uint64_t prefix_wait_timeouts = 0;      //   of them went on alone after HOUSHO_PREFIX_WAIT_MAX_S
     uint64_t prefix_wait_unshared = 0;      //   of them went on alone because the snapshot could not be parked
     uint64_t scope_denied = 0;              // a parked snapshot matched the tokens of a new prompt but belongs to another scope
+    uint64_t prefix_wait_handovers = 0;     //   creation right moved from a creator that stood still to exactly one waiter (progress bound)
+    uint64_t prefix_wait_stale_reports = 0; //   park failures of a former creator that were ignored (epoch)
     uint64_t prefix_wait_park_failed = 0;   // creators whose snapshot could not be parked
     uint64_t prefix_wait_ended = 0;         // waits that are over (hit, takeover, timeout, unshared, cancelled)
     double   prefix_wait_s = 0, prefix_wait_max_s = 0;   // time spent held back: sum and longest
@@ -383,6 +385,9 @@ public:
     std::shared_future<GenResult> generate(CtxId id, std::vector<Token> prompt, GenParams params = {});
 
     void cancel(CtxId id);
+    // TEST HOOK: the context is not given prompt rows for the next `passes` scheduler passes although it stays admitted
+    // (a creator that stands still). With HOUSHO_PREFIX_WAIT_VCLOCK=1 this is deterministic on the scripted engine.
+    void test_stall(CtxId id, int passes);
     int  drop_snapshots();           // evicts every parked prefix snapshot (tests; memory pressure); returns how many
     void pause(CtxId id);
     void resume(CtxId id);
@@ -454,6 +459,14 @@ private:
     void tier_place(Clock::time_point now, int64_t submit_need);   // submit_need > 0: positions a job being submitted needs
     bool pfx_wait_ = false;                 // HOUSHO_PREFIX_WAIT (see step())
     double pfx_wait_max_s_ = 60;            // HOUSHO_PREFIX_WAIT_MAX_S
+    // Ownership of a prefix in flight (see step()): pfx_epoch_ counts the creators a prefix has had; a context that
+    // is no longer the creator (deposed after standing still) cannot report for the prefix any more.
+    std::map<std::pair<uint64_t, int>, uint64_t> pfx_epoch_;
+    bool pfx_vclock_ = false;               // HOUSHO_PREFIX_WAIT_VCLOCK (tests): the bound counts scheduler passes, 1 pass = 1 s
+    bool pfx_old_takeover_ = false;         // HOUSHO_PREFIX_WAIT_TEST_OLD (tests only): the behaviour before 2026-12-26, to show the tests catch it
+    uint64_t pfx_vtick_ = 0;
+    bool test_stalled_ = false;
+    Clock::time_point pfx_now() const { return pfx_vclock_ ? t0_ + std::chrono::seconds((long long) pfx_vtick_) : Clock::now(); }
     bool pfx_wait_progress_ = false;   // HOUSHO_PREFIX_WAIT_PROGRESS: the wait bound counts from the creator's last progress
     uint64_t snap_gen_ = 0;                 // counts parked snapshots
     std::map<std::pair<uint64_t, int>, Clock::time_point> pfx_failed_;   // prefixes whose snapshot could not be parked, and when
