@@ -260,3 +260,17 @@ of addendum 5 (independent prompts, no common beginning above the minimum) switc
 of looking: wall, pass-planning time, completion p95. Reading rule: "not worth it" for a workload if the wall or
 the short class's p95 with the switch is above the off / off spread. Not covered: contexts that are not fresh; a
 context that ran alone leaves no snapshot, so one arriving after it shares nothing with it.
+
+## Addendum 9 (registered 2026-12-26 08:30, before the runs): Global / Local K/V pool split
+
+The two pools are allocated at start from one budget, split so that the number of sequences of `ref` positions is
+largest (`ref` = positions per sequence, or `HOUSHO_MUSE_KV_REF_CTX`). Arithmetic for 48 GiB and `ref` 65,536:
+about 54 sequences, so the Local pool holds the windows of about 54 contexts whatever their length. Question: with
+more, shorter contexts, is Local exhausted while Global has room. New counting-only fields in the pool report:
+`fit_refused_this_pool_only` (steps refused because this pool had no room while the other had),
+`fit_refused_both_pools`, `pages_free_min_at_fit_checks`. Slot `3zzbf3d` (binary v31): 128 independent 2K
+prompts with `ref` 65,536 (twice), default (= the benchmark's positions per sequence), 16,384; the three-level
+cell at 128 workers with `ref` 65,536 and default; 128 mixed prompts (every 4th 16K) with both. Reported: wall,
+completion p50 / p95, memory deferrals, refusals per pool, fewest free pages per pool, pool capacities. A change of
+mechanism (moving capacity between the pools at run time) is NOT built: the pools are separate allocations with
+different page sizes; the existing variable is the lever, and the result is a table of the best `ref` per workload.

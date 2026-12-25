@@ -91,7 +91,7 @@ static json kv_of(Engine & eng) {
         const double in_use = p.value("gpu_bytes_in_use", 0.0), saved = p.value("bytes_saved_by_sharing", 0.0);
         out[pool] = {{"gpu_bytes_in_use", in_use}, {"bytes_saved_by_sharing", saved}, {"pages_referenced", p.value("pages_referenced", 0)}, {"pages_shared", p.value("pages_shared", 0)},
                      {"references", p.value("references", 0)}, {"copies_on_write", p.value("copies_on_write", 0)}, {"share_ratio", in_use + saved > 0 ? saved / (in_use + saved) : 0.0}};
-        for (const char * k : {"pages_total", "pages_free", "page_bytes", "gpu_pages_in_use", "pages_private", "layers", "window", "evictions"})
+        for (const char * k : {"pages_total", "pages_free", "page_bytes", "gpu_pages_in_use", "pages_private", "layers", "window", "evictions", "fit_refused_this_pool_only", "fit_refused_both_pools", "pages_free_min_at_fit_checks"})
             if (p.contains(k)) out[pool][k] = p[k];             // capacity of the pool and what is free in it
     }
     if (mj.contains("check_steps")) out["check_steps"] = mj["check_steps"];
@@ -410,7 +410,7 @@ static int run_mixed(Ctl & c, int N, int long_every, int long_len, int short_len
                                       {"ttft_p50_s", pct(t, 0.5)}, {"ttft_p95_s", pct(t, 0.95)}, {"done_mean_s", mean(d)}, {"done_p50_s", pct(d, 0.5)}, {"done_p95_s", pct(d, 0.95)}, {"done_max_s", pct(d, 1.0)}};
     }
     out = {{"mode", "mixed"}, {"workers", N}, {"long_every", long_every}, {"long_tokens", long_len}, {"short_tokens", short_len}, {"wall_s", wall}, {"generated", generated}, {"completed", completed},
-           {"errors", errors}, {"prompt_rows_evaluated", st.prefill_tokens - st0.prefill_tokens}, {"mem_defers", st.mem_defers}, {"step_plan_s", st.step_plan_s}, {"steps", st.steps}, {"prefix_auto_undeclared", st.prefix_auto_undeclared}, {"prefix_auto_waits", st.prefix_auto_waits},
+           {"errors", errors}, {"prompt_rows_evaluated", st.prefill_tokens - st0.prefill_tokens}, {"mem_defers", st.mem_defers}, {"kv", kv_of(c.eng)}, {"step_plan_s", st.step_plan_s}, {"steps", st.steps}, {"prefix_auto_undeclared", st.prefix_auto_undeclared}, {"prefix_auto_waits", st.prefix_auto_waits},
            {"prefix_auto_parks", st.prefix_auto_parks}, {"prefix_waits", st.prefix_waits}, {"snapshot_hits", st.snapshot_hits}, {"admission_order", adm},
            {"mean_admission_rank_long", n_long ? rank_long / n_long : 0.0}, {"mean_admission_rank_short", N > n_long ? rank_short / (N - n_long) : 0.0}, {"classes", cls},
            {"replies_hash", std::to_string(hash)}, {"greedy", c.greedy}};

@@ -174,6 +174,9 @@ class MuseGpu final : public GpuModel {
     std::string ss_json_;
     long ss_tick_ = 0;
     bool local_covers_all_ = false;     // ring: the local pool holds the window of every slot + a step's headroom
+    // counting only: steps refused by kv_step_fits(), by the pool that had no room, and the low-water marks of free pages
+    mutable long fit_refused_[3] = {0, 0, 0};   // global only (local had room), local only (global had room), both
+    mutable int free_min_[2] = {-1, -1};        // fewest free pages seen at a fit check: global, local
     mutable KvTierStats tier_sum_;      // both pools together (kv_tier())
     size_t embd_row_ = 0;               // bytes of a token embedding row as stored
     uint8_t * h_embd_ = nullptr;        // pinned staging [max_tokens][embd_row_]

@@ -484,7 +484,15 @@ int MuseGpu::kv_pages_free() const {
     return std::min(g, l);
 }
 bool MuseGpu::kv_step_fits(const std::vector<int> & slots, const std::vector<int> & new_positions) const {
-    return kv_->step_fits(slots, new_positions) && (!kvl_ || kvl_->step_fits(slots, new_positions));
+    const bool g = kv_->step_fits(slots, new_positions), l = !kvl_ || kvl_->step_fits(slots, new_positions);
+    if (!g || !l) fit_refused_[!g && !l ? 2 : !g ? 0 : 1]++;
+    const int fg = kv_->pages_total() - kv_->pages_in_use() + kv_->pages_reclaimable();
+    if (free_min_[0] < 0 || fg < free_min_[0]) free_min_[0] = fg;
+    if (kvl_) {
+        const int fl = kvl_->pages_total() - kvl_->pages_in_use() + kvl_->pages_reclaimable();
+        if (free_min_[1] < 0 || fl < free_min_[1]) free_min_[1] = fl;
+    }
+    return g && l;
 }
 bool MuseGpu::kv_tiered() const { return kv_->tiered(); }
 const KvTierStats & MuseGpu::kv_tier() const {
@@ -585,6 +593,9 @@ std::string MuseGpu::kv_pools_json() const {
                  u.pages_referenced[i] - u.pages_shared[i], u.refs[i], (size_t) (u.refs[i] - u.pages_referenced[i]) * u.page_bytes[i], u.copies_on_write[i], t.evictions, t.restores,
                  t.auto_evictions, t.pages_to_host, t.pages_to_gpu, t.bytes_to_host, t.bytes_to_gpu, t.host_pages_in_use, t.xfer_s, t.stall_s, t.host_wait_s, u.read_pages_max[i],
                  (size_t) u.read_pages_max[i] * row_layer, u.held_pages_max[i]);
+        s += b;
+        // fit_refused_this_pool_only: steps refused because THIS pool had no room while the other had (the split, not the budget, was the limit)
+        snprintf(b, sizeof b, ",\"fit_refused_this_pool_only\":%ld,\"fit_refused_both_pools\":%ld,\"pages_free_min_at_fit_checks\":%d", fit_refused_[i], fit_refused_[2], free_min_[i]);
         s += b;
         if (i == 1) {
             snprintf(b, sizeof b, ",\"read_bound_pages_per_row_layer\":%d,\"trim_pages_freed\":%ld,\"trim_pages_reused\":%ld,\"trim_pages_reused_by_other\":%ld",
