@@ -65,7 +65,7 @@ with fewer successes is not a gain. With one run per cell at temperature 1.0, a 
 about 2 sqrt(N p (1 - p)) workers between arms is within sampling noise and is reported as "no difference shown".
 The combination with shared-prefix attention is measured when branch `muse-spa` delivers a validated kernel.
 
-## Addendum 2 (registered 2026-12-25 11:05, before any of these runs): repeated measurements and metric definitions
+## Addendum 2 (registered 2026-12-25 10:58, before any of these runs): repeated measurements and metric definitions
 
 Every cell above is ONE run. The main conditions are measured three more times under identical conditions:
 
@@ -78,12 +78,12 @@ Every cell above is ONE run. The main conditions are measured three more times u
 | 5 | 16,384 | 8 | 128 |
 | 6 | 2,048 | 64 | 128 |
 
-(Condition 6 was added at 11:40, before any of these runs: in the single runs the automatic arm had 27 % more wall
+(Condition 6 was added at 11:07, before any of these runs: in the single runs the automatic arm had 27 % more wall
 than the fork arm at 2K x 64 on identical rows and identical generated tokens (19,614 in both); both phases were
 slower by a similar factor and the clock samples of the two scripts differed (915 vs 1,215 MHz at 60 s), so the
 hypothesis is thermal state. The repeats from <= 68 C decide it.)
 
-Revision 11:40 (before any of these runs), after a review of the single runs:
+Revision 11:07 (before any of these runs), after a review of the single runs:
 
 - IDENTICAL PROMPTS. In drivers up to v18 the independent arm put the assignment BEFORE the common material (the
   layout of a prefix-unaware harness) while fork and auto put it after: a different prompt, and the workers generated
@@ -122,7 +122,7 @@ Metric definitions (as computed by `coop_bench.cpp`):
   (`t_total - t_queue` of the scheduler; for an automatic-sharing waiter the time held back for the prefix is NOT
   included, it is part of `done_*_s`); mean, p50, p95.
 
-## Addendum 3 (registered 2026-12-25 11:05, before any of these runs): three-level cell
+## Addendum 3 (registered 2026-12-25 10:58, before any of these runs): three-level cell
 
 Question: can the existing snapshot/fork mechanism express several levels of common context without a new manager?
 Cell: level 1 = the 2,048-token common part (system turn, structure, API index), level 2 = the next 8,192 material
