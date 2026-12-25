@@ -1,0 +1,90 @@
+{
+ "cell": "share_dedup_N5_r0",
+ "wall_s": 64.07310151,
+ "workers_done_s": 56.082602763000004,
+ "tasks": 5,
+ "tasks_done": 5,
+ "followups": 0,
+ "prompt_rows_evaluated": 12334,
+ "prompt_tokens_submitted": 12308,
+ "logical_prompt_tokens": 26823,
+ "generated": 4456,
+ "kv_share_ratio_peak": 0.8128920250896057,
+ "max_agents_waiting_io": 5,
+ "web": {
+  "bytes": 97790,
+  "cache_hits": 0,
+  "content_alias": 0,
+  "dedup": true,
+  "failed": 0,
+  "http_page_requests": 4,
+  "http_requests_total": 5,
+  "http_robots_requests": 1,
+  "joined_in_flight": 1,
+  "logical_fetches": 5,
+  "logical_requests_with_robots": 9,
+  "page_request_reduction": 0.19999999999999996,
+  "pdf_pages": 0,
+  "refused_robots": 0,
+  "refused_scheme": 0,
+  "refused_ssrf": 0,
+  "robots_lookups": 4,
+  "sanitised_pages": 4,
+  "too_large": 0
+ },
+ "gpu": {
+  "clock_min": 735,
+  "mem_used_peak": 21893873664,
+  "samples": 87,
+  "temp_max": 85,
+  "util_mean": 96.41379310344827
+ },
+ "note": "LIVE WEB, not reproducible, one run, 2026-12-25; public pages of www.rfc-editor.org; seeded URL list, no search provider; answers read by the author against the quoted sentences, not mechanically scored",
+ "workers": [
+  {
+   "key": "robots-errors",
+   "status": "done",
+   "turns": 6,
+   "tool_calls": 7,
+   "generated": 747,
+   "tool_s": 2.0964603879999997,
+   "report": "ANSWER: Unreachable (server/network errors, e.g. 5xx): crawler MUST assume complete disallow. Unavailable (4xx): crawler MAY access any resources on the server.\nSOURCES: E2, E3\nSTATUS: complete\nNOTES: none"
+  },
+  {
+   "key": "status-429",
+   "status": "done",
+   "turns": 6,
+   "tool_calls": 7,
+   "generated": 750,
+   "tool_s": 7.686749923,
+   "report": "ANSWER: 429 Too Many Requests; the response MAY carry a Retry-After header indicating how long to wait before making a new request.\nSOURCES: E4, E5\nSTATUS: complete\nNOTES: none"
+  },
+  {
+   "key": "well-known",
+   "status": "done",
+   "turns": 6,
+   "tool_calls": 11,
+   "generated": 1195,
+   "tool_s": 4.245484958,
+   "report": "ANSWER: RFC 8615 reserves the path prefix `/.well-known/`; the registry of names under it is maintained by IANA (Internet Assigned Numbers Authority).\nSOURCES: E8, E9, E10\nSTATUS: complete\nNOTES: none"
+  },
+  {
+   "key": "json-encoding",
+   "status": "done",
+   "turns": 7,
+   "tool_calls": 7,
+   "generated": 616,
+   "tool_s": 5.7267186500000005,
+   "report": "ANSWER: UTF-8\nSOURCES: E1\nSTATUS: complete\nNOTES: none"
+  },
+  {
+   "key": "robots-cache",
+   "status": "done",
+   "turns": 6,
+   "tool_calls": 9,
+   "generated": 890,
+   "tool_s": 1.914089313,
+   "report": "ANSWER: A crawler SHOULD NOT use a cached robots.txt for more than 24 hours unless the file is unreachable; when allow and disallow rules are equivalent/equal, the allow rule SHOULD be used.\nSOURCES: E6, E7\nSTATUS: complete\nNOTES: none"
+  }
+ ]
+}
