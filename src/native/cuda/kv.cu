@@ -683,8 +683,14 @@ int KvManager::step_need(const std::vector<int> & slots, const std::vector<int> 
                 need += gpu_[(size_t) h] < 0;
             }
         if (n <= 0) continue;
-        need += (L + n + dev_.page_len - 1) / dev_.page_len - (L + dev_.page_len - 1) / dev_.page_len;
-        if (L % dev_.page_len != 0 && ref_[(size_t) pages_[(size_t) s].back()] > 1) ++need;   // a private copy of the shared last page
+        int add = (L + n + dev_.page_len - 1) / dev_.page_len - (L + dev_.page_len - 1) / dev_.page_len;
+        if (L % dev_.page_len != 0 && ref_[(size_t) pages_[(size_t) s].back()] > 1) ++add;    // a private copy of the shared last page
+        if (window_ > 0 && window_step_ > 0) {
+            // the slot never holds more than its window's pages plus what one step appends before the trim
+            const int cap = (window_ - 1 + dev_.page_len - 1) / dev_.page_len + 1 + (std::min(n, window_step_) + dev_.page_len - 1) / dev_.page_len + 1;
+            add = std::min(add, std::max(0, cap - (int) pages_[(size_t) s].size()));
+        }
+        need += add;
     }
     return need;
 }

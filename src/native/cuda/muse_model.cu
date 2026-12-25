@@ -149,6 +149,10 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         kvl_ = new KvManager(n_local, c_.kv_dim(), idx_width_, (int) L, n_slots_, o.max_positions, page_len, (int) hL, xfer_l_);
         kv_->set_strict_table(true);
         kvl_->set_window(c_.sliding_window);
+        {   // job-sized fit checks count a slot's window, not its whole prompt (HOUSHO_MUSE_KV_FIT_CAP=1; default off until verified on the GPU)
+            const char * e = getenv("HOUSHO_MUSE_KV_FIT_CAP");
+            if (e && atoi(e) != 0) kvl_->set_window_step(max_tokens_);
+        }
         if (const char * fault = getenv("HOUSHO_MUSE_KV_FAULT")) {
             // Negative controls of the validation (tests only; the engine is then WRONG on purpose): the local pool
             // trims two pages too early while the kernels keep the model's window.

@@ -113,6 +113,13 @@ class KvManager {
     //     a debug kernel can verify that a step reads held pages only (strict table; see set_strict_table).
     void set_window(int window);        // call before the first append; implies set_strict_table(true)
     int window() const { return window_; }
+    // Window pool only. step_need() / step_fits() are also asked for a whole job (prompt + generation budget), far
+    // more than one step appends. Between steps a slot holds at most ceil((w - 1) / page) + 1 pages; within a step it
+    // adds the pages of at most `rows` positions (+ 1 for a private copy of a shared last page) before trim() gives the
+    // oldest back. With rows > 0 the need of a slot is capped at that bound; without it (0, the default) a long
+    // prompt is counted as if every position stayed, and prompts longer than the pool's window share never fit
+    // together (found 2026-12-25: 8 fresh 33K prompts, 2 admitted, the other 6 "KV cache is full").
+    void set_window_step(int rows) { window_step_ = rows > 0 ? rows : 0; }
     // Drops the slot's references to the pages wholly older than its window (see above). Call after the kernels of
     // the step that advanced the slot have been enqueued: frees are ordered behind them (stream order / events).
     void trim(int slot);
@@ -237,6 +244,7 @@ class KvManager {
     std::vector<std::vector<int>> pages_;
     std::vector<int> base_;
     int window_ = 0;
+    int window_step_ = 0;               // set_window_step: most positions one step appends to a slot before its trim (0: no cap)
     bool strict_ = false, poison_free_ = false;
     long trim_refs_ = 0, trim_freed_ = 0, trim_reused_ = 0, trim_reused_other_ = 0;
     std::vector<int> trim_mark_;              // window pool only, per GPU page: 1 + the slot whose trim freed it (0: not freed by a trim)
