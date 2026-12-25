@@ -13,7 +13,9 @@ in neither number, never counted as 0. The two budget definitions (wall, token) 
 Everything here is a development measurement on development tasks, not an official score."""
 import argparse, csv, glob, json, os, shutil, statistics, sys
 
-ARMS = {1: "1 single", 2: "2 independent", 3: "3 flat sharing", 4: "4 hierarchical", 5: "5 hier.+verify+retry"}
+ARMS = {"1": "1 single", "2": "2 independent", "3": "3 flat sharing", "4": "4 hierarchical", "5": "5 hier.+verify+retry", "4b": "4b hierarchical, leads low",
+        "5b": "5b hier.+verify+critic+retry"}
+SCOUT, LEADS, VERIFY = {"3", "4", "5", "4b", "5b"}, {"4", "5", "4b", "5b"}, {"5", "5b"}
 NOTE = ("PRELIMINARY: development tasks, at most 12 trials per arm and budget definition. No conclusion from single runs. "
         "A small sample that shows no difference is NOT evidence that the arms are equally capable. Speed is not ability.")
 W = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -29,7 +31,7 @@ def load(root):
     sets = json.load(open(os.path.join(W, "benchmarks", "terminal_bench", "tts_sets.json")))
     meta = {t["task"]: t for t in sets["tasks"]}
     slots, trials = [], []
-    for d in sorted(glob.glob(os.path.join(root, "tts_P*"))):
+    for d in sorted(glob.glob(os.path.join(root, "tts_P*")) + glob.glob(os.path.join(root, "tts_Q*"))):
         try:
             slot = json.load(open(os.path.join(d, "slot.json")))
         except Exception:
@@ -40,6 +42,7 @@ def load(root):
             rows = []
         own = {a["trial"]: a for a in slot.get("trials") or []}
         slot["dir"] = d
+        slot["arm5"] = str(slot["arm5"])
         slot["superseded"] = SUPERSEDED.get(slot["slot"])
         slot["n_rows"] = len(rows)
         slots.append(slot)
@@ -62,9 +65,10 @@ def load(root):
                  "plans": sum(1 for g in (a.get("tree") or {}).get("groups") or [] if g.get("plan")) if a.get("tree") else None,
                  "candidates": sum(1 for c in sel.get("candidates") or [] if c.get("n_changes")), "attempts_done": sum(1 for c in sel.get("candidates") or [] if c.get("status") == "done"),
                  "chosen": sel.get("chosen"), "chosen_verdict": sel.get("chosen_verdict"), "verdicts": "/".join(str(c.get("verdict")) for c in sel.get("candidates") or [] if c.get("verdict")),
-                 "retry_merged": any(x.get("merged") for x in sel.get("retries") or []), "sandbox_ops_failed": (a.get("sandbox_ops") or {}).get("failed"),
+                 "retry_merged": any(x.get("merged") for x in sel.get("retries") or []), "rebuttal": (sel.get("rebuttal") or {}).get("result"),
+                 "rebuttal_overruled": (sel.get("rebuttal") or {}).get("overruled_verifier"), "sandbox_ops_failed": (a.get("sandbox_ops") or {}).get("failed"),
                  "sandbox_s": (a.get("sandbox_ops") or {}).get("seconds")}
-            for role in ("scout", "lead", "attempt", "verifier", "judge", "retry", "finalize", "solver"):
+            for role in ("scout", "lead", "attempt", "verifier", "judge", "critic", "retry", "finalize", "solver"):
                 t["gen_" + role] = (by.get(role) or {}).get("generated_tokens")
             t["superseded"] = bool(slot["superseded"])
             trials.append(t)
@@ -81,7 +85,7 @@ def agg(slots, trials, budget, seed=None):
     out = {}
     base = {}
     for t in trials:
-        if t["budget"] == budget and t["arm"] == 1 and t["solved"] is not None:
+        if t["budget"] == budget and t["arm"] == "1" and t["solved"] is not None:
             base.setdefault(t["task"], []).append(t["solved"])
     for arm in ARMS:
         ts = [t for t in trials if t["budget"] == budget and t["arm"] == arm and (seed is None or t["seed"] == seed)]
@@ -102,7 +106,7 @@ def agg(slots, trials, budget, seed=None):
              "by_stratum": {s: [sum(t["solved"] for t in att if t["stratum"] == s), sum(1 for t in att if t["stratum"] == s)] for s in ("short", "medium", "long")},
              "wall_used_s_mean": mean([t["wall_used_s"] for t in ts]), "generated_total": sum(gen) if gen else None, "generated_trials_counted": len(gen),
              "generated_per_trial": mean(gen), "prompt_rows_per_trial": mean([t["prompt_rows"] for t in ts]), "cached_tokens_per_trial": mean([t["cached_tokens"] for t in ts]),
-             "by_role_per_trial": {r: mean([t["gen_" + r] or 0 for t in ts if t["sessions"] is not None]) for r in ("scout", "lead", "attempt", "verifier", "judge", "retry", "finalize")},
+             "by_role_per_trial": {r: mean([t["gen_" + r] or 0 for t in ts if t["sessions"] is not None]) for r in ("scout", "lead", "attempt", "verifier", "judge", "critic", "retry", "finalize")},
              "device_hours": round(dev_h, 3), "script_hours": round(script_h, 3), "attributed_gpu_hours": None if attr_h is None else round(attr_h, 3),
              "solved_per_device_hour": round(solved / dev_h, 3) if dev_h and att else None, "solved_per_script_hour": round(solved / script_h, 3) if script_h and att else None,
              "solved_per_attributed_gpu_hour": round(solved / attr_h, 3) if attr_h and att else None,
@@ -113,13 +117,14 @@ def agg(slots, trials, budget, seed=None):
              "max_expert_hours_solved": max((t["expert_hours"] or 0 for t in att if t["solved"]), default=None),
              "solved_never_by_arm1": sorted(f"{k} ({[t['expert_hours'] for t in att if t['task'] == k][0]:g} h)" for k, v in mine.items() if sum(v) and k in base and not sum(base[k])),
              "solved_by_arm1_never_here": sorted(k for k, v in base.items() if sum(v) and k in mine and not sum(mine[k])),
-             "root_reports": {k: sum(1 for t in ts if t["root"] == k) for k in ("report", "commands")} if arm >= 3 else None,
-             "plans_written": [sum(t["plans"] or 0 for t in ts), 2 * sum(1 for t in ts if t["plans"] is not None)] if arm >= 4 else None,
-             "trials_with_candidate": sum(1 for t in ts if t["candidates"]) if arm >= 2 else None,
-             "verdicts": {v: sum(t["verdicts"].split("/").count(v) for t in ts) for v in ("PASS", "FAIL", "unknown", "inconsistent")} if arm == 5 else None,
+             "root_reports": {k: sum(1 for t in ts if t["root"] == k) for k in ("report", "commands")} if arm in SCOUT else None,
+             "plans_written": [sum(t["plans"] or 0 for t in ts), 2 * sum(1 for t in ts if t["plans"] is not None)] if arm in LEADS else None,
+             "trials_with_candidate": sum(1 for t in ts if t["candidates"]) if arm != "1" else None,
+             "verdicts": {v: sum(t["verdicts"].split("/").count(v) for t in ts) for v in ("PASS", "FAIL", "unknown", "inconsistent")} if arm in VERIFY else None,
              "solved_by_chosen_verdict": {v: [sum(t["solved"] for t in att if str(t["chosen_verdict"]) == v), sum(1 for t in att if str(t["chosen_verdict"]) == v)]
-                                          for v in sorted({str(t["chosen_verdict"]) for t in att})} if arm == 5 else None,
-             "retries": sum(t["retries"] or 0 for t in ts) if arm == 5 else None, "retries_merged": sum(1 for t in ts if t["retry_merged"]) if arm == 5 else None,
+                                          for v in sorted({str(t["chosen_verdict"]) for t in att})} if arm in VERIFY else None,
+             "retries": sum(t["retries"] or 0 for t in ts) if arm in VERIFY else None, "retries_merged": sum(1 for t in ts if t["retry_merged"]) if arm in VERIFY else None,
+             "rebuttals": ({k: sum(1 for t in ts if t["rebuttal"] == k) for k in ("HOLDS", "DEFECTS", "unknown")} | {"overruled_verifier": sum(1 for t in ts if t["rebuttal_overruled"])}) if arm == "5b" else None,
              "sandbox_ops_failed": sum(t["sandbox_ops_failed"] or 0 for t in ts), "sandbox_s_per_trial": mean([t["sandbox_s"] for t in ts])}
         out[arm] = a
     return out
@@ -163,25 +168,25 @@ def figures(summary, slots, fig_dir):
         ax.barh(y, [a[k]["solved"] for k in arms], height=0.55, color="#257de0", label="solved")
         for i, k in enumerate(arms):
             ax.text(a[k]["attempted"] + 0.15, i, f"{a[k]['solved']} / {a[k]['attempted']}" + (f"  ({a[k]['missing']} missing)" if a[k]["missing"] else ""), va="center", color=INK)
-        ax.set_yticks(list(y), [ARMS[int(k)] for k in arms]); ax.invert_yaxis(); ax.set_xlim(0, max(a[k]["trials"] for k in arms) + 4); ax.set_xlabel("trials (6 development tasks x seeds)")
+        ax.set_yticks(list(y), [ARMS[k] for k in arms]); ax.invert_yaxis(); ax.set_xlim(0, max(a[k]["trials"] for k in arms) + 4); ax.set_xlabel("trials (6 development tasks x seeds)")
         ax.set_title(names[b], loc="left", fontsize=10); ax.tick_params(length=0)
     fig.suptitle("Preliminary, development tasks: solved / attempted per arm (not an official score; too few trials to rank arms)", x=0.01, ha="left", fontsize=10)
     fig.legend(*axs[0][0].get_legend_handles_labels(), frameon=False, loc="lower center", ncol=2, fontsize=8)
     fig.tight_layout(rect=(0, 0.06, 1, 1)); p = os.path.join(fig_dir, "tts_pre_solved.png"); fig.savefig(p, dpi=150); plt.close(fig); made.append(p)
     # 2. generated tokens per trial by role
-    roles = [("attempt", "attempts / workers", "#257de0"), ("scout", "scout", "#f47230"), ("lead", "leads", "#00b894"), ("verifier", "verifiers + judge", "#f2a600"), ("retry", "retry + finalising", "#ee7fac")]
+    roles = [("attempt", "attempts / workers", "#257de0"), ("scout", "scout", "#f47230"), ("lead", "leads", "#00b894"), ("verifier", "verifiers + judge + critic", "#f2a600"), ("retry", "retry + finalising", "#ee7fac")]
     fig, axs = plt.subplots(1, len(have), figsize=(6.2 * len(have), 3.6), squeeze=False)
     for ax, b in zip(axs[0], have):
         a = summary["all_seeds"][b]
         arms = list(a)
         left = [0.0] * len(arms)
         for r, lab, col in roles:
-            v = [(a[k]["by_role_per_trial"].get(r) or 0) + ((a[k]["by_role_per_trial"].get("judge") or 0) if r == "verifier" else 0) + ((a[k]["by_role_per_trial"].get("finalize") or 0) if r == "retry" else 0) for k in arms]
+            v = [(a[k]["by_role_per_trial"].get(r) or 0) + ((a[k]["by_role_per_trial"].get("judge") or 0) + (a[k]["by_role_per_trial"].get("critic") or 0) if r == "verifier" else 0) + ((a[k]["by_role_per_trial"].get("finalize") or 0) if r == "retry" else 0) for k in arms]
             ax.barh(range(len(arms)), v, left=left, height=0.55, color=col, edgecolor="white", linewidth=1.5, label=lab)
             left = [x + y for x, y in zip(left, v)]
         for i, k in enumerate(arms):
             ax.text(left[i] + max(left) * 0.01, i, f"{left[i]:,.0f}", va="center", color=INK)
-        ax.set_yticks(range(len(arms)), [ARMS[int(k)] for k in arms]); ax.invert_yaxis(); ax.set_xlim(0, max(left) * 1.18 if max(left) else 1); ax.set_xlabel("generated tokens per trial (mean, all sessions)")
+        ax.set_yticks(range(len(arms)), [ARMS[k] for k in arms]); ax.invert_yaxis(); ax.set_xlim(0, max(left) * 1.18 if max(left) else 1); ax.set_xlabel("generated tokens per trial (mean, all sessions)")
         ax.set_title(names[b], loc="left", fontsize=10); ax.tick_params(length=0); ax.xaxis.grid(True, color=GRID); ax.set_axisbelow(True)
     fig.suptitle("Preliminary: what each arm generated per task, by role of the session", x=0.01, ha="left", fontsize=10)
     fig.legend(*axs[0][0].get_legend_handles_labels(), frameon=False, loc="lower center", ncol=5, fontsize=8)
@@ -264,7 +269,7 @@ def main():
                       f"{x['solved_by_arm1_never_here'] or 'none'}; missing: {x['missing_trials'] or 'none'}; fallbacks: {x['fallbacks'] or 'none'}; ended: {x['ended']}"
                       + (f"; scout: {x['root_reports']}" if x["root_reports"] is not None else "") + (f"; plans written {x['plans_written'][0]} of {x['plans_written'][1]}" if x["plans_written"] else "")
                       + (f"; trials with a candidate {x['trials_with_candidate']} of {x['trials']}" if x["trials_with_candidate"] is not None else "")
-                      + (f"; verdicts {x['verdicts']}; solved by verdict of the merged candidate {x['solved_by_chosen_verdict']}; retries {x['retries']} (merged {x['retries_merged']})" if x["verdicts"] is not None else "")
+                      + (f"; verdicts {x['verdicts']}; solved by verdict of the merged candidate {x['solved_by_chosen_verdict']}; retries {x['retries']} (merged {x['retries_merged']})" if x["verdicts"] is not None else "") + (f"; critic {x['rebuttals']}" if x.get("rebuttals") else "")
                       + f"; sandbox operations failed {x['sandbox_ops_failed']}")
         md.append("")
     open(os.path.join(a.out, "summary.md"), "w").write("\n".join(md))

@@ -17,5 +17,10 @@ case $B in
     P2) [ "$T" -gt 0 ] || { echo "P2 needs T"; exit 2; }; i=0; for a in 2 3 4 5 1; do i=$((i + 1)); wrap 62${i}_tts_pre_P2_T_s1101_arm$a.sh "" "P2_T_s1101_arm$a $a token 1101 $T"; done ;;
     P3) i=0; for a in 3 4 5 1 2; do i=$((i + 1)); wrap 63${i}_tts_pre_P3_W_s2202_arm$a.sh "" "P3_W_s2202_arm$a $a wall 2202"; done ;;
     P4) [ "$T" -gt 0 ] || { echo "P4 needs T"; exit 2; }; i=0; for a in 4 5 1 2 3; do i=$((i + 1)); wrap 64${i}_tts_pre_P4_T_s2202_arm$a.sh "" "P4_T_s2202_arm$a $a token 2202 $T"; done ;;
+    # addendum 2 (owner's refinement): arm 1 against the hierarchical arms 4b and 5b; arms 2-5 keep their P1 runs
+    Q1) wrap 631_tts_pre_Q1_W_s1101_arm5b.sh "" "Q1_W_s1101_arm5b 5b wall 1101"; wrap 632_tts_pre_Q1_W_s1101_arm4b.sh "" "Q1_W_s1101_arm4b 4b wall 1101" ;;
+    Q2) [ "$T" -gt 0 ] || { echo "Q2 needs T"; exit 2; }; i=0; for a in 4b 5b 1; do i=$((i + 1)); wrap 64${i}_tts_pre_Q2_T_s1101_arm$a.sh "" "Q2_T_s1101_arm$a $a token 1101 $T"; done ;;
+    Q3) i=0; for a in 5b 1 4b; do i=$((i + 1)); wrap 65${i}_tts_pre_Q3_W_s2202_arm$a.sh "" "Q3_W_s2202_arm$a $a wall 2202"; done ;;
+    Q4) [ "$T" -gt 0 ] || { echo "Q4 needs T"; exit 2; }; i=0; for a in 1 4b 5b; do i=$((i + 1)); wrap 66${i}_tts_pre_Q4_T_s2202_arm$a.sh "" "Q4_T_s2202_arm$a $a token 2202 $T"; done ;;
     *) echo "unknown block $B"; exit 2 ;;
 esac

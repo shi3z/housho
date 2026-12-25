@@ -21,6 +21,7 @@ copies of the container). Needs Docker. What it shows is plumbing, never the mod
   arm H       root level -> group level -> worker on the real scheduler: a worker's sibling starts from the group's
               snapshot, which was made from the root's (a fork of a fork); with verification the verified group wins
   retry       after a FAIL of the arm's own verifier, a session in a copy of the chosen candidate repairs it; merged
+  rebuttal    a critic session between the two, in a copy of its own; the retry is told the defects it confirmed
 
 Exit status: number of failed checks."""
 import asyncio, json, os, subprocess, sys, tempfile, time, urllib.request, uuid
@@ -183,6 +184,13 @@ try:
     check(rec["selection"]["chosen_verdict"] == "FAIL" and rec["selection"]["retries"] == [{"n": 1, "status": "done", "failures_given": 1, "merged": True}] and cat(name) == "beta"
           and rec["final_session"] == "retry1" and ss["retry1"]["sandbox"] not in (ss["attempt1"]["sandbox"], ss["attempt2"]["sandbox"]),
           "retry: both attempts wrote alpha, the verifier said FAIL with the failure, a further session in a COPY of the chosen candidate repaired it, and the repaired copy is in the container", (rec["selection"].get("retries"), cat(name)))
+
+    # ---- the critic between verification and retry ----
+    rec, res, name = trial(dict(arm="B", k=2, select="verify", retry=1, rebut=True, attempt_share=0.4, verify_share=0.15, rebut_share=0.15, retry_share=0.2))
+    ss = {s["role"] + str(s["n"]): s for s in rec["sessions"]}
+    check(rec["selection"]["rebuttal"] == {"verifier_verdict": "FAIL", "result": "DEFECTS", "defects": 1, "overruled_verifier": False} and ss["critic1"]["status"] == "done"
+          and ss["critic1"]["sandbox"] not in (ss["attempt1"]["sandbox"], ss["attempt2"]["sandbox"], ss["retry1"]["sandbox"]) and rec["selection"]["retries"][0]["merged"] and cat(name) == "beta",
+          "rebuttal: a critic session in its own copy of the chosen candidate confirms the defect; the retry is told it and the repaired copy is merged", (rec["selection"].get("rebuttal"), cat(name)))
 finally:
     srv.terminate()
     try: srv.wait(timeout=20)

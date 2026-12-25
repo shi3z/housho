@@ -17,7 +17,9 @@ One trial of a task = one budget (wall-clock seconds, optionally generated token
     H   hierarchical: the scout's report is the root level; `groups` lead sessions each write a plan for one fixed line
         of attack (a second shared level per group); the k attempts are the groups' workers and start from
         root + their group's plan. With `select=verify` and `retry` > 0: independent verification of the candidates
-        and one further session that is told the verifier's failures, in a copy of the chosen candidate
+        and one further session that is told the verifier's failures, in a copy of the chosen candidate. With `rebut`:
+        between the two a critic session examines the chosen candidate and the verifier's verdict and may overrule it
+        in either direction; the retry is told the defects the critic confirmed
 
 The shared levels of F and H are the session option `shared_notes` (user messages between the request and the note;
 the snapshot boundary is declared after the last of them). The first session of a level is opened alone and its
@@ -83,6 +85,9 @@ DEFAULTS = dict(
     report_chars=6000,      # F, H: of a scout's report or a lead's plan carried into a shared level
     retry=0,                # B, F, H with select=verify: further sessions told the verifier's failures, in a copy of the chosen candidate
     retry_share=0.15,       # ... which end at attempt_share + verify_share + retry_share
+    rebut=False,            # B, F, H with select=verify: a critic session examines the chosen candidate AND its verifier's verdict before any retry
+    rebut_share=0.10,       # ... and ends at attempt_share + verify_share + rebut_share (the retry then at + retry_share)
+    lead_reasoning="",      # H: reasoning strength of the lead sessions (low | medium | high | xhigh); empty: the server's default
     level_wait_s=120.0,     # F, H: longest wait for the first session of a level before its siblings are opened anyway
 )
 # Generic lines of attack (strategies=True). Fixed before any task was run; they name no task, tool or language.
@@ -143,6 +148,18 @@ PLAN_NOTE = (
     "End with a final message that IS the plan of group {n}.]")
 GROUP_NOTE = (
     "[Runtime: the plan of your group, written by its lead. Follow it unless what you observe contradicts it; then say so in one sentence and adapt.\n{plan}]")
+REBUT_NOTE = (
+    "[Runtime: you are NOT asked to do the task above. Another agent worked on it and a checker examined that work; you wrote neither and you owe neither anything. "
+    "You are the critic: decide whether the work really completes the task as stated. Do not fix, complete or improve anything.\n"
+    "You are in a private copy of the environment with that work applied; nothing you do here reaches the original.\n"
+    "{evidence}\n"
+    "The checker's verdict: {verdict}\n{failures}\n"
+    "Argue against whichever side is wrong. If the checker found failures, test each one yourself: is it a real requirement of the task statement and is it really not met? "
+    "If the checker found none, look for what it missed: a requirement of the task statement that the work does not meet. Run what you need; a claim you did not test is not a defect.\n"
+    "End your final message with exactly these lines:\n"
+    "REBUTTAL: HOLDS   or   REBUTTAL: DEFECTS\n"
+    "DEFECTS:\n"
+    "- <one line per requirement of the task that is really not met: what, and the command or file that shows it>   (write `- none` after HOLDS)]")
 FINAL_NOTE = (
     "[Runtime: the work on this task is already done and its files are in place in this environment. Processes that were running while it was done "
     "are NOT running any more:\n{procs}\n"
@@ -271,6 +288,25 @@ def parse_verdict(text):
     return v, fails[:20]
 
 
+def parse_rebuttal(text):
+    """(HOLDS | DEFECTS | unknown, defect lines). Only the LAST line counts; DEFECTS without a defect line, or HOLDS
+    with listed defects, is unknown."""
+    m = list(re.finditer(r"(?mi)^\s*REBUTTAL:\s*(HOLDS|DEFECTS)\b[^\n]*$", text or ""))
+    if not m:
+        return "unknown", []
+    v = m[-1].group(1).upper()
+    out = []
+    f = re.search(r"(?mis)^\s*DEFECTS:\s*\n(.*)\Z", text[m[-1].end():])
+    if f:
+        for ln in f.group(1).splitlines():
+            ln = ln.strip()
+            if ln.startswith("-") and ln.lstrip("- ").strip().lower() not in ("none", "none.", ""):
+                out.append(ln.lstrip("- ").strip()[:400])
+    if (v == "HOLDS") == bool(out):
+        return "unknown", out[:20]
+    return v, out[:20]
+
+
 def parse_choice(text, n):
     m = list(re.finditer(r"(?mi)^\s*CHOICE:\s*#?(\d+)\s*$", text or ""))
     if not m:
@@ -352,14 +388,14 @@ class Tts:
             raise ValueError("H: k must be a multiple of groups")
         if c["arm"] in ("F", "H") and not 0 < c["scout_share"] + (c["plan_share"] if c["arm"] == "H" else 0) < c["attempt_share"]:
             raise ValueError("scout_share (+ plan_share) must be below attempt_share")
-        if int(c["retry"]) and c["attempt_share"] + c["verify_share"] + c["retry_share"] >= 1:
+        if int(c["retry"]) and c["attempt_share"] + c["verify_share"] + (c["rebut_share"] if c["rebut"] else 0) + c["retry_share"] >= 1:
             raise ValueError("attempt_share + verify_share + retry_share must leave room for the merge")
         self.budget = Budget(c["wall_s"], c["token_budget"], c["gpu_budget_s"], clock)
         self.make_sandboxes, self.sb = make_sandboxes, None
         self.sessions, self.traces, self.ops, self.selection = [], [], [], None
         self.fallback, self.next_box, self.live = None, 1, set()
         self.log = log or (lambda *a: None)
-        self.counts = {"attempts": 0, "verification_rounds": 0, "switches": 0, "retries": 0}
+        self.counts = {"attempts": 0, "verification_rounds": 0, "switches": 0, "retries": 0, "rebuttals": 0}
         self.tree = None
 
     # ---- sandboxes -------------------------------------------------------------------------------------------------
@@ -652,6 +688,7 @@ class Tts:
                 why = "rank (the judge gave no readable choice)" if c["select"] == "judge" else "rank (tie; the judge gave no readable choice)"
         sel["chosen"], sel["reason"] = chosen["n"], why
         sel["chosen_verdict"] = chosen.get("verdict")
+        self.chosen_evidence = evidence_text(chosen["changes"], chosen["patch"], chosen["report"], c["patch_chars"])
         for x in cands:                                          # the record keeps sizes, not texts
             x["patch_chars"] = len(x.pop("patch", ""))
             x["report_chars"] = len(x.pop("report", ""))
@@ -707,11 +744,40 @@ class Tts:
         if chosen is None:
             return max(attempts, key=lambda r: (r["status"] == "done", -r["n"]))
         final, box = next(r for r in attempts if r["n"] == chosen["n"]), chosen["sandbox"]
-        until = c["attempt_share"] + c["verify_share"] + c["retry_share"]
+        until = c["attempt_share"] + c["verify_share"]
+        failed, fails = chosen.get("verdict") == "FAIL", chosen.get("failures") or []
+        if c["rebut"] and c["select"] == "verify":
+            # the critic: a fresh context in a copy of the chosen candidate, given the candidate's changes and the verifier's verdict.
+            # DEFECTS (with lines): the candidate counts as failed with THESE defects, whatever the verifier said. HOLDS: it counts as
+            # accepted, also against the verifier's failures. Unreadable or not ended: the verifier's verdict stands.
+            until += c["rebut_share"]
+            reb = {"verifier_verdict": chosen.get("verdict"), "result": None, "defects": 0, "overruled_verifier": False}
+            self.selection["rebuttal"] = reb
+            try:
+                cbox = await self._new_box(box)
+            except Exception as e:
+                cbox, reb["result"] = None, f"no copy: {str(e)[:100]}"
+            if cbox is not None:
+                note = REBUT_NOTE.format(evidence=self.chosen_evidence, verdict=chosen.get("verdict") or "none (the checker gave no readable verdict)",
+                                         failures=("The failures it listed:\n" + "\n".join("- " + f for f in fails)) if fails else "It listed no failures.")
+                rec = await self._session("critic", 1, cbox, note=note, seed=self.seed + 800_003, until_share=until, want_tokens=c["verifier_tokens"])
+                self.counts["rebuttals"] += rec["status"] != "not_started"
+                res, defects = parse_rebuttal(str(rec["result"].get("final_text") or "")) if rec["status"] == "done" else ("unknown", [])
+                reb.update(result=res, defects=len(defects))
+                if res == "DEFECTS":
+                    reb["overruled_verifier"] = not failed
+                    failed, fails = True, defects
+                elif res == "HOLDS":
+                    reb["overruled_verifier"] = failed
+                    failed, fails = False, []
+                try:
+                    await self._sb("drop", cbox)
+                except Exception:
+                    pass
+        until += c["retry_share"]
         self.selection["retries"] = []
         for j in range(int(c["retry"]) if c["select"] == "verify" else 0):
-            fails = chosen.get("failures") or []
-            if chosen.get("verdict") != "FAIL" or not fails:
+            if not failed or not fails:
                 break                                            # accepted, or nothing concrete to act on
             if self.budget.left_s(until) < c["min_attempt_s"]:
                 self.selection["retries"].append({"n": j + 1, "skipped": "no time for a retry"})
@@ -747,7 +813,7 @@ class Tts:
             pass
         return list(await asyncio.gather(first, *(f(None) for f in starters[1:])))
 
-    async def _aside(self, role, n, note, seed, until_share, want, shared, started):
+    async def _aside(self, role, n, note, seed, until_share, want, shared, started, extra=None):
         """A session that only reads (scout, lead): in a sandbox of its own that is dropped afterwards. Returns its
         final text when it ended by itself, and its record."""
         try:
@@ -757,7 +823,7 @@ class Tts:
             if started is not None:
                 started.set()
             return "", None
-        rec = await self._session(role, n, box, note=note, seed=seed, until_share=until_share, want_tokens=want, shared=shared, started=started)
+        rec = await self._session(role, n, box, note=note, seed=seed, until_share=until_share, want_tokens=want, shared=shared, started=started, extra=extra)
         try:
             await self._sb("drop", box)
         except Exception:
@@ -784,7 +850,7 @@ class Tts:
             lines = [STRATEGIES[g % (len(STRATEGIES) - 1) + 1] for g in range(G)]
             plans = await self._staggered([
                 (lambda ev, g=g: self._aside("lead", g + 1, PLAN_NOTE.format(n=g + 1, g=G, strategy=lines[g]), self.seed + 400_009 * (g + 1), c["scout_share"] + c["plan_share"],
-                                             c["plan_tokens"], [root], ev)) for g in range(G)])
+                                             c["plan_tokens"], [root], ev, extra={"reasoning": c["lead_reasoning"]} if c["lead_reasoning"] else None)) for g in range(G)])
             for i in range(k):
                 g = group_of[i] = i * G // k
                 plan = plans[g][0]

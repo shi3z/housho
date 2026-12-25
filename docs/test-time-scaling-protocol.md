@@ -449,3 +449,85 @@ trial). Arms 3, 4, 5 of P1 run after the fix.
 **T (rule of A3), computed from the arm 1 slot of P1** (generated tokens of its six trials: 20,475 / 21,263 /
 21,617 / 22,824 / 23,388 / 23,701; median 22,220.5; x 0.75 = 16,665): **T = 16,500** generated tokens per task.
 Helper caps in (T): scout 2,475, each lead 1,320, each verifier 990.
+
+
+---
+
+# Addendum 2 (2026-12-26, after block P1, before any run of arms 4b or 5b): the owner's refinement
+
+Owner's refinement of 2026-12-26 (through the coordinator, translated): the compute saved by hierarchical sharing
+should go into independent hypothesis exploration, verification, rebuttal and retry; compare, at an equal
+wall-clock budget, the success rate of the single agent with that of hierarchical cooperative agents, and at an
+equal token budget to isolate the effect of the scheme; official sampling; no access to hidden tests. The rules do
+not change. Arms 1-5 keep their definitions and their runs; what is new is registered here as arms **4b** and **5b**.
+
+## What block P1 showed about the roles (measured, one run per arm, seed 1101, (W); tables in the results)
+
+* No arm solved any of the six tasks (0 of 6 in each of arms 1, 2, 3, 4): at 1,500 s these tasks are at the floor
+  for this model. Success rates cannot separate the arms at this budget; what the remaining slots can show is
+  whether the roles work and what they cost.
+* **The hierarchy of arm 4 had no second level.** All 12 leads generated their whole allowance in ONE turn without a
+  command (2,246-2,500 tokens in 122-151 s at the default reasoning strength) and ended without a final message: 0
+  plans of 12. Arm 4 as run is therefore the scout's root level plus a fixed line of attack per group, after 150 s
+  of lead time that produced nothing. Arm 5 had the same leads: 0 plans of 12.
+* **The verification of arm 5 produced no verdict.** 11 verifier sessions ran (5 of 6 trials had a candidate); all 11
+  were stopped at the end of their time share (270 s) after 2,923-3,006 generated tokens, about 11 tokens per second
+  per session with up to 18 sessions generating; none reached a verdict line, so every candidate was `unknown`, no
+  retry had anything to act on (0 retries) and the judge on ties never had time to start. In the plumbing check a
+  verifier alone on the GPU needed 4,029 tokens and 138 s for a readable verdict. Arm 5 as run is therefore arm 4
+  with 38 % of the budget spent on helpers that returned nothing. This is a property of the budget and the model's
+  generation rate under load, not a statement about the scheme.
+* Scouts: 3 of 6 wrote a report within their share (arm 4; arm 3: 3 of 6); the others left their commands as the
+  root level, as registered.
+
+## Arms 4b and 5b
+
+| Arm | `tts` option (besides budget and seed) | Roles |
+|---|---|---|
+| 4b | arm 4 + `"lead_reasoning":"low"` | scout; 2 leads (plan writers); 4 workers = hypothesis explorers, 2 per line of attack |
+| 5b | `{"arm":"H","k":4,"groups":2,"lead_reasoning":"low","select":"verify","retry":1,"rebut":true,"scout_share":0.12,"plan_share":0.08,"attempt_share":0.45,"verify_share":0.25,"rebut_share":0.13,"retry_share":0.13}` | as 4b, then verifiers (one per group of identical candidates, cross-run suites, a judge on ties), then ONE **critic** (rebuttal), then at most one retry |
+
+* `lead_reasoning` (new option, default empty = unchanged): the session option `reasoning` of the LEAD sessions only
+  is set to `low` (the model's own template setting; the sampling parameters are untouched and official). Reason:
+  measured above. Every other session keeps the server's default strength.
+* **Critic (new role, `rebut`, default off).** One session with a fresh context in a copy of its own of the chosen
+  candidate's sandbox. It is given the candidate's changed paths, diff and closing report and the arm's own
+  verifier's verdict and failure lines, and is told to argue against whichever side is wrong: test each failure the
+  verifier listed (is it a requirement of the task statement, is it really not met?) or, after a PASS, look for a
+  requirement the verifier missed; a claim it did not test is not a defect. It ends with `REBUTTAL: HOLDS` or
+  `REBUTTAL: DEFECTS` and `DEFECTS:` lines. Effect: DEFECTS with lines -> the candidate counts as failed with THESE
+  defects, also against a PASS; HOLDS -> accepted, also against the verifier's failures (no retry); unreadable or not
+  ended -> the verifier's verdict stands. The retry is told the defects that survived. Like the verifier, the
+  critic sees only what an agent in the task's container can see; nothing of the official verifier reaches it.
+* Where the compute goes in 5b, by its time shares of the one budget of 1,500 s: scout to 0.12 (180 s), leads to
+  0.20 (120 s), the four explorers to 0.45 (375 s), verification to 0.70 (375 s: by arithmetic from the measured
+  11 tokens per second and 4,029 tokens, what a verifier needs under load), rebuttal to 0.83 (195 s, one session
+  per task), retry to 0.96 (195 s), merge in the rest. The explorers get a quarter of the budget; this is what
+  spending the budget on five kinds of role means at 1,500 s, and it is stated before the run.
+* Token caps: in (W) scout 6,000, lead 2,500, verifier / judge / critic 12,000 each; in (T) 0.15 T, 0.08 T, 0.06 T.
+
+## Remaining preliminary budget: arm 1 against 4b and 5b
+
+Used so far (slot logs): 0.29 h for the plumbing check and 2.60 h for the six slots of P1 including the repeat.
+Blocks P2-P4 of A4 are **replaced** by these (priority of the owner: single agent against hierarchical), both budget
+definitions in separate tables as before; arms 2, 3, 4, 5 keep their single (W) run of P1 and are descriptive:
+
+| Block | Budget | Seed | Arms, in this order |
+|---|---|---|---|
+| Q1 | W | 1101 | 5b, 4b (completes seed 1101 next to P1's arm 1) |
+| Q2 | T = 16,500 | 1101 | 4b, 5b, 1 |
+| Q3 | W | 2202 | 5b, 1, 4b |
+| Q4 | T = 16,500 | 2202 | 1, 4b, 5b: only if the 10 hours allow it AND Q2 was not a floor in every arm |
+
+**Known in advance about (T), by arithmetic:** T = 16,500 is three quarters of what ONE agent generates in 1,500 s.
+In 5b it has to pay a scout (2,475), two leads (2,640), four explorers (0.45 of the rest: about 1,280 each), up to
+four verifiers and a critic (990 each) and a retry. In the plumbing check a verifier needed 4,029 tokens to reach a
+verdict. So in (T) most of 5b's verifiers and its critic will be cut before a verdict, and its explorers get a few
+turns each. A (T) comparison in which every role of 5b can work needs T near what 5b generates in (W) (about
+40,000), which a single agent cannot generate inside a slot of the shared queue (it would need about 2,700 s). (T) at
+16,500 is run as registered and is expected to be a floor measurement for 5b; whether to run (T) at a larger T
+outside the queue's limit is a decision for the owner (A9, items 2 and 4).
+
+What this can show is unchanged (A7): with the baseline at 0 of 6, the remaining slots measure whether the roles
+function with the real model (plans written, readable verdicts, rebuttals, retries merged), their cost, and
+whether anything at all becomes solvable. They do not rank the arms.

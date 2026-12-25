@@ -106,6 +106,11 @@
    "detail": ""
   },
   {
+   "check": "config refused: {'arm': 'H', 'wall_s': 5, 'retry': 1, 'rebut': True, 'attempt_share': 0.6, 'verify_share': 0.18, 'retry_share': 0.15}",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "check": "off: the adapter without tts does not load the module",
    "ok": true,
    "detail": ""
@@ -128,7 +133,7 @@
   {
    "check": "on (arm A): one session in the environment, its record written, Harbor's token counts are the record's sums",
    "ok": true,
-   "detail": "{'generated_tokens': 200, 'prompt_rows': 1024, 'cached_tokens': 0, 'rows': 1224, 'turns': 2, 'tool_calls': 1, 'gpu_row_share_s': 0.5, 'gpu_step_s': 0.5, 'attempts': 1, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'sessions': 1}"
+   "detail": "{'generated_tokens': 200, 'prompt_rows': 1024, 'cached_tokens': 0, 'rows': 1224, 'turns': 2, 'tool_calls': 1, 'gpu_row_share_s': 0.5, 'gpu_step_s': 0.5, 'attempts': 1, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 1}"
   },
   {
    "check": "B: three attempts, a sandbox and a random stream each",
@@ -273,7 +278,7 @@
   {
    "check": "wall budget: attempts are stopped at attempt_share of it (5.6 s of 8 s)",
    "ok": true,
-   "detail": "[('budget', 5.631), ('budget', 5.631)]"
+   "detail": "[('budget', 5.626), ('budget', 5.626)]"
   },
   {
    "check": "wall budget: selection and merge fit in the rest; unfinished work is still merged",
@@ -283,7 +288,7 @@
   {
    "check": "GPU budget: all sessions stop when their GPU seconds together reach it (overshoot bounded by one polling period per session)",
    "ok": true,
-   "detail": "4.25"
+   "detail": "4.5"
   },
   {
    "check": "budgets: every stop is recorded with its cause",
@@ -353,7 +358,7 @@
   {
    "check": "D: an attempt that neither stalls nor ends is stopped at its share of the time (slice)",
    "ok": true,
-   "detail": "[('budget', 4.422), ('budget', 4.321)]"
+   "detail": "[('budget', 4.419), ('budget', 4.318)]"
   },
   {
    "check": "D: when no attempt ends by itself the latest attempt with changes is merged",
@@ -373,7 +378,7 @@
   {
    "check": "F: the scout runs first, then the attempts",
    "ok": true,
-   "detail": "['scout1', 'attempt1', 'attempt2', 'attempt4', 'attempt3']"
+   "detail": "['scout1', 'attempt1', 'attempt2', 'attempt3', 'attempt4']"
   },
   {
    "check": "F: every attempt starts from the same single shared level, the scout's report; no private note",
@@ -481,6 +486,46 @@
    "detail": ""
   },
   {
+   "check": "rebuttal: only a last line HOLDS without defects or DEFECTS with defects is readable",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rebuttal: the critic finds a defect in a candidate its verifier passed (the verdict is overruled and recorded)",
+   "ok": true,
+   "detail": "{'verifier_verdict': 'PASS', 'result': 'DEFECTS', 'defects': 1, 'overruled_verifier': True}"
+  },
+  {
+   "check": "rebuttal: the retry is told the critic's defects and repairs a copy; nothing of the critic's own copy reaches the environment",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rebuttal: the critic sees the candidate's changes and the arm's own verifier's verdict, nothing of a hidden test",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rebuttal: a verifier's failure that the critic tests and rejects starts no retry; the candidate is merged as it is",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rebuttal: an unreadable critic changes nothing; the verifier's verdict and failures stand",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rebuttal: off by default path (arm 5 as registered has no critic)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "lead_reasoning: only the leads get the reasoning strength; without the option nobody does",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "check": "token budget (H): scout and leads are bounded by their caps, the workers share what is left equally, the trial stays within its budget",
    "ok": true,
    "detail": "({'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt2': 765, 'attempt4': 765}, {'scout1': 200, 'lead1': 200, 'lead2': 200, 'attempt1': 700, 'attempt3': 700, 'attempt2': 700, 'attempt4': 700})"
@@ -503,12 +548,12 @@
   {
    "check": "accounting: the record's sums equal the server's ledger, session by session",
    "ok": true,
-   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached"
+   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows"
   },
   {
    "check": "accounting: two runs of the same trial give the same numbers",
    "ok": true,
-   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached"
+   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows"
   },
   {
    "check": "accounting: per role (attempts, verifiers) adds up to the total",
@@ -518,7 +563,7 @@
   {
    "check": "accounting (H): scout, leads and workers add up to the server's ledger",
    "ok": true,
-   "detail": "({'generated_tokens': 1400, 'prompt_rows': 1732, 'cached_tokens': 6580, 'rows': 3132, 'turns': 14, 'tool_calls': 7, 'gpu_row_share_s': 3.5, 'gpu_step_s': 3.5, 'attempts': 4, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'sessions': 7}, {'generated_tokens': 1400, 'prompt_rows': 1732, 'cached"
+   "detail": "({'generated_tokens': 1400, 'prompt_rows': 1732, 'cached_tokens': 6580, 'rows': 3132, 'turns': 14, 'tool_calls': 7, 'gpu_row_share_s': 3.5, 'gpu_step_s': 3.5, 'attempts': 4, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 7}, {'generated_tokens': 1400, 'prompt_rows"
   },
   {
    "check": "accounting: every arm's record has the same fields",
@@ -531,6 +576,6 @@
    "detail": ""
   }
  ],
- "passed": 106,
+ "passed": 115,
  "failed": 0
 }

@@ -12,12 +12,14 @@
 #   arm 3  flat sharing                               tts arm F, k 4 (scout's report shared), cheap selection
 #   arm 4  hierarchical cooperative                   tts arm H, k 4 in 2 groups, cheap selection
 #   arm 5  hierarchical + verification + retry        tts arm H, k 4 in 2 groups, select=verify, retry 1
+#   arm 4b as 4, the leads at reasoning strength low (addendum 2)
+#   arm 5b as 5 with the leads at low and a critic (rebuttal) between verification and retry (addendum 2)
 #
 # The whole script fits in the shared queue's 3,600 s: cool-down (at most 600 s) + server start + budget (1,500 s)
 # + official verification (at most 1,200 s for these tasks) and is stopped by itself before the queue would kill it.
 set -u
 T_SCRIPT=$(date +%s)
-ID=${1:?slot id}; ARM=${2:?arm 1..5}; MODE=${3:?wall|token}; SEED=${4:?seed}; TOK=${5:-0}
+ID=${1:?slot id}; ARM=${2:?arm 1..5, 4b, 5b}; MODE=${3:?wall|token}; SEED=${4:?seed}; TOK=${5:-0}
 W=$(cd "$(dirname "$0")/../../.." && pwd); cd "$W" || exit 1
 TASKS=${PRE_TASKS:-layout-config-recreation,bun-sourcemap-leak,wdm-design,roy-polymorph-cn,ks-solver-cpp,coq-block-bound}
 N=$(echo "$TASKS" | tr ',' '\n' | wc -l); WALL=${PRE_WALL_S:-1500}; K=4
@@ -33,7 +35,11 @@ o = {"1": {"arm": "A"},
      "2": {"arm": "B", "k": k, "task_snapshot": False, **cheap},
      "3": {"arm": "F", "k": k, **cheap},
      "4": {"arm": "H", "k": k, "groups": 2, **cheap},
-     "5": {"arm": "H", "k": k, "groups": 2, "select": "verify", "retry": 1, "attempt_share": 0.62, "verify_share": 0.18, "retry_share": 0.15}}[arm]
+     "5": {"arm": "H", "k": k, "groups": 2, "select": "verify", "retry": 1, "attempt_share": 0.62, "verify_share": 0.18, "retry_share": 0.15},
+     # addendum 2: the leads write their plan at reasoning strength low; 5b adds the critic between verification and retry
+     "4b": {"arm": "H", "k": k, "groups": 2, "lead_reasoning": "low", **cheap},
+     "5b": {"arm": "H", "k": k, "groups": 2, "lead_reasoning": "low", "select": "verify", "retry": 1, "rebut": True, "scout_share": 0.12, "plan_share": 0.08, "attempt_share": 0.45,
+            "verify_share": 0.25, "rebut_share": 0.13, "retry_share": 0.13}}[arm]
 o.update(wall_s=wall, seed=seed)
 if tok:
     o["token_budget"] = tok
@@ -41,7 +47,7 @@ if tok:
         o["scout_tokens"] = int(0.15 * tok)
     if o["arm"] == "H":
         o["plan_tokens"] = int(0.08 * tok)
-    if arm == "5":
+    if arm in ("5", "5b"):
         o["verifier_tokens"] = int(0.06 * tok)
 print(json.dumps(o, separators=(",", ":")))
 EOF
@@ -130,13 +136,13 @@ for f in sorted(glob.glob(f"{out}/{job}/harbor/*__*/agent/housho_tts.json")):
     sel = r.get("selection") or {}
     arms.append({"trial": os.path.basename(os.path.dirname(os.path.dirname(f))), "arm": r.get("arm"), "fallback": r.get("fallback"), "final_session": r.get("final_session"), "final_status": r.get("final_status"),
                  "budget": r.get("budget"), "totals": r.get("totals"), "by_role": r.get("by_role"), "tree": r.get("tree"),
-                 "selection": {k: sel.get(k) for k in ("method", "chosen", "reason", "chosen_verdict", "retries", "processes_at_merge", "judge", "matrix")} | {
+                 "selection": {k: sel.get(k) for k in ("method", "chosen", "reason", "chosen_verdict", "retries", "rebuttal", "processes_at_merge", "judge", "matrix")} | {
                      "candidates": [{k: c.get(k) for k in ("n", "status", "n_changes", "agreement", "verdict", "cross_pass", "cross_fail", "suite_on_own", "generated_tokens", "signature")} for c in sel.get("candidates") or []],
                      "rounds": sel.get("rounds"), "attempts": sel.get("attempts")},
                  "sessions": [{k: s.get(k) for k in ("role", "n", "status", "stopped_by", "granted_tokens", "t_start_s", "wall_s", "generated_tokens", "prompt_rows", "cached_tokens", "shared_levels", "shared_chars",
                                                    "note_chars", "gpu_row_share_s", "turns", "tool_calls", "stalls")} for s in r.get("sessions") or []],
                  "sandbox_ops": {"n": len(r.get("sandbox_ops") or []), "failed": sum(not o.get("ok") for o in r.get("sandbox_ops") or []), "seconds": round(sum(o.get("s", 0) for o in r.get("sandbox_ops") or []), 1)}})
-json.dump({"schema": "housho-tts-pre-slot-1", "slot": sid, "arm5": int(arm), "budget": mode, "seed": int(seed), "token_budget": int(tok), "tasks": tasks.split(","), "tasks_at_once": len(tasks.split(",")),
+json.dump({"schema": "housho-tts-pre-slot-1", "slot": sid, "arm5": arm, "budget": mode, "seed": int(seed), "token_budget": int(tok), "tasks": tasks.split(","), "tasks_at_once": len(tasks.split(",")),
            "wall_budget_s": float(wall), "tts": json.loads(tts), "slot_wall_s": int(t1) - int(t0), "script_s": int(t1) - int(ts), "cooldown_s": int(t0) - int(ts), "run_exit": int(rc), "gpu": gpu,
            "source": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() + ("+local" if subprocess.run(["git", "diff", "--quiet"]).returncode else ""),
            "trials": arms, "note": "PRELIMINARY development measurement on development tasks, not an official score"}, open(f"{out}/{job}/slot.json", "w"), indent=1)

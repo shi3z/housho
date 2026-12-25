@@ -63,5 +63,10 @@
   "match": "PLAN-TWO: write the first value",
   "text": " to=self<|message|>Follow plan two.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">alpha</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
   "end": "<|eot|>"
+ },
+ {
+  "match": "(write `- none` after HOLDS)",
+  "text": " to=user<|message|>I tested the checker's failure; it is real.\nREBUTTAL: DEFECTS\nDEFECTS:\n- out.txt holds alpha but the task asks for beta (read out.txt)",
+  "end": "<|eot|>"
  }
 ]

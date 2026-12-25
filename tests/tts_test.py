@@ -265,7 +265,7 @@ check([c["n"] for c in rank([mk(1, "FAIL", ag=3), mk(2, "unknown"), mk(3, "PASS"
 check([c["n"] for c in rank([mk(1, "PASS", cf=1), mk(2, "PASS", cp=1)])] == [2, 1], "rank: cross checks decide between equal verdicts")
 check([c["n"] for c in rank([mk(1, None, ag=2), mk(2, None, ag=1)], use_verdicts=False)] == [1, 2], "rank: without verdicts the majority wins (the cheap rule)")
 for bad in (dict(arm="B"), dict(arm="X", wall_s=5), dict(arm="B", wall_s=5, attempt_share=0.9, verify_share=0.2), dict(arm="B", wall_s=5, kk=3), dict(arm="H", wall_s=5, k=3, groups=2),
-            dict(arm="F", wall_s=5, scout_share=0.8), dict(arm="H", wall_s=5, retry=1, retry_share=0.2)):
+            dict(arm="F", wall_s=5, scout_share=0.8), dict(arm="H", wall_s=5, retry=1, retry_share=0.2), dict(arm="H", wall_s=5, retry=1, rebut=True, attempt_share=0.6, verify_share=0.18, retry_share=0.15)):
     try: Tts("http://x", TASK, None, "/app", OPTS, bad); ok = False
     except ValueError: ok = True
     check(ok, f"config refused: {bad}")
@@ -612,6 +612,42 @@ check(recV3["selection"]["retries"][0]["merged"] is False and read(envV3, "answe
 recV4, _, _, _, stubV4 = run(roles(attempt=attempt_writes(ALLBAD), verifier=verifier_h, retry=retry_fix), dict(arm="B", k=2, wall_s=60, select="self", retry=1, attempt_share=0.5, verify_share=0.2, retry_share=0.2))
 check(recV4["totals"]["retries"] == 0 and "retry1" not in stubV4.by_role(), "retry: never without independent verification (select=self has no failures to act on)")
 
+# rebuttal: a critic between verification and retry
+check(housho_tts.parse_rebuttal("x\nREBUTTAL: DEFECTS\nDEFECTS:\n- a\n- b") == ("DEFECTS", ["a", "b"]) and housho_tts.parse_rebuttal("REBUTTAL: HOLDS\nDEFECTS:\n- none") == ("HOLDS", [])
+      and housho_tts.parse_rebuttal("REBUTTAL: HOLDS\nDEFECTS:\n- x is wrong")[0] == "unknown" and housho_tts.parse_rebuttal("REBUTTAL: DEFECTS\nDEFECTS:\n- none")[0] == "unknown" and housho_tts.parse_rebuttal("it holds")[0] == "unknown",
+      "rebuttal: only a last line HOLDS without defects or DEFECTS with defects is readable")
+RB = dict(arm="H", k=4, groups=2, wall_s=90, select="verify", retry=1, rebut=True, attempt_share=0.4, verify_share=0.15, rebut_share=0.15, retry_share=0.2)
+def verifier_lenient(o):                    # says PASS for anything
+    yield ("exec", "cat answer.txt"); yield ("done", "VERDICT: PASS\nFAILURES:\n- none")
+def critic_real(o):
+    out = yield ("exec", "cat answer.txt; echo critic > critic_was_here.txt")
+    if out.split()[0] == "42": yield ("done", "REBUTTAL: HOLDS\nDEFECTS:\n- none")
+    else: yield ("done", f"REBUTTAL: DEFECTS\nDEFECTS:\n- answer.txt holds {out.split()[0]} but 6 x 7 is 42 (cat answer.txt)")
+recR, _, envR, sbR, stubR = run(roles(scout=scout, lead=lead, attempt=attempt_writes(ALLBAD), verifier=verifier_lenient, critic=critic_real, retry=retry_fix), RB)
+cn, rn = stubR.by_role()["critic1"].o["attempt_note"], stubR.by_role()["retry1"].o["attempt_note"]
+check(recR["selection"]["chosen_verdict"] == "PASS" and recR["selection"]["rebuttal"] == {"verifier_verdict": "PASS", "result": "DEFECTS", "defects": 1, "overruled_verifier": True} and recR["totals"]["rebuttals"] == 1,
+      "rebuttal: the critic finds a defect in a candidate its verifier passed (the verdict is overruled and recorded)", recR["selection"].get("rebuttal"))
+check("but 6 x 7 is 42" in rn and recR["totals"]["retries"] == 1 and read(envR, "answer.txt") == "42" and not os.path.exists(os.path.join(envR, "critic_was_here.txt")) and recR["final_session"] == "retry1",
+      "rebuttal: the retry is told the critic's defects and repairs a copy; nothing of the critic's own copy reaches the environment")
+check("The checker's verdict: PASS" in cn and "It listed no failures" in cn and "/app/answer.txt" in cn and "You are the critic" in cn and all(w not in cn for w in ("solution", "test-stdout", "ctrf", "/tests/", "/verifier", "reward")),
+      "rebuttal: the critic sees the candidate's changes and the arm's own verifier's verdict, nothing of a hidden test")
+def verifier_strict(o):                     # says FAIL for anything, with an invented failure
+    yield ("exec", "cat answer.txt"); yield ("done", "VERDICT: FAIL\nFAILURES:\n- answer.txt must end with two newlines")
+recR2, _, envR2, _, stubR2 = run(roles(scout=scout, lead=lead, attempt=attempt_writes({1: 42, 2: 42, 3: 42, 4: 42}), verifier=verifier_strict, critic=critic_real, retry=retry_fix), RB)
+check(recR2["selection"]["rebuttal"]["result"] == "HOLDS" and recR2["selection"]["rebuttal"]["overruled_verifier"] is True and recR2["totals"]["retries"] == 0 and "retry1" not in stubR2.by_role()
+      and read(envR2, "answer.txt") == "42" and "must end with two newlines" in stubR2.by_role()["critic1"].o["attempt_note"],
+      "rebuttal: a verifier's failure that the critic tests and rejects starts no retry; the candidate is merged as it is")
+def critic_mute(o):
+    yield ("done", "I am not sure.")
+recR3, _, envR3, _, stubR3 = run(roles(scout=scout, lead=lead, attempt=attempt_writes(ALLBAD), verifier=verifier_h, critic=critic_mute, retry=retry_fix), RB)
+check(recR3["selection"]["rebuttal"]["result"] == "unknown" and recR3["totals"]["retries"] == 1 and "but 6 x 7 is 42" in stubR3.by_role()["retry1"].o["attempt_note"] and read(envR3, "answer.txt") == "42",
+      "rebuttal: an unreadable critic changes nothing; the verifier's verdict and failures stand")
+recR4, _, _, _, stubR4 = run(roles(scout=scout, lead=lead, attempt=attempt_writes(ALLBAD), verifier=verifier_h, retry=retry_fix), dict(RB, rebut=False))
+check("rebuttal" not in recR4["selection"] and "critic1" not in stubR4.by_role() and recR4["totals"]["rebuttals"] == 0 and recR4["totals"]["retries"] == 1, "rebuttal: off by default path (arm 5 as registered has no critic)")
+recR5, _, _, _, stubR5 = run(roles(scout=scout, lead=lead, attempt=attempt_writes(FH)), dict(arm="H", k=4, groups=2, wall_s=60, select="self", lead_reasoning="low"))
+check(all(stubR5.by_role()[f"lead{g}"].o.get("reasoning") == "low" for g in (1, 2)) and all("reasoning" not in stubR5.by_role()[k].o for k in ("scout1", "attempt1", "attempt4"))
+      and all("reasoning" not in stubH.by_role()[f"lead{g}"].o for g in (1, 2)), "lead_reasoning: only the leads get the reasoning strength; without the option nobody does")
+
 recT, _, _, _, _ = run(roles(scout=scout, lead=lead, attempt=long_attempt, verifier=verifier_h), dict(arm="H", k=4, groups=2, wall_s=60, token_budget=4000, scout_tokens=400, plan_tokens=300, select="self", attempt_share=0.9, verify_share=0.05))
 gT = {s["role"] + str(s["n"]): s["granted_tokens"] for s in recT["sessions"]}
 usedT = {s["role"] + str(s["n"]): s["generated_tokens"] for s in recT["sessions"]}
@@ -646,7 +682,7 @@ check(sum(r["generated_tokens"] for r in br.values()) == ta["generated_tokens"] 
 need = {"generated_tokens", "prompt_rows", "cached_tokens", "rows", "gpu_row_share_s", "gpu_step_s", "attempts", "verification_rounds", "switches", "sessions", "turns", "tool_calls"}
 tH = recH["totals"]; srvH = totals_from_server(stubH)
 check(all(tH[k] == v for k, v in srvH.items()) and sum(r["generated_tokens"] for r in recH["by_role"].values()) == tH["generated_tokens"], "accounting (H): scout, leads and workers add up to the server's ledger", (tH, srvH))
-need |= {"retries"}
+need |= {"retries", "rebuttals"}
 check(need <= set(ta) and {"wall_budget_s", "wall_used_s", "token_budget", "tokens_used", "gpu_budget_s", "gpu_used_s", "stops"} <= set(runs[0][0]["budget"]), "accounting: every arm's record has the same fields")
 check(all({"result", "trace"}.isdisjoint(s) for s in runs[0][0]["sessions"]) and not {"patch", "report"} & set(runs[0][0]["selection"]["candidates"][0]),
       "accounting: the record keeps numbers and decisions, not transcripts or diffs")
