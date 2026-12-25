@@ -59,6 +59,7 @@ struct Tool {
     std::string name, description;
     std::vector<ToolParam> params;
     std::function<std::string(const ToolArgs &, Agent &)> fn;
+    int scope = 0;                       // 0: the runtime's tools; 1: declared to research agents only (AgentConfig::research)
 };
 
 struct AgentConfig {
@@ -230,6 +231,22 @@ struct AgentConfig {
     CtxId start_ctx      = -1;           // set by the runtime: a context forked for this agent, ready to continue
     std::string fork_sep;                // set by the runtime: what closes the forked history before the next message
     Addr  parent_request = 0;            // set by the runtime: the request the forking parent was working on
+    // ---- Parallel Web Research (housho/research.h, docs/parallel-research.md). Off by default; with `research` unset
+    // nothing below is read and no prompt, tool list or code path of the other modes changes.
+    bool  research        = false;       // a research agent: research instructions and tools, no shell, no file tools, tasks own no files
+    // The lead's plan given by the caller (JSON array of {"id", "instructions", "fork"}), posted through Runtime::plan
+    // without a generated token: the lead evaluates its request once (research_share 0), posts the plan, sleeps until
+    // the workers are done, lets the runtime re-assign failed or insufficient sub-questions (research_followups rounds)
+    // and then writes the report. Empty: the lead plans itself with fork / spawn calls.
+    std::string research_plan;
+    // How workers get the common part (system turn + the lead's request):
+    //   0 fork         explicit fork of the lead's context (tasks posted with "fork": true)
+    //   1 auto         workers submit the common part themselves and declare it as their prefix (single flight with HOUSHO_PREFIX_WAIT=1)
+    //   2 independent  workers submit it themselves, declare nothing and have a sharing scope of their own
+    int   research_share  = 0;
+    int   research_followups = 1;        // rounds of automatic re-assignment (0: none)
+    bool  research_verify = false;       // set by the runtime: this worker is a deliberate independent verification
+    std::string preamble;                // set by the runtime: the lead's request, which a worker that is not a fork is given before its brief
     // set by the runtime for workers
     int   task            = -1;          // the task this agent works on
     std::vector<std::string> own_files;  // the only paths it may write (a trailing '/' means a directory)
@@ -459,6 +476,8 @@ struct Task {
     std::vector<std::string> after;      // ids it was posted to run after
     bool staged = false;                 // posted in the lead's current turn, not committed yet
     bool fork = false;                   // the worker is a copy of the lead's context
+    bool followed_up = false;            // research: the runtime has posted a follow-up for it (or decided not to)
+    bool followup = false;               // research: this task is such a follow-up
     CtxId held_ctx = -1;                 // the forked context while the task waits for its dependencies
     std::string fork_sep;
     long est_tokens = 0;                 // predicted generation
@@ -650,6 +669,9 @@ public:
     bool has_active_tasks(AgentId lead);
     void wait_tasks(Agent & lead, bool all);                           // blocks the lead's thread, not the GPU
     std::string cancel_task(AgentId lead, const std::string & key);
+    // Research: posts a follow-up task for every finished task of `lead` that failed or reported insufficient
+    // information and has none yet. Returns how many were started.
+    int research_followups(Agent & lead);
     // who may write `path` right now: 0 if nobody owns it, else the owning task's id (and its worker)
     int owner_of(const std::string & path, AgentId * worker = nullptr);
     std::vector<Task> tasks();

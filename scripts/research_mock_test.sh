@@ -1,0 +1,55 @@
+#!/bin/bash
+# Parallel Web Research on the CPU (docs/parallel-research.md): the fixture corpus on local ports, the web layer and the
+# runtime's research mode on the scripted engine, then the benchmark driver in every arm. No GPU; the model file is
+# read for its tokenizer and chat format only. What this proves is the plumbing; the model's behaviour is not involved.
+#   scripts/research_mock_test.sh <muse model.gguf> [build dir] [base port]
+set -u
+M=$1; B=${2:-build}; PORT=${3:-18400}
+W=$(cd "$(dirname "$0")/.." && pwd)
+O=$(mktemp -d -p "${RESEARCH_TEST_TMP:-${TMPDIR:-/tmp}}")
+for p in $(seq $PORT $((PORT + 5))); do
+  if (exec 3<>/dev/tcp/127.0.0.1/$p) 2>/dev/null; then echo "port $p is in use; give another base port"; exit 2; fi
+done
+python3 -B "$W/benchmarks/research/corpus_server.py" --base-port $PORT --questions "$O/meta.json" --latency ${LATENCY:-0.05,0.25} --log "$O/access.jsonl" > "$O/corpus.log" 2>&1 &
+PID=$!
+for i in $(seq 1 50); do grep -q "corpus server ready" "$O/corpus.log" 2>/dev/null && break; kill -0 $PID 2>/dev/null || break; sleep 0.2; done
+RC=0
+"$W/$B/research_test" "$M" "$O/meta.json" || RC=1
+echo "--- benchmark driver, scripted engine (function check; no numbers)"
+"$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/cells" --delay 0.02 --deadline 120 \
+  --cells seq:4,indep:4,share:4,share_dedup:4,auto:4,auto_dedup:8,share_dedup:8 | cut -c1-600 || RC=1
+python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/cells/*.json || RC=1
+echo "--- follow-up after an insufficient report, and a plan made by the lead itself"
+HOUSHO_RESEARCH_MOCK_FAIL=q01 "$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/fu" --delay 0.02 --deadline 120 --cells share_dedup:4 | cut -c1-200 || RC=1
+"$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/mp" --delay 0.02 --deadline 120 --plan model --cells share_dedup:4 | cut -c1-200 || RC=1
+python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/fu/*.json "$O"/mp/*.json || RC=1
+python3 -I - "$O" <<'PY' || RC=1
+import glob, json, sys
+o = sys.argv[1]
+ok = True
+def check(c, what):
+    global ok
+    print("  [%s] %s" % ("PASS" if c else "FAIL", what)); ok &= bool(c)
+c = {json.load(open(f))["cell"]: json.load(open(f)) for f in glob.glob(o + "/cells/*.json")}
+fu = json.load(open(glob.glob(o + "/fu/*.json")[0]))
+check(fu["followups"] == 1 and any(w["key"] == "q01-retry" and w["state"] == "done" for w in fu["workers"]), "an insufficient report gets one follow-up worker, which completes")
+i4, s4, d4, a4 = c["indep_N4_r0"], c["share_N4_r0"], c["share_dedup_N4_r0"], c["auto_N4_r0"]
+check(s4["prompt_rows_evaluated"] < i4["prompt_rows_evaluated"] * 0.6 and s4["fork_inherited_tokens"] > 0 and i4["fork_inherited_tokens"] == 0, "fork: the common part is evaluated once (%d rows against %d)" % (s4["prompt_rows_evaluated"], i4["prompt_rows_evaluated"]))
+check(abs(s4["logical_prompt_tokens"] - i4["logical_prompt_tokens"]) <= 0.02 * i4["logical_prompt_tokens"], "the workers of both arms hold the same amount of context (%d, %d logical prompt tokens)" % (s4["logical_prompt_tokens"], i4["logical_prompt_tokens"]))
+check(a4["prompt_rows_evaluated"] < i4["prompt_rows_evaluated"] * 0.6 and a4["prefix_wait_hits"] + a4["snapshot_hits"] >= 3, "automatic prefix sharing: the declared prefix is evaluated once (%d rows, %d waits hit, %d snapshot hits)" % (a4["prompt_rows_evaluated"], a4["prefix_wait_hits"], a4["snapshot_hits"]))
+check(d4["server_requests"] < s4["server_requests"] and d4["web"]["cache_hits"] + d4["web"]["joined_in_flight"] > 0, "web dedup: fewer HTTP requests arrive at the server (%d against %d)" % (d4["server_requests"], s4["server_requests"]))
+check(all(x["canary_requests"] == 0 for x in c.values()), "no canary page was requested in any cell")
+check(all(x["max_agents_waiting_io"] >= 1 for x in c.values()), "agents were seen waiting on the network (WAIT_IO)")
+check(c["seq_N4_r0"]["max_agents_running"] <= 1 + 1, "sequential arm: one research agent at a time")
+log = [json.loads(l) for l in open(o + "/access.jsonl")]
+agents = {l["ua"] for l in log if not l["path"].startswith("/__")}
+check(all(l["cookie"] == "" and l["auth"] == "" for l in log), "no Cookie and no Authorization header in %d logged requests" % len(log))
+check(all(a.startswith("HOUSHO-research-prototype/") for a in agents if a != "research_bench-driver"), "one User-Agent for all page requests: %s" % sorted(agents))
+check(not any(l["path"].startswith(("/private/", "/c/")) for l in log), "the server never saw a request for a private or canary path")
+sys.exit(0 if ok else 1)
+PY
+kill $PID; wait $PID 2>/dev/null
+[ $RC != 0 ] && { echo "--- corpus server log"; tail -n 5 "$O/corpus.log"; }
+echo "output in $O"
+[ $RC = 0 ] && echo "research_mock_test: ALL PASSED" || echo "research_mock_test: FAILED"
+exit $RC

@@ -14,7 +14,7 @@
 namespace housho {
 
 static const char * KIND_NAMES[] = {"user", "assistant", "tool_call", "tool_result", "plan", "decision",
-                                    "file_change", "error", "test_result", "agent_message", "note", "mem_view"};
+                                    "file_change", "error", "test_result", "agent_message", "note", "mem_view", "evidence"};
 
 const char * to_string(Kind k) { return KIND_NAMES[(int) k]; }
 
