@@ -193,6 +193,7 @@ int main(int argc, char ** argv) {
     std::vector<int> sweep;
     bool only_sweep = false, harness_prefix = false;
     int pressure = 0, pressure_first = 0;
+    bool sweep_off_only = false;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         auto val = [&] { return i + 1 < argc ? argv[++i] : "0"; };
@@ -207,6 +208,7 @@ int main(int argc, char ** argv) {
         else if (a == "--only-sweep") only_sweep = true;
         else if (a == "--pressure") pressure = atoi(val());      // memory pressure case: this many other contexts hold a first turn each (--pressure-first tokens)
         else if (a == "--pressure-first") pressure_first = atoi(val());
+        else if (a == "--sweep-off-only") sweep_off_only = true; // sweep: only the switch-off run of each size (one arm per process, for timing in either order)
         else if (a == "--base-n") base_n = atoi(val());          // sweep: above --sweep-base-max the switch-off run takes the first N contexts only
         else if (a == "--deadline") deadline = atof(val());      // seconds a run may take before it counts as hung
         else if (a == "--harness-prefix") harness_prefix = true; // the common prefix is the agent runtime's own system prompt (tools of a remote workspace)
@@ -279,6 +281,11 @@ int main(int argc, char ** argv) {
             Runtime rt(sched, mem, rc);
             AgentConfig ac;
             ac.reasoning = "xhigh";
+            {   // for the record: the same prompt as a single-agent server session renders it (agents = 1: no worker tools)
+                AgentConfig one = ac;
+                one.can_spawn = false;
+                std::printf("  harness prefix with can_spawn = false (a session with agents = 1): %zu tokens\n", eng.tokenize(rt.system_prompt(one), true).size());
+            }
             P = eng.tokenize(rt.system_prompt(ac), true);
         }
         std::filesystem::remove_all(dir);
@@ -471,6 +478,13 @@ int main(int argc, char ** argv) {
         const Load L = make(m, P, n_prefix, 10 + (uint64_t) m);
         uint64_t sum = 0;
         for (const auto & p : L.prompt) sum += p.size();
+        if (sweep_off_only) {
+            const Out o = run(eng, L, off);
+            std::printf("SWEEP_ARM off n %d prefix %d evaluated %llu ttft_p50 %.3f max %.3f wall %.3f%s\n", m, n_prefix, (unsigned long long) o.st.prefill_tokens, pct(o.ttft, 0.5), pct(o.ttft, 1.0), o.wall,
+                        o.hung ? " HUNG" : "");
+            std::fflush(stdout);
+            continue;
+        }
         Out b;
         const bool have_base = m <= base_max;
         if (have_base) b = run(eng, L, off);
@@ -500,6 +514,7 @@ int main(int argc, char ** argv) {
         if (part) std::printf(" | base of the first %d: evaluated %llu ttft_p50 %.3f max %.3f wall %.3f equal_replies %s", part, (unsigned long long) bp.st.prefill_tokens, pct(bp.ttft, 0.5),
                               pct(bp.ttft, 1.0), bp.wall, part_equal ? "yes" : "NO");
         std::printf("\n");
+        if (!have_base && !part) std::printf("SWEEP_ARM on n %d prefix %d evaluated %llu ttft_p50 %.3f max %.3f wall %.3f\n", m, n_prefix, (unsigned long long) ev, pct(r.ttft, 0.5), pct(r.ttft, 1.0), r.wall);
         std::printf("SWEEP n %d prefix %d: evaluations of the common prefix %.2f (switch off: %d), prompt tokens not evaluated %lld, all started after %.3f s\n", m, n_prefix,
                     ((double) ev - (double) (sum - (uint64_t) m * (uint64_t) n_prefix)) / (double) n_prefix, m, (long long) sum - (long long) ev, pct(r.ttft, 1.0));
         if (part) check(part_equal, "sweep: replies equal to the switch-off run of the first contexts");

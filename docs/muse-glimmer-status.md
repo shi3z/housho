@@ -173,28 +173,28 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
   664 rows/s; all first prompts at once, the shared prefix not yet a snapshot) and every step mixed ~900 prompt rows
   with the decoders (1.2 s per step). After the prompts the decode phase ran at ~517 tok/s (128 rows, hot).
 
-## 5. Status of the targets and open items (2026-12-25 06:30; later results: `results/muse-int/slot_logs/`)
+## 5. Status of the targets and open items (2026-12-25 09:30; logs: `results/muse-int/slot_logs/`)
 - **Targets, by measurement only.** Pure decode 400 / 600 / 800 tok/s: met COLD at 2K-8K (909 / 767 at 64 rows,
   1,074 / 902 at 128), 468 at 32K; HOT 592-650 at 64 x 2K-6K (800 not met), 517 at 128 x 8K; 65K: 199-356 (not met).
-  Prefill 1,000 / 2,000: 1,595-1,699 cold at position 0, ~1,000 at 8K, 520-550 at 32K; 2,000 not met. Real agent
-  load 200 / 300 / 400: NOT met (59-74 tok/s with 8-16 agents; 130-187 in trace replay, 205 in the 256 x 8K run).
-  Re-prefill < 5 % of wall: 4.1-7.8 % at budget 48,000 with 8 agents, 10.8 % with 16. 256 x 8K GPU-resident:
-  accommodated; 204.7 tok/s hot with the prefix wait (0.82 per agent). 512 / 1,024 agents: not yet run.
-- **Prompt rows per second, two different quantities.** (a) Per wall second of a whole run (table 4.5 and the
-  RESULT lines): 502-565 in the 27-108-session replays, 562-689 in the 256 x 8K runs. (b) Per second charged to
-  prompt rows (step time x prompt rows / rows of the step): real agents 678 / 694 at budget 12,000, 581 / 524 at
-  48,000. The earlier "660-890 (replays)" mixed (a) of two short pre-check runs with (b) and is withdrawn. Why (b)
-  is half the cold bench is being measured (`HOUSHO_MUSE_STEP_STATS`, slots `3zzb1`, `3zzb2`): not yet known.
-- **Real agents after the budget change (development measurements).** Budget 32,000, 8 agents (`3r`, ring off):
-  58.9 tok/s, 2 of 8, 35.5 % of prompt rows again (12.4 % of wall). 16 agents at 48,000 with the prefix wait (`3u`):
-  74.0 tok/s wall, 4 of 16 solved (2 at 12,000), solved per GPU-hour 9.16 (4.48), prefill 47 % of wall (61 %), but
-  11 of 16 agent time-outs (12 before; 6.8 tok/s per agent): not dropped, so the 32-agent stage is not started.
-- **Shared prefix (measured).** Real agents: 2,415 of the 2,501-2,854 first-prompt tokens are served from the
-  snapshot. Simultaneous starts: `HOUSHO_PREFIX_WAIT=1` (single flight) - GPU identity pair equal (hash
-  2573084d0fbef319, prompt rows 99,664 -> 67,384); 256 x 8K (`3s`): 158.7 -> 204.7 tok/s, 256 of 256 agents finished
-  (210). Creator cancel / release / pause, time-out, negative keys: CPU test passes; GPU cases queued (`3zza`, `3zzb`).
-- **Added since, default off, CPU-tested only:** agent tiers (`HOUSHO_AGENT_TIERS`, states in `/v1/stats`), step
-  statistics and a CUDA graph probe (`HOUSHO_MUSE_STEP_STATS`). `net-pool` is merged (opt-in), not yet used by a run.
-- **Not verified / queued.** Workspace kernel equality (`3v`), scheduler replays (`3w1`-`3w3`), 512 x 8K with the
-  host tier (`3z`), budget sweep 16K-61K, tiers A/B, checks on merged main (old-model identity, bare defaults).
-  Long-prompt max at the limit, K/V precision fix untested. Not started: `flash`, reasoning strength, agents above 16.
+  Prefill 1,000 / 2,000: 1,595-1,725 cold at position 0, ~1,050 at 8K, 520-550 at 32K; 2,000 not met. Real agent
+  load 200 / 300 / 400 generated tok/s: NOT met (59-74 with 8-16 agents; 130-187 in trace replay). Re-prefill < 5 %
+  of wall: 4.1-7.8 % at budget 48,000 with 8 agents, 10.8 % with 16. 256 x 8K GPU-resident: 204.7 tok/s hot with
+  single flight. 512 x 8K with the host tier (`3z`): 512 of 512 finished, 183.5 tok/s, 3,082 GB uploaded back.
+- **Logical and physical rates are separate columns** (`scripts/throughput_columns.py`, `/v1/stats` `sharing`).
+  16 agents at 48,000 (`3u`): physical prefill 267 rows/s, logical prefill 301 tok/s, decode 74.0 tok/s (logical =
+  physical: no forward sharing exists), dedup ratio 0.11, 1 prefix construction, 35 reuses.
+- **Single flight (`HOUSHO_PREFIX_WAIT=1`, still default off), GPU-verified** (`results/muse-int/singleflight/`):
+  cases pass (creator cancelled / released / paused, time-out, no snapshot, one token different, offset, nested);
+  grid 2K / 3,160 / 8K / 16K / 32K x 1-256 contexts: the prefix evaluated once in every cell, replies equal to
+  uncached where an uncached run exists (column `uncached_run`). 32K x 256: 49,662 of 8.4 M rows evaluated. Open
+  before a default: host tier under pressure, 64K, full 128 cell, the 32K one-context time (`3zzb5z`, `3zzba`-`bc`).
+- **CUDA graph: measured, not built** (`results/muse-int/graph/README.md`): 1,099 launches per decode step; the most
+  a graph could gain is 4.9 % of a step at 1 row, 0.5-0.7 % at 128, 0 for prefill. Dropped as a target.
+- **Prefill in real load** (`3zzb2`): 813 rows/s against 1,716 for a fresh chunk; the whole gap is attention at
+  positions past 2,048 (0.21 -> 0.54-1.04 ms per row). Launch latency and gaps: 3.0-3.5 % of a small decode step.
+- **Duplication census** (`docs/muse-duplication-census.md`): stall rebuilds are the largest remaining duplicate
+  (70-91 % of rows evaluated again at 48,000); tool output is 60 % of prompt rows (`docs/tool-dedup-study.md`).
+  Startup prefix precomputation: not built (2 s once per server start). Workspace sizes 272 / 1,100 MiB: equal.
+- **Registered, queued:** cooperative workload (`benchmarks/coop/PROTOCOL.md`, kept apart from Terminal-Bench),
+  single flight on / off in real agent load, budget sweep, append-only step A, output-by-reference A/B, tiers A/B,
+  merged-main checks. Not started: `flash`, reasoning strength, agents above 16, K/V precision fix.

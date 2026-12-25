@@ -28,14 +28,14 @@ Runs used: `muse_p8`, `muse_p16` (budget 12,000); `muse_b32k_p8` (32,000); `muse
 ## 2. Census
 
 ### (a) Duplicate prefill of the common prefix at a simultaneous start
-| run | first prompts + rebuilds served by the snapshot / not | duplicate evaluations of the 2,415 tokens | share of prompt rows |
+| run | first prompts + rebuilds served by the snapshot / not | duplicate evaluations of the common prefix (real runs: 2,415 tokens; the synthetic trace: 2,152 tokens) | share of prompt rows |
 |---|---|---|---|
 | `muse_p8` (8 agents) MEASURED | 68 / 1 | 0 | 0 % |
 | `muse_p16` (16) MEASURED | 118 / 2 | 1 | 0.2 % |
 | `muse_b32k_p8` (8) MEASURED | 24 / 5 | 4 (misses after the first; cause not examined: snapshot evicted or simultaneous) | 1.9 % |
 | `muse_stall_A1/A2/B1/B2` MEASURED | 17 / 1, 17 / 1, 11 / 1, 11 / 1 | 0 | 0 % |
 | `muse_p16_b48k_pfx` (prefix wait) MEASURED | 35 / 1 (1 waited, 1 hit) | 0 | 0 % |
-| 256 synthetic agents at once, `3j` MEASURED | 0 / 256 | 255 x 2,152 = 548,760 rows | 33 % of 1.67 M |
+| 256 synthetic agents at once, `3j` MEASURED (its trace declares a 2,152-token prefix) | 0 / 256 | 255 x 2,152 = 548,760 rows | 33 % of 1.67 M |
 | the same with the prefix wait, `3s` MEASURED | 255 / 1 | 0 (548,760 rows served) | 158.7 -> 204.7 tok/s |
 
 Harbor starts trials seconds apart, so real load rarely collides; a synchronized start always does. **Eliminated** when

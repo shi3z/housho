@@ -3,8 +3,36 @@
 `grid.csv` is made by `scripts/singleflight_grid_table.py` from the slot logs `../slot_logs/3zzb3_int_singleflight_grid_a.sh.log`
 (harness system prompt 3,160 tokens; 2K), `3zzb4_..._grid_b` (8K, 16K), `3zzb5_..._grid_c` (32K). Test:
 `tests/prefix_wait_test.cpp --only-sweep`, n contexts submitted at once, each = common prefix + its own suffix of
-64-68 tokens, 16 tokens generated, GREEDY (a numerical identity check, not agent sampling). Sustained load on a hot
-GPU (83 C at the end of every block): times are hot-GPU times. All values MEASURED unless the column says otherwise.
+64-68 tokens, 16 tokens generated, GREEDY (a numerical identity check, not agent sampling). All values MEASURED
+unless the column says otherwise.
+
+**Thermal state of these runs: temperature known, clock NOT known.** Every block started at <= 68 C and ended at
+83 C. The logs sample `clocks.sm` only before a block and after its process has ended, when the GPU is idle: the
+1,410 MHz in every sample says nothing about the clock DURING the block, and no throttle reason was recorded. Other
+runs of this GPU with samples during load show 600-1,250 MHz at 83-84 C, so throttling inside the longer blocks is
+likely but was not measured here. Do not call the times either "cold" or "throttled"; within one block the first
+run after cooling is the fastest (see the 32K one-context cell below). Scripts from `3zzb5z` on sample during load.
+
+**Which system prompt.** `harness` (3,160 tokens) is the agent runtime's system prompt with the `AgentConfig`
+defaults: remote workspace, reasoning strength xhigh, memory tools, and `can_spawn` = true (the tools and
+instructions for posting plans to workers are declared). The 2,415 tokens of the census, of `3zza` and of every
+Terminal-Bench run are the same prompt as a server session with `agents` = 1 renders it (`can_spawn` = false; the
+benchmark adapter's sessions; everything else default) - verified on the tokenizer: 2,415 against 3,160.
+
+**32K, one context: 50.8 s with the switch on, 40.3 s off, identical rows.** In that block the off run came first,
+right after cooling, and the on run second; with one context the wait path has nothing to wait for. The same order
+at 16K / 8K / 2K gave 15.30 / 15.10, 6.32 / 6.28, 1.271 / 1.268 s. Whether the 10 s are thermal state or the wait
+path is being measured cold in both orders, one arm per process (`3zzb5z`); until then it is OPEN.
+
+**Startup prefix precomputation and snapshot persistence: NOT built (decision 2026-12-25).** Measured: the first
+agent's time to first token with the 3,160-token prompt is 2.113 s, of which about 2.0 s is the prefix (2,415
+tokens: about 1.5 s, interpolated between the 2,048- and the 3,160-token cells); with single flight N agents starting together pay it once (8 agents 2.5 s, 32: 6.1 s, 256:
+24.4 s until all started, the rest being their own suffix rows). Precomputing after model load would save that 1.5-2
+s once per server start (and once per day, when the date in the prompt changes), against a model load of about a
+minute; persisting the snapshot to disk would save the same 2 s and would need checks of model weights hash,
+tokenizer, K/V format and precision, page layout, positions and engine build, rejecting on any mismatch. The effect
+is too small for the risk; neither is implemented. The prompt also depends on the session's options, which the
+server only knows when a session is created.
 
 | column | meaning |
 |---|---|
