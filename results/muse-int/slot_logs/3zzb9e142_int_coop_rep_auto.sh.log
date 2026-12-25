@@ -1,0 +1,7 @@
+start 2026-12-25T13:08:31+09:00 gpu 81, 1410 MHz, 427 MiB, 114.27 W
+8cad8d9f291e7479ff4d3df18e54779f56d1ccdb45a500d2bcbf3b468b541b11  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/coop_bench.v20
+cooled: 67, 1410 MHz, 427 MiB, 90.66 W
+COOP arm auto common 8192 children 32 private 2048 | logical prompt tokens 330319, dedup ratio 0.769 | prompt rows evaluated 76367 (submitted 330319, by snapshot 253952) repeated 0 | preload 0.00 s, all started 78.31 s, ttft p50 78.21 p95 78.31 max 78.31 | wall 135.3 s, generated 7666 = 56.7 tok/s wall | completed 32 success 32 of 32, 4.23 s wall per completed | kv positions 85120 | assignment complete after (from the start of the cell) mean 118.3 p50 120.3 p95 127.2 s; from the worker's own first pass mean 112.4 p50 114.1 p95 122.3 s | replies hash 5e33db99ece2557d | global 1.13 GB in use, 3.49 GB saved, share 0.75 | local 2.78 GB in use, 0.00 GB saved, share 0.00
+exit 0 2026-12-25T13:12:26+09:00 gpu 82, 1410 MHz, 427 MiB, 116.40 W
+GPU under load (utilisation >= 50 %, 22 samples of 5 s): temperature 73-85 C, clock min 1080 mean 1265 MHz, power mean 240 max 315 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+end 2026-12-25T13:12:26+09:00 gpu 82, 1410 MHz, 427 MiB, 115.24 W

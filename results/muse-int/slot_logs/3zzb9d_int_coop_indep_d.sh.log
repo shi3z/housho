@@ -1,0 +1,9 @@
+start 2026-12-25T11:24:10+09:00 gpu 83, 1410 MHz, 427 MiB
+9a1ce7d31b3c4720489030f2f89b2ae514ad684d107f4fa6b76dac7388a24abf  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/coop_bench.v18
+cooled: 68, 1410 MHz, 427 MiB
+  gpu 84, 1065 MHz, 23593 MiB
+COOP arm independent common 32768 children 8 private 128: ERROR of worker 2: KV cache is full
+COOP arm independent common 32768 children 8 private 128 | logical prompt tokens 263818, dedup ratio 0.750 | prompt rows evaluated 65957 (submitted 263818, by snapshot 0) repeated 229376 | preload 0.00 s, all started 93.50 s, ttft p50 0.00 p95 93.50 max 93.50 | wall 101.1 s, generated 346 = 3.4 tok/s wall | completed 2 success 2 of 8, 50.57 s wall per completed | kv positions 66368 | global 0.88 GB in use, 0.00 GB saved, share 0.00 | local 0.17 GB in use, 0.00 GB saved, share 0.00
+COOP arm independent common 32768 children 8 private 128: 6 workers ended with an ERROR (cell not valid)
+exit 1 2026-12-25T11:28:04+09:00 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-25T11:28:04+09:00 gpu 83, 1410 MHz, 427 MiB
