@@ -1,0 +1,75 @@
+# Order of the slots (docs/test-time-scaling-protocol.md). One line = one GPU slot. Not queued by the author.
+# --- stage 0: development set (making the arms work; results are never part of the evaluation)
+scripts/gpu_slot/tts/d1_A.sh
+scripts/gpu_slot/tts/d1_B.sh
+scripts/gpu_slot/tts/d1_C.sh
+scripts/gpu_slot/tts/d1_D.sh
+scripts/gpu_slot/tts/d1_Bself.sh
+scripts/gpu_slot/tts/d2_A.sh
+scripts/gpu_slot/tts/d2_B.sh
+scripts/gpu_slot/tts/d2_C.sh
+scripts/gpu_slot/tts/d2_D.sh
+scripts/gpu_slot/tts/d2_Bself.sh
+scripts/gpu_slot/tts/d3_A.sh
+scripts/gpu_slot/tts/d3_B.sh
+scripts/gpu_slot/tts/d3_C.sh
+scripts/gpu_slot/tts/d3_D.sh
+# --- stage 1: evaluation, first 24 tasks, 1 repeat (24 slots + 2 for A16)
+scripts/gpu_slot/tts/e01_A.sh
+scripts/gpu_slot/tts/e01_B.sh
+scripts/gpu_slot/tts/e01_C.sh
+scripts/gpu_slot/tts/e01_D.sh
+scripts/gpu_slot/tts/e02_B.sh
+scripts/gpu_slot/tts/e02_C.sh
+scripts/gpu_slot/tts/e02_D.sh
+scripts/gpu_slot/tts/e02_A.sh
+scripts/gpu_slot/tts/e03_C.sh
+scripts/gpu_slot/tts/e03_D.sh
+scripts/gpu_slot/tts/e03_A.sh
+scripts/gpu_slot/tts/e03_B.sh
+scripts/gpu_slot/tts/e04_D.sh
+scripts/gpu_slot/tts/e04_A.sh
+scripts/gpu_slot/tts/e04_B.sh
+scripts/gpu_slot/tts/e04_C.sh
+scripts/gpu_slot/tts/e05_A.sh
+scripts/gpu_slot/tts/e05_B.sh
+scripts/gpu_slot/tts/e05_C.sh
+scripts/gpu_slot/tts/e05_D.sh
+scripts/gpu_slot/tts/e06_B.sh
+scripts/gpu_slot/tts/e06_C.sh
+scripts/gpu_slot/tts/e06_D.sh
+scripts/gpu_slot/tts/e06_A.sh
+scripts/gpu_slot/tts/e01_A16.sh
+scripts/gpu_slot/tts/e05_A16.sh
+# --- stage 2: evaluation, the other 27 tasks, 1 repeat (28 slots + 2 for A16)
+scripts/gpu_slot/tts/run_slot.sh e07_C C sglang-qwen-burst,nextjs-performance,distributed-dedup,freecad-spring-clip 4
+scripts/gpu_slot/tts/run_slot.sh e07_D D sglang-qwen-burst,nextjs-performance,distributed-dedup,freecad-spring-clip 4
+scripts/gpu_slot/tts/run_slot.sh e07_A A sglang-qwen-burst,nextjs-performance,distributed-dedup,freecad-spring-clip 4
+scripts/gpu_slot/tts/run_slot.sh e07_B B sglang-qwen-burst,nextjs-performance,distributed-dedup,freecad-spring-clip 4
+scripts/gpu_slot/tts/run_slot.sh e08_D D vba-userform-port,data-anonymization,vpp-loss-divergence,cargo-flight-dispatch 4
+scripts/gpu_slot/tts/run_slot.sh e08_A A vba-userform-port,data-anonymization,vpp-loss-divergence,cargo-flight-dispatch 4
+scripts/gpu_slot/tts/run_slot.sh e08_B B vba-userform-port,data-anonymization,vpp-loss-divergence,cargo-flight-dispatch 4
+scripts/gpu_slot/tts/run_slot.sh e08_C C vba-userform-port,data-anonymization,vpp-loss-divergence,cargo-flight-dispatch 4
+scripts/gpu_slot/tts/run_slot.sh e09_A A mp-checkpoint-consolidation,photonic-waveguide-routing,heat-pump-warranty,batched-eval-parity 4
+scripts/gpu_slot/tts/run_slot.sh e09_B B mp-checkpoint-consolidation,photonic-waveguide-routing,heat-pump-warranty,batched-eval-parity 4
+scripts/gpu_slot/tts/run_slot.sh e09_C C mp-checkpoint-consolidation,photonic-waveguide-routing,heat-pump-warranty,batched-eval-parity 4
+scripts/gpu_slot/tts/run_slot.sh e09_D D mp-checkpoint-consolidation,photonic-waveguide-routing,heat-pump-warranty,batched-eval-parity 4
+scripts/gpu_slot/tts/run_slot.sh e10_B B payments-pipeline-fix,ctr-optimization,atrx-vep-crispr,uefi-bootkit 4
+scripts/gpu_slot/tts/run_slot.sh e10_C C payments-pipeline-fix,ctr-optimization,atrx-vep-crispr,uefi-bootkit 4
+scripts/gpu_slot/tts/run_slot.sh e10_D D payments-pipeline-fix,ctr-optimization,atrx-vep-crispr,uefi-bootkit 4
+scripts/gpu_slot/tts/run_slot.sh e10_A A payments-pipeline-fix,ctr-optimization,atrx-vep-crispr,uefi-bootkit 4
+scripts/gpu_slot/tts/run_slot.sh e11_C C sound-change-cascade,wal-recovery-ordering,vllm-deepseek-streaming,vf2-speedup-networkx 4
+scripts/gpu_slot/tts/run_slot.sh e11_D D sound-change-cascade,wal-recovery-ordering,vllm-deepseek-streaming,vf2-speedup-networkx 4
+scripts/gpu_slot/tts/run_slot.sh e11_A A sound-change-cascade,wal-recovery-ordering,vllm-deepseek-streaming,vf2-speedup-networkx 4
+scripts/gpu_slot/tts/run_slot.sh e11_B B sound-change-cascade,wal-recovery-ordering,vllm-deepseek-streaming,vf2-speedup-networkx 4
+scripts/gpu_slot/tts/run_slot.sh e12_D D retro-console-soc,html-js-filter,embedding-drift-monitor,session-window-debug 4
+scripts/gpu_slot/tts/run_slot.sh e12_A A retro-console-soc,html-js-filter,embedding-drift-monitor,session-window-debug 4
+scripts/gpu_slot/tts/run_slot.sh e12_B B retro-console-soc,html-js-filter,embedding-drift-monitor,session-window-debug 4
+scripts/gpu_slot/tts/run_slot.sh e12_C C retro-console-soc,html-js-filter,embedding-drift-monitor,session-window-debug 4
+scripts/gpu_slot/tts/run_slot.sh e13_A A mvcc-lsm-compaction,formal-crypto,biped-contact-dynamics 4
+scripts/gpu_slot/tts/run_slot.sh e13_B B mvcc-lsm-compaction,formal-crypto,biped-contact-dynamics 4
+scripts/gpu_slot/tts/run_slot.sh e13_C C mvcc-lsm-compaction,formal-crypto,biped-contact-dynamics 4
+scripts/gpu_slot/tts/run_slot.sh e13_D D mvcc-lsm-compaction,formal-crypto,biped-contact-dynamics 4
+scripts/gpu_slot/tts/run_slot.sh e07_A16 A16 sglang-qwen-burst,nextjs-performance,distributed-dedup,freecad-spring-clip,vba-userform-port,data-anonymization,vpp-loss-divergence,cargo-flight-dispatch,mp-checkpoint-consolidation,photonic-waveguide-routing,heat-pump-warranty,batched-eval-parity,payments-pipeline-fix,ctr-optimization,atrx-vep-crispr,uefi-bootkit 16
+scripts/gpu_slot/tts/run_slot.sh e11_A16 A16 sound-change-cascade,wal-recovery-ordering,vllm-deepseek-streaming,vf2-speedup-networkx,retro-console-soc,html-js-filter,embedding-drift-monitor,session-window-debug,mvcc-lsm-compaction,formal-crypto,biped-contact-dynamics 11
+# --- stage 3 (repeats): the lines of stages 1 and 2 again with slot ids suffixed r2, r3, ... e.g. `run_slot.sh e01_Ar2 A <tasks> 4`

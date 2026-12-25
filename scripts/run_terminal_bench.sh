@@ -8,6 +8,8 @@
 # Official task definitions, time limits, resources and verifiers are used unchanged. Results: one Harbor job
 # directory under results/official_benchmarks/terminal_bench/<job>, the server's data next to it.
 # HARBOR_MODEL: the model label Harbor records (default: by architecture, above). CTX: positions per sequence.
+# TTS='{"arm":"B","k":4,"wall_s":3600}': test-time scaling arm of the adapter (docs/test-time-scaling.md); unset: off.
+# Subset `list:a,b,c`: exactly these tasks of the 4.1.0 directory. JOB with ':' in the default name is avoided by setting JOB.
 set -u
 MODEL=$1; SUBSET=$2; MODE=$3; N=${4:-4}; K=${5:-1}
 case $MODEL in default|-) MODEL=${HOUSHO_MODEL:-$HOME/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf} ;; esac
@@ -54,6 +56,7 @@ case $SUBSET in
     ladder|ladder:*|pilot|pilot:*)              # pilot / ladder = the whole part, <part>:A-B = tasks A+1 .. B of it
         for t in $(python3 -c "import json; d=json.load(open('benchmarks/experience/training_set.json')); part='${SUBSET%%:*}'; a,b=d['split'][part]; p=d['tasks'][a:b]; r='${SUBSET#*:}' if ':' in '${SUBSET}' else ''; x,y=(r.split('-') if r else ('0',str(len(p)))); print(' '.join(p[int(x):int(y)]))"); do INCLUDE+=(-i "$t"); done ;;
     all) ;;
+    list:*) for t in $(echo "${SUBSET#list:}" | tr ',' ' '); do INCLUDE+=(-i "$t"); done ;;     # list:a,b,c = exactly these tasks
     *) INCLUDE+=(-i "$SUBSET") ;;                # a single task name
 esac
 echo "harbor run: $SUBSET, mode $MODE, $N concurrent tasks, $K attempts -> $OUT/$JOB (housho $(git rev-parse --short HEAD)$(git diff --quiet || echo +local), $(date -Is))" | tee "$OUT/$JOB/command.txt"
@@ -61,10 +64,10 @@ echo "harbor run: $SUBSET, mode $MODE, $N concurrent tasks, $K attempts -> $OUT/
 # the daemon's default pools (31 networks in all). Unset: Harbor's stock Docker environment. docs/docker-network-scaling.md
 HARBOR_ENV=docker; [ -n "${HOUSHO_NET_POOL:-}" ] && HARBOR_ENV=housho_netpool:PooledDockerEnvironment
 PYTHONPATH=benchmarks/harness harbor run -p "$TASKS" "${INCLUDE[@]}" -a housho_harbor:HoushoAgent -m ${HARBOR_MODEL:-$DEF_LABEL} \
-    --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} -n "$N" -k "$K" -e "$HARBOR_ENV" -y -o "$OUT" --job-name "$JOB/harbor" \
+    --ak server=http://127.0.0.1:$PORT --ak mode=$MODE --ak max_turns=500 ${OPTIONS:+--ak "options=$OPTIONS"} ${TTS:+--ak "tts=$TTS"} -n "$N" -k "$K" -e "$HARBOR_ENV" -y -o "$OUT" --job-name "$JOB/harbor" \
     > "$OUT/$JOB/harbor.log" 2>&1
 echo "harbor exit $?" | tee -a "$OUT/$JOB/command.txt"
-echo "model $MODEL (architecture ${ARCH:-unknown}); server args: seqs ${SEQS:-48} ctx-per-seq $CTX HOUSHO_NATIVE_BATCH=${HOUSHO_NATIVE_BATCH:-256} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; env HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset} HOUSHO_ATTN_KERNEL=${HOUSHO_ATTN_KERNEL:-default} HOUSHO_MOE_GROUP=${HOUSHO_MOE_GROUP:-default} HOUSHO_NATIVE_KV_GIB=${HOUSHO_NATIVE_KV_GIB:-8} HOUSHO_KV_HOST_GIB=${HOUSHO_KV_HOST_GIB:-0}" >> "$OUT/$JOB/command.txt"
+echo "model $MODEL (architecture ${ARCH:-unknown}); server args: seqs ${SEQS:-48} ctx-per-seq $CTX HOUSHO_NATIVE_BATCH=${HOUSHO_NATIVE_BATCH:-256} snapshots ${SNAPSHOTS:-4} ${SERVE_ARGS:-}; session options: ${OPTIONS:-none}; tts: ${TTS:-off}; env HOUSHO_PREFIX_WAIT=${HOUSHO_PREFIX_WAIT:-unset} HOUSHO_GDN_CHUNK=${HOUSHO_GDN_CHUNK:-unset} HOUSHO_ATTN_KERNEL=${HOUSHO_ATTN_KERNEL:-default} HOUSHO_MOE_GROUP=${HOUSHO_MOE_GROUP:-default} HOUSHO_NATIVE_KV_GIB=${HOUSHO_NATIVE_KV_GIB:-8} HOUSHO_KV_HOST_GIB=${HOUSHO_KV_HOST_GIB:-0}" >> "$OUT/$JOB/command.txt"
 curl -s "http://127.0.0.1:$PORT/v1/stats" > "$OUT/$JOB/stats_after.json"
 case $SUBSET in train:*) python3 scripts/experience_outcomes.py "$OUT/$JOB/harbor" "http://127.0.0.1:$PORT" > "$OUT/$JOB/experience_outcomes.txt" 2>&1 ;; esac
 [ "$STARTED" != 0 ] && kill $STARTED
