@@ -336,7 +336,11 @@ static int run_dynamic(Ctl & c, json & out) {
     }
     check(same == compared, "replies equal to uncached evaluation: " + std::to_string(same) + " of " + std::to_string(compared));
     const Stats st_fin = sched.stats();
-    check(st_fin.cells_unique == 0 && st_fin.kv_free == st0.kv_free, "nothing is held after the reference runs either");
+    // (Stats::kv_free is the pool as of the last step, when the last reference context was still alive: the pools
+    // themselves are asked here)
+    const json kv_fin = kv_of(c.eng);
+    check(st_fin.cells_unique == 0 && (!kv_fin.contains("global") || (kv_fin["global"]["pages_referenced"] == 0 && kv_fin["local"]["pages_referenced"] == 0)),
+          "nothing is held after the reference runs either (no cell, no referenced K/V page)");
     out = {{"mode", "dynamic"}, {"wall_s", wall}, {"checks", checks}, {"failed", fail}, {"jobs", per}, {"equal", same}, {"compared", compared}, {"forks", st_fin.forks},
            {"cells_before_group_a_end", before_A}, {"cells_after_group_a_end", after_A}, {"kv_before_group_a_end", kv_before_A}, {"kv_after_group_a_end", kv_after_A}, {"kv_live", kv_live}, {"kv_end", kv_end}};
     std::printf("HIER dynamic: %s (%d checks failed), %d of %d replies equal to uncached, cells %lld -> %lld at the end of group A, wall %.1f s%s\n", fail ? "FAILED" : "ALL PASS", fail, same, compared,
