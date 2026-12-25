@@ -13,6 +13,7 @@ wrap() {   # <file name> <environment> <arguments of run_pre.sh>
 case $B in
     p0) wrap 600_tts_pre_p0_plumbing.sh "PRE_TASKS=interleaved-vigenere,glycan-ms2-elucidation PRE_WALL_S=900" "p0 5 wall 7" ;;
     P1) i=0; for a in 1 2 3 4 5; do i=$((i + 1)); wrap 61${i}_tts_pre_P1_W_s1101_arm$a.sh "" "P1_W_s1101_arm$a $a wall 1101"; done ;;
+    P1r2) wrap 612r_tts_pre_P1_W_s1101_arm2r.sh "" "P1_W_s1101_arm2r 2 wall 1101" ;;        # repeat of the arm 2 slot (addendum 1b)
     P2) [ "$T" -gt 0 ] || { echo "P2 needs T"; exit 2; }; i=0; for a in 2 3 4 5 1; do i=$((i + 1)); wrap 62${i}_tts_pre_P2_T_s1101_arm$a.sh "" "P2_T_s1101_arm$a $a token 1101 $T"; done ;;
     P3) i=0; for a in 3 4 5 1 2; do i=$((i + 1)); wrap 63${i}_tts_pre_P3_W_s2202_arm$a.sh "" "P3_W_s2202_arm$a $a wall 2202"; done ;;
     P4) [ "$T" -gt 0 ] || { echo "P4 needs T"; exit 2; }; i=0; for a in 4 5 1 2 3; do i=$((i + 1)); wrap 64${i}_tts_pre_P4_T_s2202_arm$a.sh "" "P4_T_s2202_arm$a $a token 2202 $T"; done ;;

@@ -425,3 +425,27 @@ before any slot of P1** (A6):
 
 Nothing else changes. Whether leads now write plans is reported per arm (A5, item 6); a group without a plan works
 from the root level with its line of attack as a note, as registered.
+
+## Addendum 1b (2026-12-26 04:20, after the arm 2 slot of P1; an anomaly, its cause, and what is done)
+
+**Anomaly (stop rule of A6: a fallback).** In slot `P1_W_s1101_arm2`, the trial of `wdm-design` ran as ONE attempt in
+the container (`fallback: live_state: sh`) instead of four attempts in sandboxes. The lane was stopped (the three
+slots behind it were taken out of the queue) until the cause was known.
+
+**Cause (reproduced on the CPU with the task's image).** The image's entry point is `tini --`; Harbor starts the
+container with `sh -c "sleep infinity"`. PID 1 is then tini and the keep-alive shell is PID 7. The existing rule
+for "running state that a sandbox could not copy" accepted a keep-alive shell only as PID 1, so the keep-alive
+itself was taken for running state. Nothing of the task was running. The other five tasks are not affected (their
+attempts ran in sandboxes in the same slot).
+
+**Fix.** `branch_sandbox.IDLE` also accepts a shell whose whole command is the keep-alive
+(`sh -c sleep ...`); a shell that runs anything else is still running state (checked: `tests/tts_test.py`,
+`tests/sandbox_isolation_test.py` 36 of 36, and the real image: no running state, sandbox created).
+This is harness code that affects arms 2-5 on one task. Arm 1 uses no sandbox and is not affected, so its slot of P1
+stands. **The arm 2 slot of P1 is repeated as a whole** (`P1_W_s1101_arm2r`) on the fixed code; the first one is
+kept, listed as superseded with its numbers, and enters no table (the rule of section 7: nothing is dropped trial by
+trial). Arms 3, 4, 5 of P1 run after the fix.
+
+**T (rule of A3), computed from the arm 1 slot of P1** (generated tokens of its six trials: 20,475 / 21,263 /
+21,617 / 22,824 / 23,388 / 23,701; median 22,220.5; x 0.75 = 16,665): **T = 16,500** generated tokens per task.
+Helper caps in (T): scout 2,475, each lead 1,320, each verifier 990.

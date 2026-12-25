@@ -17,6 +17,8 @@ ARMS = {1: "1 single", 2: "2 independent", 3: "3 flat sharing", 4: "4 hierarchic
 NOTE = ("PRELIMINARY: development tasks, at most 12 trials per arm and budget definition. No conclusion from single runs. "
         "A small sample that shows no difference is NOT evidence that the arms are equally capable. Speed is not ability.")
 W = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+# Slots that were repeated as a whole (protocol addenda): kept, listed with their numbers, in no table.
+SUPERSEDED = {"P1_W_s1101_arm2": "one trial (wdm-design) ran as a fallback because the keep-alive shell under tini was taken for running state (addendum 1b); repeated as P1_W_s1101_arm2r"}
 
 
 def fnum(v):
@@ -38,6 +40,7 @@ def load(root):
             rows = []
         own = {a["trial"]: a for a in slot.get("trials") or []}
         slot["dir"] = d
+        slot["superseded"] = SUPERSEDED.get(slot["slot"])
         slot["n_rows"] = len(rows)
         slots.append(slot)
         for r in rows:
@@ -63,6 +66,7 @@ def load(root):
                  "sandbox_s": (a.get("sandbox_ops") or {}).get("seconds")}
             for role in ("scout", "lead", "attempt", "verifier", "judge", "retry", "finalize", "solver"):
                 t["gen_" + role] = (by.get(role) or {}).get("generated_tokens")
+            t["superseded"] = bool(slot["superseded"])
             trials.append(t)
     return slots, trials
 
@@ -207,15 +211,16 @@ def main():
     ap.add_argument("--out", default=os.path.join(W, "results", "tts", "pre"))
     ap.add_argument("--figures", default=os.path.join(W, "docs", "figures"))
     a = ap.parse_args()
-    slots, trials = load(a.root)
+    all_slots, all_trials = load(a.root)
+    slots, trials = [s for s in all_slots if not s["superseded"]], [t for t in all_trials if not t["superseded"]]
     os.makedirs(os.path.join(a.out, "gpu"), exist_ok=True)
     scols = ["slot", "budget", "seed", "arm", "token_budget", "trials", "attempted", "solved", "missing", "run_exit", "slot_wall_s", "script_s", "cooldown_s", "generated_total", "prompt_rows_total",
              "gpu_row_share_s_total", "temperature_c_before_cooldown", "temperature_c_start", "temperature_c_max", "temperature_c_mean_steady", "clock_mhz_min", "clock_mhz_max", "clock_mhz_mean_load",
-             "clock_mhz_mean_steady", "power_w_mean_load", "utilization_mean", "vram_peak_mib", "samples", "samples_at_or_above_83c", "host_idle_min", "host_load_max", "source"]
+             "clock_mhz_mean_steady", "power_w_mean_load", "utilization_mean", "vram_peak_mib", "samples", "samples_at_or_above_83c", "host_idle_min", "host_load_max", "source", "superseded"]
     with open(os.path.join(a.out, "slots.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=scols); w.writeheader()
-        for s in slots:
-            ts = [t for t in trials if t["slot"] == s["slot"]]
+        for s in all_slots:
+            ts = [t for t in all_trials if t["slot"] == s["slot"]]
             tot = lambda k: (round(sum(t[k] for t in ts), 1) if ts and all(t[k] is not None for t in ts) else "")
             idle, loadmax = [], []
             try:
@@ -229,22 +234,25 @@ def main():
             row = {"slot": s["slot"], "budget": s["budget"], "seed": s["seed"], "arm": s["arm5"], "token_budget": s["token_budget"], "trials": len(ts), "attempted": sum(t["solved"] is not None for t in ts),
                    "solved": sum(t["solved"] or 0 for t in ts), "missing": sum(t["solved"] is None for t in ts), "run_exit": s["run_exit"], "slot_wall_s": s["slot_wall_s"], "script_s": s["script_s"],
                    "cooldown_s": s["cooldown_s"], "generated_total": tot("generated"), "prompt_rows_total": tot("prompt_rows"), "gpu_row_share_s_total": tot("gpu_row_share_s"),
-                   "host_idle_min": s["host_idle_min"], "host_load_max": s["host_load_max"], "source": s.get("source")}
+                   "host_idle_min": s["host_idle_min"], "host_load_max": s["host_load_max"], "source": s.get("source"), "superseded": s["superseded"] or ""}
             row.update({k: g.get(k) for k in scols if k in g})
             w.writerow(row)
             for ext in ("_gpu.csv", "_hostload.txt"):
                 src = os.path.join(os.path.dirname(s["dir"]), os.path.basename(s["dir"]) + ext)
                 if os.path.exists(src):
                     shutil.copy(src, os.path.join(a.out, "gpu", s["slot"] + ext))
-    if trials:
+    if all_trials:
         with open(os.path.join(a.out, "trials.csv"), "w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(trials[0])); w.writeheader(); w.writerows(trials)
-    summary = {"note": NOTE, "slots": len(slots), "trials": len(trials), "script_hours_total": round(sum(s["script_s"] for s in slots) / 3600, 3),
-               "device_hours_total": round(sum(s["slot_wall_s"] for s in slots) / 3600, 3), "token_budget": sorted({s["token_budget"] for s in slots if s["budget"] == "token"}),
+            w = csv.DictWriter(f, fieldnames=list(all_trials[0])); w.writeheader(); w.writerows(all_trials)
+    summary = {"note": NOTE, "slots": len(slots), "trials": len(trials), "script_hours_total": round(sum(s["script_s"] for s in all_slots) / 3600, 3),
+               "device_hours_total": round(sum(s["slot_wall_s"] for s in all_slots) / 3600, 3),
+               "superseded": [{"slot": s["slot"], "why": s["superseded"], "solved": sum(t["solved"] or 0 for t in all_trials if t["slot"] == s["slot"]),
+                               "attempted": sum(t["solved"] is not None for t in all_trials if t["slot"] == s["slot"]), "script_s": s["script_s"]} for s in all_slots if s["superseded"]], "token_budget": sorted({s["token_budget"] for s in slots if s["budget"] == "token"}),
                "all_seeds": {b: agg(slots, trials, b) for b in ("wall", "token")},
                "by_seed": {b: {str(sd): agg(slots, trials, b, sd) for sd in sorted({s["seed"] for s in slots if s["budget"] == b})} for b in ("wall", "token")}}
     json.dump(summary, open(os.path.join(a.out, "summary.json"), "w"), indent=1, default=str)
-    md = [f"# Preliminary five-arm stage: aggregates\n\n{NOTE}\n\nSlots {summary['slots']}, trials {summary['trials']}, script time {summary['script_hours_total']} h (cool-down included), device time {summary['device_hours_total']} h.\n"]
+    md = [f"# Preliminary five-arm stage: aggregates\n\n{NOTE}\n\nSlots {summary['slots']}, trials {summary['trials']}, script time {summary['script_hours_total']} h (cool-down included), device time {summary['device_hours_total']} h (both with superseded slots; the plumbing check is not in them).\n"
+          + "".join(f"\nSuperseded slot (in no table): {x['slot']}: {x['solved']} / {x['attempted']} solved; {x['why']}.\n" for x in summary["superseded"])]
     for b, title in (("wall", "Equal wall-clock budget (W)"), ("token", f"Equal token budget (T = {summary['token_budget']})")):
         if not summary["all_seeds"][b]:
             md.append(f"## {title}\n\nNot run.\n"); continue
@@ -263,7 +271,7 @@ def main():
     print("\n".join(md))
     try:
         os.makedirs(a.figures, exist_ok=True)
-        print("figures:", figures(json.loads(json.dumps(summary, default=str)), slots, a.figures))
+        print("figures:", figures(json.loads(json.dumps(summary, default=str)), all_slots, a.figures))
     except Exception as e:
         print("figures not written:", e)
 

@@ -502,6 +502,11 @@ check(rece["selection"]["chosen"] == 2 and "none ended by itself" in rece["selec
 recf, _, _, _, _ = run(roles(attempt=stalls_then_works), dict(arm="D", wall_s=40, switches=0))
 check(recf["totals"]["switches"] == 0 and len(recf["sessions"]) == 1, "D: switches are bounded (0: one attempt, never stopped for stalling)")
 
+import branch_sandbox
+check(all(branch_sandbox.IDLE.match(c) for c in ("sh -c sleep infinity", "sleep infinity", "tini -- sh -c sleep infinity", "/bin/bash -c exec sleep 1d")) and
+      not any(branch_sandbox.IDLE.match(c) for c in ("sh -c sleep 5; ./server", "sh -c ./server", "postgres -D /data", "sh server.sh", "bash -c sleep 1 && nginx")),
+      "live state: a shell that only runs the keep-alive below an init (tini) is not running state; a shell that runs anything else is")
+
 # ---- F and H: shared levels ---------------------------------------------------------------------------------------------
 
 def scout(o):

@@ -15,7 +15,8 @@ HELPER_IMAGE = os.environ.get("HOUSHO_SBX_IMAGE", "python:3.12-slim")
 STORE = os.environ.get("HOUSHO_SBX_STORE", os.path.expanduser("~/.cache/housho-sbx"))      # must not be on overlayfs
 CORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sbx_core.py")
 # PID 1 of a task container that only keeps it alive holds no state a branch would miss
-IDLE = re.compile(r"^(/bin/|/usr/bin/|/sbin/|/usr/sbin/)?(sleep|tail|tini|dumb-init|docker-init)\b")
+# ... or a shell that only runs the keep-alive (`sh -c "sleep infinity"` below an init such as tini: not PID 1 then)
+IDLE = re.compile(r"^(/bin/|/usr/bin/|/sbin/|/usr/sbin/)?(sleep|tail|tini|dumb-init|docker-init)\b|^(/bin/|/usr/bin/)?(sh|bash|dash) -c (exec )?(sleep|tail -f /dev/null)\b[^;&|]*$")
 IDLE_PID1 = re.compile(r"^(/bin/|/usr/bin/)?(sh|bash|dash|cat|init)\b")
 
 class SandboxError(RuntimeError): pass

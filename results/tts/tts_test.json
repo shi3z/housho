@@ -273,7 +273,7 @@
   {
    "check": "wall budget: attempts are stopped at attempt_share of it (5.6 s of 8 s)",
    "ok": true,
-   "detail": "[('budget', 5.634), ('budget', 5.633)]"
+   "detail": "[('budget', 5.631), ('budget', 5.631)]"
   },
   {
    "check": "wall budget: selection and merge fit in the rest; unfinished work is still merged",
@@ -353,7 +353,7 @@
   {
    "check": "D: an attempt that neither stalls nor ends is stopped at its share of the time (slice)",
    "ok": true,
-   "detail": "[('budget', 4.419), ('budget', 4.317)]"
+   "detail": "[('budget', 4.422), ('budget', 4.321)]"
   },
   {
    "check": "D: when no attempt ends by itself the latest attempt with changes is merged",
@@ -366,9 +366,14 @@
    "detail": ""
   },
   {
+   "check": "live state: a shell that only runs the keep-alive below an init (tini) is not running state; a shell that runs anything else is",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "check": "F: the scout runs first, then the attempts",
    "ok": true,
-   "detail": "['scout1', 'attempt1', 'attempt3', 'attempt2', 'attempt4']"
+   "detail": "['scout1', 'attempt1', 'attempt2', 'attempt4', 'attempt3']"
   },
   {
    "check": "F: every attempt starts from the same single shared level, the scout's report; no private note",
@@ -478,12 +483,12 @@
   {
    "check": "token budget (H): scout and leads are bounded by their caps, the workers share what is left equally, the trial stays within its budget",
    "ok": true,
-   "detail": "({'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt4': 765, 'attempt2': 765}, {'scout1': 200, 'lead1': 200, 'lead2': 200, 'attempt1': 700, 'attempt3': 700, 'attempt4': 700, 'attempt2': 700})"
+   "detail": "({'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt2': 765, 'attempt4': 765}, {'scout1': 200, 'lead1': 200, 'lead2': 200, 'attempt1': 700, 'attempt3': 700, 'attempt2': 700, 'attempt4': 700})"
   },
   {
    "check": "token budget (H): what scout and leads did not use goes to the workers",
    "ok": true,
-   "detail": "{'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt4': 765, 'attempt2': 765}"
+   "detail": "{'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt2': 765, 'attempt4': 765}"
   },
   {
    "check": "older server: arms F and H refuse a server that would ignore shared levels (no session is opened)",
@@ -526,6 +531,6 @@
    "detail": ""
   }
  ],
- "passed": 105,
+ "passed": 106,
  "failed": 0
 }
