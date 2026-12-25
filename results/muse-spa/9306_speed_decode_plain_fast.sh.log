@@ -1,0 +1,35 @@
+start 2026-12-25T12:46:48+09:00 gpu 76, 1410 MHz, 0x0000000000000000, 103.44 W, 427 MiB
+d89c560440fc746331ec8aa406896188e30e30ff430b938d2ed5a44415a8d43d  /tmp/claude-1000/s/361883821474/scratchpad/spa/bin/muse_attn_forkgrid.v11
+after waiting for <= 68 C: 2026-12-25T12:47:38+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 92.53 W, 427 MiB
+muse_attn_forkgrid: decode rows of n forked sequences: common prefix (shared physical K/V pages) + private context of each fork; 8 steps per cell
+mode forkdec, every fork made private (plain sequences); cool-down before a cell: at most 20 s for <= 68 C
+products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic); page pool 14493 pages = 46.00 GiB
+GPU before load: 68, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 9.7 s; GPU after load: 67, 1410 MHz, 53665 MiB
+  (base sequence 0 -> 2048 positions in 1.3 s; GPU 69, 1395 MHz, 53945 MiB)
+  (private context: 64 forks to 2048 + 0 positions, 0 rows in 0.1 s = 0 tok/s, unprofiled; GPU 68, 1410 MHz, 53945 MiB)
+FORKDEC n=8 prefix=2048 private=0 kind=plain wall     30.62 ms =    261.3 tok/s | linears    16.02  attn global     1.55  attn local     4.64  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.71  f16 prep   1.40  SiLU   0.40  embed  0.09  head+argmax   0.87  host/launch/sync   1.17 | 68, 1410 MHz, 53945 MiB -> 70, 1410 MHz, 53945 MiB | full clock
+  (GPU 68, 1410 MHz, 53945 MiB after waiting 0 s for <= 68 C)
+FORKDEC n=32 prefix=2048 private=0 kind=plain wall     57.96 ms =    552.1 tok/s | linears    33.76  attn global     3.64  attn local    10.88  Q norm(+RoPE) g   0.10 l   0.31  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.76  f16 prep   1.80  SiLU   0.57  embed  0.07  head+argmax   1.19  host/launch/sync   1.46 | 68, 1410 MHz, 53945 MiB -> 71, 1410 MHz, 53945 MiB | full clock
+  (GPU 68, 1410 MHz, 53945 MiB after waiting 0 s for <= 68 C)
+FORKDEC n=64 prefix=2048 private=0 kind=plain wall    110.18 ms =    580.9 tok/s | linears    39.85  attn global    34.23  attn local    15.42  Q norm(+RoPE) g   0.11 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.83  f16 prep   2.44  SiLU   0.81  embed  0.11  head+argmax   1.72  host/launch/sync  10.88 | 68, 1410 MHz, 53945 MiB -> 70, 1395 MHz, 53945 MiB | THROTTLED
+  (base sequence 2048 -> 8192 positions in 5.2 s; GPU 71, 1410 MHz, 53945 MiB)
+  (private context: 64 forks to 8192 + 0 positions, 0 rows in 0.2 s = 0 tok/s, unprofiled; GPU 70, 1410 MHz, 53945 MiB)
+  (GPU 69, 1410 MHz, 53945 MiB after waiting 5 s for <= 68 C)
+FORKDEC n=8 prefix=8192 private=0 kind=plain wall     39.44 ms =    202.9 tok/s | linears    16.00  attn global     5.37  attn local     4.63  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.71  f16 prep   1.41  SiLU   0.40  embed  0.08  head+argmax   0.87  host/launch/sync   6.19 | 68, 1410 MHz, 53945 MiB -> 69, 1410 MHz, 53945 MiB | full clock
+  (GPU 68, 1410 MHz, 53945 MiB after waiting 5 s for <= 68 C)
+FORKDEC n=32 prefix=8192 private=0 kind=plain wall     70.43 ms =    454.3 tok/s | linears    33.72  attn global    13.05  attn local    10.89  Q norm(+RoPE) g   0.10 l   0.31  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.74  f16 prep   1.79  SiLU   0.57  embed  0.12  head+argmax   1.19  host/launch/sync   4.54 | 68, 1410 MHz, 53945 MiB -> 69, 1410 MHz, 53945 MiB | full clock
+  (GPU 68, 1410 MHz, 53945 MiB after waiting 0 s for <= 68 C)
+FORKDEC n=64 prefix=8192 private=0 kind=plain wall     85.58 ms =    747.9 tok/s | linears    40.05  attn global    18.49  attn local    15.48  Q norm(+RoPE) g   0.11 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.83  f16 prep   2.45  SiLU   0.82  embed  0.12  head+argmax   1.72  host/launch/sync   1.74 | 68, 1410 MHz, 53945 MiB -> 72, 1395 MHz, 53945 MiB | THROTTLED
+  (base sequence 8192 -> 32768 positions in 33.7 s; GPU 80, 1395 MHz, 53945 MiB)
+  (private context: 64 forks to 32768 + 0 positions, 0 rows in 0.1 s = 0 tok/s, unprofiled; GPU 79, 1410 MHz, 53945 MiB)
+  (GPU 75, 1410 MHz, 53945 MiB after waiting 20 s for <= 68 C)
+FORKDEC n=8 prefix=32768 private=0 kind=plain wall     49.36 ms =    162.1 tok/s | linears    16.05  attn global    20.09  attn local     4.64  Q norm(+RoPE) g   0.09 l   0.29  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.73  f16 prep   1.45  SiLU   0.41  embed  0.11  head+argmax   0.87  host/launch/sync   1.22 | 75, 1410 MHz, 53945 MiB -> 77, 1410 MHz, 53945 MiB | full clock
+  (GPU 71, 1410 MHz, 53945 MiB after waiting 20 s for <= 68 C)
+FORKDEC n=32 prefix=32768 private=0 kind=plain wall    105.75 ms =    302.6 tok/s | linears    33.76  attn global    51.03  attn local    10.88  Q norm(+RoPE) g   0.10 l   0.32  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.76  f16 prep   1.82  SiLU   0.57  embed  0.13  head+argmax   1.20  host/launch/sync   1.79 | 71, 1410 MHz, 53945 MiB -> 74, 1410 MHz, 53945 MiB | full clock
+  (GPU 69, 1410 MHz, 53945 MiB after waiting 20 s for <= 68 C)
+FORKDEC n=64 prefix=32768 private=0 kind=plain wall    140.74 ms =    454.7 tok/s | linears    40.33  attn global    73.07  attn local    15.58  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   3.86  f16 prep   2.48  SiLU   0.83  embed  0.12  head+argmax   1.73  host/launch/sync   1.85 | 69, 1410 MHz, 53945 MiB -> 72, 1395 MHz, 53945 MiB | THROTTLED
+MUSE_ATTN_FORKGRID DONE
+EXIT 0
+DURING LOAD (65 samples, 2 s): temperature 67..83 C, clock 1290..1410 MHz, samples below 1,400 MHz 20, throttle reasons ['0x0000000000000000', '0x0000000000000004'], power mean 167 W max 338 W
+end 2026-12-25T12:49:52+09:00 gpu 69, 1410 MHz, 0x0000000000000000, 96.43 W, 427 MiB

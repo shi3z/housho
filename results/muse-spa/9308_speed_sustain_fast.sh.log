@@ -1,0 +1,22 @@
+start 2026-12-25T13:15:46+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 93.39 W, 427 MiB
+d89c560440fc746331ec8aa406896188e30e30ff430b938d2ed5a44415a8d43d  /tmp/claude-1000/s/361883821474/scratchpad/spa/bin/muse_attn_forkgrid.v11
+after waiting for <= 68 C: 2026-12-25T13:15:47+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 90.72 W, 427 MiB
+muse_attn_forkgrid: decode rows of n forked sequences: common prefix (shared physical K/V pages) + private context of each fork; 8 steps per cell
+PRUNED (slot time, 140000 private positions per cell set): 64 forks x private 8192 at every prefix
+mode sustain, every fork made private (plain sequences); cool-down before a cell: at most 60 s for <= 68 C
+products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic); page pool 9452 pages = 30.00 GiB
+GPU before load: 68, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 13.1 s; GPU after load: 66, 1410 MHz, 39465 MiB
+  (base sequence 0 -> 2048 positions in 1.3 s; GPU 69, 1395 MHz, 39745 MiB)
+sustained decode: 64 sequences from context 2048, no pause, 210 s; one line per 30 s
+SUSTAIN t=0-30 ctx=2350 n=64             wall     99.73 ms =    641.7 tok/s | linears    46.22  attn global     6.93  attn local    15.82  Q norm(+RoPE) g   1.33 l   0.57  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm  11.76  f16 prep   2.87  SiLU   0.85  embed  0.09  head+argmax   1.72  host/launch/sync  11.17 | 67, 1410 MHz, 39745 MiB -> 75, 1395 MHz, 39745 MiB | THROTTLED
+SUSTAIN t=30-60 ctx=2621 n=64            wall    111.01 ms =    576.5 tok/s | linears    51.30  attn global     8.41  attn local    15.90  Q norm(+RoPE) g   1.08 l   0.45  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm  13.79  f16 prep   5.24  SiLU   1.36  embed  0.09  head+argmax   1.73  host/launch/sync  11.24 | 75, 1395 MHz, 39745 MiB -> 79, 1410 MHz, 39745 MiB | THROTTLED
+SUSTAIN t=60-90 ctx=2873 n=64            wall    119.17 ms =    537.0 tok/s | linears    46.88  attn global    11.18  attn local    15.87  Q norm(+RoPE) g   1.76 l   0.41  K norm(+RoPE)+KV write g   0.10 l   1.84  RMSNorm  18.52  f16 prep   2.65  SiLU   3.38  embed  0.08  head+argmax   1.75  host/launch/sync  14.74 | 79, 1410 MHz, 39745 MiB -> 83, 1395 MHz, 39745 MiB | THROTTLED
+SUSTAIN t=91-121 ctx=3133 n=64           wall    115.60 ms =    553.6 tok/s | linears    58.57  attn global    10.12  attn local    16.94  Q norm(+RoPE) g   0.42 l   0.54  K norm(+RoPE)+KV write g   0.11 l   0.34  RMSNorm   9.31  f16 prep   3.48  SiLU   1.59  embed  0.09  head+argmax   1.86  host/launch/sync  12.23 | 83, 1395 MHz, 39745 MiB -> 83, 1410 MHz, 39745 MiB | THROTTLED
+SUSTAIN t=121-151 ctx=3371 n=64          wall    126.15 ms =    507.3 tok/s | linears    57.73  attn global     9.26  attn local    17.72  Q norm(+RoPE) g   1.64 l   1.38  K norm(+RoPE)+KV write g   0.11 l   0.35  RMSNorm  18.05  f16 prep   3.24  SiLU   0.89  embed  0.12  head+argmax   1.90  host/launch/sync  13.77 | 83, 1410 MHz, 39745 MiB -> 84, 1305 MHz, 39745 MiB | THROTTLED
+SUSTAIN t=151-181 ctx=3622 n=64          wall    120.27 ms =    532.1 tok/s | linears    51.59  attn global    11.45  attn local    19.21  Q norm(+RoPE) g   1.31 l   0.41  K norm(+RoPE)+KV write g   0.12 l   0.36  RMSNorm  14.75  f16 prep   4.03  SiLU   0.94  embed  0.09  head+argmax   2.02  host/launch/sync  13.98 | 84, 1305 MHz, 39745 MiB -> 83, 1320 MHz, 39745 MiB | THROTTLED
+SUSTAINED 64 sequences: 1795 steps in 210.0 s = 547.0 tok/s overall; context -> 3844; GPU end 83, 1380 MHz, 39745 MiB
+MUSE_ATTN_FORKGRID DONE
+EXIT 0
+DURING LOAD (105 samples, 2 s): temperature 66..85 C, clock 705..1410 MHz, samples below 1,400 MHz 79, throttle reasons ['0x0000000000000000', '0x0000000000000004', '0x0000000000000020', '0x0000000000000024'], power mean 201 W max 315 W
+end 2026-12-25T13:19:35+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 116.12 W, 427 MiB
