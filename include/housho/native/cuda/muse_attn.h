@@ -39,6 +39,10 @@ struct MuseAttnArgs {
     // float16 terms for the products (as the float32-row form).
     const void * idx = nullptr;
     int idx_width = 0;
+    // >= 0 (HOUSHO_MUSE_KV_LO8, default off; muse_attn_tc only; needs layer_lo and idx): the low term is an int8
+    // residual n with the scales in idx (as above): lo = float16(n * scale). The plane layer_lo holds the residuals
+    // of two layers: lo8 = 0 in its K array, lo8 = 1 in its V array; per row K heads first, then V heads.
+    int lo8 = -1;
 };
 
 // HOUSHO_MUSE_ATTN, read once per process: fast (default; the ref arithmetic, bit-identical to ref), ref or flash

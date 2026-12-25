@@ -178,12 +178,19 @@ std::vector<char> layer_list(const char * env, int n_layer) {
 
 std::vector<char> MuseConfig::kv_lo_layers() const { return layer_list("HOUSHO_MUSE_KV_LO", n_layer); }
 std::vector<char> MuseConfig::kv_i16_layers() const { return layer_list("HOUSHO_MUSE_KV_I16", n_layer); }
+std::vector<char> MuseConfig::kv_lo8_layers() const { return layer_list("HOUSHO_MUSE_KV_LO8", n_layer); }
 
 size_t MuseConfig::kv_pool_bytes_per_position() const {
     size_t n = (size_t) n_layer;
     bool i16 = false;
     for (char c : kv_lo_layers()) n += c ? 1 : 0;
     for (char c : kv_i16_layers()) i16 = i16 || c;
+    // HOUSHO_MUSE_KV_LO8: the int8 residuals of two layers of the same kind share one plane
+    const std::vector<char> lo8 = kv_lo8_layers();
+    size_t n8[2] = {0, 0};
+    for (int l = 0; l < n_layer; ++l)
+        if (lo8[(size_t) l]) n8[sliding[(size_t) l] ? 1 : 0]++, i16 = true;
+    n += (n8[0] + 1) / 2 + (n8[1] + 1) / 2;
     return n * (2 * (size_t) kv_dim() + (i16 ? 2 * (size_t) n_head_kv : 0)) * 2;       // every plane carries the scales' index columns
 }
 

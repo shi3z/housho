@@ -56,6 +56,9 @@ struct MuseConfig {
     // (2 * n_head_kv more float16 per layer and position): same bytes per value as float16, about 15 bits relative
     // to the largest value of the head instead of 11 bits relative to each value.
     std::vector<char> kv_i16_layers() const;
+    // HOUSHO_MUSE_KV_LO8 (default off): layers whose K / V rows are float16 plus an int8 residual with a float16
+    // scale per (position, K/V head): 1.5 times the bytes of a float16 row (two such layers share one extra plane)
+    std::vector<char> kv_lo8_layers() const;
     // bytes of one position in the page pool with these planes (what sizes the pool; without the ring's trimming)
     size_t kv_pool_bytes_per_position() const;
 

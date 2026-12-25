@@ -33,8 +33,9 @@ struct DevArgs {
     int n_head, per_kv, window;
     float scale;
     int layer_lo;       // DG & 16: plane of the low float16 terms
-    const __half * idx; // DG & 32: scales of the int16 rows
+    const __half * idx; // DG & 32: scales of the int16 rows; DG & 64: scales of the int8 residuals
     int idx_width;
+    int lo8;            // DG & 64: 0 / 1 = the residuals are in the K / V array of the plane layer_lo
 };
 struct DevWs {
     float * S, * mx, * P, * C;
@@ -342,7 +343,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __glo
     constexpr int NT = NW * 32;
     extern __shared__ __align__(16) __half tc_sm[];     // V page(s), then K page(s) (K only when NW > 1)
     __half * Vs = tc_sm, * Ks = tc_sm + (ASYNC ? 2 : 1) * kTcBuf;
-    __half * Vl = tc_sm + 2 * kTcBuf, * Kl = tc_sm + 3 * kTcBuf;      // DG & 49: the lo terms
+    __half * Vl = tc_sm + 2 * kTcBuf, * Kl = tc_sm + 3 * kTcBuf;      // DG & 113: the lo terms
     constexpr int EW = (DG & 1) ? 2 : 1;        // float16 units per K / V value in the pool
     const int tid = threadIdx.x, wp = tid >> 5, lane = tid & 31, gid = lane >> 2, tig = lane & 3;
     int n_rows, t, row0, pa, pb, plim, flags, kvh, lo = 0, seg0 = 0;
@@ -450,6 +451,27 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __glo
                         Ks[r * HD + c + e] = hk, Kl[r * HD + c + e] = __float2half_rn(__fsub_rn(xk, __half2float(hk)));
                     }
                 }
+            } else if (DG & 64) {
+                // float16 rows + int8 residuals (HOUSHO_MUSE_KV_LO8): lo = float16(n * scale)
+                const __half * sc = A.idx + ((((size_t) tab[s0 / A.page_len] * A.n_attn + A.layer) * A.page_len) + s0 % A.page_len) * A.idx_width;
+                const int n_kv = A.idx_width / 2;
+                const signed char * lsrc = (const signed char *) attn_row_lo(A, tab, A.lo8 ? A.V : A.K, s0);
+                for (int u = tid; u < PL * (HD / 8); u += NT) {
+                    const int r = u / (HD / 8), c = u % (HD / 8) * 8;
+                    const bool in = r >= j0 && r <= jl;
+                    uint4 x = make_uint4(0, 0, 0, 0), y = x;
+                    float sk = 0.0f, sv = 0.0f;
+                    if (in) {
+                        x = *(const uint4 *) (vsrc + (size_t) r * A.kv_width + c), y = *(const uint4 *) (ksrc + (size_t) r * A.kv_width + c);
+                        sk = __half2float(sc[(size_t) r * A.idx_width + kvh]), sv = __half2float(sc[(size_t) r * A.idx_width + n_kv + kvh]);
+                    }
+                    *(uint4 *) (Vs + r * HD + c) = x, *(uint4 *) (Ks + r * HD + c) = y;
+                    const signed char * lr = lsrc + (size_t) r * A.kv_width * 2 + (size_t) kvh * HD + c;
+                    for (int e = 0; e < 8; ++e) {
+                        Kl[r * HD + c + e] = __float2half_rn(in ? __fmul_rn((float) lr[e], sk) : 0.0f);
+                        Vl[r * HD + c + e] = __float2half_rn(in ? __fmul_rn((float) lr[(size_t) n_kv * HD + e], sv) : 0.0f);
+                    }
+                }
             } else if (DG & 16) {
                 const __half * ksl = attn_row_lo(A, tab, A.K, s0) + (size_t) kvh * HD, * vsl = attn_row_lo(A, tab, A.V, s0) + (size_t) kvh * HD;
                 for (int u = tid; u < PL * (HD / 8); u += NT) {
@@ -490,7 +512,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __glo
                     mma(c, qa[kk], b0, b1);
                     if (LO) mma(c, qb[kk], b0, b1);
                     if (DG & 2) mma(c, qc[kk], b0, b1);
-                    if (DG & 49) {
+                    if (DG & 113) {
                         const __half * kl = Kl + row * HD + tig * 2;
                         mma(c, qa[kk], *(const uint32_t *) (kl + kk * 16), *(const uint32_t *) (kl + kk * 16 + 8));
                     }
@@ -502,7 +524,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __glo
                         float sum = 0.0f;
                         for (int dd = 0; dd < HD; ++dd) {
                             float kv = __half2float(Kp[pr * HD + dd]);
-                            if (DG & 49) kv = __fadd_rn(kv, __half2float(Kl[pr * HD + dd]));
+                            if (DG & 113) kv = __fadd_rn(kv, __half2float(Kl[pr * HD + dd]));
                             sum = __fmaf_rn(qf[dd], kv, sum);
                         }
                         c[e] = sum;
@@ -561,7 +583,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __glo
                     mma(acc[n], wa[ks], b0, b1);
                     if (LO) mma(acc[n], wb[ks], b0, b1);
                     if (DG & 2) mma(acc[n], wc[ks], b0, b1);
-                    if (DG & 49) {
+                    if (DG & 113) {
                         const __half * vl = Vl + (ks * 16 + tig * 2) * HD + gid + n * 8;
                         mma(acc[n], wa[ks], pack2(vl[0], vl[HD]), pack2(vl[8 * HD], vl[9 * HD]));
                     }
@@ -676,7 +698,7 @@ void launch_atc_shape(int nw, int serial, int async, const DevArgs & A, int T, i
 }
 // DIAGNOSIS: 4 warps per block, pages through shared memory, no cp.async
 template <bool SERIAL, int DG> void launch_dtc(const DevArgs & A, int T, int n_seg, const DevWs & W, const float * gate, float * out) {
-    const size_t sh = (size_t) ((DG & 49) ? 4 : 2) * kTcBuf * 2;
+    const size_t sh = (size_t) ((DG & 113) ? 4 : 2) * kTcBuf * 2;
     static bool set = false;
     if (!set) ck(cudaFuncSetAttribute(k_tc<4, true, SERIAL, false, true, DG>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
     k_tc<4, true, SERIAL, false, true, DG><<<dim3((unsigned) (A.n_head / A.per_kv), (unsigned) T, (unsigned) (SERIAL ? 1 : n_seg)), 4 * 32, sh, hs()>>>(A, nullptr, W, gate, out);
@@ -687,7 +709,7 @@ void launch_dtc_shape(int dg, int serial, const DevArgs & A, int T, int n_seg, c
 #define HOUSHO_SPA(N) \
     case N * 10: return launch_dtc<false, N>(A, T, n_seg, W, gate, out); \
     case N * 10 + 1: return launch_dtc<true, N>(A, T, n_seg, W, gate, out);
-        HOUSHO_SPA(1) HOUSHO_SPA(2) HOUSHO_SPA(4) HOUSHO_SPA(6) HOUSHO_SPA(7) HOUSHO_SPA(8) HOUSHO_SPA(14) HOUSHO_SPA(15) HOUSHO_SPA(16) HOUSHO_SPA(32)
+        HOUSHO_SPA(1) HOUSHO_SPA(2) HOUSHO_SPA(4) HOUSHO_SPA(6) HOUSHO_SPA(7) HOUSHO_SPA(8) HOUSHO_SPA(14) HOUSHO_SPA(15) HOUSHO_SPA(16) HOUSHO_SPA(32) HOUSHO_SPA(64)
 #undef HOUSHO_SPA
         default: throw std::logic_error("muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG is one of 1, 2, 4, 6, 7, 8, 14, 15");
     }
@@ -886,7 +908,7 @@ int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, f
     A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
     A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
     A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
-    A.layer_lo = -1, A.idx = nullptr, A.idx_width = 0;
+    A.layer_lo = -1, A.idx = nullptr, A.idx_width = 0, A.lo8 = -1;
     DevWs W;
     W.S = d.S, W.mx = d.mx, W.P = d.P, W.C = d.C, W.qh = (const __half *) d.qh, W.ql = (const __half *) d.ql;
     W.sp_cap = (max_pos / PL + 1) * PL, W.n_seg = max_pos / PL / SEG + 1;
@@ -928,8 +950,9 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
         g_tc_diag = e && *e ? atoi(e) : 0;
         if (g_tc_diag) fprintf(stderr, "muse_attn_tc: HOUSHO_MUSE_ATTN_TC_DIAG=%d (DIAGNOSIS ONLY: other arithmetic, slow)\n", g_tc_diag);
     }
-    const int dg = a.layer_lo >= 0 ? 16 : a.idx ? 32 : g_tc_diag;
-    if (a.layer_lo >= 0 && a.idx) throw std::logic_error("muse_attn_tc: a layer has low-term planes or int16 rows, not both");
+    const int dg = a.lo8 >= 0 ? 64 : a.layer_lo >= 0 ? 16 : a.idx ? 32 : g_tc_diag;
+    if (a.lo8 < 0 && a.layer_lo >= 0 && a.idx) throw std::logic_error("muse_attn_tc: a layer has low-term planes or int16 rows, not both");
+    if (a.lo8 >= 0 && (a.layer_lo < 0 || !a.idx || a.lo8 > 1)) throw std::logic_error("muse_attn_tc: int8 residuals need their plane and the scales");
     if (a.idx && (a.idx_width < 2 || a.idx_width % 2)) throw std::logic_error("muse_attn_tc: int16 rows need a scale per K head and per V head");
     if ((a.layer_lo >= 0 || a.idx) && g_tc_diag) throw std::runtime_error("muse_attn_tc: HOUSHO_MUSE_KV_LO and HOUSHO_MUSE_ATTN_TC_DIAG exclude each other");
     if (a.hd != HD || a.page_len != PL || a.kv_width % 8 || a.per_kv != 16 || a.n_head != 32)
@@ -961,7 +984,7 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
     A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
     A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
     A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
-    A.layer_lo = a.layer_lo, A.idx = (const __half *) a.idx, A.idx_width = a.idx_width;
+    A.layer_lo = a.layer_lo, A.idx = (const __half *) a.idx, A.idx_width = a.idx_width, A.lo8 = a.lo8;
     if (dg & 1) A.kv_width = a.kv_width * 2;        // a.kv_width counts float32 values; the kernel steps in float16 units
     // segments a row of this step can have
     const int pages = max_pos < 0 ? 0 : a.window > 0 ? std::min(max_pos / PL + 1, (a.window + PL - 2) / PL + 1) : max_pos / PL + 1;

@@ -152,7 +152,7 @@ void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d
 // layer). With two pools (cuda/muse_model.h) the caller passes the pool of the layer's kind and the layer's plane in it;
 // the arithmetic does not depend on where the rows are stored.
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T,
-                        const MuseLayerW * next = nullptr, MuseDiag * diag = nullptr, int plane = -1, int plane_lo = -1, bool kv_i16 = false);
+                        const MuseLayerW * next = nullptr, MuseDiag * diag = nullptr, int plane = -1, int plane_lo = -1, int kv_fmt = 0);      // kv_fmt: 0 float16 rows (+ plane_lo: second float16 plane), 1 int16 rows, 2 / 3 int8 residuals in the K / V half of plane_lo
 // kv_i16 (HOUSHO_MUSE_KV_I16, default off): the layer's K / V rows are stored as int16 with a float16 scale per
 // (position, K/V head) in the pool's index plane (kv.idx_width = 2 * n_head_kv), read by muse_attn_tc.
 // plane_lo >= 0 (HOUSHO_MUSE_KV_LO, default off; cuda/muse_model.h): the layer's K / V rows are stored as two float16

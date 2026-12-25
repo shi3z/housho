@@ -1,0 +1,21 @@
+start 2026-12-25T18:25:23+09:00 gpu 74, 1410 MHz, 0x0000000000000000, 427 MiB
+7194459d890b2d523bd429a47cbcbc3f37c1836dccfb8d55dec50bc7a41ef058  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p10
+EXIT code1500/d_lo8_24 0 1
+EXIT code1500/d_lo8_28 0 1
+EXIT code1500/lo8_all 0 1
+EXIT agent4200/d_lo8_24 0 1
+EXIT agent4200/d_lo8_28 0 1
+EXIT agent4200/lo8_all 0 1
+EXIT ja3100/d_lo8_24 0 1
+EXIT ja3100/d_lo8_28 0 1
+EXIT ja3100/lo8_all 0 1
+EXIT doc8700/d_lo8_24 0 1
+EXIT doc8700/d_lo8_28 0 1
+EXIT doc8700/lo8_all 0 1
+EXIT gen615/d_lo8_24 0 1
+EXIT gen615/d_lo8_28 0 1
+EXIT gen615/lo8_all 0 1
+EXIT long2675/d_lo8_24 0 1
+EXIT long2675/d_lo8_28 0 1
+EXIT long2675/lo8_all 0 1
+end 2026-12-25T18:31:32+09:00 gpu 60, 1410 MHz, 0x0000000000000000, 427 MiB

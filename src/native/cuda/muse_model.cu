@@ -98,11 +98,37 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_I16=%s: K/V of %d layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)\n",
                 getenv("HOUSHO_MUSE_KV_I16"), n_i16);
     }
+    // HOUSHO_MUSE_KV_LO8 (default off): float16 rows + int8 residuals; two layers of a kind share one extra plane
+    const std::vector<char> lo8_on = c_.kv_lo8_layers();
+    int n8_local = 0, n8_global = 0, n_lo_f16 = 0, n_lo_f16_local = 0;
+    for (int l = 0; l < c_.n_layer; ++l) {
+        if (lo_on[(size_t) l]) ++n_lo_f16, n_lo_f16_local += c_.sliding[(size_t) l] ? 1 : 0;
+        if (!lo8_on[(size_t) l]) continue;
+        if (lo_on[(size_t) l] || kv_i16_[(size_t) l]) throw std::runtime_error("HOUSHO_MUSE_KV_LO8 names a layer of HOUSHO_MUSE_KV_LO or HOUSHO_MUSE_KV_I16");
+        (c_.sliding[(size_t) l] ? n8_local : n8_global)++;
+    }
+    if (n8_local + n8_global > 0) {
+        if (getenv("HOUSHO_MUSE_KV_F32") && atoi(getenv("HOUSHO_MUSE_KV_F32"))) throw std::runtime_error("HOUSHO_MUSE_KV_LO8 and HOUSHO_MUSE_KV_F32 exclude each other");
+        idx_width_ = 2 * c_.n_head_kv;
+        fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_LO8=%s: K/V of %d layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)\n",
+                getenv("HOUSHO_MUSE_KV_LO8"), n8_local + n8_global);
+    }
+    // the k-th such layer of a kind: plane base + k / 2, half k % 2 (kv_i16_ = 2 + half)
+    auto assign_lo8 = [&](int base_local, int base_global) {
+        for (int l = 0, kl = 0, kg = 0; l < c_.n_layer; ++l) {
+            if (!lo8_on[(size_t) l]) continue;
+            int & k = c_.sliding[(size_t) l] ? kl : kg;
+            plane_lo_[(size_t) l] = (c_.sliding[(size_t) l] ? base_local : base_global) + k / 2;
+            kv_i16_[(size_t) l] = (char) (2 + k % 2);
+            ++k;
+        }
+    };
     for (int l = 0; l < c_.n_layer; ++l)
         if (lo_on[(size_t) l]) (c_.sliding[(size_t) l] ? n_lo_local_ : n_lo_global_)++;
-    if (n_lo_local_ + n_lo_global_ > 0)
+    n_lo_local_ += (n8_local + 1) / 2, n_lo_global_ += (n8_global + 1) / 2;      // from here on: extra PLANES per kind
+    if (n_lo_f16 > 0)
         fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_LO=%s: K/V of %d layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)\n",
-                getenv("HOUSHO_MUSE_KV_LO"), n_lo_local_ + n_lo_global_);
+                getenv("HOUSHO_MUSE_KV_LO"), n_lo_f16);
     const int n_lo = n_lo_local_ + n_lo_global_;
     // kv_pages / kv_host_pages count pages of 64 positions of ALL planes (GpuModelTraits::kv_bytes_per_position has the
     // low-term planes): the ring's budget in plane-pages grows by the same factor.
@@ -131,6 +157,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         const int planes = c_.n_layer + n_lo, kv_pages = o.kv_pages, host_pages = o.kv_host_pages;
         for (int l = 0, a = c_.n_layer; l < c_.n_layer; ++l)
             if (lo_on[(size_t) l]) plane_lo_[(size_t) l] = a++;
+        assign_lo8(c_.n_layer + n_lo_f16, c_.n_layer + n_lo_f16 + (n8_local + 1) / 2);
         kv_ = new KvManager(planes, c_.kv_dim() * (kv_f32_ ? 2 : 1), idx_width_, kv_pages, n_slots_, o.max_positions, page_len, host_pages, xfer_);
         if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);
     } else {
@@ -138,6 +165,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         for (int l = 0, a = 0, b = 0; l < c_.n_layer; ++l) plane_[(size_t) l] = c_.sliding[(size_t) l] ? a++ : b++;
         for (int l = 0, a = n_layers_kind_local, b = n_layers_kind_global; l < c_.n_layer; ++l)
             if (lo_on[(size_t) l]) plane_lo_[(size_t) l] = c_.sliding[(size_t) l] ? a++ : b++;
+        assign_lo8(n_layers_kind_local + n_lo_f16_local, n_layers_kind_global + (n_lo_f16 - n_lo_f16_local));
         // from here on n_local / n_global count the PLANES of the two pools (the byte budget below is in plane-pages)
         n_local += n_lo_local_, n_global += n_lo_global_;
         // The budget, in plane-pages (a page of the single pool is n_layer of them): split so that the number of
@@ -319,7 +347,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     ws_.h_ready = false;
     for (size_t l = 0; l < layers_.size(); ++l) {
         muse_layer_forward(layers_[l], c_, ws_, kvl_ && layers_[l].sliding ? kvl_->dev() : kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr, diag_,
-                           plane_[(size_t) layers_[l].index], plane_lo_[(size_t) layers_[l].index], kv_i16_[(size_t) layers_[l].index] != 0);
+                           plane_[(size_t) layers_[l].index], plane_lo_[(size_t) layers_[l].index], (int) kv_i16_[(size_t) layers_[l].index]);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");

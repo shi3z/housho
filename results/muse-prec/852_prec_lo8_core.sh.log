@@ -1,0 +1,51 @@
+start 2026-12-25T18:32:20+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 427 MiB
+597e2ca0c43925a80784e47be92d66eeaa92c30330c785d49195d0c175755f7a  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_cuda_check.p10
+7194459d890b2d523bd429a47cbcbc3f37c1836dccfb8d55dec50bc7a41ef058  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p10
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-27,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO=0-27: K/V of 28 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+muse-glimmer: KV ring on: global pool 2011 pages x 20 planes, local pool 263 pages x 60 planes (window 2048, at most 33 local pages per sequence between steps); host pages 367 / 48
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.004988 (pos 31) mean 0.0008554
+  GPU vs CPU reference MuseRef (float32 K/V)               positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.004984 (pos 31) mean 0.0008552
+  GPU vs CPU reference MuseRef (float16 K/V)               positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.004763 (pos 24) mean 0.0009851
+  GPU vs reference B (float32, independent)                positions   957  top-1 100.0000 %  top-5 set  99.5820 %  |dlogit| over shared top-20: max 0.016912 (pos 725) mean 0.0016717
+  GPU vs CPU reference MuseRef (float32 K/V)               positions   957  top-1 100.0000 %  top-5 set  99.5820 %  |dlogit| over shared top-20: max 0.016891 (pos 725) mean 0.0016704
+  GPU vs CPU reference MuseRef (float16 K/V)               positions   957  top-1 100.0000 %  top-5 set  99.2685 %  |dlogit| over shared top-20: max 0.184401 (pos 426) mean 0.0032008
+  GPU vs reference B (float32, independent)                positions  2675  top-1  99.9626 %  top-5 set  99.7383 %  |dlogit| over shared top-20: max 0.027440 (pos 2404) mean 0.0017972
+    positions 0 .. window-1                                positions  2048  top-1  99.9512 %  top-5 set  99.7559 %  |dlogit| over shared top-20: max 0.026193 (pos 1420) mean 0.0017952
+    positions beyond the window                            positions   627  top-1 100.0000 %  top-5 set  99.6810 %  |dlogit| over shared top-20: max 0.027440 (pos 2404) mean 0.0018036
+  GPU vs CPU reference MuseRef (float32 K/V)               positions  2675  top-1  99.9626 %  top-5 set  99.7383 %  |dlogit| over shared top-20: max 0.026362 (pos 1420) mean 0.0017906
+    positions 0 .. window-1                                positions  2048  top-1  99.9512 %  top-5 set  99.7559 %  |dlogit| over shared top-20: max 0.026362 (pos 1420) mean 0.0017922
+    positions beyond the window                            positions   627  top-1 100.0000 %  top-5 set  99.6810 %  |dlogit| over shared top-20: max 0.025432 (pos 2420) mean 0.0017853
+  GPU vs CPU reference MuseRef (float16 K/V)               positions  2675  top-1  99.9252 %  top-5 set  98.9907 %  |dlogit| over shared top-20: max 1.458273 (pos 2420) mean 0.0053832
+    positions 0 .. window-1                                positions  2048  top-1  99.9512 %  top-5 set  98.9746 %  |dlogit| over shared top-20: max 0.689546 (pos 1882) mean 0.0050392
+    positions beyond the window                            positions   627  top-1  99.8405 %  top-5 set  99.0431 %  |dlogit| over shared top-20: max 1.458273 (pos 2420) mean 0.0065072
+short, token by token from position 0 (43.56 ms per step)             34 /    34 positions bit-identical (all 202048 logits)
+chat957, 64-row chunks (2.253 s)                                     957 /   957 positions bit-identical (all 202048 logits)
+chat957, 333-row chunks (2.067 s)                                    957 /   957 positions bit-identical (all 202048 logits)
+chat957, token by token from position 0 (35.32 ms per step)          957 /   957 positions bit-identical (all 202048 logits)
+long2675, 64-row chunks (7.104 s)                                   2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, 333-row chunks (7.621 s)                                  2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, token by token from position 2375 (40.85 ms per step)      300 /   300 positions bit-identical (all 202048 logits)
+CHUNK INVARIANCE: bit-identical in every case
+short as a run of <= 5 beside two other sequences                     34 /    34 positions bit-identical (all 202048 logits)
+chat957 as a run of <= 100 beside two other sequences                957 /   957 positions bit-identical (all 202048 logits)
+long2675 as a run of <= 300 beside two other sequences              2675 /  2675 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 4   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 5   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 6   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 7   200 /   200 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 8    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 9    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 10    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 11    34 /    34 positions bit-identical (all 202048 logits)
+BATCH INVARIANCE: bit-identical in every case
+        raise ValueError("n must be non-negative")
+==== fork: the fork continues with the same tokens (copy on write of the shared last page), then eviction and return
+fork, 16 steps: 16 with logits bit-identical to the original's; copies on write so far 1
+after eviction, 16 more steps on the fork: 16 bit-identical; pages copied back 32, restores 2
+EXIT core 0 2026-12-25T18:34:23+09:00 gpu 76, 1410 MHz, 0x0000000000000000, 427 MiB
+PREFILL vs DECODE: positions 2049 .. 2674 one token per step (35.1 ms per step) against the 1024-row chunks: 626 / 626 bit-identical (all 202048 logits)
+MUSE_DIAG_DUMP DONE
+EXIT tbt 0
+BITS EQUAL: int8 low term at depth 28, this process vs slot 850
+end 2026-12-25T18:35:02+09:00 gpu 79, 1410 MHz, 0x0000000000000000, 427 MiB

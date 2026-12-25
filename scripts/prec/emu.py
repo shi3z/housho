@@ -148,7 +148,7 @@ def q_f16i8(x, g=0):
 
 
 def qfmt(x, fmt):
-    """one K or V tensor [T, heads, hd] in a storage format: x (float32, = two float16 planes), f16, bf16, i16[gN], f16i8[gN]"""
+    """one K or V tensor [T, heads, hd] in a storage format: x (float32, = two float16 planes), f16, bf16, i16[gN], iN, f16i8[gN]"""
     if fmt == "x":
         return x
     if fmt == "f16":
@@ -157,6 +157,10 @@ def qfmt(x, fmt):
         return rnd(x, 8)
     if fmt.startswith("i16"):
         return q_i16(x, int(fmt[4:] or 0) if fmt[3:4] == "g" else 0)
+    if fmt[0] == "i":           # iN: N-bit fixed point per (position, head), float32 scale (i24 = 3 bytes per element)
+        lim = float(2 ** (int(fmt[1:]) - 1) - 1)
+        sc = (x.double().abs().amax(-1, keepdim=True) / lim).clamp_min(1e-300)
+        return (torch.round(x.double() / sc).clamp(-lim, lim) * sc).to(x.dtype)
     if fmt.startswith("f16i8"):
         return q_f16i8(x, int(fmt[6:] or 0) if fmt[5:6] == "g" else 0)
     raise SystemExit("unknown K/V format " + fmt)
