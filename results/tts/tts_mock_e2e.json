@@ -34,7 +34,7 @@
   {
    "check": "B: two attempts and two verifiers ran to their end in sandboxes",
    "ok": true,
-   "detail": "{'attempt1': 'done', 'attempt2': 'done', 'verifier2': 'done', 'verifier1': 'done'}"
+   "detail": "{'attempt1': 'done', 'attempt2': 'done', 'verifier1': 'done', 'verifier2': 'done'}"
   },
   {
    "check": "B isolation: both attempts changed the same path, with different content",
@@ -64,7 +64,7 @@
   {
    "check": "accounting: the record's sums are the server's ledger records of the four sessions",
    "ok": true,
-   "detail": "{'generated_tokens': 326, 'prompt_rows': 761, 'cached_tokens': 6684, 'rows': 1079, 'turns': 8, 'tool_calls': 4, 'gpu_row_share_s': 0.379111, 'gpu_step_s': 0.695608, 'attempts': 2, 'verification_rounds': 2, 'switches': 0, 'sessions': 4}"
+   "detail": "{'generated_tokens': 326, 'prompt_rows': 761, 'cached_tokens': 6684, 'rows': 1079, 'turns': 8, 'tool_calls': 4, 'gpu_row_share_s': 0.367519, 'gpu_step_s': 0.672532, 'attempts': 2, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'sessions': 4}"
   },
   {
    "check": "accounting: attempts, verification rounds and per-role sums",
@@ -100,8 +100,48 @@
    "check": "C: solvers worked in the container, verifiers in copies; the concrete failure was carried to the second solver",
    "ok": true,
    "detail": "beta"
+  },
+  {
+   "check": "F: the scout's report reaches every attempt as a shared level (the scripted reply to the report, not to the bare request, was given) and the merged work is an attempt's",
+   "ok": true,
+   "detail": "({'root': 'report', 'root_chars': 332, 'groups': []}, 'gamma')"
+  },
+  {
+   "check": "F: on the real scheduler the first attempt evaluates the shared level once, from the request's snapshot; its siblings start from the level's snapshot",
+   "ok": true,
+   "detail": "(1671, [1671, 1747, 1747])"
+  },
+  {
+   "check": "F: the siblings evaluate fewer prompt rows than the first attempt",
+   "ok": true,
+   "detail": "[156, 107, 31, 31]"
+  },
+  {
+   "check": "H: both leads start from the root level (parked since the F trial: same task, same report)",
+   "ok": true,
+   "detail": "(1747, 1747)"
+  },
+  {
+   "check": "H: a fork of a fork on the real scheduler - the first worker of each group starts from the root's snapshot and makes the group's; its sibling starts from the group's (the two groups' levels differ)",
+   "ok": true,
+   "detail": "(1671, 76, [1747, 1802, 1747, 1809])"
+  },
+  {
+   "check": "H: the workers of a group followed THEIR group's plan (group 1: beta, group 2: alpha); the independently verified group's candidate is merged; no retry after a PASS",
+   "ok": true,
+   "detail": "(1, 'beta')"
+  },
+  {
+   "check": "accounting (H): scout, leads, workers and verifiers add up to the server's ledger records",
+   "ok": true,
+   "detail": "{'generated_tokens': 566, 'prompt_rows': 1365, 'cached_tokens': 15612, 'rows': 1916, 'turns': 15, 'tool_calls': 6, 'gpu_row_share_s': 0.707879, 'gpu_step_s': 1.173459, 'attempts': 4, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'sessions': 9}"
+  },
+  {
+   "check": "retry: both attempts wrote alpha, the verifier said FAIL with the failure, a further session in a COPY of the chosen candidate repaired it, and the repaired copy is in the container",
+   "ok": true,
+   "detail": "([{'n': 1, 'status': 'done', 'failures_given': 1, 'merged': True}], 'beta')"
   }
  ],
- "passed": 20,
+ "passed": 28,
  "failed": 0
 }

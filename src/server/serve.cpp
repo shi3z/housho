@@ -551,6 +551,8 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.role = o.value("role", std::string());
     ac.attempt_note = o.value("attempt_note", std::string());     // test-time scaling (docs/test-time-scaling.md), default off
     ac.task_snapshot = o.value("task_snapshot", false);
+    if (o.contains("shared_notes") && o["shared_notes"].is_array())
+        for (const auto & sn : o["shared_notes"]) if (sn.is_string() && !sn.get<std::string>().empty()) ac.shared_notes.push_back(sn.get<std::string>());
     std::string status;
     try {
         std::filesystem::create_directories(S.data_dir + "/" + s.id + "/memory");
@@ -1128,7 +1130,7 @@ int main(int argc, char ** argv) {
         out["chat_format"] = eng.chat().family();
         out["default_sampling"] = {{"temperature", eng.default_sampling().temperature}, {"top_p", eng.default_sampling().top_p}, {"top_k", eng.default_sampling().top_k}};
         out["default_context_budget"] = default_context_budget(eng.chat().family(), eng.n_ctx_seq());   // agent sessions that name none
-        out["session_features"] = {"attempt_note", "task_snapshot"};   // session options a harness must not send to a server that would ignore them
+        out["session_features"] = {"attempt_note", "task_snapshot", "shared_notes"};   // session options a harness must not send to a server that would ignore them
         out["default_reasoning"] = std::string(eng.chat().family()) == "chatml" ? "low" : "xhigh";
         out["state_seats"] = eng.state_seats();                  // 0: no recurrent state is moved between GPU and host
         out["seat_state_evictions"] = st.seat_state_evictions;

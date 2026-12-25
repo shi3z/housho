@@ -16,6 +16,11 @@ copies of the container). Needs Docker. What it shows is plumbing, never the mod
               verified one is merged into the container
   arm C       solver in the container, verifier in a copy, the failure reaches the second solver, second verdict PASS
   accounting  the record's sums are the sums of the server's ledger records of the trial's sessions
+  arm F       the scout's report is a shared level: it reaches the model, the first attempt evaluates it once, the
+              others start from its snapshot (the real scheduler's counts)
+  arm H       root level -> group level -> worker on the real scheduler: a worker's sibling starts from the group's
+              snapshot, which was made from the root's (a fork of a fork); with verification the verified group wins
+  retry       after a FAIL of the arm's own verifier, a session in a copy of the chosen candidate repairs it; merged
 
 Exit status: number of failed checks."""
 import asyncio, json, os, subprocess, sys, tempfile, time, urllib.request, uuid
@@ -38,7 +43,7 @@ def check(ok, what, detail=""):
 
 tmp = tempfile.mkdtemp(prefix="tts_e2e_", dir=os.environ.get("SERVE_TEST_TMP") or None)
 env = dict(os.environ, HOUSHO_CHAT_DATE="2026-12-24", HOUSHO_MOCK_REPLIES=os.path.join(W, "tests", "data", "tts_mock_replies.json"), HOUSHO_MOCK_STEP_MS="2", HOUSHO_PREFIX_WAIT="1")
-srv = subprocess.Popen([BIN, "--model", MODEL, "--seqs", "12", "--ctx-per-seq", "8192", "--snapshots", "4", "--port", str(PORT), "--data", os.path.join(tmp, "data")],
+srv = subprocess.Popen([BIN, "--model", MODEL, "--seqs", "24", "--ctx-per-seq", "8192", "--snapshots", "12", "--port", str(PORT), "--data", os.path.join(tmp, "data")],
                        stdout=open(os.path.join(tmp, "server.log"), "w"), stderr=subprocess.STDOUT, env=env)
 containers = []
 def container():
@@ -141,6 +146,43 @@ try:
           "C: solver, verifier FAIL, solver with the failure, verifier PASS", order)
     check(cat(name) == "beta" and [s["sandbox"] for s in rec["sessions"]] == [None, 1, None, 2] and "out.txt holds alpha" in " ".join(rec["selection"]["rounds"][0]["failures"]),
           "C: solvers worked in the container, verifiers in copies; the concrete failure was carried to the second solver", cat(name))
+
+    # ---- arm F: one shared level ----
+    c0 = n_sys + n_task
+    rec, res, name = trial(dict(arm="F", k=3, select="self"))
+    ss = {s["role"] + str(s["n"]): s for s in rec["sessions"]}
+    ca = [ss[f"attempt{n}"]["cached_tokens"] for n in (1, 2, 3)]
+    r_lvl = ca[1] - c0
+    check(rec["fallback"] is None and rec["tree"]["root"] == "report" and all(ss[k]["status"] == "done" for k in ss) and cat(name) == "gamma",
+          "F: the scout's report reaches every attempt as a shared level (the scripted reply to the report, not to the bare request, was given) and the merged work is an attempt's", (rec["tree"], cat(name)))
+    check(ss["scout1"]["cached_tokens"] == c0 and ca[0] == c0 and ca[1] == ca[2] and r_lvl > 20,
+          "F: on the real scheduler the first attempt evaluates the shared level once, from the request's snapshot; its siblings start from the level's snapshot", (c0, ca))
+    check(ss["attempt2"]["prompt_rows"] < ss["attempt1"]["prompt_rows"] and [s["shared_levels"] for s in rec["sessions"]] == [0, 1, 1, 1], "F: the siblings evaluate fewer prompt rows than the first attempt",
+          [s["prompt_rows"] for s in rec["sessions"]])
+
+    # ---- arm H: root level -> group level -> workers, with verification ----
+    rec, res, name = trial(dict(arm="H", k=4, groups=2, select="verify", retry=1, attempt_share=0.5, verify_share=0.2, retry_share=0.2))
+    ss = {s["role"] + str(s["n"]): s for s in rec["sessions"]}
+    cw = [ss[f"attempt{n}"]["cached_tokens"] for n in (1, 2, 3, 4)]
+    g1, g2 = cw[1] - cw[0], cw[3] - cw[2]
+    check(rec["fallback"] is None and [g["plan"] for g in rec["tree"]["groups"]] == [True, True] and ss["lead1"]["cached_tokens"] == ss["lead2"]["cached_tokens"] == c0 + r_lvl,
+          "H: both leads start from the root level (parked since the F trial: same task, same report)", (ss["lead1"]["cached_tokens"], c0 + r_lvl))
+    check(cw[0] == cw[2] == c0 + r_lvl and g1 > 5 and g2 > 5 and g1 != g2,
+          "H: a fork of a fork on the real scheduler - the first worker of each group starts from the root's snapshot and makes the group's; its sibling starts from the group's (the two groups' levels differ)", (c0, r_lvl, cw))
+    cands = {x["n"]: x for x in rec["selection"]["candidates"]}
+    check(cands[1]["signature"] == cands[2]["signature"] != cands[3]["signature"] == cands[4]["signature"] and (cands[1].get("verdict") or cands[2].get("verdict")) == "PASS"
+          and rec["selection"]["chosen"] in (1, 2) and cat(name) == "beta" and rec["selection"]["retries"] == [] and rec["totals"]["retries"] == 0,
+          "H: the workers of a group followed THEIR group's plan (group 1: beta, group 2: alpha); the independently verified group's candidate is merged; no retry after a PASS", (rec["selection"]["chosen"], cat(name)))
+    led = [ledger_numbers(_call(BASE, "GET", f"/v1/ledger/{s['sid']}")) for s in rec["sessions"] if s["sid"]]
+    check(all(rec["totals"][k] == sum(l[k] for l in led) for k in ("generated_tokens", "prompt_rows", "cached_tokens", "rows")) and rec["totals"]["sessions"] == len(led) >= 9,
+          "accounting (H): scout, leads, workers and verifiers add up to the server's ledger records", rec["totals"])
+
+    # ---- retry after the arm's own verifier said FAIL ----
+    rec, res, name = trial(dict(arm="B", k=2, select="verify", retry=1, attempt_share=0.5, verify_share=0.2, retry_share=0.2))
+    ss = {s["role"] + str(s["n"]): s for s in rec["sessions"]}
+    check(rec["selection"]["chosen_verdict"] == "FAIL" and rec["selection"]["retries"] == [{"n": 1, "status": "done", "failures_given": 1, "merged": True}] and cat(name) == "beta"
+          and rec["final_session"] == "retry1" and ss["retry1"]["sandbox"] not in (ss["attempt1"]["sandbox"], ss["attempt2"]["sandbox"]),
+          "retry: both attempts wrote alpha, the verifier said FAIL with the failure, a further session in a COPY of the chosen candidate repaired it, and the repaired copy is in the container", (rec["selection"].get("retries"), cat(name)))
 finally:
     srv.terminate()
     try: srv.wait(timeout=20)

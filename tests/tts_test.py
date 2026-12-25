@@ -17,6 +17,10 @@ runs, in the copy it was routed to. Nothing here says anything about a model; wh
   budgets    generated tokens (grants can never be overdrawn together), wall clock, GPU seconds; nothing starts without budget
   C          failures found by the verifier reach the next solver; rounds are bounded
   D          a stalled attempt is stopped, the next one starts from the untouched environment and is told what failed
+  F, H       shared levels: the scout's report is every attempt's first level (F); a lead's plan is its group's second
+             level (H); the first session of a level goes alone, its siblings start from its snapshot; a scout or lead
+             without a report degrades to less sharing, never to a stop; with verification, a retry that is told the
+             arm's own verifier's failures works in a copy of the chosen candidate
   accounting sums over sessions equal the server's own ledger, and two runs give the same numbers
 
 Exit status: number of failed checks."""
@@ -87,15 +91,18 @@ class Session:
         with self.cv:
             self.state = "done"; self.cv.notify_all()
     def prompt(self, first):
+        # the stub's model of snapshot reuse: a session starts from the longest boundary an EARLIER session declared that is
+        # a prefix of its own levels (system prompt; + request; + each shared note). parked: set by the stub at creation.
         task, note = len(self.o["instruction"]) // 4, len(self.o.get("attempt_note", "")) // 4
-        cached = 0 if first else (SYS + task if self.o.get("task_snapshot") else SYS)
-        return SYS + task + note - cached, cached
+        lv = [len(x) // 4 for x in self.o.get("shared_notes", [])]
+        cached = 0 if first else SYS + (task + sum(lv[:self.parked - 1]) if self.parked else 0)
+        return SYS + task + sum(lv) + note - cached, cached
     def result(self):
         return {"status": self.status, "final_text": self.text, "generated_tokens": self.gen, "turns": self.turns, "tool_calls": self.calls, "errors": []}
 
 class Stub:
     def __init__(self, behave):
-        self.behave, self.sessions, self.order, self.lock, self.old_server = behave, {}, [], threading.Lock(), False
+        self.behave, self.sessions, self.order, self.lock, self.old_server, self.parked, self.features = behave, {}, [], threading.Lock(), False, set(), ["attempt_note", "task_snapshot", "shared_notes"]
         stub = self
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a): pass
@@ -107,7 +114,11 @@ class Stub:
                 if self.path == "/v1/sessions":
                     with stub.lock:
                         sid = f"s{len(stub.order) + 1}"; stub.order.append(sid)
-                        stub.sessions[sid] = Session(sid, b, stub.behave)
+                        key = (b["instruction"], *b.get("shared_notes", []))
+                        parked = max((n for n in range(1, len(key) + 1) if key[:n] in stub.parked), default=0)      # levels found parked: request, + notes
+                        if b.get("task_snapshot"): stub.parked.add(key)
+                        seen = {x.o.get("tts_role"): x.gen for x in stub.sessions.values()}       # what the others had generated when this one was opened
+                        stub.sessions[sid] = Session(sid, b, stub.behave); stub.sessions[sid].parked = parked; stub.sessions[sid].gen_at_open = seen
                     return self._send({"id": sid})
                 s = stub.sessions[p[3]]
                 with s.cv: s.answers[b["call_id"]] = b; s.cv.notify_all()
@@ -123,7 +134,7 @@ class Stub:
                 if p[2] == "ledger":
                     s = stub.sessions.get(p[3])
                     return self._send(stub.ledger(s)) if s else self._send({"error": "none"}, 404)
-                if p[2] == "stats": return self._send({"default_context_budget": 48000, **({} if stub.old_server else {"session_features": ["attempt_note", "task_snapshot"]})})
+                if p[2] == "stats": return self._send({"default_context_budget": 48000, **({} if stub.old_server else {"session_features": stub.features})})
                 s = stub.sessions[p[3]]
                 if len(p) > 4 and p[4] == "next":
                     wait = int(self.path.split("wait=")[1]) if "wait=" in self.path else 1
@@ -253,7 +264,8 @@ mk = lambda n, v, st="done", ag=1, tok=100, cp=0, cf=0: {"n": n, "verdict": v, "
 check([c["n"] for c in rank([mk(1, "FAIL", ag=3), mk(2, "unknown"), mk(3, "PASS", st="timeout")])] == [3, 2, 1], "rank: a verdict outranks agreement and a clean ending")
 check([c["n"] for c in rank([mk(1, "PASS", cf=1), mk(2, "PASS", cp=1)])] == [2, 1], "rank: cross checks decide between equal verdicts")
 check([c["n"] for c in rank([mk(1, None, ag=2), mk(2, None, ag=1)], use_verdicts=False)] == [1, 2], "rank: without verdicts the majority wins (the cheap rule)")
-for bad in (dict(arm="B"), dict(arm="X", wall_s=5), dict(arm="B", wall_s=5, attempt_share=0.9, verify_share=0.2), dict(arm="B", wall_s=5, kk=3)):
+for bad in (dict(arm="B"), dict(arm="X", wall_s=5), dict(arm="B", wall_s=5, attempt_share=0.9, verify_share=0.2), dict(arm="B", wall_s=5, kk=3), dict(arm="H", wall_s=5, k=3, groups=2),
+            dict(arm="F", wall_s=5, scout_share=0.8), dict(arm="H", wall_s=5, retry=1, retry_share=0.2)):
     try: Tts("http://x", TASK, None, "/app", OPTS, bad); ok = False
     except ValueError: ok = True
     check(ok, f"config refused: {bad}")
@@ -490,6 +502,127 @@ check(rece["selection"]["chosen"] == 2 and "none ended by itself" in rece["selec
 recf, _, _, _, _ = run(roles(attempt=stalls_then_works), dict(arm="D", wall_s=40, switches=0))
 check(recf["totals"]["switches"] == 0 and len(recf["sessions"]) == 1, "D: switches are bounded (0: one attempt, never stopped for stalling)")
 
+# ---- F and H: shared levels ---------------------------------------------------------------------------------------------
+
+def scout(o):
+    out = yield ("exec", "ls; echo scouted > scout_was_here.txt")
+    yield ("done", "REPORT: the environment holds " + " ".join(out.split()))
+def lead(o):
+    n = o["tts_role"].replace("lead", "")
+    yield ("exec", "ls")
+    yield ("done", f"PLAN-{n}: compute, write answer.txt, read it back")
+FH = {1: 41, 2: 42, 3: 41, 4: 41}
+recF, resF, envF, sbF, stubF = run(roles(scout=scout, attempt=attempt_writes(FH)), dict(arm="F", k=4, wall_s=60, select="self"))
+bF = stubF.by_role()
+order = [stubF.sessions[i].o["tts_role"] for i in stubF.order]
+notesF = [bF[f"attempt{n}"].o.get("shared_notes") for n in (1, 2, 3, 4)]
+check(order[0] == "scout1" and order[1] == "attempt1" and sorted(order[2:]) == ["attempt2", "attempt3", "attempt4"], "F: the scout runs first, then the attempts", order)
+check(all(x == notesF[0] for x in notesF) and len(notesF[0]) == 1 and "REPORT: the environment holds question.txt" in notesF[0][0] and "not evidence" in notesF[0][0]
+      and all("attempt_note" not in bF[f"attempt{n}"].o for n in (1, 2, 3, 4)), "F: every attempt starts from the same single shared level, the scout's report; no private note", notesF[0])
+check(all(bF[f"attempt{n}"].gen_at_open.get("attempt1", 0) > 0 for n in (2, 3, 4)) and "attempt1" not in bF["attempt1"].gen_at_open,
+      "F: the first attempt of the level is opened alone, its siblings only after it has generated (they start from its snapshot)")
+cF = {s["role"] + str(s["n"]): s["cached_tokens"] for s in recF["sessions"]}
+lvl = len(notesF[0][0]) // 4
+check(cF["attempt1"] == SYS + len(TASK) // 4 and all(cF[f"attempt{n}"] == SYS + len(TASK) // 4 + lvl for n in (2, 3, 4)),
+      "F: attempt 1 evaluates the shared level once (from the request's snapshot); attempts 2-4 take it from the snapshot (scripted server's model)", cF)
+check(all("scout_was_here" not in bF[f"attempt{n}"].text for n in (1, 2, 3, 4)) and not os.path.exists(os.path.join(envF, "scout_was_here.txt")) and read(envF, "answer.txt") == "41",
+      "F isolation: what the scout did is in no attempt's sandbox and not in the environment; the merged work is an attempt's")
+check(recF["tree"] == {"root": "report", "root_chars": len(notesF[0][0]), "groups": []} and recF["totals"]["attempts"] == 4 and recF["by_role"]["scout"]["sessions"] == 1
+      and [s["shared_levels"] for s in recF["sessions"]] == [0, 1, 1, 1, 1], "F: the record has the tree (root from a report) and the levels each session shared")
+def scout_cut(o):
+    yield ("exec", "ls")
+    yield ("sleep", 30)
+recF2, _, _, _, stubF2 = run(roles(scout=scout_cut, attempt=attempt_writes(FH)), dict(arm="F", k=2, wall_s=20, select="self", scout_share=0.2))
+n2 = stubF2.by_role()["attempt1"].o.get("shared_notes", [""])[0]
+check(recF2["tree"]["root"] == "commands" and "$ ls" in n2 and "question.txt" in n2 and "stopped before it wrote a report" in n2 and recF2["sessions"][0]["stopped_by"] == "wall",
+      "F: a scout that is stopped at its share of the time leaves its commands and their outputs as the shared level (nothing is generated for it)", n2[:200])
+def scout_mute(o):
+    yield ("done", "")
+recF3, _, envF3, _, stubF3 = run(roles(scout=scout_mute, attempt=attempt_writes(FH)), dict(arm="F", k=2, wall_s=30, select="self"))
+check(recF3["tree"]["root"] is None and all("shared_notes" not in stubF3.by_role()[f"attempt{n}"].o for n in (1, 2)) and read(envF3, "answer.txt") == "41",
+      "F: without any report the attempts run without a shared level (recorded), and the trial goes on")
+
+recH, resH, envH, sbH, stubH = run(roles(scout=scout, lead=lead, attempt=attempt_writes(FH)), dict(arm="H", k=4, groups=2, wall_s=60, select="self"))
+bH = stubH.by_role()
+order = [stubH.sessions[i].o["tts_role"] for i in stubH.order]
+check(order[0] == "scout1" and order[1:3] == ["lead1", "lead2"] and sorted(order[3:]) == ["attempt1", "attempt2", "attempt3", "attempt4"], "H: scout, then the two leads, then the four workers", order)
+root = bH["lead1"].o["shared_notes"]
+ln = [bH[f"lead{g}"].o["attempt_note"] for g in (1, 2)]
+check(len(root) == 1 and root == bH["lead2"].o["shared_notes"] and housho_tts.STRATEGIES[1] in ln[0] and housho_tts.STRATEGIES[2] in ln[1] and all("NOT asked to do the task" in x for x in ln),
+      "H: both leads start from the root level (the scout's report) and get different fixed lines of attack")
+wl = {n: bH[f"attempt{n}"].o["shared_notes"] for n in (1, 2, 3, 4)}
+check(all(len(x) == 2 and x[0] == root[0] for x in wl.values()) and wl[1] == wl[2] and wl[3] == wl[4] and "PLAN-1" in wl[1][1] and "PLAN-2" in wl[3][1] and "PLAN-2" not in wl[1][1],
+      "H: a worker starts from root + ITS group's plan; workers of a group have identical levels, groups differ in the second level")
+cH = {s["role"] + str(s["n"]): s["cached_tokens"] for s in recH["sessions"]}
+t_, r_, g1, g2 = len(TASK) // 4, len(root[0]) // 4, len(wl[1][1]) // 4, len(wl[3][1]) // 4
+check(cH["lead1"] == SYS + t_ and cH["lead2"] == SYS + t_ + r_ and cH["attempt1"] == cH["attempt3"] == SYS + t_ + r_ and cH["attempt2"] == SYS + t_ + r_ + g1 and cH["attempt4"] == SYS + t_ + r_ + g2,
+      "H: forks of forks - lead 1 makes the root level from the request's snapshot; the first worker of each group makes the group level from the root's; its sibling starts from the group's", cH)
+check(bH["lead2"].gen_at_open.get("lead1", 0) > 0 and bH["attempt2"].gen_at_open.get("attempt1", 0) > 0 and bH["attempt4"].gen_at_open.get("attempt3", 0) > 0,
+      "H: in every level the first session is opened alone and its sibling after it has generated")
+check(recH["tree"]["groups"] == [{"group": 1, "line": 1, "plan": True, "plan_chars": len("PLAN-1: compute, write answer.txt, read it back"), "workers": [1, 2]},
+                                 {"group": 2, "line": 2, "plan": True, "plan_chars": len("PLAN-2: compute, write answer.txt, read it back"), "workers": [3, 4]}]
+      and recH["by_role"]["lead"]["sessions"] == 2 and recH["totals"]["sessions"] == 7 and not sbH.ids, "H: the record has the tree (groups, their line, their workers); no sandbox is left", recH["tree"])
+check(read(envH, "answer.txt") == "41" and not os.path.exists(os.path.join(envH, "scout_was_here.txt")) and recH["selection"]["chosen"] == 1 and recH["totals"]["verification_rounds"] == 0,
+      "H (select=self): no verification; the cheap rule merges the majority's candidate")
+def lead_one(o):
+    if o["tts_role"] == "lead2": yield ("sleep", 30)
+    else:
+        yield ("exec", "ls"); yield ("done", "PLAN-1: steps")
+recH2, _, _, _, stubH2 = run(roles(scout=scout, lead=lead_one, attempt=attempt_writes(FH)), dict(arm="H", k=4, groups=2, wall_s=30, select="self", scout_share=0.1, plan_share=0.1))
+o3 = stubH2.by_role()["attempt3"].o
+check(len(o3["shared_notes"]) == 1 and housho_tts.STRATEGIES[2] in o3.get("attempt_note", "") and len(stubH2.by_role()["attempt1"].o["shared_notes"]) == 2 and recH2["tree"]["groups"][1]["plan"] is False,
+      "H: a group whose lead wrote no plan in its time works from the root level with the group's line of attack as a note")
+
+# arm 5 of the comparison: hierarchical + independent verification + retry
+def verifier_h(o):
+    out = yield ("exec", f"mkdir -p {CK} && printf '#!/bin/bash\\ngrep -qx 42 answer.txt\\n' > {CK}/run.sh && chmod +x {CK}/run.sh; bash {CK}/run.sh; echo rc=$?; cat answer.txt")
+    if "rc=0" in out: yield ("done", "VERDICT: PASS\nFAILURES:\n- none")
+    else: yield ("done", f"VERDICT: FAIL\nFAILURES:\n- answer.txt holds {out.split()[-1]}, but 6 x 7 is 42")
+def retry_fix(o):
+    out = yield ("exec", "cat answer.txt; echo 42 > answer.txt")
+    yield ("done", "fixed; it held " + out.strip())
+ALLBAD = {1: 41, 2: 41, 3: 40, 4: 40}
+recV, resV, envV, sbV, stubV = run(roles(scout=scout, lead=lead, attempt=attempt_writes(ALLBAD), verifier=verifier_h, retry=retry_fix),
+                                   dict(arm="H", k=4, groups=2, wall_s=90, select="verify", retry=1, attempt_share=0.5, verify_share=0.2, retry_share=0.2))
+rn = stubV.by_role()["retry1"].o
+ch = recV["selection"]["chosen"]
+src = next(s["sandbox"] for s in recV["sessions"] if s["role"] == "attempt" and s["n"] == ch)
+rb = next(s["sandbox"] for s in recV["sessions"] if s["role"] == "retry")
+check(recV["selection"]["chosen_verdict"] == "FAIL" and recV["totals"]["retries"] == 1 and "but 6 x 7 is 42" in rn["attempt_note"] and "the check may be wrong" in rn["attempt_note"],
+      "H + verification + retry: when every candidate fails its independent check, one further session is told the chosen candidate's concrete failures")
+check(("create", rb, src) in sbV.log and stubV.by_role()["retry1"].text == f"fixed; it held {ALLBAD[ch]}" and read(envV, "answer.txt") == "42" and recV["selection"]["retries"] == [{"n": 1, "status": "done", "failures_given": 1, "merged": True}]
+      and recV["final_session"] == "retry1", "retry: it works in a copy of the chosen candidate (that candidate's files), and the repaired copy is what is merged", recV["selection"]["retries"])
+check(all(w not in rn["attempt_note"] + stubV.by_role()["verifier1"].o["attempt_note"] for w in ("solution", "test-stdout", "ctrf", "/tests/", "/verifier", "reward")),
+      "retry: what it is told comes from the arm's own verifier session only (no hidden test, verifier output or reward is named)")
+recV2, _, envV2, _, stubV2 = run(roles(scout=scout, lead=lead, attempt=attempt_writes({1: 41, 2: 42, 3: 41, 4: 41}), verifier=verifier_h, retry=retry_fix),
+                                 dict(arm="H", k=4, groups=2, wall_s=90, select="verify", retry=1, attempt_share=0.5, verify_share=0.2, retry_share=0.2))
+check(recV2["selection"]["chosen"] == 2 and recV2["totals"]["retries"] == 0 and "retry1" not in stubV2.by_role() and read(envV2, "answer.txt") == "42",
+      "retry: none when the chosen candidate passed its check (the verified candidate wins against the majority, as in B)")
+def retry_hangs(o):
+    yield ("exec", "echo 99 > answer.txt"); yield ("sleep", 60)
+recV3, _, envV3, _, _ = run(roles(scout=scout, lead=lead, attempt=attempt_writes(ALLBAD), verifier=verifier_h, retry=retry_hangs),
+                            dict(arm="H", k=4, groups=2, wall_s=24, select="verify", retry=1, attempt_share=0.5, verify_share=0.2, retry_share=0.2))
+check(recV3["selection"]["retries"][0]["merged"] is False and read(envV3, "answer.txt") == str(ALLBAD[recV3["selection"]["chosen"]]) and recV3["final_session"].startswith("attempt"),
+      "retry: a retry that does not end by itself is not merged; the candidate as it was verified is", recV3["selection"]["retries"])
+recV4, _, _, _, stubV4 = run(roles(attempt=attempt_writes(ALLBAD), verifier=verifier_h, retry=retry_fix), dict(arm="B", k=2, wall_s=60, select="self", retry=1, attempt_share=0.5, verify_share=0.2, retry_share=0.2))
+check(recV4["totals"]["retries"] == 0 and "retry1" not in stubV4.by_role(), "retry: never without independent verification (select=self has no failures to act on)")
+
+recT, _, _, _, _ = run(roles(scout=scout, lead=lead, attempt=long_attempt, verifier=verifier_h), dict(arm="H", k=4, groups=2, wall_s=60, token_budget=4000, scout_tokens=400, plan_tokens=300, select="self", attempt_share=0.9, verify_share=0.05))
+gT = {s["role"] + str(s["n"]): s["granted_tokens"] for s in recT["sessions"]}
+usedT = {s["role"] + str(s["n"]): s["generated_tokens"] for s in recT["sessions"]}
+check(gT["scout1"] == 400 and gT["lead1"] == gT["lead2"] == 300 and len({gT[f"attempt{n}"] for n in (1, 2, 3, 4)}) == 1 and recT["totals"]["generated_tokens"] <= 4000
+      and all(usedT[k] <= gT[k] for k in gT if gT[k] is not None), "token budget (H): scout and leads are bounded by their caps, the workers share what is left equally, the trial stays within its budget", (gT, usedT))
+check(gT["attempt1"] == int((4000 - usedT["scout1"] - usedT["lead1"] - usedT["lead2"]) * 0.9) // 4, "token budget (H): what scout and leads did not use goes to the workers", gT)
+
+def old_feat(arm):
+    stub = Stub(roles(scout=scout, lead=lead, attempt=attempt_writes(FH))); stub.features = ["attempt_note", "task_snapshot"]
+    env, execute = environment()
+    try: asyncio.run(Tts(stub.base, TASK, execute, "/app", OPTS, dict(arm=arm, wall_s=30, poll_s=1, k=2)).run()); return "ran", stub
+    except RuntimeError as e: return str(e), stub
+r_f, s_f = old_feat("F"); r_h, s_h = old_feat("H")
+check("shared_notes" in r_f and "shared_notes" in r_h and not s_f.sessions and not s_h.sessions, "older server: arms F and H refuse a server that would ignore shared levels (no session is opened)", r_f)
+recFb, _, envFb, _, _ = run(roles(scout=scout, attempt=attempt_writes(FH)), dict(arm="H", k=4, wall_s=60), sandboxes=False)
+check(recFb["fallback"].startswith("no_isolation") and recFb["totals"]["attempts"] == 1 and [s["role"] for s in recFb["sessions"]] == ["attempt"], "fallback: without sandboxes arms F and H are one attempt in the environment (no scout, no lead)")
 # ---- accounting -------------------------------------------------------------------------------------------------------
 
 def totals_from_server(stub):
@@ -506,6 +639,9 @@ br = runs[0][0]["by_role"]
 check(sum(r["generated_tokens"] for r in br.values()) == ta["generated_tokens"] and br["attempt"]["sessions"] == 3 and br["verifier"]["sessions"] == 2 and
       abs(sum(r["gpu_row_share_s"] for r in br.values()) - ta["gpu_row_share_s"]) < 1e-6, "accounting: per role (attempts, verifiers) adds up to the total")
 need = {"generated_tokens", "prompt_rows", "cached_tokens", "rows", "gpu_row_share_s", "gpu_step_s", "attempts", "verification_rounds", "switches", "sessions", "turns", "tool_calls"}
+tH = recH["totals"]; srvH = totals_from_server(stubH)
+check(all(tH[k] == v for k, v in srvH.items()) and sum(r["generated_tokens"] for r in recH["by_role"].values()) == tH["generated_tokens"], "accounting (H): scout, leads and workers add up to the server's ledger", (tH, srvH))
+need |= {"retries"}
 check(need <= set(ta) and {"wall_budget_s", "wall_used_s", "token_budget", "tokens_used", "gpu_budget_s", "gpu_used_s", "stops"} <= set(runs[0][0]["budget"]), "accounting: every arm's record has the same fields")
 check(all({"result", "trace"}.isdisjoint(s) for s in runs[0][0]["sessions"]) and not {"patch", "report"} & set(runs[0][0]["selection"]["candidates"][0]),
       "accounting: the record keeps numbers and decisions, not transcripts or diffs")

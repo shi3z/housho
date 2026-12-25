@@ -2857,7 +2857,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
         pending = fmt.user_message(task);
-        if (cfg_.task_snapshot) task_toks = eng.tokenize(pending);       // test-time scaling: the request as its own stretch of tokens
+        for (const std::string & sn : cfg_.shared_notes) pending += fmt.user_message(sn);   // shared levels: part of the common prefix
+        if (cfg_.task_snapshot) task_toks = eng.tokenize(pending);       // test-time scaling: the request (and shared levels) as its own stretch of tokens
         if (!cfg_.attempt_note.empty()) pending += fmt.user_message(cfg_.attempt_note);
         pc_init_ = (long) pending.size();
         if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
@@ -2869,7 +2870,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     requests_.push_back(last);
     pages_.push_back({"turns", 0, last, last, false});
     publish(0);
-    if (!cfg_.attempt_note.empty() && !head.empty()) task += "\n\n" + cfg_.attempt_note;   // a rebuilt context (compaction) keeps the note with the request
+    if (!head.empty()) for (const std::string & sn : cfg_.shared_notes) task += "\n\n" + sn;   // a rebuilt context (compaction) keeps the shared levels ...
+    if (!cfg_.attempt_note.empty() && !head.empty()) task += "\n\n" + cfg_.attempt_note;   // a rebuilt context (compaction) ... and the note with the request
 
     // a new request for a persistent agent, after a final answer or after a stop
     auto take_request = [&](bool append) {

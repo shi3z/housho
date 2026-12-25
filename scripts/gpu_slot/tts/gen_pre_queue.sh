@@ -1,0 +1,20 @@
+#!/bin/bash
+# Writes queue wrappers of the preliminary five-arm stage into the shared GPU queue directory (lane 6).
+#   gen_pre_queue.sh <queue dir> <binary dir> p0                       the plumbing check
+#   gen_pre_queue.sh <queue dir> <binary dir> <block: P1..P4> [T]      one block of five slots (T for P2, P4)
+# Blocks, seeds and arm order: docs/test-time-scaling-protocol.md, addendum 1, A4. Nothing is started here.
+set -u
+QD=${1:?queue dir}; BIN=${2:?binary dir}; B=${3:?p0 or P1..P4}; T=${4:-0}
+W=$(cd "$(dirname "$0")/../../.." && pwd)
+wrap() {   # <file name> <environment> <arguments of run_pre.sh>
+    printf '#!/bin/bash\n# tts-eval, PRELIMINARY five-arm stage on development tasks (not an official score): %s\ncd %s || exit 1\n%s BIN=%s exec scripts/gpu_slot/tts/run_pre.sh %s\n' "$3" "$W" "$2" "$BIN" "$3" > "$QD/$1"
+    chmod +x "$QD/$1"; echo "queued $1"
+}
+case $B in
+    p0) wrap 600_tts_pre_p0_plumbing.sh "PRE_TASKS=interleaved-vigenere,glycan-ms2-elucidation PRE_WALL_S=900" "p0 5 wall 7" ;;
+    P1) i=0; for a in 1 2 3 4 5; do i=$((i + 1)); wrap 61${i}_tts_pre_P1_W_s1101_arm$a.sh "" "P1_W_s1101_arm$a $a wall 1101"; done ;;
+    P2) [ "$T" -gt 0 ] || { echo "P2 needs T"; exit 2; }; i=0; for a in 2 3 4 5 1; do i=$((i + 1)); wrap 62${i}_tts_pre_P2_T_s1101_arm$a.sh "" "P2_T_s1101_arm$a $a token 1101 $T"; done ;;
+    P3) i=0; for a in 3 4 5 1 2; do i=$((i + 1)); wrap 63${i}_tts_pre_P3_W_s2202_arm$a.sh "" "P3_W_s2202_arm$a $a wall 2202"; done ;;
+    P4) [ "$T" -gt 0 ] || { echo "P4 needs T"; exit 2; }; i=0; for a in 4 5 1 2 3; do i=$((i + 1)); wrap 64${i}_tts_pre_P4_T_s2202_arm$a.sh "" "P4_T_s2202_arm$a $a token 2202 $T"; done ;;
+    *) echo "unknown block $B"; exit 2 ;;
+esac

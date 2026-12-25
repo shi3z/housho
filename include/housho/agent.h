@@ -201,6 +201,11 @@ struct AgentConfig {
     bool  task_snapshot = false;         // the first turn declares its snapshot boundary after the request instead of after the
                                          // system prompt: the next session with the same system prompt and request (same sharing
                                          // scope) starts from that snapshot and evaluates only what follows it
+    std::vector<std::string> shared_notes;   // each a user message between the request and attempt_note: context that several
+                                         // sessions of one task have in common, level by level (the root's survey, then a
+                                         // group's plan). With task_snapshot the boundary is declared after the LAST of them,
+                                         // so sessions with the same levels start from that snapshot, and a session with one
+                                         // level more starts from the shorter snapshot and parks its own (a fork of a fork).
     bool  branch_share_state = true;     // false: branches start from an empty context with the request (control:
                                          // independent agents, no inherited inference state)
     float branch_temperature = 0.7f;     // sampling of branches 1..N-1; branch 0 continues as the agent would have

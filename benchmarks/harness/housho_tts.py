@@ -1,6 +1,6 @@
 """Test-time scaling arms on top of housho-serve sessions (design: docs/test-time-scaling.md).
 
-One trial of a task = one budget (wall-clock seconds, optionally generated tokens and GPU seconds) and one of four arms:
+One trial of a task = one budget (wall-clock seconds, optionally generated tokens and GPU seconds) and one of six arms:
 
     A   one session in the task's environment (what HoushoAgent does without this module), under the same budget
     B   k attempts in parallel, each a session of its own in a sandbox of its own (branch_sandbox.py), then a
@@ -12,6 +12,20 @@ One trial of a task = one budget (wall-clock seconds, optionally generated token
     D   an attempt in a sandbox; when it is stopped (the runtime's own stall verdicts, its share of the time, or it
         ends without finishing), a new attempt starts in a fresh sandbox made from the UNTOUCHED environment, told
         briefly what failed and to take a different approach; the first attempt that finishes is merged
+    F   flat sharing: a scout session surveys a copy of the environment once; k attempts (as in B) all start from
+        system prompt + request + the scout's report (ONE shared level), each in a sandbox of its own
+    H   hierarchical: the scout's report is the root level; `groups` lead sessions each write a plan for one fixed line
+        of attack (a second shared level per group); the k attempts are the groups' workers and start from
+        root + their group's plan. With `select=verify` and `retry` > 0: independent verification of the candidates
+        and one further session that is told the verifier's failures, in a copy of the chosen candidate
+
+The shared levels of F and H are the session option `shared_notes` (user messages between the request and the note;
+the snapshot boundary is declared after the last of them). The first session of a level is opened alone and its
+siblings when it has evaluated the level, so that they start from its snapshot (a session that starts from the
+system prompt's snapshot is not held back by the scheduler's own single flight, which acts on empty contexts only).
+A worker of a group starts from the group's snapshot, which was made from the root's, which was made from the
+request's: forks of forks, by the engine's existing snapshot reuse. No agent talks to another: what is shared is text
+that the runtime carries, and nothing of the official verifier is in it.
 
 Every session of a trial is opened with the same system prompt and the same request; what differs (a line of attack,
 the verifier's job, what failed before) is the session option `attempt_note`, a second user message. With
@@ -61,6 +75,15 @@ DEFAULTS = dict(
     cross_timeout_s=300,
     check_dir="/tmp/tts_checks",
     poll_s=10,              # how often budgets and stall verdicts are looked at
+    groups=2,               # H: strategy groups; the k attempts are split evenly among them (k must be a multiple)
+    scout_share=0.15,       # F, H: the scout ends at this share of the wall budget ...
+    plan_share=0.10,        # H: ... the leads at scout_share + plan_share
+    scout_tokens=4000,      # F, H: most generated tokens of the scout
+    plan_tokens=1500,       # H: most generated tokens of one lead
+    report_chars=6000,      # F, H: of a scout's report or a lead's plan carried into a shared level
+    retry=0,                # B, F, H with select=verify: further sessions told the verifier's failures, in a copy of the chosen candidate
+    retry_share=0.15,       # ... which end at attempt_share + verify_share + retry_share
+    level_wait_s=120.0,     # F, H: longest wait for the first session of a level before its siblings are opened anyway
 )
 # Generic lines of attack (strategies=True). Fixed before any task was run; they name no task, tool or language.
 STRATEGIES = [
@@ -102,6 +125,23 @@ FIX_NOTE = (
     "[Runtime: work on this task has already been done in this environment by an earlier session; its files are in place. "
     "An independent check of that work reported these failures:\n{failures}\n"
     "Examine each of them yourself first (the check may be wrong). Fix what is really wrong, keep what is right, and end when the task is complete.]")
+SCOUT_NOTE = (
+    "[Runtime: you are the scout of a team that will work on the task above. You are NOT asked to do the task, and you must not change anything outside /tmp. "
+    "Several other agents will each start from your report; they cannot ask you anything.\n"
+    "Find out what all of them need to know: what the environment already holds (files, data, tools and their versions, documentation), what exactly the task "
+    "statement requires (outputs, paths, formats, constraints), and the pitfalls you can see. You have a small budget: use at most about 8 commands, then stop.\n"
+    "End with a final message that IS the report: short, facts you observed with the command or file that shows each; mark a guess as a guess.]")
+SHARED_NOTE = (
+    "[Runtime: a scout looked at this environment before you and reports what follows. It worked in a separate copy: nothing it did is in your environment. "
+    "The report is a starting point, not evidence that anything of the task is done.\n{report}]")
+PLAN_NOTE = (
+    "[Runtime: you lead group {n} of {g} groups that will work on the task above. You are NOT asked to do the task now, and you must not change anything outside /tmp.\n"
+    "Your group's line of attack: {strategy}\n"
+    "Write the plan your group's workers will follow: the approach in concrete steps, the files and commands involved, how the result is to be checked against "
+    "the task statement, and what to do if the first step fails. You may look at the environment briefly (a few commands at most).\n"
+    "End with a final message that IS the plan of group {n}.]")
+GROUP_NOTE = (
+    "[Runtime: the plan of your group, written by its lead. Follow it unless what you observe contradicts it; then say so in one sentence and adapt.\n{plan}]")
 FINAL_NOTE = (
     "[Runtime: the work on this task is already done and its files are in place in this environment. Processes that were running while it was done "
     "are NOT running any more:\n{procs}\n"
@@ -274,6 +314,18 @@ def failure_summary(status, result, trace, changes, max_chars=1500):
     return "\n".join(out)[:max_chars]
 
 
+def trace_digest(trace, max_chars=3000):
+    """What a scout that did not end with a report had seen, without generating anything: its commands and the head
+    of their outputs."""
+    out = []
+    for t in trace or []:
+        if not t.get("command") or t.get("op"):
+            continue
+        head = " | ".join(ln.strip() for ln in str(t.get("output_head", "")).strip().splitlines()[:6])[:300]
+        out.append(f"$ {str(t['command']).strip().splitlines()[0][:160]}  (exit {t.get('exit_code')})\n  {head}")
+    return ("(the scout was stopped before it wrote a report; these are its commands and the head of their outputs)\n" + "\n".join(out))[:max_chars] if out else ""
+
+
 class Tts:
     def __init__(self, server, instruction, execute, workdir, options, cfg, make_sandboxes=None, clock=time.monotonic, log=None):
         """execute: `async def (command, timeout_s) -> (exit_code, output)` in the task's environment.
@@ -281,26 +333,33 @@ class Tts:
         make_sandboxes: `async def () -> sandboxes` (branch_sandbox.Sandboxes or the same interface); None or an
         exception: no sandboxes, arms B and D fall back to one attempt in the environment, C to no verification."""
         self.server, self.instruction, self.execute, self.workdir = server, instruction, execute, workdir
-        self.options = {k: v for k, v in options.items() if k not in ("token_budget", "time_budget_s", "seed", "attempt_note", "task_snapshot", "workspace", "instruction")}
+        self.options = {k: v for k, v in options.items() if k not in ("token_budget", "time_budget_s", "seed", "attempt_note", "task_snapshot", "shared_notes", "workspace", "instruction")}
         unknown = set(cfg) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"unknown tts option(s) {sorted(unknown)}; known: {sorted(DEFAULTS)}")
         self.cfg = dict(DEFAULTS, **cfg)
         c = self.cfg
-        if c["arm"] not in ("A", "B", "C", "D"):
-            raise ValueError("tts arm must be A, B, C or D")
+        if c["arm"] not in ("A", "B", "C", "D", "F", "H"):
+            raise ValueError("tts arm must be A, B, C, D, F or H")
         if c["wall_s"] <= 0 and c["token_budget"] <= 0 and c["gpu_budget_s"] <= 0:
             raise ValueError("a tts trial needs a budget: wall_s, token_budget or gpu_budget_s")
         if not 0 < c["attempt_share"] < 1 or c["attempt_share"] + c["verify_share"] >= 1:
             raise ValueError("attempt_share + verify_share must leave room for the merge")
-        if c["arm"] == "B" and not 1 <= int(c["k"]) <= 16:
+        if c["arm"] in ("B", "F", "H") and not 1 <= int(c["k"]) <= 16:
             raise ValueError("k must be 1..16")
+        if c["arm"] == "H" and (int(c["groups"]) < 1 or int(c["k"]) % int(c["groups"])):
+            raise ValueError("H: k must be a multiple of groups")
+        if c["arm"] in ("F", "H") and not 0 < c["scout_share"] + (c["plan_share"] if c["arm"] == "H" else 0) < c["attempt_share"]:
+            raise ValueError("scout_share (+ plan_share) must be below attempt_share")
+        if int(c["retry"]) and c["attempt_share"] + c["verify_share"] + c["retry_share"] >= 1:
+            raise ValueError("attempt_share + verify_share + retry_share must leave room for the merge")
         self.budget = Budget(c["wall_s"], c["token_budget"], c["gpu_budget_s"], clock)
         self.make_sandboxes, self.sb = make_sandboxes, None
         self.sessions, self.traces, self.ops, self.selection = [], [], [], None
         self.fallback, self.next_box, self.live = None, 1, set()
         self.log = log or (lambda *a: None)
-        self.counts = {"attempts": 0, "verification_rounds": 0, "switches": 0}
+        self.counts = {"attempts": 0, "verification_rounds": 0, "switches": 0, "retries": 0}
+        self.tree = None
 
     # ---- sandboxes -------------------------------------------------------------------------------------------------
 
@@ -347,12 +406,16 @@ class Tts:
 
     # ---- one session -----------------------------------------------------------------------------------------------
 
-    async def _session(self, role, n, box, note="", seed=0, until_share=1.0, deadline_s=None, want_tokens=0, stall_limit=0, extra=None):
+    async def _session(self, role, n, box, note="", seed=0, until_share=1.0, deadline_s=None, want_tokens=0, stall_limit=0, extra=None, shared=None, started=None):
         """Runs one session to its end, to its deadline or to the end of a budget. Returns its record (also appended
         to self.sessions) with `result` and `trace`. A session that may not start (no tokens, no time) has status
-        `not_started`."""
+        `not_started`. shared: the shared levels (session option shared_notes). started: an asyncio.Event that is set
+        when the session has generated its first token (its prompt, shared levels included, is evaluated and the
+        snapshot after them parked) or cannot or does not get that far."""
         b, c = self.budget, self.cfg
-        rec = {"role": role, "n": n, "sandbox": box, "seed": seed, "note_chars": len(note), "sid": None, "status": "not_started", "stopped_by": None,
+        shared = [x for x in (shared or []) if x]
+        go = started.set if started is not None else (lambda: None)
+        rec = {"role": role, "n": n, "sandbox": box, "seed": seed, "note_chars": len(note), "shared_levels": len(shared), "shared_chars": sum(len(x) for x in shared), "sid": None, "status": "not_started", "stopped_by": None,
                "granted_tokens": None, "t_start_s": round(b.elapsed(), 3), "wall_s": 0.0, "generated_tokens": 0, "prompt_rows": 0, "cached_tokens": 0, "rows": 0,
                "gpu_row_share_s": 0.0, "gpu_step_s": 0.0, "turns": 0, "tool_calls": 0, "stalls": 0}
         self.sessions.append(rec)
@@ -363,11 +426,13 @@ class Tts:
         if left <= 1 or b.gpu_over():
             rec["stopped_by"] = "gpu_budget" if b.gpu_over() else "wall"
             b.stops.append({"what": rec["stopped_by"] + " (not started)", "role": role, "n": n, "t": round(b.elapsed(), 3)})
+            go()
             return rec
         grant = b.grant(want_tokens)
         if grant == 0:
             rec["stopped_by"] = "token_budget"
             b.stops.append({"what": "token_budget (not started)", "role": role, "n": n, "t": round(b.elapsed(), 3)})
+            go()
             return rec
         rec["granted_tokens"] = grant
         opts = dict(self.options)
@@ -375,6 +440,8 @@ class Tts:
             opts["seed"] = int(seed)
         if note:
             opts["attempt_note"] = note
+        if shared:
+            opts["shared_notes"] = shared
         if c["task_snapshot"]:
             opts["task_snapshot"] = True
         if grant is not None:
@@ -391,6 +458,8 @@ class Tts:
             except Exception:
                 return None                        # no record yet
             b.gpu_live[sid] = num["gpu_row_share_s"]
+            if num["generated_tokens"] > 0:
+                go()
             if b.gpu_over():
                 return "gpu_budget"
             if stall_limit and num["stalls"] >= stall_limit:
@@ -401,13 +470,15 @@ class Tts:
         self.live.add(role + str(n))
         try:
             res, trace = await run_session_async(self.server, self.instruction, self._exec_in(box), deadline_s=None if left == float("inf") else left,
-                                                 on_open=lambda sid: sid_box.setdefault("sid", sid), watch=watch, poll_wait=int(c["poll_s"]), workspace=self.workdir, **opts)
+                                                 on_open=lambda sid: sid_box.setdefault("sid", sid), watch=watch, poll_wait=2 if started is not None else int(c["poll_s"]),
+                                                 workspace=self.workdir, **opts)
         except asyncio.CancelledError:
             raise
         except Exception as e:
             res, trace = {"status": f"error: {str(e)[:200]}"}, []
         finally:
             self.live.discard(role + str(n))
+            go()
         sid = sid_box.get("sid")
         num = {}
         if sid:
@@ -626,11 +697,119 @@ class Tts:
             return await self._session("attempt", i + 1, boxes[i], note=("[Runtime: " + note + "]") if note else "", seed=self.seed + 1_000_003 * (i + 1),
                                        until_share=c["attempt_share"], want_tokens=each or 0)
         attempts = await asyncio.gather(*(attempt(i) for i in range(k)))
-        chosen = await self._select(list(attempts))
+        return await self._finish(list(attempts))
+
+    async def _finish(self, attempts):
+        """B, F, H after the attempts: selection, the retry (if asked for and the verifier named failures), merge."""
+        c = self.cfg
+        chosen = await self._select(attempts)
         if chosen is None:
             return max(attempts, key=lambda r: (r["status"] == "done", -r["n"]))
-        self.selection["processes_at_merge"] = await self._merge(chosen["sandbox"])
-        return next(r for r in attempts if r["n"] == chosen["n"])
+        final, box = next(r for r in attempts if r["n"] == chosen["n"]), chosen["sandbox"]
+        until = c["attempt_share"] + c["verify_share"] + c["retry_share"]
+        self.selection["retries"] = []
+        for j in range(int(c["retry"]) if c["select"] == "verify" else 0):
+            fails = chosen.get("failures") or []
+            if chosen.get("verdict") != "FAIL" or not fails:
+                break                                            # accepted, or nothing concrete to act on
+            if self.budget.left_s(until) < c["min_attempt_s"]:
+                self.selection["retries"].append({"n": j + 1, "skipped": "no time for a retry"})
+                break
+            try:
+                rbox = await self._new_box(box)                  # a copy of the chosen candidate: the candidate itself stays as it was verified
+            except Exception as e:
+                self.selection["retries"].append({"n": j + 1, "skipped": f"no copy: {str(e)[:100]}"})
+                break
+            self.counts["retries"] += 1
+            rec = await self._session("retry", j + 1, rbox, note=FIX_NOTE.format(failures="\n".join("- " + f for f in fails)), seed=self.seed + 600_011 * (j + 1), until_share=until)
+            cand = await self._candidate(rec) if rec["status"] != "not_started" else {"n_changes": 0}
+            # the retried copy replaces the candidate only if the session ended by itself; a stopped repair is not merged
+            took = rec["status"] == "done" and cand["n_changes"] > 0
+            self.selection["retries"].append({"n": j + 1, "status": rec["status"], "failures_given": len(fails), "merged": took})
+            if not took:
+                break
+            final, box = rec, rbox
+            break                                                # (not verified again: one retry; more would need a second verification inside the budget)
+        self.selection["processes_at_merge"] = await self._merge(box)
+        return final
+
+    async def _staggered(self, starters):
+        """Sessions of one shared level. starters: functions `(started event) -> coroutine`. The first is opened alone;
+        the others when it has evaluated the level (or after level_wait_s), so that they start from its snapshot."""
+        if not starters:
+            return []
+        ev = asyncio.Event()
+        first = asyncio.ensure_future(starters[0](ev))
+        try:
+            await asyncio.wait_for(ev.wait(), timeout=self.cfg["level_wait_s"])
+        except asyncio.TimeoutError:
+            pass
+        return list(await asyncio.gather(first, *(f(None) for f in starters[1:])))
+
+    async def _aside(self, role, n, note, seed, until_share, want, shared, started):
+        """A session that only reads (scout, lead): in a sandbox of its own that is dropped afterwards. Returns its
+        final text when it ended by itself, and its record."""
+        try:
+            box = await self._new_box()
+        except Exception as e:
+            self.log(f"tts {role}{n}: no sandbox ({e})")
+            if started is not None:
+                started.set()
+            return "", None
+        rec = await self._session(role, n, box, note=note, seed=seed, until_share=until_share, want_tokens=want, shared=shared, started=started)
+        try:
+            await self._sb("drop", box)
+        except Exception:
+            pass
+        return (str(rec["result"].get("final_text") or "").strip() if rec["status"] == "done" else ""), rec
+
+    async def _arm_fh(self):
+        """F: scout, then k attempts that share its report. H: scout, a lead per group that writes the group's plan,
+        then the groups' workers, which share root + plan. Selection, retry and merge as in B."""
+        c = self.cfg
+        k, hier = int(c["k"]), c["arm"] == "H"
+        if not await self._open_sandboxes():
+            return await self._arm_a(self.fallback)
+        text, rec = await self._aside("scout", 1, SCOUT_NOTE, self.seed + 300_007, c["scout_share"], c["scout_tokens"], None, None)
+        how = "report" if text else None
+        if not text and rec is not None:
+            text = trace_digest(rec["trace"])
+            how = "commands" if text else None
+        root = SHARED_NOTE.format(report=text[:int(c["report_chars"])]) if text else ""
+        self.tree = {"root": how, "root_chars": len(root), "groups": []}
+        levels, notes, group_of = [[root] if root else [] for _ in range(k)], [""] * k, [0] * k
+        if hier:
+            G = int(c["groups"])
+            lines = [STRATEGIES[g % (len(STRATEGIES) - 1) + 1] for g in range(G)]
+            plans = await self._staggered([
+                (lambda ev, g=g: self._aside("lead", g + 1, PLAN_NOTE.format(n=g + 1, g=G, strategy=lines[g]), self.seed + 400_009 * (g + 1), c["scout_share"] + c["plan_share"],
+                                             c["plan_tokens"], [root], ev)) for g in range(G)])
+            for i in range(k):
+                g = group_of[i] = i * G // k
+                plan = plans[g][0]
+                if plan:
+                    levels[i] = levels[i] + [GROUP_NOTE.format(plan=plan[:int(c["report_chars"])])]
+                else:
+                    notes[i] = "[Runtime: " + lines[g] + "]"      # a group whose lead wrote no plan still has its line of attack
+            self.tree["groups"] = [{"group": g + 1, "line": g % (len(STRATEGIES) - 1) + 1, "plan": bool(plans[g][0]), "plan_chars": len(plans[g][0]),
+                                    "workers": [i + 1 for i in range(k) if group_of[i] == g]} for g in range(G)]
+        boxes = []
+        for _ in range(k):
+            boxes.append(await self._new_box())
+        left = self.budget.tokens_left()
+        each = None if left is None else max(1, int(left * c["attempt_share"]) // k)
+
+        def worker(i):
+            def start(ev):
+                self.counts["attempts"] += 1
+                return self._session("attempt", i + 1, boxes[i], note=notes[i], seed=self.seed + 1_000_003 * (i + 1), until_share=c["attempt_share"], want_tokens=each or 0,
+                                     shared=levels[i], started=ev)
+            return start
+        # one stagger per set of workers with the same levels (F: all k; H: each group), the sets side by side
+        sets = [[i for i in range(k) if group_of[i] == g] for g in sorted(set(group_of))]
+        done = await asyncio.gather(*(self._staggered([worker(i) for i in grp]) for grp in sets))
+        attempts = sorted((r for grp in done for r in grp), key=lambda r: r["n"])
+        return await self._finish(attempts)
 
     async def _arm_c(self):
         c = self.cfg
@@ -739,7 +918,7 @@ class Tts:
             r["gpu_row_share_s"] = round(r["gpu_row_share_s"] + s["gpu_row_share_s"], 6)
         tot.update(self.counts, sessions=sum(1 for s in self.sessions if s["status"] != "not_started"))
         return {"schema": SCHEMA, "arm": self.cfg["arm"], "config": self.cfg, "seed": self.seed, "fallback": self.fallback, "budget": self.budget.record(),
-                "totals": tot, "by_role": by_role, "selection": self.selection, "final_session": None if final is None else f"{final['role']}{final['n']}",
+                "totals": tot, "by_role": by_role, "selection": self.selection, "tree": self.tree, "final_session": None if final is None else f"{final['role']}{final['n']}",
                 "final_status": None if final is None else final["status"],
                 "sessions": [{k: v for k, v in s.items() if k not in ("result", "trace")} for s in self.sessions], "sandbox_ops": self.ops}
 
@@ -752,11 +931,13 @@ class Tts:
         feats = (await asyncio.to_thread(_call, self.server, "GET", "/v1/stats")).get("session_features") or []
         if self.cfg["arm"] != "A" and "attempt_note" not in feats:
             raise RuntimeError("this housho-serve does not report the session option attempt_note (/v1/stats session_features): arms B, C and D need it")
+        if self.cfg["arm"] in ("F", "H") and "shared_notes" not in feats:
+            raise RuntimeError("this housho-serve does not report the session option shared_notes (/v1/stats session_features): arms F and H need it")
         if "task_snapshot" not in feats:
             self.cfg["task_snapshot"] = False
         final = None
         try:
-            final = await {"A": self._arm_a, "B": self._arm_b, "C": self._arm_c, "D": self._arm_d}[self.cfg["arm"]]()
+            final = await {"A": self._arm_a, "B": self._arm_b, "C": self._arm_c, "D": self._arm_d, "F": self._arm_fh, "H": self._arm_fh}[self.cfg["arm"]]()
         finally:
             if self.sb is not None:
                 try:

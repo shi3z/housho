@@ -46,3 +46,13 @@ Things the runner cannot check and the integration agent should:
   members, e.g. `TTS_EXTRA='"attempt_share":0.6'`), with a slot id that starts with `d`. The substrate control (one
   agent through the sandbox and merge path): `TTS_K=1 scripts/gpu_slot/tts/run_slot.sh d1_B1self Bself <tasks of d1> 4`.
   Evaluation slots are run without any of these variables.
+
+## Preliminary five-arm stage (protocol addendum 1)
+
+`run_pre.sh <slot id> <arm 1..5> <wall|token> <seed> [T]`: one arm, one seed, one budget definition, the six
+development tasks of the addendum at once (24 sessions at most), budget 1,500 s, the whole script inside the shared
+queue's 3,600 s. Arms: 1 single agent, 2 independent parallel, 3 flat sharing, 4 hierarchical, 5 hierarchical +
+verification + retry. `DRY=1` checks everything on the CPU. It refuses a task that is not a development task, a
+budget that does not fit the queue's limit with the longest official verification, more than 26 sessions, a running
+`housho-serve`. Raw output goes to `results/tts/gpu/` (ignored by git, never committed); `scripts/tts_pre_report.py`
+writes the aggregates to `results/tts/pre/`. Queue wrappers (lane `6`) are written by `gen_pre_queue.sh`.

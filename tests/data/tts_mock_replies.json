@@ -33,5 +33,35 @@
   "match": "<tool_output name=\"read_file\">\nalpha",
   "text": " to=user<|message|>I read out.txt.\nVERDICT: FAIL\nFAILURES:\n- out.txt holds alpha but the task asks for beta (read_file out.txt)",
   "end": "<|eot|>"
+ },
+ {
+  "match": "You have a small budget: use at most about 8 commands",
+  "text": " to=user<|message|>SCOUT-REPORT: the working directory holds no out.txt yet; the task names out.txt as the only output.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "SCOUT-REPORT: the working directory",
+  "text": " to=self<|message|>The scout says nothing is there yet.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">gamma</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "IS the plan of group 1.",
+  "text": " to=user<|message|>PLAN-ONE: compute the result, write it to out.txt, read the file back.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "IS the plan of group 2.",
+  "text": " to=user<|message|>PLAN-TWO: write the first value that comes to mind to out.txt and stop there, without reading anything back at all.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "PLAN-ONE: compute the result",
+  "text": " to=self<|message|>Follow plan one.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">beta</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "PLAN-TWO: write the first value",
+  "text": " to=self<|message|>Follow plan two.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">alpha</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
  }
 ]

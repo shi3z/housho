@@ -203,3 +203,203 @@ host load every 28 s, runs at most 16 sequences, stops at W + 1,500 s, and has a
    differences are measurable; the same rule can produce it. The 8 pilot tasks stay excluded.
 5. **Network of the sandboxes** (`net=shared` registered): attempts can download as a single agent can, and share
    local ports. `net=none` isolates fully and takes downloads away from B and D only.
+
+---
+
+# Addendum 1 (2026-12-26, before any run on the GPU): five arms, two budget definitions, a preliminary stage
+
+Written on the owner's instruction of 2026-12-26 and committed **before the first GPU slot of this branch**. The text
+above is kept as registered; where this addendum and the text above differ **for the runs of this addendum**, the
+addendum holds. Stages 0-3 above have not been run and are not started by this addendum; the 51 evaluation tasks
+are not touched until the owner sets the GPU-hour budget (section A9).
+
+**Every number of this addendum is a PRELIMINARY development measurement on DEVELOPMENT tasks. None is an official
+Terminal-Bench score, none is part of the evaluation, and none decides between the arms.**
+
+## A1. The five arms, and how they map onto the implementation
+
+Same GPU, same model (Muse Glimmer 1.5 30B, default numerical path), same binary, same server settings, the same
+six tasks at once in every arm, official sampling (temperature 1.0, top_p 0.95, top_k 64: the model file's values,
+nothing is set by the harness), default reasoning strength, harness mode `D` with the server's defaults.
+
+| Arm | Name | `tts` option (besides budget and seed) | Sessions per task |
+|---|---|---|---|
+| 1 | single agent | `{"arm":"A"}` | 1 |
+| 2 | independent parallel agents | `{"arm":"B","k":4,"task_snapshot":false,"select":"self","attempt_share":0.92,"verify_share":0.03}` | 4 attempts, nothing shared but the system prompt every session of the server has |
+| 3 | flat-sharing agents | `{"arm":"F","k":4,"select":"self","attempt_share":0.92,"verify_share":0.03}` | 1 scout, then 4 attempts that all start from system prompt + request + the scout's report (one shared level) |
+| 4 | hierarchical cooperative agents | `{"arm":"H","k":4,"groups":2,"select":"self","attempt_share":0.92,"verify_share":0.03}` | 1 scout (root level), 2 leads (one plan per group: second level), 4 workers (2 per group) that start from root + their group's plan |
+| 5 | hierarchical + independent verification + retry | `{"arm":"H","k":4,"groups":2,"select":"verify","retry":1,"attempt_share":0.62,"verify_share":0.18,"retry_share":0.15}` | as 4, then up to 4 verifier sessions (one per group of identical candidates), cross-run check suites, at most one judge, at most one retry session |
+
+* Arms 2, 3 and 4 commit one candidate by the same rule, which generates nothing (`select=self`: ended by itself,
+  then agreement, then fewer tokens, then the lower number). So 2 -> 3 adds one shared survey, 3 -> 4 adds the group
+  level (a lead's plan for one of two fixed lines of attack), 4 -> 5 adds independent verification and one retry.
+  The differences between neighbouring arms are these and nothing else; the time shares are the ones in the table.
+* **Sharing** uses the engine as it is: a shared level is a user message between the request and the session's
+  private note (session option `shared_notes`, new, default off); the session declares its snapshot boundary after
+  its last shared level; a session whose levels are parked starts from that snapshot (K/V pages shared, copy on
+  write). A group's snapshot is made by a context that started from the root's snapshot, which was made by one that
+  started from the request's: a fork of a fork. No scheduler code was changed. The scheduler's single flight acts
+  on contexts that start empty; a session of a task starts from the system prompt's snapshot and is therefore not
+  held back by it. The orchestrator opens the first session of a level alone and its siblings when it has generated
+  its first token (at most 120 s later).
+* **Fixed text only.** The scout's, the leads' and the workers' notes are fixed text in `housho_tts.py`; the two
+  lines of attack are entries 1 and 2 of the list `STRATEGIES`, which was committed on 2026-12-25 before any task
+  was run. Nothing is tuned to a task. What is carried between sessions is text the sessions of the SAME trial wrote
+  (report, plan, the arm's own verifier's failure lines) or, for a scout stopped before its report, its commands and
+  the head of their outputs.
+* **Independent verification (arm 5) is the agents' own.** A verifier session has what an agent in the task's
+  container has: the task statement, the candidate's files, the right to write and run its own checks. The official
+  verifier runs after the trial's last session has ended, outside the orchestrator; nothing of it (reward, output,
+  files) is read by any session, and there is no code path by which it could be. Rule 1 of section 2 holds unchanged.
+* The scout and the leads work in sandboxes of their own that are dropped; attempts and workers in a sandbox each;
+  the container holds only the chosen candidate, merged at the end (as arm B above). Without sandboxes, or with
+  running state in the container at the start, arms 2-5 run as one attempt in the container and the trial is
+  reported as a fallback.
+* At most 6 x 4 = 24 sessions generate at once (limit of the owner: 26).
+
+## A2. Tasks of the preliminary stage
+
+Six of the nine development tasks of section 3, two per difficulty stratum, by this rule (declared metadata only):
+in each stratum, the first two tasks of the registered order whose declared official verifier limit
+(`task.toml`: `verifier.timeout_sec`) is at most 1,200 s. Reason: a slot must fit in the shared queue's 3,600 s per
+script without cutting an official verification (600 s cool-down + 150 s start + 1,500 s budget + the longest
+verifier limit). The rule excludes `takens-embedding-lean` (1,800 s).
+
+| Stratum (declared expert hours) | Tasks |
+|---|---|
+| short (<= 2 h) | layout-config-recreation (2 h), bun-sourcemap-leak (1.5 h) |
+| medium (> 2, <= 5 h) | wdm-design (4 h), roy-polymorph-cn (3 h) |
+| long (> 5 h) | ks-solver-cpp (10 h), coq-block-bound (16 h) |
+
+The other three development tasks (interleaved-vigenere, glycan-ms2-elucidation, takens-embedding-lean) are used
+only for the plumbing check (A6). No evaluation task and none of the 8 pilot tasks is used.
+
+## A3. The two budget definitions (run separately, reported in separate tables, never merged)
+
+**(W) Equal wall-clock budget.** Every arm: `wall_s` = 1,500 s per task from the trial's first session to the end of
+its last (scout, leads, attempts, verification, retry, merge), six tasks at once on the one GPU, no token bound.
+1,500 s instead of the 3,600 s of section 4 because of the queue's limit per script; it is 5.2 % of the official
+limit of 28,800 s, which Harbor enforces unchanged and which is never reached. A parallel arm gets its sessions
+inside the one budget (rule 4 of section 2). What an arm buys with the rows a single agent leaves unused shows here
+as more generated tokens in the same time; that number is reported next to the success rate.
+
+**(T) Equal token budget.** Every arm: the same `token_budget` T = generated tokens of ALL sessions of a trial
+together (scout, leads, attempts, verifiers, judge, retry, finalising session), enforced by the orchestrator's
+grants (tested: sessions running at once cannot overdraw together; a session may pass its grant by at most 16
+tokens), plus the same wall-clock cap of 1,500 s as a safety bound. T is fixed by this rule before any (T) run:
+**T = 0.75 x the median of the generated tokens of arm 1's six trials in the first (W) slot of arm 1, rounded down
+to a multiple of 500.** The rule uses a cost of the baseline, not an outcome of any arm; 0.75 so that the token
+bound and not the wall clock ends most single-agent trials. In (T) the caps of the helper sessions scale with T:
+scout 0.12 T, each lead 0.05 T, each verifier 0.06 T (in (W) they are 4,000 / 1,500 / 12,000 tokens).
+Each (T) trial is classified by how it ended: by itself, at the token budget, at the wall-clock cap. Trials ended
+by the wall-clock cap are reported per arm (they are not "equal token" observations).
+Prompt rows evaluated and prompt tokens taken from snapshots are reported per arm but are not part of T: T equalises
+what the agents may generate, and the tables show what each scheme additionally paid in prompt rows.
+
+(T) separates the scheme from the extra compute: in (W) a parallel arm generates more tokens than the single agent;
+in (T) it does not. A gain in (W) that disappears in (T) is compute, not the scheme.
+
+## A4. Seeds, order, amount
+
+* Seeds: `tts` option `seed` = 1101, then 2202 (3303 reserved), the same base for every task and arm of a block;
+  the sessions of a trial use fixed offsets from it (attempt i: + 1,000,003 x i, so arm 1's session and attempt 1 of
+  the parallel arms have the same stream at the start).
+* A block = five slots (one per arm) of one budget definition and one seed. Order of the blocks and rotation of
+  the arms inside them (no arm always first, none always after the same neighbour):
+
+  | Block | Budget | Seed | Arm order |
+  |---|---|---|---|
+  | P1 | W | 1101 | 1 2 3 4 5 |
+  | P2 | T | 1101 | 2 3 4 5 1 |
+  | P3 | W | 2202 | 3 4 5 1 2 |
+  | P4 | T | 2202 | 4 5 1 2 3 |
+
+* Budget of the preliminary stage: roughly 8-10 GPU-hours, counted as the whole time of the slot scripts (cool-down
+  included). A block is queued only if the time used so far plus the block's time by arithmetic from the blocks
+  already run stays within 10 hours. Blocks are run whole or not at all; an incomplete block is reported as incomplete.
+* One slot = one script in the shared queue (lane `6`), at most 3,600 s, started at <= 68 C (waits at most 600 s;
+  not started above 72 C), one `housho-serve` per slot: binary built from this branch, 48 sequence places, 65,536
+  positions per sequence, 20 snapshot places, `--prefill-chunk 1024`, `HOUSHO_PREFIX_WAIT=1`,
+  `HOUSHO_NATIVE_BATCH=1024`, `HOUSHO_NATIVE_KV_GIB=48`; the same in every slot. Runner:
+  `scripts/gpu_slot/tts/run_pre.sh <id> <arm 1..5> <wall|token> <seed> [T]`.
+* The binary is built from this branch and differs from the `muse-int` builds: these runs are not compared with
+  any earlier real-agent run.
+
+## A5. What is reported
+
+Per arm and budget definition, per seed and summed over seeds (`scripts/tts_pre_report.py`):
+
+1. **Solved / attempted.** Solved: Harbor recorded a reward of 1 for the trial. Attempted: trials with a recorded
+   reward. **A trial without a recorded reward is missing, not failed**: it is listed with its cause and is in
+   neither number (this replaces, for the tables of this addendum, "counts as not solved" of section 7).
+2. **Wall clock**: the trial's own time (first session to the end of the last), mean; the slot's time.
+3. **Generated tokens** per trial (all sessions), by role; prompt rows evaluated; prompt tokens from snapshots.
+4. **Successes per GPU-hour**, three figures side by side: solved / device hours (the slot from the server's start
+   to the end of the official verification: the GPU was reserved for it), solved / script hours (cool-down
+   included), solved / attributed GPU-hours (the ledger's `gpu_row_share_s` of the trials' sessions). In (T)
+   additionally solved per million generated tokens.
+5. **Difficulty of what becomes solvable**: solved / attempted per stratum of declared expert hours; the tasks an
+   arm solved at least once that arm 1 never solved (and the reverse) with their declared hours; the largest
+   declared hours among an arm's solved tasks. Difficulty is the benchmark's own declared estimate, fixed before
+   this experiment; nothing is derived from verifier output, and no task is called hard because an arm failed it.
+6. The arms' own records: fallbacks, how sessions ended, whether scouts and leads produced a report / plan,
+   verdicts of arm 5's verifiers (readable share; solved by verdict of the merged candidate), retries, sandbox
+   operations that failed.
+7. Conditions of every slot: GPU temperature before the cool-down, at the start, maximum and steady-state mean;
+   clock (minimum, mean under load, steady-state mean); power; peak VRAM; share of samples at or above 83 C; host
+   load. The GPU throttles near 85 C; no safety mechanism is touched.
+
+## A6. Stop rules
+
+* Before P1: one **plumbing check** on the GPU (`tts_p0`): arm 5 (the longest path) on two development tasks that
+  are not among the six (interleaved-vigenere, glycan-ms2-elucidation), budget 900 s. It shows whether sandboxes
+  work with Harbor's containers, whether the shared levels are taken from snapshots on the native engine, and
+  whether the records are written. Its trials enter no table. If code that affects behaviour has to change after
+  it, the change is committed before P1 and listed in the results.
+* After the first slot of P1 the lane waits for its result before the rest of the stage is queued.
+* **Anomalies that stop the lane until the cause is known**: a server error, NaN or "KV cache is full" in the
+  server log; a trial that ended with a harness exception; a sandbox operation that failed; a fallback; a slot cut
+  by its own limit; containers or sandbox helpers left behind; host CPU idle near 0; a session count above 24.
+* A slot with the GPU at or above 83 C in more than a fifth of its samples is reported as throttled (the measured
+  clock is given); in this stage it is not repeated by itself, because every arm runs under the same load pattern
+  only approximately (the arms fill different numbers of rows): the clock is part of what "same GPU, same wall
+  clock" means for a user, and it is reported per arm.
+* No option, note text or line of `housho_tts.py` that affects behaviour changes inside a block. A change between
+  blocks is committed, listed, and the blocks before it are reported separately.
+
+## A7. What this stage can and cannot show (stated in advance)
+
+Six tasks x at most two seeds: at most 12 trials per arm and budget definition, on tasks written for an 8-hour
+limit and run with 25 minutes. This stage can show whether each arm works with the real model, what each costs
+(tokens by role, time shares, sandbox and selection overhead), how often scouts, leads and verifiers do what their
+note asks, and roughly where the baseline lies. **It cannot rank the arms.** A difference of one or two solved of
+12 is inside what a repeat of the same arm gives. No conclusion is drawn from a single run. A small sample that
+shows no difference is NOT evidence that the arms are equally capable; this sentence is printed with every table.
+A higher token throughput or a shorter wall clock is not a higher ability: only solved tasks count as success.
+If no arm solves any of the six tasks, the result is a floor measurement and says so.
+
+## A8. Full evaluation with five arms (NOT started; arithmetic only)
+
+The design of sections 3-7 stands with the five arms in place of A-D: the same 51 evaluation tasks, the same
+strata, the same paired test (per-task success rates against arm 1, sign-flip permutation, Holm over the four
+comparisons 2, 3, 4, 5 against 1), and in addition the three neighbour comparisons 3-2, 4-3, 5-4 as descriptive.
+Arithmetic at the preliminary's settings (6 tasks at once, 1,500 s, a slot about 0.6-0.9 h; to be replaced by the
+measured slot time): 51 tasks = 9 slots per arm, seed and budget definition, i.e. 45 slots for five arms; (W) and
+(T) together 90 slots per seed, about 55-80 GPU-hours per seed. Power as in section 6: 51 tasks x 1 seed detects
+about +20 points with a power of 0.5-0.8 under that section's assumptions, +10 not; 51 x 2 seeds about +20 with
+0.8-0.98. These are computations, not measurements.
+
+## A9. Decisions that remain with the owner
+
+1. **GPU-hour budget of the evaluation** on the 51 tasks, and with it: number of seeds (each seed of both budget
+   definitions is about 55-80 GPU-hours by the arithmetic of A8), and whether (T) is run for all five arms or
+   only for the arms that differ in (W).
+2. **Budget per task.** 1,500 s is forced by the shared queue's 3,600 s per script; the registered 3,600 s (or the
+   official 28,800 s) needs slots outside that queue or a longer limit per script. A longer budget raises the
+   baseline and the cost in proportion.
+3. **Tasks at once and k.** Registered above: 4 tasks x k 4 (16 sessions). This addendum: 6 x 4 (24, under the limit
+   of 26). The comparison needs one value for all arms.
+4. **The token budget T** of the evaluation: the rule of A3 (0.75 x the single agent's median) or a fixed number.
+5. **Arm 5's time shares** (0.62 / 0.18 / 0.15) and the cheap selection of arms 2-4: kept as they are for the
+   evaluation, or revised once from the development results before any evaluation task is run.
+6. Decisions 3 (strict equal GPU seconds), 4 (task source) and 5 (network of the sandboxes) of section 9 are still open.

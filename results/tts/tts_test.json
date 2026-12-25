@@ -91,6 +91,21 @@
    "detail": ""
   },
   {
+   "check": "config refused: {'arm': 'H', 'wall_s': 5, 'k': 3, 'groups': 2}",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "config refused: {'arm': 'F', 'wall_s': 5, 'scout_share': 0.8}",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "config refused: {'arm': 'H', 'wall_s': 5, 'retry': 1, 'retry_share': 0.2}",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "check": "off: the adapter without tts does not load the module",
    "ok": true,
    "detail": ""
@@ -113,7 +128,7 @@
   {
    "check": "on (arm A): one session in the environment, its record written, Harbor's token counts are the record's sums",
    "ok": true,
-   "detail": "{'generated_tokens': 200, 'prompt_rows': 1024, 'cached_tokens': 0, 'rows': 1224, 'turns': 2, 'tool_calls': 1, 'gpu_row_share_s': 0.5, 'gpu_step_s': 0.5, 'attempts': 1, 'verification_rounds': 0, 'switches': 0, 'sessions': 1}"
+   "detail": "{'generated_tokens': 200, 'prompt_rows': 1024, 'cached_tokens': 0, 'rows': 1224, 'turns': 2, 'tool_calls': 1, 'gpu_row_share_s': 0.5, 'gpu_step_s': 0.5, 'attempts': 1, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'sessions': 1}"
   },
   {
    "check": "B: three attempts, a sandbox and a random stream each",
@@ -258,7 +273,7 @@
   {
    "check": "wall budget: attempts are stopped at attempt_share of it (5.6 s of 8 s)",
    "ok": true,
-   "detail": "[('budget', 5.628), ('budget', 5.627)]"
+   "detail": "[('budget', 5.624), ('budget', 5.623)]"
   },
   {
    "check": "wall budget: selection and merge fit in the rest; unfinished work is still merged",
@@ -338,7 +353,7 @@
   {
    "check": "D: an attempt that neither stalls nor ends is stopped at its share of the time (slice)",
    "ok": true,
-   "detail": "[('budget', 4.419), ('budget', 4.327)]"
+   "detail": "[('budget', 4.418), ('budget', 4.317)]"
   },
   {
    "check": "D: when no attempt ends by itself the latest attempt with changes is merged",
@@ -351,19 +366,154 @@
    "detail": ""
   },
   {
+   "check": "F: the scout runs first, then the attempts",
+   "ok": true,
+   "detail": "['scout1', 'attempt1', 'attempt2', 'attempt3', 'attempt4']"
+  },
+  {
+   "check": "F: every attempt starts from the same single shared level, the scout's report; no private note",
+   "ok": true,
+   "detail": "['[Runtime: a scout looked at this environment before you and reports what follows. It worked in a separate copy: nothing it did is in your environment. The report is a starting point, not evidence that anything of the task is done.\\nREPORT: the environment holds question.txt]']"
+  },
+  {
+   "check": "F: the first attempt of the level is opened alone, its siblings only after it has generated (they start from its snapshot)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "F: attempt 1 evaluates the shared level once (from the request's snapshot); attempts 2-4 take it from the snapshot (scripted server's model)",
+   "ok": true,
+   "detail": "{'scout1': 0, 'attempt1': 1024, 'attempt2': 1092, 'attempt3': 1092, 'attempt4': 1092}"
+  },
+  {
+   "check": "F isolation: what the scout did is in no attempt's sandbox and not in the environment; the merged work is an attempt's",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "F: the record has the tree (root from a report) and the levels each session shared",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "F: a scout that is stopped at its share of the time leaves its commands and their outputs as the shared level (nothing is generated for it)",
+   "ok": true,
+   "detail": "[Runtime: a scout looked at this environment before you and reports what follows. It worked in a separate copy: nothing it did is in your environment. The report is a starting point, not evidence that"
+  },
+  {
+   "check": "F: without any report the attempts run without a shared level (recorded), and the trial goes on",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "H: scout, then the two leads, then the four workers",
+   "ok": true,
+   "detail": "['scout1', 'lead1', 'lead2', 'attempt1', 'attempt3', 'attempt2', 'attempt4']"
+  },
+  {
+   "check": "H: both leads start from the root level (the scout's report) and get different fixed lines of attack",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "H: a worker starts from root + ITS group's plan; workers of a group have identical levels, groups differ in the second level",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "H: forks of forks - lead 1 makes the root level from the request's snapshot; the first worker of each group makes the group level from the root's; its sibling starts from the group's",
+   "ok": true,
+   "detail": "{'scout1': 0, 'lead1': 1024, 'lead2': 1092, 'attempt1': 1092, 'attempt3': 1092, 'attempt2': 1140, 'attempt4': 1140}"
+  },
+  {
+   "check": "H: in every level the first session is opened alone and its sibling after it has generated",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "H: the record has the tree (groups, their line, their workers); no sandbox is left",
+   "ok": true,
+   "detail": "{'root': 'report', 'root_chars': 274, 'groups': [{'group': 1, 'line': 1, 'plan': True, 'plan_chars': 47, 'workers': [1, 2]}, {'group': 2, 'line': 2, 'plan': True, 'plan_chars': 47, 'workers': [3, 4]}]}"
+  },
+  {
+   "check": "H (select=self): no verification; the cheap rule merges the majority's candidate",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "H: a group whose lead wrote no plan in its time works from the root level with the group's line of attack as a note",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "H + verification + retry: when every candidate fails its independent check, one further session is told the chosen candidate's concrete failures",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "retry: it works in a copy of the chosen candidate (that candidate's files), and the repaired copy is what is merged",
+   "ok": true,
+   "detail": "[{'n': 1, 'status': 'done', 'failures_given': 1, 'merged': True}]"
+  },
+  {
+   "check": "retry: what it is told comes from the arm's own verifier session only (no hidden test, verifier output or reward is named)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "retry: none when the chosen candidate passed its check (the verified candidate wins against the majority, as in B)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "retry: a retry that does not end by itself is not merged; the candidate as it was verified is",
+   "ok": true,
+   "detail": "[{'n': 1, 'status': 'budget', 'failures_given': 1, 'merged': False}]"
+  },
+  {
+   "check": "retry: never without independent verification (select=self has no failures to act on)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "token budget (H): scout and leads are bounded by their caps, the workers share what is left equally, the trial stays within its budget",
+   "ok": true,
+   "detail": "({'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt2': 765, 'attempt4': 765}, {'scout1': 200, 'lead1': 200, 'lead2': 200, 'attempt1': 700, 'attempt3': 700, 'attempt2': 700, 'attempt4': 700})"
+  },
+  {
+   "check": "token budget (H): what scout and leads did not use goes to the workers",
+   "ok": true,
+   "detail": "{'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt2': 765, 'attempt4': 765}"
+  },
+  {
+   "check": "older server: arms F and H refuse a server that would ignore shared levels (no session is opened)",
+   "ok": true,
+   "detail": "this housho-serve does not report the session option shared_notes (/v1/stats session_features): arms F and H need it"
+  },
+  {
+   "check": "fallback: without sandboxes arms F and H are one attempt in the environment (no scout, no lead)",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "check": "accounting: the record's sums equal the server's ledger, session by session",
    "ok": true,
-   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096"
+   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached"
   },
   {
    "check": "accounting: two runs of the same trial give the same numbers",
    "ok": true,
-   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096"
+   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached"
   },
   {
    "check": "accounting: per role (attempts, verifiers) adds up to the total",
    "ok": true,
    "detail": ""
+  },
+  {
+   "check": "accounting (H): scout, leads and workers add up to the server's ledger",
+   "ok": true,
+   "detail": "({'generated_tokens': 1400, 'prompt_rows': 1700, 'cached_tokens': 6580, 'rows': 3100, 'turns': 14, 'tool_calls': 7, 'gpu_row_share_s': 3.5, 'gpu_step_s': 3.5, 'attempts': 4, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'sessions': 7}, {'generated_tokens': 1400, 'prompt_rows': 1700, 'cached"
   },
   {
    "check": "accounting: every arm's record has the same fields",
@@ -376,6 +526,6 @@
    "detail": ""
   }
  ],
- "passed": 75,
+ "passed": 105,
  "failed": 0
 }

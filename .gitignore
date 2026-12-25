@@ -37,3 +37,7 @@ results/muse-int/**/memory/segments.log
 results/coop/**/serve/s*/session.json
 results/coop/**/memory/segments.log
 results/coop/raw/
+
+# Raw output of the test-time scaling GPU slots (Harbor job directories, server data): never committed.
+# Aggregates are copied to results/tts/pre/ by scripts/tts_pre_report.py.
+results/tts/gpu/
