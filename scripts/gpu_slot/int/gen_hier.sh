@@ -17,7 +17,7 @@ export HOUSHO_NATIVE_BATCH=1024 HOUSHO_DECODE_BATCH=128 HOUSHO_NATIVE_KV_GIB=48
 run() { # tag, timeout, args...
   local tag=\$1 to=\$2; shift 2
   for i in \$(seq 60); do t=\$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "\$t" -le 68 ] && break; sleep 10; done; echo "\$tag: cooled: \$(\$Q)"
-  ( while true; do nvidia-smi -i 0 --query-gpu=timestamp,temperature.gpu,clocks.sm,power.draw,utilization.gpu,clocks_throttle_reasons.active --format=csv,noheader,nounits; sleep 5; done ) > \$OUT/\$tag.gpu.csv &
+  ( while true; do nvidia-smi -i 0 --query-gpu=timestamp,temperature.gpu,clocks.sm,power.draw,utilization.gpu,clocks_throttle_reasons.active,memory.used --format=csv,noheader,nounits; sleep 5; done ) > \$OUT/\$tag.gpu.csv &
   local tp=\$!
   timeout \$to \$BIN \$M --material \$W/benchmarks/coop/data/material.txt --out \$OUT/\$tag.json "\$@" 2>&1 | grep -E "HIER|^  |^    |rror|what\(\)" | cut -c1-1200
   echo "\$tag: exit \${PIPESTATUS[0]} \$(date -Is) gpu \$(\$Q)"

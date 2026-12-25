@@ -686,6 +686,72 @@ int main(int argc, char ** argv) {
         }
         unsetenv("HOUSHO_PREFIX_WAIT");
     }
+    if (!only_sweep) {
+        // HOUSHO_PREFIX_AUTO_LCP: two groups declare their own prefix (common part + group part); nobody declares where
+        // the common part ends. Off: every group evaluates the common part. On: once per scope.
+        std::printf("case auto lcp: two groups whose declared prefixes begin with the same tokens, two scopes\n");
+        const int G = std::max(64, n_prefix / 2);
+        std::vector<Token> px = P, py = P;
+        for (int i = 0; i < G; ++i) px.push_back(P[(size_t) ((i * 7 + 1) % n_prefix)]), py.push_back(P[(size_t) ((i * 11 + 5) % n_prefix)]);
+        if (px[(size_t) n_prefix] == py[(size_t) n_prefix]) py[(size_t) n_prefix] = P[(size_t) ((n_prefix / 2 + 3) % n_prefix)];
+        int lcp = 0;
+        while (lcp < (int) px.size() && px[(size_t) lcp] == py[(size_t) lcp]) ++lcp;
+        // contexts: 0-2 group X scope 0, 3-5 group Y scope 0, 6-7 group Y scope 11
+        const int grp[8] = {0, 0, 0, 1, 1, 1, 1, 1};
+        const uint64_t scope[8] = {0, 0, 0, 0, 0, 0, 11, 11};
+        std::vector<std::vector<Token>> prompt(8);
+        for (int i = 0; i < 8; ++i) {
+            prompt[(size_t) i] = grp[i] ? py : px;
+            for (int k = 0; k < n_suffix; ++k) prompt[(size_t) i].push_back(P[(size_t) ((k * 13 + i * 17 + 2) % n_prefix)]);
+        }
+        std::vector<std::vector<Token>> ref_toks;
+        for (int mode = 0; mode < 3; ++mode) {                   // 0: no sharing at all (reference), 1: switch off, 2: switch on
+            setenv("HOUSHO_PREFIX_WAIT", mode ? "1" : "0", 1);
+            setenv("HOUSHO_PREFIX_AUTO_LCP", mode == 2 ? "1" : "0", 1);
+            SchedConfig sc;
+            sc.prefill_chunk = chunk;
+            if (!mode) sc.max_snapshots = 0;
+            Scheduler sched(eng, sc);
+            GenParams g;
+            g.max_tokens = gen, g.temperature = 0, g.cache_prefix = mode ? (int) px.size() : 0;
+            std::vector<CtxId> ctx;
+            std::vector<std::shared_future<GenResult>> fut;
+            for (int i = 0; i < 8; ++i) ctx.push_back(sched.create()), sched.set_scope(ctx.back(), scope[i]);
+            sched.test_stall(ctx[0], 1 << 30);                   // the first creator stands still until everything is submitted
+            for (int i = 0; i < 8; ++i) fut.push_back(sched.generate(ctx[(size_t) i], prompt[(size_t) i], g));
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            sched.test_stall(ctx[0], 0);
+            bool eq = true;
+            std::vector<std::vector<Token>> toks;
+            for (int i = 0; i < 8; ++i) {
+                const GenResult r = fut[(size_t) i].get();
+                toks.push_back(r.tokens);
+                eq = eq && r.reason != StopReason::Error && (ref_toks.empty() || r.tokens == ref_toks[(size_t) i]);
+            }
+            if (!mode) ref_toks = toks;
+            const Stats st = sched.stats();
+            const uint64_t sfx = (uint64_t) 8 * n_suffix, full = (uint64_t) px.size();
+            std::printf("    %s: evaluated %llu, auto waits %llu, auto parks %llu, waits %llu, hits %llu, scope denied %llu (common beginning %d of %d)\n",
+                        mode == 0 ? "no sharing" : mode == 1 ? "switch off" : "switch on", (unsigned long long) st.prefill_tokens, (unsigned long long) st.prefix_auto_waits,
+                        (unsigned long long) st.prefix_auto_parks, (unsigned long long) st.prefix_waits, (unsigned long long) st.prefix_wait_hits, (unsigned long long) st.scope_denied, lcp, (int) px.size());
+            if (mode == 0) check(st.prefill_tokens == 8 * full + sfx, "reference: every prompt evaluated in full");
+            if (mode == 1) {
+                check(eq, "switch off: every reply equal to the reference");
+                check(st.prefill_tokens == 3 * full + sfx && st.prefix_auto_waits == 0 && st.prefix_auto_parks == 0, "switch off: each declared prefix once per scope (3 times), nothing automatic");
+            }
+            if (mode == 2) {
+                check(eq, "switch on: every reply equal to the reference");
+                check(st.prefill_tokens == 3 * full - (uint64_t) lcp + sfx, "switch on: the common beginning is evaluated once in scope 0 and once in scope 11, the rest as before");
+                check(st.prefix_auto_parks == 1 && st.prefix_auto_waits == 3, "one undeclared snapshot; the three contexts of the other group were held for it");
+                check(st.prefix_wait_timeouts == 0 && st.prefix_auto_giveups == 0, "nobody gave up");
+            }
+            for (CtxId c : ctx) sched.release(c);
+            sched.drop_snapshots();
+            check(sched.stats().cells_unique == 0, "nothing is held at the end");
+        }
+        unsetenv("HOUSHO_PREFIX_WAIT");
+        unsetenv("HOUSHO_PREFIX_AUTO_LCP");
+    }
     std::printf(g_fail ? "PREFIX_WAIT_TEST FAILED (%d)\n" : "PREFIX_WAIT_TEST ALL PASS\n", g_fail);
     return g_fail ? 1 : 0;
 }

@@ -217,6 +217,9 @@ struct Stats {
     uint64_t prefix_wait_timeouts = 0;      //   of them went on alone after HOUSHO_PREFIX_WAIT_MAX_S
     uint64_t prefix_wait_unshared = 0;      //   of them went on alone because the snapshot could not be parked
     uint64_t scope_denied = 0;              // a parked snapshot matched the tokens of a new prompt but belongs to another scope
+    uint64_t prefix_auto_waits = 0;         // HOUSHO_PREFIX_AUTO_LCP: contexts held for the common beginning of ANOTHER prefix in flight
+    uint64_t prefix_auto_parks = 0;         //   snapshots parked at such a common beginning (no boundary was declared there)
+    uint64_t prefix_auto_giveups = 0;       //   held contexts that stopped waiting because the other creator stood still
     uint64_t prefix_wait_handovers = 0;     //   creation right moved from a creator that stood still to exactly one waiter (progress bound)
     uint64_t prefix_wait_stale_reports = 0; //   park failures of a former creator that were ignored (epoch)
     uint64_t prefix_wait_park_failed = 0;   // creators whose snapshot could not be parked
@@ -462,6 +465,11 @@ private:
     // Ownership of a prefix in flight (see step()): pfx_epoch_ counts the creators a prefix has had; a context that
     // is no longer the creator (deposed after standing still) cannot report for the prefix any more.
     std::map<std::pair<uint64_t, int>, uint64_t> pfx_epoch_;
+    // HOUSHO_PREFIX_AUTO_LCP=1 (default off): prefixes that were declared separately but begin with the same tokens
+    // share that beginning too (step()); HOUSHO_PREFIX_AUTO_MIN: the shortest common beginning worth it (512 tokens)
+    bool pfx_auto_lcp_ = false;
+    int pfx_auto_min_ = 512;
+    bool park_auto_ = false;                // park_snapshot() is called for such a common beginning
     bool pfx_vclock_ = false;               // HOUSHO_PREFIX_WAIT_VCLOCK (tests): the bound counts scheduler passes, 1 pass = 1 s
     bool pfx_old_takeover_ = false;         // HOUSHO_PREFIX_WAIT_TEST_OLD (tests only): the behaviour before 2026-12-26, to show the tests catch it
     uint64_t pfx_vtick_ = 0;

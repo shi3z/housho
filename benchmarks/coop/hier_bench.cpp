@@ -192,6 +192,10 @@ static int run_tree(Ctl & c, const std::vector<int> & levels, const std::vector<
            {"wall_s_per_completed", completed ? wall / completed : 0.0}, {"done_mean_s", mean(done)}, {"done_p50_s", pct(done, 0.5)}, {"done_p95_s", pct(done, 0.95)},
            {"own_mean_s", mean(own)}, {"own_p50_s", pct(own, 0.5)}, {"own_p95_s", pct(own, 0.95)}, {"kv_positions_used", used}, {"kv", kv}, {"replies_hash", std::to_string(hash)},
            {"forks", st.forks - st0.forks}, {"snapshot_hits", st.snapshot_hits}, {"prefix_waits", st.prefix_waits}, {"prefix_wait_hits", st.prefix_wait_hits},
+           {"prefix_wait_takeovers", st.prefix_wait_takeovers}, {"prefix_wait_handovers", st.prefix_wait_handovers}, {"prefix_wait_timeouts", st.prefix_wait_timeouts},
+           {"prefix_wait_unshared", st.prefix_wait_unshared}, {"prefix_wait_park_failed", st.prefix_wait_park_failed}, {"snapshot_evictions", st.snapshot_evictions},
+           {"prefix_auto_waits", st.prefix_auto_waits}, {"prefix_auto_parks", st.prefix_auto_parks}, {"prefix_auto_giveups", st.prefix_auto_giveups},
+           {"prefix_wait_s", st.prefix_wait_s}, {"prefix_wait_max_s", st.prefix_wait_max_s},
            {"cells_unique_live", st.cells_unique}, {"cells_logical_live", st.cells_logical}, {"cells_unique_end", st_end.cells_unique}, {"kv_free_back", st_end.kv_free == st0.kv_free},
            {"workers_detail", per}};
     std::printf("HIER tree arm %s levels %s branch %s workers %d private %d | rows %llu of %ld logical (dedup %.3f) | preload %.2f s, fork %.4f s, release %.4f s, all started %.2f s, wall %.1f s | generated %ld, completed %d of %d, errors %d | "
