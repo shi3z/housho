@@ -1,0 +1,8 @@
+# cost separation: every component raised alone from the default, and in pairs (slot 815 ran the same on long2675)
+sep_attn_tc HOUSHO_MUSE_ATTN=tc
+sep_k HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=k
+sep_v HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=v
+sep_kv HOUSHO_MUSE_KV_LO=all
+sep_lin HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined
+sep_lin_k HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=k
+sep_lin_v HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=v

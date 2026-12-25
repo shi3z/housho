@@ -1,0 +1,24 @@
+start 2026-12-25T15:05:30+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+206fff7781b1bd343cf17a14e6b859dbd5aa73770cfff4fb2fcc6378363bf85d  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/prefix_wait_test.p8
+f63df0f25c6e6e618ae0089d42c075e0ae6e26bac50e4dfd0035feb6fc360b3c  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/trace_replay.p8
+5c38c8276b0b7af504f05465dd18a49c088eb4d01295f250de1fcb2bfc3b4196  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_kv_ring_check.p8
+---- (a) single flight, cancel, release, pause
+EXIT pwt 0 2026-12-25T15:09:21+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+      1 PREFIX_WAIT_TEST ALL PASS
+      1 muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+---- (b) agent sessions, ring off vs on
+trace_replay ring 0: exit 124 2026-12-25T15:12:12+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+trace_replay ring 1: exit 124 2026-12-25T15:15:02+09:00 gpu 84, 1410 MHz, 0x0000000000000000, 427 MiB
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/sched/replay_ring1.err:muse-glimmer: KV ring on: global pool 5130 pages x 26 planes, local pool 356 pages x 78 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+ARM_SCHED_REPLAY FAILED: [Errno 2] No such file or directory: '/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/sched/replay_ring0.json'
+---- (c) capacity
+EXIT cap 8192 0 2026-12-25T15:15:05+09:00
+one sequence of 8192 positions (evaluated in 1 s, 4 layers): 128 global + 32 local pages = 381681664 B (46592.0 B per position); pool 66112716800 B
+CAP ring=1 ctx=8192: 165 sequences with private pages fit in a pool of 61.57 GiB (9700 pages of 52 planes); measured 381681664 B per sequence (44.434 MiB per 1,000 positions); GPU bytes in use at the end 63014961152; arithmetic: non-ring 436207616 B, ring 190840832 B per sequence
+EXIT cap 32768 0 2026-12-25T15:15:12+09:00
+one sequence of 32768 positions (evaluated in 5 s, 4 layers): 512 global + 32 local pages = 1035993088 B (31616.0 B per position); pool 66112716800 B
+CAP ring=1 ctx=32768: 61 sequences with private pages fit in a pool of 61.57 GiB (9700 pages of 52 planes); measured 1035993088 B per sequence (30.151 MiB per 1,000 positions); GPU bytes in use at the end 63515918336; arithmetic: non-ring 1744830464 B, ring 517996544 B per sequence
+EXIT cap 49152 0 2026-12-25T15:15:23+09:00
+one sequence of 49152 positions (evaluated in 9 s, 4 layers): 768 global + 32 local pages = 1472200704 B (29952.0 B per position); pool 66112716800 B
+CAP ring=1 ctx=49152: 43 sequences with private pages fit in a pool of 61.57 GiB (9700 pages of 52 planes); measured 1472200704 B per sequence (28.564 MiB per 1,000 positions); GPU bytes in use at the end 63623266304; arithmetic: non-ring 2617245696 B, ring 736100352 B per sequence
+end 2026-12-25T15:15:23+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB

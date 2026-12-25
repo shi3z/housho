@@ -1,0 +1,16 @@
+start 2026-12-25T15:50:10+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+b6892ccd98afd572bf1934300f0ae3d06e9bcb97d3f48d2b0ce14e423f2fb52a  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p8
+EXIT c_attn 0 1 K/V of 52 layers
+EXIT c_ffn 0 1 K/V of 52 layers
+EXIT c_qkv 0 1 K/V of 52 layers
+EXIT c_kv 0 1 K/V of 52 layers
+EXIT c_lo_local 0 1 K/V of 39 layers
+EXIT c_lo_global 0 1 K/V of 13 layers
+EXIT c_lo_k 0 1 K/V of 52 layers
+EXIT c_lo_v 0 1 K/V of 52 layers
+EXIT c_sp_local 0 1 K/V of 52 layers
+EXIT c_sp_global 0 1 K/V of 52 layers
+EXIT c_0-39 0 1 K/V of 40 layers
+EXIT c_0-31 0 1 K/V of 32 layers
+EXIT c_8-39 0 1 K/V of 32 layers
+end 2026-12-25T15:51:13+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB

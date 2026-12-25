@@ -4,8 +4,9 @@ tests/muse_diag_dump (final residual dumped, hash of all logits).
   make_arm_slot.py <slot name> <prompt> <binary tag> <seconds per arm> <set> > scripts/prec/slots/<slot name>.sh
 Sets (arms are environment lists; J = joined split products; names are directories under $P/runs/<prompt>/):
   loo     the high-precision arm with ONE group of four layers (4g .. 4g+3) left at the default precision
+  kvloo / kvloo16 / linloo   as loo, for the K/V format alone (the group int16 / float16) and the products alone
   cls     product classes and K/V planes: which part of the high-precision arm is needed
-  cand    candidate third configurations"""
+  file:PATH  arms listed in a file, one per line: name ENV=.. ENV=.."""
 import sys
 
 name, prompt, tag, secs, kind = sys.argv[1:6]
@@ -26,8 +27,10 @@ def lay(pred):
     return "+".join(out)
 
 
-def arm(split, lo, terms=None):
+def arm(split, lo, terms=None, i16=None):
     e = [J]
+    if i16:
+        e.append("HOUSHO_MUSE_KV_I16=" + i16)
     if split:
         e.append("HOUSHO_MUSE_TC_SPLIT=" + split)
     if lo:
@@ -43,6 +46,18 @@ if kind == "loo":
     for g in range(13):
         a, b = 4 * g, 4 * g + 3
         arms.append((f"loo_g{g:02d}", arm(f"all,-all@{a}-{b},head", lay(lambda l: not a <= l <= b))))
+elif kind == "kvloo":      # products split everywhere; K/V two planes everywhere except ONE group, which is int16 (kvloo) / float16 (kvloo16)
+    for g in range(13):
+        a, b = 4 * g, 4 * g + 3
+        arms.append((f"kvloo_g{g:02d}", arm("all", lay(lambda l: not a <= l <= b), i16=f"{a}-{b}")))
+elif kind == "kvloo16":
+    for g in range(13):
+        a, b = 4 * g, 4 * g + 3
+        arms.append((f"kvloo16_g{g:02d}", arm("all", lay(lambda l: not a <= l <= b))))
+elif kind == "linloo":     # K/V two planes everywhere; products split everywhere except in ONE group
+    for g in range(13):
+        a, b = 4 * g, 4 * g + 3
+        arms.append((f"linloo_g{g:02d}", arm(f"all,-all@{a}-{b},head", "all")))
 elif kind == "cls":
     arms += [
         ("c_attn", arm("q,k,v,gate,o", "all")),                 # attention-side products only (17.5 % of the product volume)
@@ -59,6 +74,11 @@ elif kind == "cls":
         ("c_0-31", arm("all@0-31,head", "0-31")),
         ("c_8-39", arm("all@8-39,head", "8-39")),
     ]
+elif kind.startswith("file:"):    # lines "name ENV=.. ENV=.." (# comments); the joined form is NOT added
+    for ln in open(kind[5:]):
+        ln = ln.split("#")[0].split()
+        if ln:
+            arms.append((ln[0], " ".join(ln[1:]) or "HOUSHO_MUSE_ATTN=fast"))
 else:
     raise SystemExit("unknown set")
 ids = "$X/ref/long2675.hf_ids.txt" if prompt == "long2675" else f"$P/prompts/{prompt}.ids.txt"
