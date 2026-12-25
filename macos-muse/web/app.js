@@ -199,11 +199,18 @@ function toolCard(event) {
   return box;
 }
 
+const stamp = (at) => new Date(at * 1000).toLocaleString("ja-JP",
+  { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+let issued = null; // 直近のプロンプトの発行日時
+
 function render(event) {
   const log = $("log");
   if (event.type === "delta") return appendDelta(event.key, event.text);
   if (event.type === "user" || event.type === "note") {
-    log.append(inline(el("div", "msg user"), event.text));
+    const box = inline(el("div", "msg user"), event.text);
+    if (event.type === "user") issued = event.at; // 記録前の会話には日時がない
+    if (event.at) box.append(el("time", "stamp", `発行 ${stamp(event.at)}`));
+    log.append(box);
   } else if (event.type === "assistant") {
     const box = el("div", "msg assistant");
     if (event.reasoning) box.append(thinking(event.reasoning, false));
@@ -235,11 +242,14 @@ function render(event) {
     const box = el("div", `msg finish${event.needs_user ? " needs-user" : ""}`);
     box.append(el("strong", "", event.needs_user ? "対応が必要です" : "完了"), prose(event.report),
       el("small", "", `${Math.round(event.sec)}s · ${event.rounds} ラウンド`));
+    if (event.at) box.append(el("time", "stamp", `${issued ? `発行 ${stamp(issued)} → ` : ""}完了 ${stamp(event.at)}`));
     log.append(box);
   } else if (event.type === "notice") {
     live?.box.remove();
     live = null;
-    log.append(el("div", "notice", event.text));
+    const box = el("div", "notice", event.text);
+    if (event.at) box.append(el("time", "stamp", stamp(event.at)));
+    log.append(box);
   }
 }
 

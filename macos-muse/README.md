@@ -52,6 +52,8 @@ Hardware-specific values (core count, memory, paths) are not hardcoded. Logs are
 
 ## Web UI
 
+![Web UI running a benchmark task: tool calls, the generated graph, the final report with issue/completion times, and live activity on the right](docs/webui.png)
+
 ```sh
 ./webui.py                 # http://127.0.0.1:7860 and the Tailscale address
 ```

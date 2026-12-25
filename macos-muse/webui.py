@@ -233,6 +233,8 @@ class Task:
             if kind in ("request", "compacting") or data.get("key") == "raw":
                 return  # 右ペイン専用
             event = {"type": kind, **data}
+            if kind != "delta":
+                event["at"] = time.time()  # 発行・完了の日時を記録して表示する
             if kind == "delta":
                 self.partial[data["key"]].append(data["text"])
             else:
