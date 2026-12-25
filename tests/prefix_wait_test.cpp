@@ -192,6 +192,7 @@ int main(int argc, char ** argv) {
     double deadline = 120;
     std::vector<int> sweep;
     bool only_sweep = false, harness_prefix = false;
+    int pressure = 0, pressure_first = 0;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         auto val = [&] { return i + 1 < argc ? argv[++i] : "0"; };
@@ -204,12 +205,14 @@ int main(int argc, char ** argv) {
         else if (a == "--ctx-per-seq") ctx_per_seq = atoi(val());
         else if (a == "--sweep-base-max") base_max = atoi(val());
         else if (a == "--only-sweep") only_sweep = true;
+        else if (a == "--pressure") pressure = atoi(val());      // memory pressure case: this many other contexts hold a first turn each (--pressure-first tokens)
+        else if (a == "--pressure-first") pressure_first = atoi(val());
         else if (a == "--base-n") base_n = atoi(val());          // sweep: above --sweep-base-max the switch-off run takes the first N contexts only
         else if (a == "--deadline") deadline = atof(val());      // seconds a run may take before it counts as hung
         else if (a == "--harness-prefix") harness_prefix = true; // the common prefix is the agent runtime's own system prompt (tools of a remote workspace)
         else if (a == "--sweep") { for (char * t = std::strtok(argv[++i], ","); t; t = std::strtok(nullptr, ",")) sweep.push_back(atoi(t)); }
     }
-    int n_max = n;
+    int n_max = n + pressure;
     for (int s : sweep) n_max = std::max(n_max, s);
 #ifdef HOUSHO_PWT_MOCK
     setenv("HOUSHO_MOCK_STEP_MS", "1", 1);
@@ -418,6 +421,51 @@ int main(int argc, char ** argv) {
         }
     }
 
+    if (pressure > 0) {
+        // Memory pressure (meant for a pool that cannot hold everything, with a host tier): `pressure` other contexts
+        // have each evaluated a first turn and hold its K/V; then they get a short second prompt at the same moment
+        // as n fresh contexts with the common prefix. The idle K/V of the others is what the engine sends to the
+        // host while the creator evaluates the prefix and the waiters wait; it comes back for their second turns.
+        std::printf("  pressure (%d other contexts holding %d tokens each; %d contexts with the common prefix)\n", pressure, pressure_first > 0 ? pressure_first : n_prefix, n);
+        Load L;
+        const int first_len = pressure_first > 0 ? pressure_first : n_prefix;
+        for (int a = 0; a < pressure; ++a) {
+            std::vector<Token> f = prefix(1000 + (uint64_t) a * 37, first_len), p;
+            text(mix64(77 + (uint64_t) a) % 100000, n_suffix, p);
+            L.first.push_back(std::move(f)), L.prompt.push_back(std::move(p)), L.cache_prefix.push_back(0);
+        }
+        const Load G = make(n, P, n_prefix, 5);
+        for (int a = 0; a < n; ++a) L.first.push_back({}), L.prompt.push_back(G.prompt[(size_t) a]), L.cache_prefix.push_back(n_prefix);
+#ifdef HOUSHO_PWT_MOCK
+        mock::reset_tier_counters();
+#endif
+        const Out b = run(eng, L, off);
+#ifdef HOUSHO_PWT_MOCK
+        { const mock::TierCounters t = mock::tier_counters(); std::printf("    scripted engine, switch off: evictions %ld + %ld by passes, restores %ld, refused passes %ld\n", t.evictions, t.auto_evictions, t.restores, t.kv_full); }
+        mock::reset_tier_counters();
+#endif
+        const Out r = run(eng, L, on);
+#ifdef HOUSHO_PWT_MOCK
+        { const mock::TierCounters t = mock::tier_counters(); std::printf("    scripted engine, switch on:  evictions %ld + %ld by passes, restores %ld, refused passes %ld\n", t.evictions, t.auto_evictions, t.restores, t.kv_full); }
+#endif
+        const Stats & s = r.st;
+        std::printf("    switch off: evaluated %llu, wall %.2f s, mem_waits %llu, engine evictions %s, bytes to host %s, to gpu %s%s\n", (unsigned long long) b.st.prefill_tokens, b.wall,
+                    (unsigned long long) b.st.mem_waits, json_num(b.mem_live, nullptr, "evictions").c_str(), json_num(b.mem_live, nullptr, "bytes_to_host").c_str(),
+                    json_num(b.mem_live, nullptr, "bytes_to_gpu").c_str(), b.hung ? " HUNG" : "");
+        std::printf("    switch on:  evaluated %llu, wall %.2f s, mem_waits %llu, engine evictions %s (counters run on from the first run), waits %llu hits %llu takeovers %llu timeouts %llu unshared %llu, wait max %.2f s\n",
+                    (unsigned long long) s.prefill_tokens, r.wall, (unsigned long long) s.mem_waits, json_num(r.mem_live, nullptr, "evictions").c_str(), (unsigned long long) s.prefix_waits,
+                    (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers, (unsigned long long) s.prefix_wait_timeouts, (unsigned long long) s.prefix_wait_unshared, s.prefix_wait_max_s);
+        int errs = 0;
+        for (StopReason w : r.why) errs += w == StopReason::Error;
+        check(!b.hung && !r.hung, "pressure: every context ends in both runs");
+        check(errs == 0, "pressure: no context ends with an error");
+        check(!b.hung && !r.hung && same(r, b), "pressure: every reply equal to the switch-off run");
+        check(s.prefix_waits > 0, "pressure: contexts waited for the prefix");
+        check(s.prefix_wait_ended == s.prefix_waits, "pressure: every wait ended");
+        check(r.st.prefill_tokens < b.st.prefill_tokens, "pressure: fewer prompt rows than with the switch off");
+        check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "pressure: nothing is held at the end");
+        std::fflush(stdout);
+    }
     if (!sweep.empty()) std::printf("  sweep: prefix %d, suffix %d..%d, %d generated; base = switch off (run up to n = %d, above it arithmetic)\n", n_prefix, n_suffix, n_suffix + 4, gen, base_max);
     for (int m : sweep) {
         const Load L = make(m, P, n_prefix, 10 + (uint64_t) m);
