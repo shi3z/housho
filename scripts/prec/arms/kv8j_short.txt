@@ -1,0 +1,2 @@
+# as kv8j.txt for prompts within 2,048 positions (the recent rule changes nothing there)
+j3_28 HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 

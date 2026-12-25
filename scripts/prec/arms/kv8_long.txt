@@ -1,0 +1,2 @@
+# as kv8.txt, long2675 (c3_28 exists from slot 853)
+c3_32 HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-31,head HOUSHO_MUSE_KV_LO8=0-31 

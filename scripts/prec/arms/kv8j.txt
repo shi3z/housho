@@ -1,0 +1,3 @@
+# joined float16 split products + K/V as float16 + int8 residual, depth 28; with and without the recent-2,048 rule
+j3_28 HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 
+j3r_28 HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 HOUSHO_MUSE_KV_LO8_RECENT=2048

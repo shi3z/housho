@@ -43,6 +43,9 @@ struct MuseAttnArgs {
     // residual n with the scales in idx (as above): lo = float16(n * scale). The plane layer_lo holds the residuals
     // of two layers: lo8 = 0 in its K array, lo8 = 1 in its V array; per row K heads first, then V heads.
     int lo8 = -1;
+    // > 0 (HOUSHO_MUSE_KV_LO8_RECENT, STUDY ONLY; with lo8): the residual of position s enters the row of position p
+    // only if p - s < lo8_recent (older positions: the float16 row alone). The residuals are still all stored.
+    int lo8_recent = 0;
 };
 
 // HOUSHO_MUSE_ATTN, read once per process: fast (default; the ref arithmetic, bit-identical to ref), ref or flash

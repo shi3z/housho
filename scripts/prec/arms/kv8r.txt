@@ -1,0 +1,3 @@
+# as kv8.txt with the residuals of the 2,048 most recent positions only in the global layers (STUDY switch)
+c3r_28 HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 HOUSHO_MUSE_KV_LO8_RECENT=2048
+c3r_32 HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-31,head HOUSHO_MUSE_KV_LO8=0-31 HOUSHO_MUSE_KV_LO8_RECENT=2048

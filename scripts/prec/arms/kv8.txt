@@ -1,0 +1,3 @@
+# third configuration: int8 low-term products + K/V as float16 + int8 residual (HOUSHO_MUSE_KV_LO8), by depth
+c3_28 HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 
+c3_32 HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-31,head HOUSHO_MUSE_KV_LO8=0-31 

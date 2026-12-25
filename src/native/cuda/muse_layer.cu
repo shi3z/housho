@@ -630,6 +630,14 @@ void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvP
         // HOUSHO_MUSE_KV_LO / HOUSHO_MUSE_KV_I16: the Tensor-Core kernel with two float16 terms of every K / V value
         MuseAttnArgs F;
         if (kv_fmt) F.idx = kv.idx, F.idx_width = kv.idx_width, F.lo8 = lo8;
+        // HOUSHO_MUSE_KV_LO8_RECENT=N (STUDY ONLY): in the global layers the int8 residuals of the N most recent positions only
+        static const int lo8_recent = [] {
+            const char * e = getenv("HOUSHO_MUSE_KV_LO8_RECENT");
+            const int n = e && *e ? atoi(e) : 0;
+            if (n > 0) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_LO8_RECENT=%d (STUDY ONLY: global layers use the K/V residuals of the %d most recent positions)\n", n, n);
+            return n;
+        }();
+        if (lo8 >= 0 && !w.sliding) F.lo8_recent = lo8_recent;
         F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
         F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = plane, F.layer_lo = plane_lo;
         F.n_head = H, F.hd = hd, F.per_kv = H / Hkv, F.window = window, F.scale = scale;

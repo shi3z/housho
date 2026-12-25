@@ -1,0 +1,87 @@
+start 2026-12-25T18:37:41+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 118.17 W, 427 MiB
+e8d02df0a72da05adb89a5e24758fd90690b12f04a3d334b081247f9a9a8e6f2  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p11
+8fc941024edced0abf9b6b9f003eb129e70bb9a491e89adb40cfe0d534dadab1  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_attn_forkgrid.p11
+==== RUN long2675/D_p11:  
+MUSE_DIAG_DUMP DONE
+EXIT long2675/D_p11 0
+BITS EQUAL: default, this binary vs the muse-spa default dump
+==== RUN long2675/lo8_all_p11: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_LO=all 
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/lo8_all_p11 0
+BITS EQUAL: int8 low-term products + two K/V planes, this binary vs slot 850
+==== RUN long2675/kv8_all: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_LO8=all --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO8=all: K/V of 52 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/kv8_all 0
+==== RUN long2675/kv8_all_ring0: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_LO8=all HOUSHO_MUSE_KV_RING=0 
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO8=all: K/V of 52 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/kv8_all_ring0 0
+BITS EQUAL: float16 + int8 K/V, ring off vs ring on
+==== RUN long2675/c3_28: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-27,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO8=0-27: K/V of 28 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/c3_28 0
+==== RUN long2675/c3_24: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-23,head HOUSHO_MUSE_KV_LO8=0-23 --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-23,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO8=0-23: K/V of 24 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/c3_24 0
+==== RUN long2675/c3_28_tbt: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 --tbt 2049
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-27,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO8=0-27: K/V of 28 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+PREFILL vs DECODE: positions 2049 .. 2674 one token per step (31.8 ms per step) against the 1024-row chunks: 626 / 626 bit-identical (all 202048 logits)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/c3_28_tbt 0
+BITS EQUAL: c3 at depth 28: second process, same arm
+==== ARM dec_default_a: HOUSHO_MUSE_ATTN=fast | before: 82, 1410 MHz, 0x0000000000000000, 127.13 W, 427 MiB | load 22.72
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall     27.18 ms =     36.8 tok/s | linears    14.42  attn global     1.14  attn local     3.40  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.92  f16 prep   1.31  SiLU   0.34  embed  0.03  head+argmax   0.69  host/launch/sync   1.20 | 81, 141
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall     30.52 ms =    262.1 tok/s | linears    16.00  attn global     1.52  attn local     4.69  Q norm(+RoPE) g   0.08 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.67  f16 prep   1.37  SiLU   0.39  embed  0.03  head+argmax   0.89  host/launch/sync   1.22 | 80, 141
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall     58.47 ms =    547.2 tok/s | linears    33.61  attn global     3.89  attn local    11.59  Q norm(+RoPE) g   0.09 l   0.32  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.81  f16 prep   1.73  SiLU   0.57  embed  0.04  head+argmax   1.21  host/launch/sync   1.23 | 79, 14
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall     72.05 ms =    888.3 tok/s | linears    40.55  attn global     5.14  attn local    15.26  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.95  f16 prep   2.42  SiLU   0.81  embed  0.05  head+argmax   1.75  host/launch/sync   1.25 | 79, 14
+EXIT dec_default_a 0 | after: 80, 1410 MHz, 0x0000000000000000, 117.90 W, 427 MiB
+==== ARM pre_default_a: HOUSHO_MUSE_ATTN=fast | before: 80, 1410 MHz, 0x0000000000000000, 120.74 W, 427 MiB | load 13.90
+PREFILL chunk=1024 at=2048               wall    779.23 ms =   1314.1 tok/s | linears   438.41  attn global   120.34  attn local   171.46  Q norm(+RoPE) g   0.46 l   1.80  K norm(+RoPE)+KV write g   0.14 l   0.47  RMSNorm  13.57  f16 prep  19.85  SiLU   9.94  embed  0.35  head+argmax   0.71  host/launch/sync   1.72 | 79, 1410 MH
+EXIT pre_default_a 0 | after: 80, 1410 MHz, 0x0000000000000000, 123.05 W, 427 MiB
+==== ARM dec_c3_28: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 | before: 80, 1410 MHz, 0x0000000000000000, 123.05 W, 427 MiB | load 11.84
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall     34.63 ms =     28.9 tok/s | linears    18.95  attn global     1.59  attn local     4.77  Q norm(+RoPE) g   0.08 l   0.27  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.92  f16 prep   1.79  SiLU   0.34  embed  0.03  head+argmax   1.28  host/launch/sync   1.19 | 79, 141
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall     38.82 ms =    206.1 tok/s | linears    22.20  attn global     1.74  attn local     5.24  Q norm(+RoPE) g   0.09 l   0.29  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.68  f16 prep   1.87  SiLU   0.39  embed  0.03  head+argmax   1.67  host/launch/sync   1.20 | 78, 141
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall     71.38 ms =    448.3 tok/s | linears    45.68  attn global     3.67  attn local    10.96  Q norm(+RoPE) g   0.09 l   0.32  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.79  f16 prep   2.34  SiLU   0.58  embed  0.03  head+argmax   2.28  host/launch/sync   1.23 | 78, 14
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall     85.18 ms =    751.3 tok/s | linears    50.71  attn global     5.35  attn local    15.62  Q norm(+RoPE) g   0.11 l   0.37  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   3.94  f16 prep   3.21  SiLU   0.82  embed  0.04  head+argmax   3.32  host/launch/sync   1.25 | 77, 14
+EXIT dec_c3_28 0 | after: 79, 1410 MHz, 0x0000000000000000, 117.02 W, 427 MiB
+==== ARM pre_c3_28: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 | before: 79, 1410 MHz, 0x0000000000000000, 117.02 W, 427 MiB | load 7.22
+PREFILL chunk=1024 at=2048               wall    965.00 ms =   1061.1 tok/s | linears   618.58  attn global   106.56  attn local   184.32  Q norm(+RoPE) g   0.45 l   1.77  K norm(+RoPE)+KV write g   0.15 l   0.49  RMSNorm  13.41  f16 prep  26.01  SiLU   9.84  embed  0.35  head+argmax   1.33  host/launch/sync   1.74 | 78, 1410 MH
+EXIT pre_c3_28 0 | after: 79, 1410 MHz, 0x0000000000000000, 121.88 W, 427 MiB
+==== ARM dec_c3_24: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-23,head HOUSHO_MUSE_KV_LO8=0-23 | before: 79, 1410 MHz, 0x0000000000000000, 121.88 W, 427 MiB | load 6.19
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall     33.71 ms =     29.7 tok/s | linears    18.32  attn global     1.54  attn local     4.57  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.90  f16 prep   1.73  SiLU   0.35  embed  0.02  head+argmax   1.28  host/launch/sync   1.25 | 78, 141
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall     37.77 ms =    211.8 tok/s | linears    21.31  attn global     1.71  attn local     5.15  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.67  f16 prep   1.81  SiLU   0.39  embed  0.03  head+argmax   1.66  host/launch/sync   1.26 | 77, 141
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall     70.52 ms =    453.8 tok/s | linears    44.63  attn global     3.74  attn local    11.09  Q norm(+RoPE) g   0.09 l   0.32  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.80  f16 prep   2.26  SiLU   0.58  embed  0.03  head+argmax   2.28  host/launch/sync   1.28 | 77, 14
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall     83.26 ms =    768.7 tok/s | linears    49.01  attn global     5.32  attn local    15.50  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   3.95  f16 prep   3.14  SiLU   0.82  embed  0.04  head+argmax   3.31  host/launch/sync   1.26 | 77, 14
+EXIT dec_c3_24 0 | after: 78, 1410 MHz, 0x0000000000000000, 119.47 W, 427 MiB
+==== ARM pre_c3_24: HOUSHO_MUSE_TC_SPLIT_FORM=lo8 HOUSHO_MUSE_TC_SPLIT=all@0-23,head HOUSHO_MUSE_KV_LO8=0-23 | before: 78, 1410 MHz, 0x0000000000000000, 119.47 W, 427 MiB | load 3.88
+PREFILL chunk=1024 at=2048               wall    938.50 ms =   1091.1 tok/s | linears   592.86  attn global   108.48  attn local   182.35  Q norm(+RoPE) g   0.45 l   1.78  K norm(+RoPE)+KV write g   0.15 l   0.49  RMSNorm  13.45  f16 prep  25.16  SiLU   9.86  embed  0.36  head+argmax   1.34  host/launch/sync   1.77 | 77, 1410 MH
+EXIT pre_c3_24 0 | after: 78, 1410 MHz, 0x0000000000000000, 113.61 W, 427 MiB
+==== ARM dec_j3_28: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 | before: 78, 1410 MHz, 0x0000000000000000, 113.61 W, 427 MiB | load 3.35
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall     30.82 ms =     32.4 tok/s | linears    15.27  attn global     1.59  attn local     4.76  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.88  f16 prep   1.74  SiLU   0.33  embed  0.03  head+argmax   1.28  host/launch/sync   1.19 | 77, 141
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall     37.24 ms =    214.8 tok/s | linears    20.71  attn global     1.73  attn local     5.24  Q norm(+RoPE) g   0.09 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.65  f16 prep   1.83  SiLU   0.37  embed  0.03  head+argmax   1.66  host/launch/sync   1.25 | 76, 141
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall     63.78 ms =    501.7 tok/s | linears    37.88  attn global     3.70  attn local    10.99  Q norm(+RoPE) g   0.09 l   0.32  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.81  f16 prep   2.41  SiLU   0.56  embed  0.04  head+argmax   2.28  host/launch/sync   1.28 | 76, 14
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall     93.04 ms =    687.9 tok/s | linears    58.34  attn global     5.36  attn local    15.61  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0.10 l   0.33  RMSNorm   3.94  f16 prep   3.47  SiLU   0.81  embed  0.04  head+argmax   3.32  host/launch/sync   1.25 | 76, 14
+EXIT dec_j3_28 0 | after: 77, 1410 MHz, 0x0000000000000000, 117.90 W, 427 MiB
+==== ARM pre_j3_28: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 | before: 77, 1410 MHz, 0x0000000000000000, 117.90 W, 427 MiB | load 2.06
+PREFILL chunk=1024 at=2048               wall   1031.83 ms =    992.4 tok/s | linears   673.16  attn global   108.86  attn local   188.67  Q norm(+RoPE) g   0.46 l   1.81  K norm(+RoPE)+KV write g   0.15 l   0.50  RMSNorm  13.71  f16 prep  30.92  SiLU  10.01  embed  0.35  head+argmax   1.33  host/launch/sync   1.89 | 76, 1410 MH
+EXIT pre_j3_28 0 | after: 78, 1410 MHz, 0x0000000000000000, 119.66 W, 427 MiB
+==== ARM dec_default_b: HOUSHO_MUSE_ATTN=fast | before: 78, 1410 MHz, 0x0000000000000000, 115.55 W, 427 MiB | load 1.82
+FORKDEC n=1 prefix=2048 private=0 kind=forks wall     27.19 ms =     36.8 tok/s | linears    14.44  attn global     1.14  attn local     3.40  Q norm(+RoPE) g   0.08 l   0.26  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.92  f16 prep   1.31  SiLU   0.34  embed  0.02  head+argmax   0.68  host/launch/sync   1.19 | 76, 141
+FORKDEC n=8 prefix=2048 private=0 kind=forks wall     30.41 ms =    263.0 tok/s | linears    15.94  attn global     1.52  attn local     4.67  Q norm(+RoPE) g   0.08 l   0.28  K norm(+RoPE)+KV write g   0.10 l   0.30  RMSNorm   3.66  f16 prep   1.36  SiLU   0.39  embed  0.03  head+argmax   0.88  host/launch/sync   1.21 | 76, 141
+FORKDEC n=32 prefix=2048 private=0 kind=forks wall     58.74 ms =    544.7 tok/s | linears    33.88  attn global     3.88  attn local    11.57  Q norm(+RoPE) g   0.09 l   0.32  K norm(+RoPE)+KV write g   0.09 l   0.30  RMSNorm   3.83  f16 prep   1.73  SiLU   0.57  embed  0.03  head+argmax   1.21  host/launch/sync   1.24 | 75, 14
+FORKDEC n=64 prefix=2048 private=0 kind=forks wall     71.36 ms =    896.8 tok/s | linears    40.11  attn global     5.10  attn local    15.12  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0.10 l   0.31  RMSNorm   3.94  f16 prep   2.40  SiLU   0.81  embed  0.04  head+argmax   1.74  host/launch/sync   1.23 | 75, 14
+EXIT dec_default_b 0 | after: 77, 1410 MHz, 0x0000000000000000, 116.92 W, 427 MiB
+==== ARM pre_default_b: HOUSHO_MUSE_ATTN=fast | before: 77, 1410 MHz, 0x0000000000000000, 116.92 W, 427 MiB | load 1.24
+PREFILL chunk=1024 at=2048               wall    774.42 ms =   1322.3 tok/s | linears   435.43  attn global   119.81  attn local   170.38  Q norm(+RoPE) g   0.46 l   1.80  K norm(+RoPE)+KV write g   0.14 l   0.47  RMSNorm  13.52  f16 prep  19.74  SiLU   9.91  embed  0.36  head+argmax   0.71  host/launch/sync   1.71 | 75, 1410 MH
+EXIT pre_default_b 0 | after: 77, 1410 MHz, 0x0000000000000000, 115.64 W, 427 MiB
+end 2026-12-25T18:42:58+09:00 gpu 77, 1410 MHz, 0x0000000000000000, 115.64 W, 427 MiB

@@ -36,6 +36,7 @@ struct DevArgs {
     const __half * idx; // DG & 32: scales of the int16 rows; DG & 64: scales of the int8 residuals
     int idx_width;
     int lo8;            // DG & 64: 0 / 1 = the residuals are in the K / V array of the plane layer_lo
+    int lo8_recent;     // DG & 64, > 0: residuals only of positions s with p - s < lo8_recent
 };
 struct DevWs {
     float * S, * mx, * P, * C;
@@ -467,9 +468,10 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL, int DG = 0> __glo
                     }
                     *(uint4 *) (Vs + r * HD + c) = x, *(uint4 *) (Ks + r * HD + c) = y;
                     const signed char * lr = lsrc + (size_t) r * A.kv_width * 2 + (size_t) kvh * HD + c;
+                    const bool inl = in && (A.lo8_recent <= 0 || p - (s0 + r) < A.lo8_recent);
                     for (int e = 0; e < 8; ++e) {
-                        Kl[r * HD + c + e] = __float2half_rn(in ? __fmul_rn((float) lr[e], sk) : 0.0f);
-                        Vl[r * HD + c + e] = __float2half_rn(in ? __fmul_rn((float) lr[(size_t) n_kv * HD + e], sv) : 0.0f);
+                        Kl[r * HD + c + e] = __float2half_rn(inl ? __fmul_rn((float) lr[e], sk) : 0.0f);
+                        Vl[r * HD + c + e] = __float2half_rn(inl ? __fmul_rn((float) lr[(size_t) n_kv * HD + e], sv) : 0.0f);
                     }
                 }
             } else if (DG & 16) {
@@ -908,7 +910,7 @@ int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, f
     A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
     A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
     A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
-    A.layer_lo = -1, A.idx = nullptr, A.idx_width = 0, A.lo8 = -1;
+    A.layer_lo = -1, A.idx = nullptr, A.idx_width = 0, A.lo8 = -1, A.lo8_recent = 0;
     DevWs W;
     W.S = d.S, W.mx = d.mx, W.P = d.P, W.C = d.C, W.qh = (const __half *) d.qh, W.ql = (const __half *) d.ql;
     W.sp_cap = (max_pos / PL + 1) * PL, W.n_seg = max_pos / PL / SEG + 1;
@@ -984,7 +986,7 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
     A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
     A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
     A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
-    A.layer_lo = a.layer_lo, A.idx = (const __half *) a.idx, A.idx_width = a.idx_width, A.lo8 = a.lo8;
+    A.layer_lo = a.layer_lo, A.idx = (const __half *) a.idx, A.idx_width = a.idx_width, A.lo8 = a.lo8, A.lo8_recent = a.lo8_recent;
     if (dg & 1) A.kv_width = a.kv_width * 2;        // a.kv_width counts float32 values; the kernel steps in float16 units
     // segments a row of this step can have
     const int pages = max_pos < 0 ? 0 : a.window > 0 ? std::min(max_pos / PL + 1, (a.window + PL - 2) / PL + 1) : max_pos / PL + 1;
