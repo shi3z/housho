@@ -8,10 +8,14 @@
 </head>
 <body>
 <aside id="sidebar">
-  <div class="brand">museagent<small id="model"></small></div>
+  <div class="brand"><div id="machine"></div>museagent<small id="model"></small></div>
   <button id="new" class="primary">＋ 新しいタスク</button>
   <ul id="tasks"></ul>
   <button id="settings" hidden>システムプロンプト</button>
+  <figure id="pair">
+    <img src="qr.png" alt="別の端末でログインする QR コード">
+    <figcaption>tailnet の端末で読み取るとログインできます。他の人に見せないでください。</figcaption>
+  </figure>
 </aside>
 <main>
   <header>

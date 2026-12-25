@@ -41,6 +41,7 @@ async function refresh() {
     if (state.ui !== ui && !$("prompt").value && !$("prompt-dialog").open) location.reload();
     $("settings").hidden = state.ui === undefined; // 古いサーバーには設定APIが無い
     tasks = state.tasks;
+    $("machine").textContent = state.machine;
     $("model").textContent = `${state.model} · ${Math.round(state.context / 1024)}K`;
     if (!$("cwd").value) $("cwd").value = state.cwd;
     renderList();
@@ -495,3 +496,11 @@ $("prompt-form").onsubmit = async (e) => {
 refresh().then(() => select(location.hash.slice(1) || null));
 setInterval(refresh, 3000);
 pollActivity();
+
+// QR コードが作れない環境では枠ごと隠す
+{
+  const image = document.querySelector("#pair img");
+  const hide = () => { document.getElementById("pair").hidden = true; };
+  image.addEventListener("error", hide);
+  if (image.complete && !image.naturalWidth) hide();
+}

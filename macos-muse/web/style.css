@@ -115,3 +115,9 @@ a { color:var(--accent); overflow-wrap:anywhere; }
   .activity-open #activity { transform:none; }
   #toggle-activity { display:block; position:relative; z-index:2; }
 }
+
+/* サイドバー左下のログイン用 QR コード */
+#pair { margin:auto 0 0; text-align:center; flex:none; }
+#pair img { width:100%; max-width:220px; height:auto; image-rendering:pixelated; }
+#pair figcaption { font-size:11px; opacity:.7; }
+#machine { font-size:17px; overflow-wrap:anywhere; }
