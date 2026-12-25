@@ -10,6 +10,7 @@ configs.json: {"prompts": [...], "configs": [{"name", "label", "group", "runs": 
   "base_dec", "base_pre": the default's logs of the same GPU slot (speed ratios are never taken across slots)}]}
   Speed log names are paths below one of the speed log dirs, without ".log".
   group: "default", "high" (existing high-precision arms) or "third" (candidates).
+  "load_speed" (top level, optional): rows {what, default, name, value, percent, source} appended as a table.
 Accuracy: metrics.py results of every prompt against <reference> (worst prompt and mean over prompts).
 Speed: FORKDEC / PREFILL lines of tests/muse_attn_forkgrid logs (ms per whole step; 2,048-position prefix).
 Memory: bytes per position of the page pool and sequences of 8,192 / 32,768 / 65,536 positions that fit in a
@@ -149,6 +150,13 @@ for r in rows:
 f.close()
 print(open(os.path.join(out, "frontier.md")).read())
 
+if C.get("load_speed"):
+    # speeds that are not bench cells (sustained runs, scheduler replays): copied from the slot logs named beside them
+    f = open(os.path.join(out, "frontier.md"), "a")
+    f.write("\nSpeed under load (from the slot logs named; hot card):\n\n| measurement | default | configuration | value | % of the default | source |\n|---|---|---|---|---|---|\n")
+    for r in C["load_speed"]:
+        f.write(f"| {r['what']} | {r['default']} | {r['name']} | {r['value']} | {r['percent']} | {r['source']} |\n")
+    f.close()
 try:
     import matplotlib
     matplotlib.use("Agg")
@@ -164,6 +172,7 @@ INK, MUTED = "#191919", "#666666"
 
 
 DXY = {c["name"]: tuple(c["dxy"]) for c in C["configs"] if "dxy" in c}       # label offsets where two points sit together
+DXY_FIG = {c["name"]: c["dxy_fig"] for c in C["configs"] if "dxy_fig" in c}   # the same for one figure: {file name: [x, y]}
 
 
 def scatter(fname, xkey, xlabel, ykey, ylabel, title, limit=None, xgoal=None, ylog=True, ygoal=None, passfail=False):
@@ -181,7 +190,7 @@ def scatter(fname, xkey, xlabel, ykey, ylabel, title, limit=None, xgoal=None, yl
             ax.scatter([x for x, _ in sel], [y for _, y in sel], s=64, c=COL[g] if ok else "white", marker=MARK[g], edgecolors="white" if ok else COL[g],
                        linewidths=1.2 if ok else 1.6, label=NAME[g] + ((": passes every limit" if ok else ": fails a limit") if passfail else ""), zorder=3)
     for r, x, y in pts:
-        ax.annotate(r["name"], (x, y), textcoords="offset points", xytext=DXY.get(r["name"], (7, 5)), fontsize=8, color=INK)
+        ax.annotate(r["name"], (x, y), textcoords="offset points", xytext=tuple(DXY_FIG.get(r["name"], {}).get(fname, DXY.get(r["name"], (7, 5)))), fontsize=8, color=INK)
     if ylog:
         ax.set_yscale("log")
     if limit:

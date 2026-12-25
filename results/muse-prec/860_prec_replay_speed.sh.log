@@ -1,0 +1,15 @@
+start 2026-12-25T20:12:29+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+1b92f304545e12e6460f39ab13f8853c0c0fa63c77448a2ecdfe7b8dabd7dc0c  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/trace_replay.p15
+==== REPLAY default_a: HOUSHO_MUSE_ATTN=fast | before: 83, 1410 MHz, 0x0000000000000000, 427 MiB
+EXIT default_a 0 | after: 83, 1410 MHz, 0x0000000000000000, 427 MiB
+RESULT policy fixed sessions 4 turns 24/24 errors 0 wall_s 136.1 generated_tok_s 49.76 prompt_tok_s 181.24 total_tok_s 231.00 gpu_busy_share 0.998 mean_decode_rows 1.98 ms_per_step 38.8 steps 3503 pure_decode/mixed/prefill_only 3464/28/11 ttft_s p50 0.96 p95 6.91 p99 6.91 tpot_ms p50 38.8 p95 66.9 p99 88.1 itl_ms p50 31.7 p95 34.8 p99 84.9 max 1601 completion_s p50 67 max 135 hash 590ecc9b35355bc5 temp_c 82->83 max 8
+==== REPLAY j3_28: HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO8=0-27 | before: 83, 1410 MHz, 0x0000000000000000, 427 MiB
+EXIT j3_28 0 | after: 83, 1410 MHz, 0x0000000000000000, 427 MiB
+RESULT policy fixed sessions 4 turns 24/24 errors 0 wall_s 158.8 generated_tok_s 42.63 prompt_tok_s 155.28 total_tok_s 197.91 gpu_busy_share 0.998 mean_decode_rows 1.92 ms_per_step 45.2 steps 3503 pure_decode/mixed/prefill_only 3464/28/11 ttft_s p50 1.20 p95 13.25 p99 13.25 tpot_ms p50 42.0 p95 91.3 p99 106.5 itl_ms p50 34.8 p95 35.9 p99 111.6 max 1770 completion_s p50 82 max 158 hash 590ecc9b35355bc5 temp_c 83->83 m
+==== REPLAY default_b: HOUSHO_MUSE_ATTN=fast | before: 83, 1410 MHz, 0x0000000000000000, 427 MiB
+EXIT default_b 0 | after: 84, 1410 MHz, 0x0000000000000000, 427 MiB
+RESULT policy fixed sessions 4 turns 24/24 errors 0 wall_s 139.3 generated_tok_s 48.60 prompt_tok_s 177.03 total_tok_s 225.63 gpu_busy_share 0.998 mean_decode_rows 1.98 ms_per_step 39.7 steps 3503 pure_decode/mixed/prefill_only 3464/28/11 ttft_s p50 1.09 p95 7.95 p99 7.95 tpot_ms p50 39.7 p95 72.1 p99 94.9 itl_ms p50 32.5 p95 34.4 p99 92.3 max 1575 completion_s p50 70 max 139 hash 590ecc9b35355bc5 temp_c 83->84 max 8
+  default_a: errors 0, complete True, whole-run hash 590ecc9b35355bc5
+  j3_28: errors 0, complete True, whole-run hash 590ecc9b35355bc5
+  default_b: errors 0, complete True, whole-run hash 590ecc9b35355bc5
+end 2026-12-25T20:19:51+09:00 gpu 84, 1410 MHz, 0x0000000000000000, 427 MiB

@@ -27,7 +27,13 @@
    "tag": "base",
    "ring": 1,
    "dec": "speed3/dec_default_b",
-   "pre": "speed3/pre_default"
+   "pre": "speed3/pre_default",
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     8,
+     9
+    ]
+   }
   },
   {
    "name": "A",
@@ -217,7 +223,13 @@
    "dec": "speed6/dec_mix32",
    "pre": "speed6/pre_mix32",
    "base_dec": "speed6/dec_default_b",
-   "base_pre": "speed6/pre_default_b"
+   "base_pre": "speed6/pre_default_b",
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     -40,
+     6
+    ]
+   }
   },
   {
    "name": "i16_all",
@@ -237,7 +249,13 @@
    "dec": "speed5/dec_i16_all",
    "pre": "speed5/pre_i16_all",
    "base_dec": "speed5/dec_default_b",
-   "base_pre": "speed5/pre_default_b"
+   "base_pre": "speed5/pre_default_b",
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     -50,
+     -27
+    ]
+   }
   },
   {
    "name": "i16_sp24",
@@ -261,7 +279,13 @@
    "dxy": [
     7,
     -12
-   ]
+   ],
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     -58,
+     -15
+    ]
+   }
   },
   {
    "name": "i16_sp32",
@@ -281,7 +305,13 @@
    "dxy": [
     -46,
     5
-   ]
+   ],
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     -58,
+     -3
+    ]
+   }
   },
   {
    "name": "i16_only",
@@ -305,7 +335,13 @@
    "dxy": [
     7,
     -12
-   ]
+   ],
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     8,
+     -14
+    ]
+   }
   },
   {
    "name": "lo8_24",
@@ -414,7 +450,13 @@
    "dxy": [
     7,
     -12
-   ]
+   ],
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     8,
+     -12
+    ]
+   }
   },
   {
    "name": "j3_28",
@@ -500,7 +542,47 @@
    "extra_planes": [
     3,
     8
-   ]
+   ],
+   "dxy_fig": {
+    "frontier_capacity_max.png": [
+     8,
+     -12
+    ]
+   }
+  }
+ ],
+ "load_speed": [
+  {
+   "what": "sustained decode, 32 sequences, 90 s runs in the order C D C D, 83-84 C, 1,110-1,245 MHz at the end of a run (tok/s)",
+   "default": "453.0, 446.0",
+   "name": "j3_28",
+   "value": "413.2, 402.2",
+   "percent": "91",
+   "source": "slot 859, results/muse-prec/859_prec_sustain_c3.sh.log"
+  },
+  {
+   "what": "sustained decode, 32 sequences, 90 s, last 30 s window, 83-84 C; start temperatures unequal (tok/s)",
+   "default": "463",
+   "name": "high",
+   "value": "385",
+   "percent": "83",
+   "source": "slot 843"
+  },
+  {
+   "what": "sustained decode, as the row above (tok/s)",
+   "default": "463",
+   "name": "mix24",
+   "value": "417",
+   "percent": "90",
+   "source": "slot 843"
+  },
+  {
+   "what": "trace_replay, 4 agent sessions x 6 turns, 24,641 prompt + 6,770 generated tokens, order D C D, 83-84 C (wall s)",
+   "default": "136.1, 139.3",
+   "name": "j3_28",
+   "value": "158.8",
+   "percent": "87",
+   "source": "slot 860, results/muse-prec/860_prec_replay_speed.sh.log"
   }
  ]
 }

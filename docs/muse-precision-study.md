@@ -259,6 +259,22 @@ the default's logits were compared bit for bit with the muse-spa dump on every n
 fixed limits are those of part I. Numerical accuracy, speed and an agent's task success remain three axes; the
 third is measured by the integration lane, not here.
 
+**Result of part II (details in the sections named):**
+
+1. **No small set of sensitive layers exists** (ESTABLISHED on two prompts, section 10): layers 0..~27 are all
+   needed, every product class, sliding and global layers, K and V. Only the depth can be cut: split products and
+   precise K/V in layers 0..27 is the shallowest arm that passes on the search prompts, and it passes on the four
+   held-out prompts (section 13).
+2. **A third configuration exists and passes every limit on all six prompts** (MEASURED, section 16): joined
+   float16 split products + K/V as float16 + int8 residual (new, 1.5x bytes) in layers 0..27. Decode 88 / 82 /
+   92 / 77 % of the default at 1 / 8 / 32 / 64 rows, prompt chunks 75 %, sustained 32-sequence decode at 83-84 C
+   91 %; capacity 77 / 76 / 75 % at 8K / 32K / 64K. The engine's machinery is bit-exact under it.
+3. **The 90 % goal (speed and capacity) is not met, and the measured limits say why** (section 16): a second
+   Tensor-Core term costs 1.0 product (float16, exact) or 0.79 (int8, fails the held-out Japanese prompt), where
+   90 % would need 0.37 at the depth accuracy needs; the K/V residual needs all 8 bits for K and V at all
+   positions (6 bits, K only and "recent positions only" each fail).
+4. The high-precision arm now runs with the ring, forks, eviction and the scheduler (section 12), at 2x K/V bytes.
+
 ## 8. References: which numbers use which
 
 Part I compared against **ref32**, the float32 CPU pass of `tools/torch_ref.py`. Section 5 of part I showed that
@@ -438,8 +454,7 @@ Storage precision and attention arithmetic are separate switches (`HOUSHO_MUSE_K
   at no memory cost, but it is not float32: with split products 18 / 119 / 15 positions stay above 3e-3.
 * BF16 was not run. ARITHMETIC: 8 significand bits against float16's 11 at the same 2 bytes: strictly worse here.
 * Residual-correction forms: two float16 planes *is* the residual form (hi + residual). A residual of fewer bits
-  (int8 residual per element: 1.5x bytes, error about 2^-19 relative) is HYPOTHESIS, not built; it would sit
-  between int16 (1.008x) and two planes (2x).
+  (int8 residual per element: 1.5x bytes) was built in stage 3 and passes on all six prompts: section 15.
 * Mixtures per layer are possible (the two switches take layer lists; a layer has one format): section 13.
 
 ## 12. The high-precision arm in a form the engine's machinery accepts
@@ -471,7 +486,7 @@ MEASURED identities (all 202,048 logits of every position compared):
 | 4-layer model: fork / snapshot / eviction matrix, ring on and off | 21,120 positions each, 0 different, no page leaked | 814 |
 | 4-layer model: random stress, 800 operations against a shadow model | 808 positions verified, 0 different | 814 |
 | scheduler: single flight of a shared prefix, creator cancelled / released / paused, nested prefixes | `prefix_wait_test` ALL PASS (16 contexts) | 819 |
-| scheduler (`trace_replay`, fixed policy): 4 agent sessions x 6 turns, 3,503 steps, ring off vs ring on | every session IDENTICAL, 24 / 24 turns, 0 errors; 43.6 / 41.9 generated tok/s at 83 C; peak `memory.used` 40.8 GiB (ring off) / 26.3 GiB (ring on) with a 24 GiB pool budget | 828 (the first attempt, slot 819, hit its 170 s timeout at 27 of 32 turns: not a result) |
+| scheduler (`trace_replay`, fixed policy): 4 agent sessions x 6 turns, 3,503 steps, ring off vs ring on (a check of the scheduler and K/V machinery, not of the arithmetic: the default gives the same token hash, section 15) | every session IDENTICAL, 24 / 24 turns, 0 errors; 43.6 / 41.9 generated tok/s at 83 C; peak `memory.used` 40.8 GiB (ring off) / 26.3 GiB (ring on) with a 24 GiB pool budget | 828 (the first attempt, slot 819, hit its 170 s timeout at 27 of 32 turns: not a result) |
 
 Capacity (MEASURED, slot 819; 61.57 GiB pool, private sequences): 165 / 61 / 43 sequences of 8,192 / 32,768 /
 49,152 positions (default, muse-kv slot 66c: 336 / 124 at 8K / 32K). 16 sequences x 48K fit 2.7 times over.
@@ -492,3 +507,309 @@ for a prompt chunk, which is bound by the number of Tensor-Core products. Attent
 10.5 / 16.1 / 226 against 4.6 / 6.2 / 15.4 / 20.0 / 286 for the default `fast` kernel: the Tensor-Core kernel with
 two K/V terms is *faster* than the default kernel from 8 rows up. (The default could use that kernel too; this
 study does not change the default.)
+
+## 13. The candidates on six prompts: depth and int16 mixtures
+
+Mean / max |dlogit| and hidden relative L2 against float64 (MEASURED, slots 840 / 841; bold = a fixed limit
+failed). "n" = products split (joined) and K/V as two float16 planes in layers 0..n-1; "mix n" = split products in
+0..n-1, two planes in the sliding layers of that range and int16 + scale (section 11) in every other layer;
+"int16, split all" = split products in all layers with int16 K/V everywhere. The choice of n was made on the two
+search prompts; the four prompts below the line were not used for any choice.
+
+| prompt | n = 16 | 20 | 24 | 28 | 32 | mix 24 | mix 32 | int16, split all |
+|---|---|---|---|---|---|---|---|---|
+| code1500 | 0.0045 / **1.163**, **5.8e-3** | 0.0025 / 0.198, 1.4e-3 | 0.0018 / 0.092, 8.4e-4 | 0.0016 / 0.077, 6.7e-4 | 0.0014 / 0.089, 5.1e-4 | 0.0016 / 0.105, 7.4e-4 | 0.0013 / 0.163, 8.1e-4 | 0.0009 / **0.714**, **3.3e-3** |
+| agent4200 | 0.0105 / **2.786**, **1.7e-2**, **top-1 99.71 %, 4 flips** | 0.0034 / 0.496, 2.4e-3 | 0.0022 / **0.697**, 1.4e-3 | 0.0017 / 0.178, 7.2e-4 | 0.0014 / 0.032, 4.9e-4 | 0.0019 / 0.205, 1.3e-3 | 0.0014 / 0.083, 6.6e-4 | 0.0017 / 0.449, 1.9e-3 |
+| *held out:* gen615 | 0.0019 / 0.030, 5.6e-4 | 0.0017 / 0.018, 4.9e-4 | 0.0017 / 0.014, 4.7e-4 | 0.0016 / 0.013, 4.5e-4 | 0.0015 / 0.012, 4.3e-4 | 0.0014 / 0.015, 4.0e-4 | not run (the test tool's small pool) | 0.0002 / 0.004, 6.7e-5 |
+| long2675 | 0.0037 / 0.332, **3.0e-3** | 0.0028 / 0.212, 1.2e-3 | 0.0020 / 0.077, 7.4e-4 | 0.0018 / 0.022, 5.5e-4 | 0.0017 / 0.033, 4.9e-4 | 0.0017 / 0.030, 5.6e-4 | 0.0014 / 0.019, 4.5e-4 | 0.0007 / 0.072, 6.7e-4 |
+| ja3100 | 0.0047 / **2.754**, **9.9e-3** | 0.0025 / **1.679**, **8.3e-3** | 0.0018 / **0.640**, 2.0e-3 | 0.0015 / 0.119, 6.4e-4 | 0.0014 / 0.033, 4.7e-4 | 0.0017 / **0.834**, 2.9e-3 | 0.0015 / **0.873**, **3.2e-3** | 0.0024 / **3.283**, **9.3e-3** |
+| doc8700 | 0.0042 / **1.791**, **7.9e-3**, **top-1 99.91 %, 2 flips** | 0.0021 / **0.520**, 2.4e-3 | 0.0016 / 0.228, 1.1e-3 | 0.0013 / 0.147, 6.3e-4 | 0.0011 / 0.085, 4.8e-4 | 0.0014 / 0.151, 1.1e-3 | 0.0012 / 0.201, 9.2e-4 | 0.0008 / 0.246, 1.3e-3 |
+
+* **n = 28 is the shallowest depth that passes on the search prompts** (n = 24 fails the max limit on agent4200,
+  n = 20 is at the limit), **and it passes on the four held-out prompts.** n = 32 has about three times the
+  margin (worst max 0.089 against 0.178).
+* **The int16 mixtures pass the search prompts and fail the held-out Japanese prompt**: the held-out set did its
+  job. Position 3,077 of ja3100 amplifies what enters the early layers about 1e4 times: even the float32 reference
+  with float64 angles is 6.7e-3 off there in the hidden state (0.046 logit), the old float32 reference 0.319 logit.
+  EMULATED: int16 K/V with one scale per 16 channels and *exact* products still gives 7.9e-3 on ja3100 with that
+  position at 0.405: the int16 row (about 5 times better than float16 on every row measured, `emu.py --kvstat`)
+  is not precise enough for it; the two-plane rows are.
+* Speed of the depth arms, percent of the same-slot default (MEASURED, slots 842 / 843 / 850; decode 1 / 8 / 32 /
+  64 rows; 1,024-row chunk): n = 16: 94 / 89 / 96 / 86; 86. n = 20: 93 / 88 / 96 / 84; 83. n = 24: 92 / 86 / 96 /
+  81; 80. n = 28: 91 / 85 / 95 / 79; 78. n = 32: 90 / 82 / 95 / 77; 76. mix 24: chunk 77; mix 32: chunk 73.
+  The chunk follows 1 + 0.56 n / 52 (ARITHMETIC: the products are 56 % of the default chunk): 85 / 82 / 79 / 77 /
+  74 % predicted for n = 16..32.
+* Capacity of the depth arms (ARITHMETIC, ring on): n = 24: 68 %; n = 28: 65 %; n = 32: 62 % of the default's
+  sequences at 8K / 32K / 64K (table in section 15).
+
+
+## 14. High-precision linears on Tensor Cores: what the variants can and cannot buy
+
+The loss is in the *input* of the product (part I: the weights are exact in float16, the float32 accumulation
+loses 9e-8). So the question is how to carry 24 bits of each activation through `mma` for less than a second
+product.
+
+| variant | status | what it gives |
+|---|---|---|
+| scalar float32 (arm A) | MEASURED, part I | the reference arm; no Tensor Cores, kept for diagnosis only |
+| float16 hi + lo, two launches | MEASURED | exact to float32 rounding (bit-identical to the float32-row arm); products 2x |
+| float16 hi + lo, joined (lo rows as T more tokens) | MEASURED, slots 815 / 816 | the same bits; the matrix is read and decoded once: products +11 % at 1 row, +22 % at 32 rows, +101 % for a 1,024-row chunk |
+| TF32 inputs (`m16n8k8 ... tf32`) | MEASURED on this A100 (`scripts/prec/tf32_probe.cu`, slot 842) | **worse than float16, at twice the instruction count.** `1 + 2^-k` survives the product for k <= 10 with TF32 inputs and for k <= 10 with float16 inputs: the same 10 fraction bits. But TF32 *truncates* (1 + 2^-10 - 2^-23 comes out as 1: an error of one last place, and biased) where the float16 cast rounds to nearest (half a last place, unbiased). `k8` instead of `k16` doubles the `mma` count of a product. TF32 buys range (8 exponent bits), which these activations do not need |
+| per-row or per-tile power-of-two scaling of the activations | ARITHMETIC | nothing: float16 is a floating format, scaling by 2^k moves the exponent and leaves the 11 significand bits (it only helps values near overflow or the subnormal range; part I, section 2: largest \|x\| 132, at most 1.2e-2 of a row below the normal range) |
+| residual correction on a few channels (second product only for some inputs) | refuted, MEASURED statistics | *Fixed* channels: the best 64 of 6,656 hold 19..70 % (attention input), 9..36 % (feed-forward input), 5..60 % (fdown input) of a layer's energy (EMULATED pass, code1500). *Per row, the k largest rounding errors* (53 positions of long2675, layers 0 / 8 / 16 / 24 / 40, engine dumps of part I): k = 64 holds 20..65 % of a row's rounding energy at the layer inputs, k = 256 42..78 %, k = 1,024 (15 % of the row) 76..93 %; fdown input (19,968 wide) k = 1,024: 70..89 %. The arm needs the error down by 30x or more (99.9 % of the energy); 15 % of the elements, as a gather product outside the Tensor Cores, would give 2x..4x |
+| **low term as int8 inside the launch of the float16 term** (`HOUSHO_MUSE_TC_SPLIT_FORM=lo8`, built in stage 3) | MEASURED, slot 850 | one `m16n8k32` integer instruction on the 4-bit codes covers the 32 columns of two float16 instructions; the residual is carried with 7 bits of each super-block's largest residual. Own arithmetic (not the bits of the float16 split), exact integer sums. Cost of the second term: **c = 0.79** of a product for a 1,024-row chunk (1.00 joined), not the 0.5 of the instruction count. **Fails the max-logit limit on the held-out Japanese prompt at depth 28.** Details below |
+| everything as integers (activations int8 x n limbs) | ARITHMETIC | 24 bits need three int8 limbs = 1.5 float16 products: no better than hi + lo |
+| the low term in fewer layers / fewer classes | MEASURED, sections 9, 10 | only depth can be cut |
+
+**The int8 low term (MEASURED, slot 850, binary p10, 2,675-token prompt, GPU 71-74 C, 1,410 MHz).**
+Arithmetic (`include/housho/native/cuda/q4k_tc.h`): per (token, super-block of 256 inputs) `lo = x - float16(x)`
+(exact), `sigma = max|lo| / 127`, `n = rint(lo / sigma)` as int8, `N = sum n`; per (row, token, block)
+`P = sum (q - 8) n` by 8 integer instructions (exact), and the block term becomes
+`fl(u_b + fl(sigma (d P - e N)))`. Built into the two kernels the engine uses for the layer matrices
+(block-term tiling for few tokens, large tiling for many); the head keeps the two-launch float16 split.
+
+| check | result |
+|---|---|
+| default, this binary | bit-identical to the muse-spa default dump |
+| joined float16 split, this binary | bit-identical to slot 813 |
+| prefill in 1,024-row chunks (large tiling) vs one token per step (block-term tiling), positions 2,049..2,674 | 626 / 626 bit-identical |
+| a second process | same bits |
+| accuracy, all layers, two K/V planes (hidden vs f64) | 7.9e-5, worst position 1.9e-3, 0 above 3e-3 (float16 split: 3.1e-5 / 7.0e-4; default: 5.7e-3) |
+| accuracy at depth 28 | 5.6e-4 (float16 split at depth 28: 5.5e-4): the int8 term costs nothing measurable there |
+
+Speed, percent of the default of the same slot (27.2 / 30.5 / 58.7 / 70.8 ms; chunk 765.6 ms):
+
+| arm | decode 1 / 8 / 32 / 64 rows | 1,024-row chunk | linears of the chunk, ms |
+|---|---|---|---|
+| float16 split joined, depth 28 | 91 / 85 / 95 / 79 | 78 | 665.5 |
+| **int8 low term, depth 28** | 81 / 81 / 84 / 87 | **83** | 616.4 |
+| int8 low term, depth 24 | 83 / 83 / 86 / 89 | **85** | 588.8 |
+| int8 low term, all layers | 70 / 70 / 75 / 80 | 73 | 767.2 |
+| float16 split joined, all layers (slot 816) | 87 / 76 / 92 / 69 | 66 | 863 |
+
+* c from the chunk's linears (default 430.5 ms): all layers (767.2 - 430.5) / 430.5 = **0.78**; depth 28
+  (616.4 - 430.5) / (430.5 x 28 / 52) = **0.80**; joined float16 at depth 28: 1.01. Why not 0.5: the large tiling
+  holds 12 warps per block instead of 16 because the low bytes need shared memory (its float16 rate is 7 % lower,
+  muse-tc microbenchmark), the low bytes are staged like the activations, and the integer instruction is not half
+  a float16 one in this kernel. HYPOTHESIS, not measured apart.
+* **For few rows the int8 form is slower than the joined form** (1 row: 33.6 against 29.8 ms): in the joined
+  form the low rows ride in token slots that a group of 8 (or 64) tokens leaves empty, at no cost up to 4 (32)
+  rows; the int8 form adds half the instructions at every size. The two forms have different bits, so they cannot
+  be mixed by row count without breaking prefill = decode. The int8 form wins from 64 rows up and for prompts.
+* Model check: chunk time = 1 + 0.56 c n / 52 (the products are 56 % of the default chunk) gives 83 % (n = 24)
+  and 81 % (n = 28) for c = 0.79; measured 85 % and 83 % (the attention with two K/V planes is a little faster
+  than the default kernel, section 12).
+
+**Six prompts and the invariance checks (MEASURED, slots 851 / 852).** Mean / max |dlogit| and hidden relative
+L2 against float64; the search prompts first, the held-out prompts below the line.
+
+| prompt | int8, all layers | int8, depth 24 | int8, depth 28 | float16 split, depth 28 (section 13) |
+|---|---|---|---|---|
+| code1500 | 0.0001 / 0.075, 2.9e-4 | 0.0019 / 0.193, 1.1e-3 | 0.0016 / 0.062, 6.5e-4 | 0.0016 / 0.077, 6.7e-4 |
+| agent4200 | 0.0003 / 0.180, 4.8e-4 | 0.0024 / 0.359, 1.5e-3, **one flip at margin >= 0.05** | 0.0018 / 0.214, 9.2e-4 | 0.0017 / 0.178, 7.2e-4 |
+| *held out:* gen615 | 0.0000 / 0.000, 1.0e-5 | 0.0018 / 0.015, 4.8e-4 | 0.0016 / 0.013, 4.5e-4 | 0.0016 / 0.013, 4.5e-4 |
+| long2675 | 0.0001 / 0.011, 7.9e-5 | 0.0021 / 0.069, 7.3e-4 | 0.0018 / 0.026, 5.6e-4 | 0.0018 / 0.022, 5.5e-4 |
+| ja3100 | 0.0002 / **0.380**, 1.3e-3 | 0.0017 / 0.139, 1.1e-3 | 0.0017 / **0.611 (fails the 0.5 limit)**, 2.0e-3 | 0.0015 / 0.119, 6.4e-4 |
+| doc8700 | 0.0001 / 0.044, 2.1e-4 | 0.0016 / 0.185, 1.1e-3 | 0.0013 / 0.089, 6.2e-4 | 0.0013 / 0.147, 6.3e-4 |
+
+* Chunk, batch and fork invariance at depth 28 (`muse_cuda_check --sections tf,chunk,batch,fork`, slot 852):
+  **bit-identical in every case** (64- and 333-row chunks, token by token, beside other sequences, one of 8 then 4
+  sequences per step; fork 16 + 16 steps with copy on write, eviction and return); prefill = one token per step
+  626 / 626; a second process gives the same bits.
+* **The int8 term is not as accurate as the float16 low term, and the held-out Japanese prompt shows it.**
+  Position 3,077 of ja3100 amplifies what enters the early layers about 1e4 times (section 13; an all-float32 pass
+  with float32 rotation angles is 0.319 off there). With the int8 term in ALL layers the error at that position is
+  0.380 (float16 split: 0.019); at depth 28 it is 0.611 and fails the limit, where the float16 split has 0.119.
+  The int8 residual has 7 bits *of the largest residual of its 256 inputs*; inputs much smaller than the block's
+  largest keep fewer (HYPOTHESIS for the size of the loss; the 7 bits are the definition). A finer scale (per 32
+  inputs) would cost a float conversion per instruction and was not built: it would move c from 0.79 towards 1.0,
+  the cost of the float16 form that is exact.
+* On the search prompts alone the int8 arm at depth 28 would have been accepted; the held-out prompt rejects it.
+  **The int8 low term is therefore not part of the third configuration.** It stays in the tree as a default-off
+  switch with its measurements.
+
+There is no format on this GPU's Tensor Cores between "11 significand bits for 1 product" and "exact to float32
+for 2 products" that survives the held-out prompt: the int8 term costs 0.79 of a product and loses the amplifying
+position. 90 % of the default's prompt speed would need a split depth n <= 10 at c = 1.0 (n <= 13 at c = 0.79);
+accuracy needs n >= 28 (section 13).
+
+## 15. K/V storage nearer the default's bytes
+
+Two float16 planes double the K/V bytes of every layer that has them (section 12). The question of stage 3: is
+there a representation of the low term that costs less and still passes, in particular on the held-out Japanese
+prompt, whose position 3,077 amplifies what enters the early layers about 1e4 times (section 13)? Candidates were
+emulated on the CPU first (`scripts/prec/emu.py --kvfmt`, `scripts/prec/emu_kv.sh`), survivors built behind
+default-off switches and measured. **Choices were made on the search prompts (code1500, agent4200) only; the other
+four prompts validate.** Everything below is at split depth 28 (layers 0..27: products as two float16 terms, K/V
+with a low term; default arithmetic above) unless stated.
+
+**The format that survives: float16 + int8 residual (`HOUSHO_MUSE_KV_LO8=<layers>`, default off).** Per
+(position, K/V head of 128 values): `lo = x - float16(x)` (exact), `scale` = the smallest float16
+`>= max|lo| / 127`, `n = rint(lo / scale)` as int8. The float16 row stays where the default has it; the int8
+residuals of K and V of one layer fill half a plane, so two layers of a kind (global / sliding) share one extra
+plane of the same page pool; the scales (4 float16 per layer and position) are in the pool's index plane. The
+attention is the Tensor-Core kernel of section 12 with `lo = float16(n x scale)` as its second K/V term. Bytes of
+a layer's K/V: 1.5 times the default's (+0.8 % for the scales). Pages, forks, copy on write, trims, eviction and
+the ring are untouched, as for the two-plane form.
+
+MEASURED identities and machinery (slots 853, 857; all 202,048 logits compared):
+
+| check | result |
+|---|---|
+| default, binaries p11 / p15 | bit-identical to the muse-spa default dump |
+| all layers, ring on vs ring off | bit-identical |
+| depth 28 ("j3_28"): prefill in 1,024-row chunks vs one token per step, positions 2,049..2,674 | 626 / 626 bit-identical |
+| j3_28: a second process; binary p15 vs binary p12 | same bits |
+| j3_28: 64-row / 333-row chunks / token by token (short, chat957, long2675) | bit-identical in every case |
+| j3_28: a sequence beside two others; one of 8 (then 4) sequences per step | bit-identical in every case |
+| j3_28: fork + copy on write, eviction to the host tier and back | 16 + 16 steps bit-identical |
+| j3_28: `trace_replay`, 4 agent sessions x 6 turns, 3,503 steps, poison and page-table checks, ring on vs ring off | every session IDENTICAL, 24 / 24 turns, 0 errors; 43.5 / 42.0 generated tok/s at 83-84 C. **What this check covers:** the scheduler and the K/V machinery under the arm (no poisoned or unheld page was read, nothing depends on the other rows of a step). It does not test the arithmetic: the hash of the 6,770 greedily generated tokens, `590ecc9b35355bc5`, is the same for the default, this arm and the high-precision arm (slots 860, 857, 828) - on this trace's synthetic prompts greedy decoding does not tell the arms apart; peak `memory.used` 23.1 GiB (ring on) / 38.1 GiB (ring off) with a 24 GiB pool budget |
+| accuracy of the format alone: all layers, split products, long2675 (hidden vs f64) | 5.5e-5, worst position 1.2e-3 (two float16 planes: 3.1e-5 / 7.0e-4; default 5.7e-3) |
+
+Accuracy at depth 28, mean / max |dlogit| and hidden relative L2 against float64 (MEASURED, slots 854 / 855;
+"j3" = joined float16 split products, "c3" = int8 low-term products of section 14):
+
+| prompt | two float16 planes (section 13) | **j3_28: float16 + int8** | c3_28: int8 products + float16 + int8 | j3_28 with the recent-2,048 rule |
+|---|---|---|---|---|
+| code1500 | 0.0016 / 0.077, 6.7e-4 | 0.0016 / 0.046, 5.6e-4 | 0.0016 / 0.070, 6.3e-4 | = j3_28 (1,499 positions) |
+| agent4200 | 0.0017 / 0.178, 7.2e-4 | 0.0018 / 0.091, 8.6e-4 | 0.0018 / 0.129, 8.6e-4 | 0.0023 / **0.768**, 2.2e-3 |
+| *held out:* gen615 | 0.0016 / 0.013, 4.5e-4 | 0.0016 / 0.011, 4.4e-4 | 0.0016 / 0.023, 4.5e-4 | = j3_28 |
+| long2675 | 0.0018 / 0.022, 5.5e-4 | 0.0018 / 0.030, 5.5e-4 | 0.0018 / 0.036, 5.6e-4 | 0.0018 / 0.042, 5.9e-4 |
+| ja3100 | 0.0015 / 0.119, 6.4e-4 | 0.0015 / 0.055, 5.9e-4 | 0.0018 / **1.436**, 7.3e-3 | 0.0019 / **1.987**, 7.9e-3 |
+| doc8700 | 0.0013 / 0.147, 6.3e-4 | 0.0013 / 0.061, 6.2e-4 | 0.0013 / 0.095, 6.8e-4 | 0.0021 / **0.629**, 2.9e-3 |
+
+* **j3_28 passes every limit on all six prompts**, with the same accuracy as two float16 planes (the differences
+  at single amplifying positions go both ways and are of the size of the position's own noise).
+* The int8 *product* term (c3) passes the search prompts and fails the held-out Japanese prompt: section 14.
+
+**What does not survive (all rejected):**
+
+| candidate | bytes of a residual layer | evidence |
+|---|---|---|
+| residuals of the GLOBAL layers used only for the most recent 2,048 positions (`HOUSHO_MUSE_KV_LO8_RECENT=2048`, study switch; the residual planes of the global layers could then live in the ring) | 1.5x in sliding layers, 1.0x + ring in global layers | MEASURED: fails on the search prompt agent4200 (max 0.768; hidden 2.2e-3, worst position 9e-2) and on ja3100 (1.987) and doc8700 (0.629). The global layers need the low terms of old positions |
+| int8 residuals with fewer bits (`HOUSHO_MUSE_KV_LO8_BITS=Kglobal,Vglobal,Ksliding,Vsliding`, study switch: the arithmetic of a narrower packed format, stored in the same bytes) | 6+6 bits 1.375x; 4+4 bits 1.25x; K only 1.25x | MEASURED, slot 858, hidden error (code1500 / agent4200; limit 3e-3): 8+8 bits 5.6e-4 / 8.6e-4; 6+6 bits 7.1e-4 / 1.0e-3; 8 K + 4 V 8.2e-4 / 1.3e-3; **4+4 bits 3.5e-3 / 2.7e-3 (fails)**; **K residual only 6.2e-3 / 5.7e-3 (fails)**; K residual only in the global layers 2.3e-3 / 1.7e-3. Held out, 6+6 bits: ja3100 2.4e-3 with position 3,077 at 0.11 (8+8 bits: 5.9e-4 and 0.008), max |dlogit| **0.758: fails**. V needs its residual as much as K |
+| int16 + scale per head (section 11) | 1.0x (+0.8 %) | MEASURED: ja3100 9.3e-3, max 3.28 |
+| V as int16, K exact or float16 + int8 | 1.25x | EMULATED, code1500: 1.0e-3..1.2e-3 against 6.6e-4 for the two-plane arm (agent4200, K exact + V int16: 8.8e-4 against 6.6e-4). Not built: int16 mixtures failed ja3100 on the GPU |
+| float16 only in the global layers below the depth | 1.0x in global layers | EMULATED, code1500: 6.8e-3 (fails); MEASURED part of section 10 (`c_lo_local`, agent4200: 4.8e-3) |
+| per-position choice of the format by a cheap sensitivity proxy | - | not built. The K/V rows of the amplifying positions are unremarkable (crest 3..11, norms as elsewhere: `emu.py --kvstat`); the amplification is a property of the later layers' response, which a write-time statistic of K/V does not show. HYPOTHESIS that no write-time proxy exists; no proxy was found |
+
+Emulation and engine agree where both exist (EMULATED vs MEASURED, depth 28, hidden error): code1500 float16 +
+int8 in the global layers 6.61e-4 against 6.65e-4 for the two-plane GPU arm and 5.6e-4 for the built format in all
+28 layers; gen615 two planes 4.5e-4 against 4.46e-4.
+
+**Capacity (ARITHMETIC from the pool layout: 61.57 GiB pool, ring on, private sequences; the default's 336 / 124
+at 8K / 32K were measured in muse-kv slot 66c, the two-plane arm's 165 / 61 in slot 819):**
+
+| configuration | bytes per position | sequences at 8K / 32K / 64K | % of the default |
+|---|---|---|---|
+| default | 53,248 | 341 / 127 / 69 | 100 |
+| int16 + scales, all layers | 53,664 | 339 / 126 / 68 | 99 |
+| **float16 + int8 residual, layers 0..27 (j3_28)** | 69,144 | 261 / 96 / 52 | **77 / 76 / 75** |
+| float16 + int8 residual, layers 0..31 | 70,176 | 259 / 96 / 52 | 76 / 76 / 75 |
+| the same with the recent-2,048 rule for global layers (rejected) | 69,144 | 290 / 118 / 66 | 85 / 93 / 96 |
+| 6+6-bit residuals, layers 0..27 (rejected on ja3100; not built as a packed format) | 65,016 | 278 / 102 / 55 | 82 / 80 / 80 |
+| two float16 planes, layers 0..27 | 81,920 | 222 / 82 / 44 | 65 / 65 / 64 |
+| two float16 planes, layers 0..31 | 86,016 | 211 / 78 / 42 | 62 / 61 / 61 |
+| two float16 planes, all layers (high-precision arm) | 106,496 | 170 / 63 / 34 | 50 / 50 / 49 |
+
+The measured limit of this study: **1.5 times the bytes in the 28 early layers, 75-77 % of the default's
+sequences.** Everything tried below that fails a limit on at least one prompt.
+
+## 16. The third configuration and the frontier
+
+Goal set for stage 3: a configuration with **at least 90 % of the default's speed and capacity** and accuracy
+close to the high-precision arm. The default is not changed; the default and the high-precision arm stay.
+
+**The third configuration found ("j3_28"), all switches default off:**
+
+    HOUSHO_MUSE_TC_SPLIT=all@0-27,head  HOUSHO_MUSE_TC_SPLIT_FORM=joined  HOUSHO_MUSE_KV_LO8=0-27
+
+Products of layers 0..27 and of the output head with the activations as two float16 terms (one launch); K/V of
+layers 0..27 as float16 + int8 residual (section 15); layers 28..51 exactly as the default. The depth was chosen
+on the search prompts (24 fails the max limit on agent4200, 28 passes: section 13); the K/V format on the search
+prompts and by emulation (section 15); the four held-out prompts then pass as well.
+
+| axis | default | **third configuration** | high-precision arm |
+|---|---|---|---|
+| mean abs dlogit, worst of 6 prompts (limit 0.015) | 0.0169 | 0.0018 | 0.0001 |
+| max abs dlogit, worst of 6 prompts (limit 0.5 long / 0.05 short) | 3.57 | 0.091 (short prompt: 0.011) | 0.089 |
+| top-1 agreement, worst prompt; flips at reference margins >= 0.05 | 99.40 %; 16 | 99.90 %; 0 | 100.00 %; 0 |
+| final hidden state, relative L2, worst prompt (limit 3e-3) | 2.1e-2 | 8.5e-4 | 2.6e-4 |
+| KL mean / max, worst prompt | 1.1e-3 / 1.2 | 1.8e-6 / 9.5e-4 | 3.4e-8 / 9.6e-5 |
+| sampling distribution (top-k / top-p as served), TV mean / max | 4.8e-3 / 0.58 | 4.5e-4 / 0.045 | 3.5e-5 / 0.008 |
+| fixed limits | fails mean, max, top-1, hidden | **passes all, on all six prompts** | passes all |
+| decode step, 1 / 8 / 32 / 64 rows, cool card (slot 853) | 27.2 / 30.4 / 58.7 / 71.4 ms | 30.8 / 37.2 / 63.8 / 93.0 ms = **88 / 82 / 92 / 77 %** | 87 / 76 / 92 / 69 % (slot 816) |
+| 1,024-row prompt chunk at 2,048 | 774 ms | 1,032 ms = **75 %** | 66 % |
+| sustained decode, 32 sequences, 90 s runs in the order C D C D at 83-84 C, 1,110-1,245 MHz (slot 859) | 453.0, 446.0 tok/s | 413.2, 402.2 tok/s = **91 %** | 83 % (slot 843, unequal start temperatures) |
+| scheduler with an agent trace (`trace_replay`: 4 sessions x 6 turns, 24,641 prompt + 6,770 generated tokens, 3,503 steps, mean 1.9-2.0 decode rows per step; order D C D at 83-84 C; slot 860) | 136.1 s, 139.3 s (231.0, 225.6 tok/s) | 158.8 s (197.9 tok/s) = **87 %** | - (43.6 generated tok/s with the check switches on, slot 828; j3_28 with the same switches 43.5, slot 857) |
+| K/V bytes per position | 53,248 | 69,144 | 106,496 |
+| sequences of 8K / 32K / 64K in a 61.57 GiB pool (ARITHMETIC) | 341 / 127 / 69 | 261 / 96 / 52 = **77 / 76 / 75 %** | 170 / 63 / 34 = 50 % |
+| engine machinery | - | default bits unchanged; chunk / batch / fork / eviction invariance, prefill = decode, ring on = off, scheduler replay: all bit-identical (section 15) | section 12 |
+
+**Is the 90 % goal met? No, on neither axis.**
+
+* **Speed: not met.** The third configuration reaches 90 % only for decode steps of about 32 rows (92 % cool,
+  91 % sustained at 83-84 C) and 88 % at one row; it is at 82 % for 8 rows, 77 % for 64 rows and **75 % for prompt
+  chunks**, and prompt rows are what an agent load is made of (50-61 % of the wall time, engine-optimizations
+  section 6). Under the scheduler with an agent trace it runs at **87 %** of the default (slot 860). Measured limit of everything that passes all six prompts: prompt chunk 75-78 %, decode 77-95 %
+  (two float16 K/V planes at depth 28: 91 / 85 / 95 / 79 % and 78 %).
+  Why (ARITHMETIC, checked against the measurements): the products are 56 % of a default chunk; a second
+  Tensor-Core term costs c products in n of 52 layers, chunk time = 1 + 0.56 c n / 52. 90 % needs c n <= 10.3
+  layer-products. Accuracy needs n >= 28 (section 13), so c <= 0.37. Measured: c = 1.0 for the float16 low term
+  (exact), c = 0.79 for the int8 low term (which fails the held-out prompt, section 14), TF32 is no better than
+  float16 (section 14). No form of the second term near c = 0.37 exists on these Tensor Cores.
+* **Capacity: not met.** 75-77 % at 8K / 32K / 64K. Measured limit: the int8 residual needs all 8 bits for K and
+  for V, in sliding and global layers, for all positions (section 15: 6 bits, K only, and "recent positions only"
+  each fail a limit on at least one prompt). 90 % would need at most about 0.2 extra planes per early layer; the
+  smallest that passes is 0.5.
+* The only arm above 90 % on both axes is int16 K/V with default products (92 % / 99 %): it removes a quarter of
+  the error and fails the same limits as the default (section 11).
+
+**The frontier (MEASURED accuracy and speed, ARITHMETIC capacity; `results/muse-prec/frontier/frontier.md` holds
+every number: mean / max / RMS logit error, top-1, KL, JS, TV, sampling TV, hidden error, prefill and decode
+tok/s, bytes, sequences at 8K / 32K / 64K).** Configurations that pass every limit on all six prompts:
+
+| configuration | max abs dlogit (worst prompt) | decode 1 / 8 / 32 / 64 rows, % of default | prompt chunk | capacity 8K / 32K / 64K |
+|---|---|---|---|---|
+| high-precision arm (all layers, two float16 planes) | 0.089 | 87 / 76 / 92 / 69 | 66 % | 50 / 50 / 49 % |
+| split depth 32, two float16 planes | 0.089 | 90 / 82 / 95 / 77 | 76 % | 62 / 61 / 61 % |
+| split depth 28, two float16 planes | 0.178 | 91 / 85 / 95 / 79 | 78 % | 65 / 65 / 64 % |
+| **split depth 28, float16 + int8 K/V (third configuration)** | 0.091 | 88 / 82 / 92 / 77 | 75 % | **77 / 76 / 75 %** |
+| int8 products, all layers, two float16 planes | 0.380 | 70 / 70 / 75 / 80 | 73 % | 50 % |
+
+Faster or smaller than these, and failing: split depth 24 (80 % chunk, 68 %; max 0.697), int8 products at depth
+28 (83 %, 64 %; 0.611), int8 products + float16 + int8 K/V (80 %, 75 %; 1.44), int16 mixtures (73-77 %, 78-83 %;
+0.83-0.87), int16 K/V only (95 %, 99 %; 3.09).
+
+Figures (English, static, every point labelled; `python3 scripts/prec/frontier.py` writes them):
+
+* `results/muse-prec/frontier/frontier_speed_capacity.png`: speed x memory, filled = passes every limit; the goal
+  corner (90 %, 90 %) is empty.
+* `frontier_speed_max.png`, `frontier_speed_mean.png`, `frontier_speed_hidden.png`: speed x accuracy.
+* `frontier_prefill_max.png`: prompt speed x accuracy; `frontier_capacity_max.png`: memory x accuracy.
+
+Three axes, kept apart: the table above is **numerical accuracy** against a float64 pass of the same weights and
+**speed / memory** of the engine. Whether the default's numerical error changes how well agents solve tasks is a
+third question that this study does not answer (the benchmark arms are the coordinator's; the switches above are
+what such a comparison needs).
+
+**What is left open (not done):** speed at 8K / 32K prefixes (measured at a 2,048 prefix only); the capacity of
+the third configuration measured by filling a pool (arithmetic here; the two-plane form's arithmetic matched its
+measurement in slot 819); a packed 6-bit format was not built because its arithmetic already fails; prompts
+longer than 8,700 tokens; a per-position format choice.
+
+## 17. Reproduction (part II)
+
+* Switches (all default off; `include/housho/native/muse.h`, `src/native/cuda/muse_layer.cu`, `muse_model.cu`,
+  `muse_attn_spa.cu`, `q4k_tc.cu`): `HOUSHO_MUSE_TC_SPLIT=<class[@layers],...>`, `HOUSHO_MUSE_TC_SPLIT_FORM=two|joined|lo8`,
+  `HOUSHO_MUSE_KV_LO=<layers>`, `HOUSHO_MUSE_KV_LO8=<layers>`, `HOUSHO_MUSE_KV_I16=<layers>`; study switches
+  `HOUSHO_MUSE_KV_LO_TERMS`, `HOUSHO_MUSE_KV_LO8_RECENT`, `HOUSHO_MUSE_KV_LO8_BITS`.
+* GPU slots: `scripts/prec/slots/813..860` (each prints temperature and clock; logs in `results/muse-prec/`);
+  arm lists `scripts/prec/arms/*.txt`, slot generator `scripts/prec/make_arm_slot.py`.
+* CPU: `scripts/prec/emu.py` (`--f64`, `--rope64`, `--act16`, `--kvfmt`, `--lo8`, `--kvstat`), `emu_kv.sh`,
+  `metrics.py` / `run_metrics2.sh` (metrics against a chosen reference), `ref_table.py`, `tf32_probe.cu`.
+* Frontier: `python3 scripts/prec/frontier.py scripts/prec/frontier_configs.json <metrics2 dir> <speed log root>
+  results/muse-prec/frontier` (table, JSON and PNGs; the metric files it reads are in `results/muse-prec/metrics2/`).
+* Binaries: p8 / p9 (two planes, int16), p10 (int8 products), p11 / p12 (float16 + int8 K/V, recent switch), p14
+  (bits switch), p15 (final tree); each slot log has the sha256 of what it ran and compares the default's logits
+  of that binary with the muse-spa dump.
