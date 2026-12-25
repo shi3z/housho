@@ -60,10 +60,14 @@ def run_session(base, instruction, execute, deadline_s=None, sandbox_op=None, **
         close_session(base, sid)
 
 
-async def run_session_async(base, instruction, execute, deadline_s=None, progress=None, sandbox_op=None, **options):
+async def run_session_async(base, instruction, execute, deadline_s=None, progress=None, sandbox_op=None, on_open=None, watch=None, poll_wait=20,
+                            **options):
     """execute is `async def (command, timeout_s) -> (exit_code, output)`. progress(result_so_far), if given, is
     called about once a minute so that a harness that cancels this coroutine still has the accounting.
-    sandbox_op is `async def (op, sandbox, command, timeout_s)`, as in run_session."""
+    sandbox_op is `async def (op, sandbox, command, timeout_s)`, as in run_session.
+    on_open(session id), if given, is called once the session exists. watch, if given, is `async def (session id) ->
+    str | None`, called before every poll (every poll_wait seconds at most while the agent generates): a non-empty
+    answer stops the session, and that answer is the status of the result (used by housho_tts.py for budgets)."""
     loop = asyncio.get_running_loop()
     # Threads of this session only. The long poll below parks one thread for up to 20 s at a time; on asyncio's
     # default executor (min(32, cores + 4) threads for the whole process) 28 or more live sessions would leave no
@@ -73,6 +77,8 @@ async def run_session_async(base, instruction, execute, deadline_s=None, progres
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=nthreads, thread_name_prefix="housho-session") if nthreads > 0 else None
     call = lambda *a, **k: loop.run_in_executor(pool, lambda: _call(base, *a, **k))
     sid = (await call("POST", "/v1/sessions", dict(options, instruction=instruction)))["id"]
+    if on_open is not None:
+        on_open(sid)
     t0 = time.time()
     last_progress = t0
     running = set()
@@ -97,7 +103,14 @@ async def run_session_async(base, instruction, execute, deadline_s=None, progres
             if progress is not None and time.time() - last_progress > 60:
                 last_progress = time.time()
                 progress((await call("GET", f"/v1/sessions/{sid}")).get("result", {}))
-            ev = await call("GET", f"/v1/sessions/{sid}/next?wait=20")
+            why = (await watch(sid)) if watch is not None else None
+            if why:
+                info = await call("GET", f"/v1/sessions/{sid}")
+                res = info.get("result", {})
+                res["status"] = why
+                return res, info.get("trace", [])
+            wait = poll_wait if deadline_s is None else max(1, min(poll_wait, int(deadline_s - (time.time() - t0)) + 1))
+            ev = await call("GET", f"/v1/sessions/{sid}/next?wait={wait}")
             if ev["type"] == "exec":
                 t = asyncio.create_task(one(ev))
                 running.add(t)

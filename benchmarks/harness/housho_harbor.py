@@ -23,8 +23,16 @@ Modes (docs/benchmark-methodology.md):
     V2, V4, V8, V16   T + verifier-guided search (branches without progress end early; restarts are told what failed)
     I2, I4, I8, I16   as T, but the branches start without the inherited state (control: independent agents)
     N2, N4, N8, N16   D + up to that many cooperating agents (task board);  NA: the runtime decides how many
+
+Test-time scaling (docs/test-time-scaling.md; off unless `tts` is given, and then the mode's options are used unchanged
+for every session of the trial):
+    --ak mode=D --ak tts='{"arm":"B","k":4,"wall_s":3600}'
+    arm A one session, B k parallel attempts in sandboxes + selection, C solver / verifier rounds, D restart with a
+    different approach after a stall; all under one budget per trial (wall_s, token_budget, gpu_budget_s). The record of
+    a trial is housho_tts.json beside housho_session.json.
 """
 import asyncio
+import hashlib
 import json
 import re
 import sys
@@ -113,7 +121,7 @@ for _n in (2, 4, 8, 16):
 
 class HoushoAgent(BaseAgent):
     def __init__(self, logs_dir, model_name=None, server="http://127.0.0.1:8088", mode="D", max_turns=500, token_budget=0,
-                 context_budget=None, think_budget=3000, options=None, **kwargs):
+                 context_budget=None, think_budget=3000, options=None, tts=None, **kwargs):
         super().__init__(logs_dir, model_name, **kwargs)
         self.server = server
         self.mode = str(mode)
@@ -127,13 +135,15 @@ class HoushoAgent(BaseAgent):
             self.session_options["context_budget"] = int(context_budget)
         if options:
             self.session_options.update(json.loads(options) if isinstance(options, str) else options)
+        # test-time scaling (housho_tts.py): None = off, nothing of it is imported or run
+        self.tts = (json.loads(tts) if isinstance(tts, str) else dict(tts)) if tts else None
 
     @staticmethod
     def name() -> str:
         return "housho"
 
     def version(self) -> str | None:
-        return "native-" + self.mode
+        return "native-" + self.mode + (f"+tts{self.tts.get('arm', 'A')}" if self.tts else "")
 
     async def setup(self, environment: BaseEnvironment) -> None:
         pass  # nothing is installed in the task environment
@@ -211,6 +221,33 @@ class HoushoAgent(BaseAgent):
                 boxes["log"].append({"op": op, "sandbox": sandbox, "exit_code": code, "s": round(time.time() - t0, 2), "note": out[:200] if code != 0 else ""})
             return code, out
 
+        if self.tts:
+            from housho_tts import Tts
+
+            async def make_sandboxes():
+                from branch_sandbox import Sandboxes
+                r = await environment.exec("cat /etc/hostname")
+                cid = (r.stdout or "").strip().splitlines()[-1] if r.return_code == 0 and (r.stdout or "").strip() else ""
+                if not re.fullmatch(r"[0-9a-f]{12,64}", cid):
+                    raise RuntimeError("the environment is not a Docker container this harness can address")
+                return await asyncio.to_thread(Sandboxes, cid, self.tts.get("net", "shared"))
+
+            cfg = dict(self.tts)
+            if not cfg.get("seed"):                  # a different random stream for every trial (repeat) of a task, recorded
+                cfg["seed"] = int(hashlib.sha256(trial.encode()).hexdigest()[:8], 16) | 1
+            t = Tts(self.server, instruction, execute, workdir, opts, cfg, make_sandboxes=make_sandboxes)
+            result, trace = None, []
+            try:
+                result, trace, rec = await t.run()
+            finally:
+                if result is None:                   # cancelled by the harness (its time limit) or failed: what is known so far
+                    result = t.partial()
+                    result["status"] = "cancelled"
+                account(result)
+                (Path(self.logs_dir) / "housho_tts.json").write_text(json.dumps(result["tts"], indent=1))
+            (Path(self.logs_dir) / "housho_session.json").write_text(json.dumps({"mode": self.mode, "options": self.session_options, "tts": self.tts,
+                                                                                 "result": {k: v for k, v in result.items() if k != "tts"}, "trace": trace}, indent=1))
+            return
         try:
             result, trace = await run_session_async(self.server, instruction, execute, progress=account, workspace=workdir,
                                                     sandbox_op=sandbox_op if opts.get("branch_isolation") else None, **opts)

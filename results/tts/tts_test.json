@@ -1,0 +1,371 @@
+{
+ "checks": [
+  {
+   "check": "verdict: FAIL with its failure lines",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "verdict: only the last verdict line counts",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "verdict: no verdict line is unknown, never PASS",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "verdict: PASS with listed failures is unknown",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "verdict: must be a line of its own",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "judge: a choice outside the candidates is no choice",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "budget: grants never add up to more than the budget",
+   "ok": true,
+   "detail": "(600, 400, 0)"
+  },
+  {
+   "check": "budget: unused tokens of an ended session return",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "budget: without a token budget a session gets its own bound or none",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "candidates: temporary files and caches are not changes; the working directory comes first",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "candidates: the signature depends on paths, diffs and content hashes",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rank: a verdict outranks agreement and a clean ending",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rank: cross checks decide between equal verdicts",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "rank: without verdicts the majority wins (the cheap rule)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "config refused: {'arm': 'B'}",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "config refused: {'arm': 'X', 'wall_s': 5}",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "config refused: {'arm': 'B', 'wall_s': 5, 'attempt_share': 0.9, 'verify_share': 0.2}",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "config refused: {'arm': 'B', 'wall_s': 5, 'kk': 3}",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "off: the adapter without tts does not load the module",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "off: the options sent are exactly the mode's (no seed, note, snapshot or label)",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "check": "off: no tts record, the session ran in the environment",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "on (arm A): seed from the trial's name, snapshot boundary, time budget; no note",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "on (arm A): one session in the environment, its record written, Harbor's token counts are the record's sums",
+   "ok": true,
+   "detail": "{'generated_tokens': 200, 'prompt_rows': 1024, 'cached_tokens': 0, 'rows': 1224, 'turns': 2, 'tool_calls': 1, 'gpu_row_share_s': 0.5, 'gpu_step_s': 0.5, 'attempts': 1, 'verification_rounds': 0, 'switches': 0, 'sessions': 1}"
+  },
+  {
+   "check": "B: three attempts, a sandbox and a random stream each",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B isolation: no attempt saw a file of another attempt (each listed the environment before writing)",
+   "ok": true,
+   "detail": "{1: 'attempt 1 wrote 41; saw: question.txt', 2: 'attempt 2 wrote 42; saw: question.txt', 3: 'attempt 3 wrote 41; saw: question.txt'}"
+  },
+  {
+   "check": "B isolation: the environment was untouched until the merge",
+   "ok": true,
+   "detail": "[('adopt', 2, ['question.txt'])]"
+  },
+  {
+   "check": "B isolation: after the merge the environment holds the chosen attempt's files, nothing of the others, nothing of a verifier",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B selection: the verified candidate is chosen against a wrong majority (2 of 3 attempts agreed on 41)",
+   "ok": true,
+   "detail": "rank"
+  },
+  {
+   "check": "B selection: identical candidates are one group and are verified once (2 verifiers for 3 attempts)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B selection: every check suite was run on a clean copy of every candidate",
+   "ok": true,
+   "detail": "{'1': {'1': 1, '2': 0}, '2': {'1': 1, '2': 0}}"
+  },
+  {
+   "check": "B: the result is the chosen attempt's; no sandbox is left",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B: every session (attempts, verifiers) has the same request and declares the snapshot after it; roles differ only in the note",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B: all sessions but the first start from the snapshot of system prompt + request (scripted server's model of it)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B select=self (control): without verification the wrong majority is merged (known failure of the cheap rule)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B selection: a PASS that its own suite contradicts on a clean copy is not a PASS",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B selection: a verifier that hallucinates success with an empty suite is outvoted by the other verifier's suite (cross check)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B without cross checks (control): the hallucinated PASS ties, the judge is asked, and without a readable choice the rank falls back to the lower number (wrong)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B selection: equal verdicts without usable suites go to one judging pass by a fresh context",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B selection: the judge sees the task and every tied candidate's diff, nothing else",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B selection: a verifier sees the candidate's changed paths, diff and report",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "selection prompts name no hidden test, verifier output or solution",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B: when no attempt changed anything nothing is merged",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B: work that left processes running gets one short session in the environment after the merge, told what was running",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "fallback: without sandboxes arm B is one attempt in the environment, and says so (never attempts side by side in one environment)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "fallback: running state in the environment means no copies (arm D runs as one attempt)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "token budget: no session generated more than it was granted",
+   "ok": true,
+   "detail": "[('attempt', 700, 700), ('attempt', 700, 700), ('verifier', 400, 200)]"
+  },
+  {
+   "check": "token budget: the trial's total is within the budget",
+   "ok": true,
+   "detail": "1600"
+  },
+  {
+   "check": "token budget: attempts share attempt_share of it equally and are stopped by it",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "token budget: selection gets only what the attempts left",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "wall budget: attempts are stopped at attempt_share of it (5.6 s of 8 s)",
+   "ok": true,
+   "detail": "[('budget', 5.623), ('budget', 5.622)]"
+  },
+  {
+   "check": "wall budget: selection and merge fit in the rest; unfinished work is still merged",
+   "ok": true,
+   "detail": "6.1"
+  },
+  {
+   "check": "GPU budget: all sessions stop when their GPU seconds together reach it (overshoot bounded by one polling period per session)",
+   "ok": true,
+   "detail": "4.5"
+  },
+  {
+   "check": "budgets: every stop is recorded with its cause",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "token budget (D): each attempt but the last may use half of what is left; nothing starts without tokens",
+   "ok": true,
+   "detail": "[('budget', 250, 200), ('budget', 150, 100), ('budget', 200, 200)]"
+  },
+  {
+   "check": "C: solver, verifier (FAIL), solver, verifier (PASS), stop",
+   "ok": true,
+   "detail": "['solver1', 'verifier1', 'solver2', 'verifier2']"
+  },
+  {
+   "check": "C: the verifier's concrete failures reach the next solver; the first solver has no note",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "C: solvers work in the environment, each verifier in a fresh copy of it; a verifier's files never reach the environment",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "C: the verifier is given the solver's report as a claim",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "C: rounds are bounded (rounds=1: at most one further solver session)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "C: a verifier without a readable verdict ends the loop (recorded as unknown, not as PASS)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "C fallback: without sandboxes the solver's work is not verified, and the record says so",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "D: an attempt with two stall verdicts is stopped, a second one finishes",
+   "ok": true,
+   "detail": "['stalled', 'done']"
+  },
+  {
+   "check": "D: the new attempt is told how the first one ended, what it ran, what failed and what it had changed",
+   "ok": true,
+   "detail": "[Runtime: an earlier attempt at this task was stopped without finishing. It worked in a separate copy of the environment; nothing of it is in yours.\nWhat it did and where it stopped:\n- it ended with status `stalled` after 3 turns and 1 tool calls\n- how it began: echo junk > first_try.txt; make all\n-"
+  },
+  {
+   "check": "D: the new attempt starts from the untouched environment (not from the failed attempt's files); only its work is merged",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "D: every attempt's sandbox is made from the environment, never from another attempt",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "D: an attempt that neither stalls nor ends is stopped at its share of the time (slice)",
+   "ok": true,
+   "detail": "[('budget', 4.415), ('budget', 4.315)]"
+  },
+  {
+   "check": "D: when no attempt ends by itself the latest attempt with changes is merged",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "D: switches are bounded (0: one attempt, never stopped for stalling)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "accounting: the record's sums equal the server's ledger, session by session",
+   "ok": true,
+   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096"
+  },
+  {
+   "check": "accounting: two runs of the same trial give the same numbers",
+   "ok": true,
+   "detail": "({'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096, 'rows': 2646, 'turns': 10, 'tool_calls': 5, 'gpu_row_share_s': 2.5, 'gpu_step_s': 2.5, 'attempts': 3, 'verification_rounds': 2, 'switches': 0, 'sessions': 5}, {'generated_tokens': 1000, 'prompt_rows': 1646, 'cached_tokens': 4096"
+  },
+  {
+   "check": "accounting: per role (attempts, verifiers) adds up to the total",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "accounting: every arm's record has the same fields",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "accounting: the record keeps numbers and decisions, not transcripts or diffs",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "passed": 73,
+ "failed": 0
+}
