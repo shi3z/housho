@@ -1308,6 +1308,18 @@ void install(Runtime & rt, Context & ctx) {
         }
         return rt.stage(ag, arg(a, "id"), verify ? what + "\n[independent verification]" : what, "", arg(a, "after"), arg(a, "size"), fork, trim(arg(a, "area")));
     };
+    // Dynamic knowledge branching (AgentConfig::research_branch; scope 3): a worker starts specialists from its own state.
+    Tool br{"branch", "Start a specialist that is a copy of you as you are now: it has read everything you have read up to this reply, so nothing is fetched or read again, and `do` only "
+                      "names its question. Use it after you have read material that several separate questions depend on; post all specialists of the group in one reply. "
+                      "A specialist reports to the lead, not to you: after branching, finish your own report.",
+            {{"id", "string", "Short name of the specialist's question, one word"}, {"do", "string", "The question this specialist answers"}},
+            [&rt](const ToolArgs & a, Agent & ag) -> std::string {
+                const std::string r = rt.branch(ag, arg(a, "id"), squeeze_ws(arg(a, "do")));
+                return r == "ok" ? "ok: specialist " + trim(arg(a, "id")) + " started from your current state; its findings go to the lead" : r;
+            }};
+    br.scope = 3;
+    rt.add_tool(std::move(br));
+
     // Hierarchical research planned by the lead itself (AgentConfig::research_area_tools; declared to such a lead only, scope 2): areas and forks into them.
     Tool area{"area", "Open a research area: a group of sub-questions that need the same pages. The runtime fetches the pages once and every worker you fork into the area "
                       "(fork with `area`) starts with them in its context, so they are read once and not once per worker. Open an area and post its forks in the same reply. "

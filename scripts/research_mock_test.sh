@@ -30,6 +30,11 @@ echo "--- hierarchical prefix sharing: goal -> area nodes -> workers (PROTOCOL.m
 HOUSHO_RESEARCH_MOCK_FAIL=q01 "$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/hfu" --delay 0.02 --deadline 120 --cells hier:8:0:2 | cut -c1-200 || RC=1
 python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/hier/*_N*.json "$O"/hmp/*_N*.json "$O"/hfu/*_N*.json || RC=1
 python3 -B "$W/benchmarks/research/identity.py" --ref "$O/hier/uncached_area_N8_A2_r0.json" "$O/hier/flat_area_N8_A2_r0.json" "$O/hier/hier_N8_A2_r0.json" || RC=1
+echo "--- dynamic knowledge branching: specialists forked from a worker that read a document mid-run (PROTOCOL.md addendum 2)"
+"$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/dyn" --delay 0.02 --deadline 120 --stable --dyncheck \
+  --cells dyn_private:8:0:2,dyn:8:0:2,dyn:16:0:4 | grep -E "DYNCHECK \[|DYNCHECK [AF]|RESEARCH-DYN" | cut -c1-260 || RC=1
+"$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/dyne" --delay 0.02 --deadline 120 --stable --end-group scout-d0 --cells dyn:8:0:2 | grep -E "RESEARCH-DYN" | cut -c1-200 || RC=1
+python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/dyn/*_N*.json || RC=1
 python3 -I - "$O" <<'PY' || RC=1
 import glob, json, sys
 o = sys.argv[1]
@@ -48,6 +53,22 @@ check(d4["server_requests"] < s4["server_requests"] and d4["web"]["cache_hits"] 
 check(all(x["canary_requests"] == 0 for x in c.values()), "no canary page was requested in any cell")
 check(all(x["max_agents_waiting_io"] >= 1 for x in c.values()), "agents were seen waiting on the network (WAIT_IO)")
 check(c["seq_N4_r0"]["max_agents_running"] <= 1 + 1, "sequential arm: one research agent at a time")
+# ---- dynamic knowledge branching
+d = {json.load(open(f))["cell"]: json.load(open(f)) for f in glob.glob(o + "/dyn/*_N*.json")}
+dc = json.load(open(o + "/dyn/dyncheck.json"))
+check(dc["failed"] == 0 and dc["equal"] == dc["compared"] == 13, "dynamic groups on the bare scheduler: %d checks; %d of %d replies as the uncached evaluation (pool pages: %s)" % (len(dc["steps"]), dc["equal"], dc["compared"], "checked" if dc["pools_checked"] else "not on this engine"))
+dp, dy, dy16 = d["dyn_private_N8_A2_r0"], d["dyn_N8_A2_r0"], d["dyn_N16_A4_r0"]
+sp = [w for w in dy["workers"] if w["branch_of"]]
+check(dy["branches"] == 8 and len(sp) == 8 and len({w["branch_of"] for w in sp}) == 2 and all(w["state"] == "done" for w in sp) and dy16["branches"] == 16,
+      "every specialist is a fork of a scout's state, taken after the scout read its documents (8 from 2 scouts; 16 from 4), and completes after the scout has ended")
+check(dp["branches"] == 0 and all(not w["branch_of"] for w in dp["workers"]), "switch off: no worker is forked from a worker")
+check(dy["prompt_rows_evaluated"] < dp["prompt_rows_evaluated"], "the documents found mid-run are evaluated once per group instead of once per specialist (%d rows against %d)" % (dy["prompt_rows_evaluated"], dp["prompt_rows_evaluated"]))
+check(dy["server_requests"] == dp["server_requests"], "the same HTTP requests in both arms (%d)" % dy["server_requests"])
+de = json.load(open(glob.glob(o + "/dyne/*_N*.json")[0]))
+gone = [w for w in de["workers"] if w["branch_of"] and w["state"] != "done"]
+kept = [w for w in de["workers"] if w["branch_of"] and w["state"] == "done"]
+check(de["group_ended"] == 4 and len(gone) == 4 and len(kept) == 4 and len({w["branch_of"] for w in gone}) == 1 and de["cells_after_group_end"] < de["cells_before_group_end"],
+      "ending one group cancels its 4 specialists and only them; the other group completes (K/V cells %d -> %d)" % (de["cells_before_group_end"], de["cells_after_group_end"]))
 # ---- hierarchical prefix sharing
 h = {json.load(open(f))["cell"]: json.load(open(f)) for f in glob.glob(o + "/hier/*_N*.json")}
 life = json.load(open(o + "/hier/lifecheck.json"))

@@ -17,7 +17,11 @@ COLS = ["label", "cell", "arm", "N", "rep", "plan", "timed_out", "wall_s", "work
         "kv_share_ratio_peak", "kv_positions_used_peak", "gpu_util_mean", "gpu_mem_peak_gib", "temp_max", "clock_min",
         # hierarchical cells (PROTOCOL.md addendum 1); empty for earlier cells
         "areas", "area_nodes", "area_leaves", "area_node_tokens", "area_load_s", "area_prefill_s", "cells_unique_peak", "cells_logical_peak", "kv_positions_used_end", "greedy",
-        "gpu_busy_s", "generated_workers", "first_worker_start_s"]
+        "gpu_busy_s", "generated_workers", "first_worker_start_s",
+        # dynamic branching cells (PROTOCOL.md addendum 2); empty for earlier cells
+        "branches", "branch_inherited_tokens", "pool_global_pages_peak", "pool_local_pages_peak", "pool_global_gib_peak", "pool_local_gib_peak",
+        "pool_global_saved_gib_peak", "pool_local_saved_gib_peak", "pool_global_pages_end", "pool_local_pages_end", "group_ended",
+        "cells_before_group_end", "cells_after_group_end", "pool_pages_before_group_end", "pool_pages_after_group_end"]
 
 sq = lambda s: re.sub(r"\s+", " ", s or "").strip()
 
@@ -93,6 +97,10 @@ def score(cell, meta):
            "cells_unique_peak": cell.get("cells_unique_peak", ""), "cells_logical_peak": cell.get("cells_logical_peak", ""), "kv_positions_used_end": cell.get("kv_positions_used_end", ""),
            "greedy": int(cell.get("greedy", False)), "gpu_busy_s": round(cell.get("gpu_busy_s", 0), 2), "generated_workers": cell.get("generated_workers", ""),
            "first_worker_start_s": round(cell.get("first_worker_start_s", 0), 2),
+           **{k: (round(cell[k], 3) if isinstance(cell.get(k), float) else cell.get(k, "")) for k in
+              ("branches", "branch_inherited_tokens", "pool_global_pages_peak", "pool_local_pages_peak", "pool_global_gib_peak", "pool_local_gib_peak", "pool_global_saved_gib_peak",
+               "pool_local_saved_gib_peak", "pool_global_pages_end", "pool_local_pages_end", "group_ended", "cells_before_group_end", "cells_after_group_end")},
+           "pool_pages_before_group_end": "/".join(str(x) for x in cell.get("pool_pages_before_group_end", [])), "pool_pages_after_group_end": "/".join(str(x) for x in cell.get("pool_pages_after_group_end", [])),
            "gpu_util_mean": round(g.get("util_mean", -1), 1), "gpu_mem_peak_gib": round(g.get("mem_used_peak", 0) / 2**30, 2), "temp_max": g.get("temp_max", ""), "clock_min": g.get("clock_min", "")}
     return row
 

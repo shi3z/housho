@@ -185,3 +185,58 @@ Greedy is used for these checks only.
 
 **Reading the result.** A time gain says where prompt tokens were computed, not that the research is better.
 If every arm answers every question (the ceiling of section 6.1), the arms cannot be ranked on quality.
+
+## Addendum 2 (registered 2026-12-26 07:58 JST, before any GPU run of it): dynamic knowledge branching
+
+Question: when a document every question of a group depends on is only found DURING execution (it is not known when
+the lead plans), does forking the group's specialists from the state of the agent that has read it reduce the rows
+the GPU evaluates and the completion time, against every specialist reading the document in its own history?
+
+**Mechanism** (default off, `AgentConfig::research_branch`): a research worker's tool `branch {id, do}` calls
+`Runtime::branch`, which is `Scheduler::create(worker's context)` at that turn, put on the task board of the worker's
+lead (so the specialist outlives the worker; one level: a specialist does not get the tool). `Runtime::end_group`
+cancels the active specialists of one worker (their contexts are released by the existing task path). No manager, no
+registry of prefixes: the existing fork, copy on write, release. A specialist's context is the worker's token
+sequence, at the worker's positions, followed by the specialist's brief; nothing is shared between different
+histories.
+
+**Arms** (same corpus as addendum 1, cells `arm:N:rep:A`, plan given, official sampling, `--max-tokens 1200`):
+
+| arm | what happens |
+|---|---|
+| `dyn_private` | flat: N specialists forked from the lead; each brief lists the district's documents (district notes, 4 catalogue pages, 1 PDF) to fetch first. The session cache makes the HTTP requests once; each specialist evaluates the fetched text itself |
+| `dyn` | A scouts forked from the lead (one per district); a scout fetches the same documents with the same tool, then starts its N/A specialists with `branch`; the specialists inherit the scout's context |
+
+The token sequences of the two arms are NOT identical (a `dyn` specialist's history contains the scout's brief and
+replies), so this is a comparison of two ways of doing the same research, not an identity check between arms.
+Expected saving, arithmetic: about (N - A) x (tokens of the fetched documents), less the scouts' own briefs and
+replies, which every specialist inherits but nobody evaluates twice.
+
+**Runs.** Main condition N=16, A=4: 3 repetitions, order rep 0 `dyn_private, dyn`; rep 1 `dyn, dyn_private`;
+rep 2 `dyn_private, dyn`; each run its own process started at <= 68 C; temperature, clock, power, throttle reasons
+sampled every 2 s. Single run (provisional): `dyn` N=8, A=2 with `--end-group scout-d0` under the strict K/V checks.
+Whether the model uses `branch` as briefed is itself a result: scouts that do not branch leave questions unanswered
+and that is reported as such.
+
+**Recorded** in addition to addendum 1: specialists forked from a worker and the tokens they inherited; K/V pool
+counters read from the engine while the session runs (peak of the samples) and after every agent has ended: pages
+referenced and GPU bytes in use, GLOBAL and LOCAL pool separately; device memory in use (nvidia-smi, the whole
+process) separately. The K/V pool is allocated when the engine starts, so a smaller Global K/V use is not a smaller
+VRAM use, and is not reported as one.
+
+**Correctness** (`research_bench --dyncheck`, bare scheduler, greedy, `HOUSHO_MUSE_KV_CHECK=1 HOUSHO_KV_POISON=1`):
+root; 2 workers forked from it answer a first question; each then receives a document (evaluated once, in the
+worker); groups of 4 and 3 specialists are forked from the workers' states; root and both workers are released
+before any specialist has run; all specialists generate; a second-level group of 2 is forked from a specialist's
+state after its turn and a further document; group 0 is released (its pages must stop being referenced; the rest
+must stay); the other group continues, is released, and the second-level group generates after its whole parent
+chain is gone; everything is released (no page referenced). Page counts are the pools' own `pages_referenced`, read
+after two one-token passes (a release takes effect with the next pass), not `Stats::kv_free`. Every reply (2 + 7 + 2
+continuations + 2 = 13) is compared with a context that evaluates the same token sequence alone in a sharing scope of
+its own. In the research session: `--end-group` ends one scout's group while its specialists run; pool pages
+referenced before and after are recorded, the other group must complete, nothing may be referenced at the end.
+
+NOT RUN (stated in advance): dynamic cells at N=32/64; `--plan model` with branching; nested branching in the
+runtime (one level only; the bare-scheduler check covers a second level); an identity comparison of whole research
+sessions between `dyn` and an uncached arm (histories differ by construction; the bare-scheduler check is the
+identity evidence).

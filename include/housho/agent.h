@@ -60,7 +60,8 @@ struct Tool {
     std::vector<ToolParam> params;
     std::function<std::string(const ToolArgs &, Agent &)> fn;
     int scope = 0;                       // 0: the runtime's tools; 1: declared to research agents only (AgentConfig::research);
-                                         // 2: declared only to a research lead with AgentConfig::research_area_tools (replaces a scope-1 tool of the same name)
+                                         // 2: declared only to a research lead with AgentConfig::research_area_tools (replaces a scope-1 tool of the same name);
+                                         // 3: declared only to research agents with AgentConfig::research_branch
 };
 
 struct AgentConfig {
@@ -258,6 +259,12 @@ struct AgentConfig {
     // Separate from research_hier because a declaration changes the system turn: with a plan given by the caller the
     // hierarchical and the flat arrangement keep the SAME system turn, so their workers hold the same tokens.
     bool  research_area_tools = false;
+    // Dynamic knowledge branching (default off; docs/parallel-research.md section 9). A research WORKER may start a
+    // group of specialists from its own state with the `branch` tool: each specialist is a fork of the worker's
+    // context as it stands at that turn (everything the worker has read by then is inherited, nothing is evaluated
+    // again). The specialists are tasks of the worker's lead, so they outlive the worker; the pages they share with
+    // it are freed with the last of them. Again only the existing fork: same tokens, positions, preceding context.
+    bool  research_branch = false;
     std::string area_material;           // set by the runtime: the area's common message, which a worker that did NOT inherit it evaluates before its brief
     std::string preamble;                // set by the runtime: the lead's request, which a worker that is not a fork is given before its brief
     // set by the runtime for workers
@@ -493,6 +500,7 @@ struct Task {
     bool followup = false;               // research: this task is such a follow-up
     std::string area;                    // research: the area it belongs to ("": none)
     bool area_inherited = false;         // research: its forked context already holds the area's common message (fork of the area node)
+    AgentId branch_of = 0;               // research: the worker from whose state this specialist was forked (Runtime::branch); 0: none
     CtxId held_ctx = -1;                 // the forked context while the task waits for its dependencies
     std::string fork_sep;
     long est_tokens = 0;                 // predicted generation
@@ -515,6 +523,8 @@ struct RuntimeMetrics {
     // research areas (AgentConfig::research_hier): nodes built, prompt tokens the runtime submitted for them (each
     // area's common message once), time to fetch the documents and to evaluate the nodes
     int areas = 0, area_leaves = 0;
+    int branches = 0;                    // specialists forked from a worker's state during execution (Runtime::branch)
+    long branch_inherited_tokens = 0;    // context tokens they received by that fork
     long area_node_tokens = 0, area_node_cached = 0;
     double area_load_s = 0, area_prefill_s = 0;
     long worker_prefill = 0;             // prompt tokens workers evaluated themselves
@@ -684,6 +694,12 @@ public:
     struct AreaSpec { std::string key, title; std::vector<std::string> urls; std::string text; };
     std::string open_areas(Agent & lead, const std::vector<AreaSpec> & specs);
     // urls of each area -> the quoted text of each area (untrusted external data, already delimited); *error on failure
+    // Dynamic knowledge branching: a specialist forked from the state of the research worker `from` as it stands now.
+    // The task belongs to the worker's lead (results go there; the specialist outlives the worker). "ok" or an error.
+    std::string branch(Agent & from, const std::string & key, const std::string & instructions);
+    // Ends the group of specialists forked from `parent`: every active one is cancelled and its context released.
+    // Returns how many were ended.
+    int end_group(AgentId lead, AgentId parent);
     using AreaLoader = std::function<std::vector<std::string>(const std::vector<std::vector<std::string>> & urls, std::string * error)>;
     void set_area_loader(AreaLoader f) { area_loader_ = std::move(f); }
     // End of the lead's turn: checks the staged tasks as a graph, decides places, starts what is ready.

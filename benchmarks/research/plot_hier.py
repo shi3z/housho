@@ -43,7 +43,7 @@ def figure(cells, conds, col, title, ylabel, out, scale=1.0, fmt="%.0f"):
             continue
         runs = [[float(r[col]) * scale for r in cells[(arm, conds[x][0], conds[x][1])]] for x in xs]
         ys = [sum(v) / len(v) for v in runs]
-        ax.plot(xs, ys, color=colour, marker=marker, markersize=8, linewidth=2, label="%s (%s runs per point)" % (name, "/".join(sorted({str(len(v)) for v in runs}))), markeredgecolor="white", markeredgewidth=1.2)
+        ax.plot(xs, ys, color=colour, marker=marker, markersize=8, linewidth=2, label="%s (runs per point: %s)" % (name, "/".join(sorted({str(len(v)) for v in runs}))), markeredgecolor="white", markeredgewidth=1.2)
         for x, v in zip(xs, runs):
             if len(v) > 1:
                 ax.scatter([x] * len(v), v, s=10, color=colour, zorder=3, edgecolors="white", linewidths=0.4)

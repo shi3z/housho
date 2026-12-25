@@ -5,16 +5,18 @@
 # nvidia-smi sampled every 2 s into a file of its own. Then the cells are scored mechanically.
 # IDENTITY=1 at generation time: the cells run with --greedy --stable and the strict K/V checks, a first process runs
 # --lifecheck, and identity.py compares the arms with the uncached one. BIN / MODEL can be overridden at run time.
+# DYNCHECK=1 at generation time (addendum 2): the strict K/V checks are on for the whole slot (official sampling
+# unless IDENTITY=1) and a first process runs --dyncheck. BINV=v5 at generation time selects the frozen binary.
 D=${1:?queue dir}; NAME=${2:?name}; CELLS=${3:?cells}; PORT=${4:-18430}; TMO=${5:-600}; shift 5 2>/dev/null || shift $#
 EXTRA="$*"
-ID=${IDENTITY:-0}
+ID=${IDENTITY:-0}; DC=${DYNCHECK:-0}; BINV=${BINV:-v4}
 cat > "$D/$NAME.sh" <<EOS
 #!/bin/bash
 # parallel-research lane 7: hierarchical prefix sharing, REPRODUCIBLE kind (fixed corpus on loopback). Cells: $CELLS $EXTRA
 # Not a Terminal-Bench measurement. One process per cell, each from <= 68 C; at most $TMO s per process.$( [ $ID = 1 ] && echo " IDENTITY: greedy, strict K/V checks." || echo " Official sampling." )
 set -u
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-research
-BIN=\${BIN:-\$S/research/bin/research_bench.v4}
+BIN=\${BIN:-\$S/research/bin/research_bench.$BINV}
 M=\${MODEL:-/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf}
 OUT=\$S/research/raw/$NAME; mkdir -p \$OUT \$S/research/csv
 PORT=$PORT
@@ -26,7 +28,7 @@ CP=\$!
 for i in \$(seq 1 50); do grep -q "corpus server ready" \$OUT/corpus.log 2>/dev/null && break; kill -0 \$CP 2>/dev/null || break; sleep 0.2; done
 if ! kill -0 \$CP 2>/dev/null || ! curl -s -m 5 --noproxy '*' http://127.0.0.1:\$PORT/__stats | grep -q '"counts"'; then echo "the corpus server did not start (or another server answers): slot not run"; kill \$CP 2>/dev/null; exit 2; fi
 export HOUSHO_NATIVE_BATCH=1024 HOUSHO_DECODE_BATCH=128 HOUSHO_NATIVE_KV_GIB=\${KV_GIB:-48}
-$( [ $ID = 1 ] && echo "export HOUSHO_MUSE_KV_CHECK=1 HOUSHO_KV_POISON=1" )
+$( [ $ID = 1 -o $DC = 1 ] && echo "export HOUSHO_MUSE_KV_CHECK=1 HOUSHO_KV_POISON=1" )
 : > \$S/research/csv/${NAME}_gpu.csv
 run() {   # label, arguments of research_bench
   local label=\$1; shift
@@ -35,7 +37,7 @@ run() {   # label, arguments of research_bench
   local G=\$OUT/gpu_\$label.csv
   ( while true; do nvidia-smi -i 0 --query-gpu=timestamp,temperature.gpu,clocks.sm,power.draw,utilization.gpu,memory.used,clocks_throttle_reasons.active --format=csv,noheader,nounits; sleep 2; done ) > \$G &
   local TP=\$!
-  timeout $TMO \$BIN \$M --meta \$OUT/meta.json --out-dir \$OUT "\$@" 2>&1 | grep -E "RESEARCH|LIFECHECK|rror|what\(\)|terminate|kv check" | cut -c1-1000
+  timeout $TMO \$BIN \$M --meta \$OUT/meta.json --out-dir \$OUT "\$@" 2>&1 | grep -E "RESEARCH|LIFECHECK|DYNCHECK|rror|what\(\)|terminate|kv check" | cut -c1-1000
   echo "exit \${PIPESTATUS[0]} (\$label) \$(date -Is) gpu \$(\$Q)"
   kill \$TP 2>/dev/null; wait \$TP 2>/dev/null
   python3 -I - \$G \$label \$S/research/csv/${NAME}_gpu.csv <<'PY'
@@ -51,6 +53,7 @@ if load:
 PY
 }
 $( [ $ID = 1 ] && echo "run lifecheck --lifecheck" )
+$( [ $DC = 1 ] && echo "run dyncheck --dyncheck" )
 for c in $CELLS; do run \$(echo \$c | tr ':' '_') --cells \$c $( [ $ID = 1 ] && echo "--greedy --stable" ) $EXTRA; done
 kill \$CP 2>/dev/null; wait \$CP 2>/dev/null
 ls \$OUT/*_N*.json > /dev/null 2>&1 && python3 -B \$W/benchmarks/research/score.py --meta \$OUT/meta.json --label $NAME --csv \$S/research/csv/$NAME.csv \$OUT/*_N*.json

@@ -292,6 +292,7 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
         // lead with research_area_tools, and replace the plain research declaration of the same name there
         const bool hier_lead = cfg.research && cfg.research_area_tools && cfg.can_spawn;
         if (t.scope == 2 && !hier_lead) continue;
+        if (t.scope == 3 && !(cfg.research && cfg.research_branch)) continue;    // dynamic branching (default off)
         if (t.scope == 1 && hier_lead && t.name == "fork") continue;
         if (cfg.research && t.scope == 0) {
             // a research agent has the research tools, the stored-output readers, the memory tools when asked for and
@@ -1950,6 +1951,57 @@ std::string Runtime::open_areas(Agent & lead, const std::vector<AreaSpec> & spec
     return "ok";
 }
 
+// Dynamic knowledge branching (see agent.h): the specialist's context is a fork of the worker's, taken now, exactly as
+// the lead's fork is taken when it posts a task; the task is put on the board of the worker's lead and started.
+std::string Runtime::branch(Agent & from, const std::string & key_in, const std::string & instructions) {
+    if (!from.config().research || !from.config().research_branch) return "error: branching is not enabled";
+    Task t;
+    t.key = trim(key_in);
+    t.instructions = trim(instructions);
+    t.title = t.key;
+    t.fork = true;
+    if (t.key.empty() || t.key.size() > 40 || t.key.find(' ') != std::string::npos) return "error: id must be one short word";
+    if (t.instructions.size() < 8) return "error: say in `do` which question this specialist answers";
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    AgentId top = 0;
+    for (const Task & o : tasks_) if (o.id == from.config().task && o.worker == from.id()) top = o.lead;
+    if (top == 0) return "error: only a research worker can branch; a lead starts workers with fork";
+    int mine = 0;
+    for (const Task & o : tasks_) {
+        mine += o.branch_of == from.id();
+        if (o.lead == top && o.key == t.key && active(o)) return "error: a task with id " + t.key + " already exists";
+        if (o.lead == top && o.key == t.key && o.branch_of == from.id()) return "error: you already started " + t.key;
+    }
+    if (mine >= 16) return "error: at most 16 specialists per group";
+    if (over_budget()) return "error: the budget is used up";
+    const Stats st = sched_.stats();
+    if (sched_.engine().config().n_seq_max - st.live_contexts - st.parked_snapshots < 2 || from.ctx_ < 0) return "error: no capacity for another agent right now; answer the question yourself";
+    t.lead = top;
+    t.branch_of = from.id();
+    t.id = tasks_.empty() ? 1 : tasks_.back().id + 1;
+    t.t_created = now();
+    t.held_ctx = sched_.create(from.ctx_);                       // the state that has read the material; copy on write
+    t.fork_sep = from.sep_;
+    met_.branch_inherited_tokens += sched_.length(t.held_ctx);
+    tasks_.push_back(std::move(t));
+    met_.tasks++, met_.forks++, met_.branches++;
+    lead_places_[top] = std::max(1, lead_places_[top]) + 1;      // a group is extra width: it does not wait for a place of the plan
+    dispatch();
+    task_cv_.notify_all();
+    return "ok";
+}
+
+int Runtime::end_group(AgentId lead, AgentId parent) {
+    std::vector<std::string> keys;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        for (const Task & t : tasks_) if (t.lead == lead && t.branch_of == parent && active(t)) keys.push_back(t.key);
+    }
+    int n = 0;
+    for (const std::string & k : keys) n += cancel_task(lead, k).rfind("error", 0) != 0;
+    return n;
+}
+
 void Runtime::close_areas(AgentId lead) {
     for (Area & a : areas_) {
         if (a.lead != lead || a.node < 0) continue;
@@ -2244,6 +2296,7 @@ void Runtime::dispatch() {
         wc.persistent = false;
         wc.fork_parent = false;
         wc.max_workers = 0;
+        wc.research_branch = lead.cfg_.research_branch && t.branch_of == 0;     // one level: a specialist does not branch again
         wc.task = t.id;
         wc.own_files = t.files;
         // on the critical path first: the scheduler serves higher priorities first when room is short
