@@ -281,7 +281,7 @@ class Tts:
         make_sandboxes: `async def () -> sandboxes` (branch_sandbox.Sandboxes or the same interface); None or an
         exception: no sandboxes, arms B and D fall back to one attempt in the environment, C to no verification."""
         self.server, self.instruction, self.execute, self.workdir = server, instruction, execute, workdir
-        self.options = {k: v for k, v in options.items() if k not in ("token_budget", "time_budget_s", "seed", "attempt_note", "task_snapshot")}
+        self.options = {k: v for k, v in options.items() if k not in ("token_budget", "time_budget_s", "seed", "attempt_note", "task_snapshot", "workspace", "instruction")}
         unknown = set(cfg) - set(DEFAULTS)
         if unknown:
             raise ValueError(f"unknown tts option(s) {sorted(unknown)}; known: {sorted(DEFAULTS)}")

@@ -1,0 +1,37 @@
+[
+ {
+  "match": "TTS-MOCK: write the result",
+  "text": " to=self<|message|>Write it.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">alpha</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Work check-first",
+  "text": " to=self<|message|>Check first, then write.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">beta</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "An independent check of that work reported these failures",
+  "text": " to=self<|message|>The check is right.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">beta</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote out.txt",
+  "text": " to=user<|message|>Done: out.txt is written.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Your job is to find out whether the task is really complete",
+  "text": " to=self<|message|>Read the output.<|eom|><|start|>assistant to=read_file<|message|><atem:function_calls>\n<atem:invoke name=\"read_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "<tool_output name=\"read_file\">\nbeta",
+  "text": " to=user<|message|>I read out.txt.\nVERDICT: PASS\nFAILURES:\n- none",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "<tool_output name=\"read_file\">\nalpha",
+  "text": " to=user<|message|>I read out.txt.\nVERDICT: FAIL\nFAILURES:\n- out.txt holds alpha but the task asks for beta (read_file out.txt)",
+  "end": "<|eot|>"
+ }
+]

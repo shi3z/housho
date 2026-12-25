@@ -1,0 +1,107 @@
+{
+ "image": "python:3.12-slim",
+ "checks": [
+  {
+   "check": "options off: two sessions of one request see the same prompt; the second starts from the system prompt's snapshot only",
+   "ok": true,
+   "detail": "(0, 1649, 1701, 1701)"
+  },
+  {
+   "check": "task_snapshot: the first such session still evaluates the request (and parks a snapshot after it); the prompt is unchanged",
+   "ok": true,
+   "detail": "1649"
+  },
+  {
+   "check": "task_snapshot: the next session with the same request starts after the request (system prompt + request from the snapshot)",
+   "ok": true,
+   "detail": "(1649, 1671)"
+  },
+  {
+   "check": "attempt_note: the note is in the model's context, after the request (the scripted reply to the note, not to the request, was given)",
+   "ok": true,
+   "detail": "beta"
+  },
+  {
+   "check": "without a note the session is the plain one, starting from the request's snapshot",
+   "ok": true,
+   "detail": "(1671, 'alpha')"
+  },
+  {
+   "check": "token budget: the server stops the session at its grant (at most 16 tokens over)",
+   "ok": true,
+   "detail": "('budget', 30)"
+  },
+  {
+   "check": "B: two attempts and two verifiers ran to their end in sandboxes",
+   "ok": true,
+   "detail": "{'attempt1': 'done', 'attempt2': 'done', 'verifier2': 'done', 'verifier1': 'done'}"
+  },
+  {
+   "check": "B isolation: both attempts changed the same path, with different content",
+   "ok": true,
+   "detail": "{1: {'n': 1, 'sandbox': 1, 'status': 'done', 'generated_tokens': 79, 'changes': ['/app/out.txt'], 'n_changes': 1, 'changed_bytes': 6, 'signature': '8ed4434fc2341cbb', 'agreement': 1, 'verdict': 'FAIL', 'failures': ['out.txt holds alpha but the task asks for beta (read_file out.txt)'], 'verifier_box'"
+  },
+  {
+   "check": "B: each verifier, in a copy of its candidate's sandbox, read that candidate's content (alpha: FAIL, beta: PASS)",
+   "ok": true,
+   "detail": "('FAIL', 'PASS')"
+  },
+  {
+   "check": "B: the verified candidate is merged into the container",
+   "ok": true,
+   "detail": "(2, 'beta')"
+  },
+  {
+   "check": "B: sandbox operations all succeeded (4 created: 2 attempts, 2 copies)",
+   "ok": true,
+   "detail": "[('live_state', True), ('create', True), ('create', True), ('diff', True), ('diff', True), ('create', True), ('create', True), ('drop', True), ('drop', True), ('ps', True), ('adopt', True)]"
+  },
+  {
+   "check": "B: the sandbox helper of the trial is gone",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "check": "accounting: the record's sums are the server's ledger records of the four sessions",
+   "ok": true,
+   "detail": "{'generated_tokens': 326, 'prompt_rows': 761, 'cached_tokens': 6684, 'rows': 1079, 'turns': 8, 'tool_calls': 4, 'gpu_row_share_s': 0.473267, 'gpu_step_s': 0.869828, 'attempts': 2, 'verification_rounds': 2, 'switches': 0, 'sessions': 4}"
+  },
+  {
+   "check": "accounting: attempts, verification rounds and per-role sums",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "B: every session of the trial started from the snapshot of system prompt + request",
+   "ok": true,
+   "detail": "([1671, 1671, 1671, 1671], 1649, 22)"
+  },
+  {
+   "check": "B: a verifier evaluates only its note; attempt 1 has none",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "check": "cross check: a suite passes on the right candidate, fails on the wrong one, and a verifier without a suite gives no evidence",
+   "ok": true,
+   "detail": "(0, 1, 2, None)"
+  },
+  {
+   "check": "cross check: suites run in throw-away copies; the candidates are not touched and no copy is left",
+   "ok": true,
+   "detail": "[1, 2, 3]"
+  },
+  {
+   "check": "C: solver, verifier FAIL, solver with the failure, verifier PASS",
+   "ok": true,
+   "detail": "['solver1:done', 'verifier1:done', 'solver2:done', 'verifier2:done']"
+  },
+  {
+   "check": "C: solvers worked in the container, verifiers in copies; the concrete failure was carried to the second solver",
+   "ok": true,
+   "detail": "beta"
+  }
+ ],
+ "passed": 20,
+ "failed": 0
+}
