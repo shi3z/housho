@@ -32,6 +32,9 @@
 #include "housho/default_model.h"
 #include "housho/native/gguf.h"
 #include "housho/telemetry.h"
+#ifdef HOUSHO_RESEARCH
+#include "housho/research.h"
+#endif
 
 #include <httplib.h>
 #include <set>
@@ -154,6 +157,9 @@ std::string cut_utf8(const std::string & s, size_t n) {
 std::string clean(const std::string & s) { return json(s).dump(-1, ' ', false, json::error_handler_t::replace); }
 
 #include "serve_chat.inc"
+#ifdef HOUSHO_RESEARCH
+#include "serve_research.inc"
+#endif
 
 json result_json(Server & S, Session & s) {
     // while the session runs: the runtime's live counters (the agent's own result arrives at the end)
@@ -737,6 +743,7 @@ int main(int argc, char ** argv) {
     std::string host = "127.0.0.1", data_dir = "serve-data";
     double ledger_period = 2.0;
     SchedConfig sc;
+    std::vector<std::string> research_allow;
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char * n) { return !strcmp(argv[i], n) && i + 1 < argc; };
         if (is("--model")) ec.model_path = argv[++i];
@@ -753,7 +760,10 @@ int main(int argc, char ** argv) {
         else if (is("--prefill-policy")) sc.prefill_policy = atoi(argv[++i]);     // 0 equal shares, 1 shortest remaining first
         else if (is("--snapshots")) snapshots = atoi(argv[++i]);
         else if (is("--ledger-period")) ledger_period = atof(argv[++i]);     // seconds between ledger records of running sessions
-        else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
+        else if (is("--experience")) experience_dir = argv[++i];
+#ifdef HOUSHO_RESEARCH
+        else if (is("--research-allow")) research_allow.push_back(argv[++i]);   // host:port on a private address that Parallel Research may fetch (a local test corpus); repeatable
+#endif     // directory of the experience store (shared by all sessions)
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
     // No --model: the default model (housho/default_model.h: $HOUSHO_MODEL, else Muse Glimmer 1.5 30B in ~/models/muse/gguf).
@@ -1257,6 +1267,11 @@ int main(int argc, char ** argv) {
         S.cv.notify_all();
     });
 
+#ifdef HOUSHO_RESEARCH
+    register_research(http, S, research_allow);
+#else
+    (void) research_allow;
+#endif
     std::fprintf(stderr, "housho-serve: %d sequences x %d tokens, %d places for sessions, listening on %s:%d\n", seqs, ctx_per_seq, S.capacity, host.c_str(), port);
     http.listen(host, port);
     S.stop = true;

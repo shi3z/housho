@@ -4,7 +4,7 @@
 # The slot: own corpus server on loopback ports (checked free, checked that the answering server is this slot's),
 # waits a bounded time for <= 68 C, samples the GPU every 2 s, one research_bench process (one model load), scores the
 # cells mechanically, stops the corpus server. BIN / MODEL can be overridden (dry run: BIN=.../research_bench_mock).
-D=${1:?queue dir}; NAME=${2:?name}; CELLS=${3:?cells}; PORT=${4:-18410}; TMO=${5:-1080}; shift 5 2>/dev/null || shift $#
+D=${1:?queue dir}; NAME=${2:?name}; CELLS=${3:?cells}; PORT=${4:-18410}; TMO=${5:-900}; shift 5 2>/dev/null || shift $#
 EXTRA="$*"
 cat > "$D/$NAME.sh" <<EOS
 #!/bin/bash
@@ -23,7 +23,7 @@ python3 -B \$W/benchmarks/research/corpus_server.py --base-port \$PORT --questio
 CP=\$!
 for i in \$(seq 1 50); do grep -q "corpus server ready" \$OUT/corpus.log 2>/dev/null && break; kill -0 \$CP 2>/dev/null || break; sleep 0.2; done
 if ! kill -0 \$CP 2>/dev/null || ! curl -s -m 5 --noproxy '*' http://127.0.0.1:\$PORT/__stats | grep -q '"counts"'; then echo "the corpus server did not start (or another server answers): slot not run"; kill \$CP 2>/dev/null; exit 2; fi
-for i in \$(seq \${COOL_TRIES:-36}); do t=\$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "\$t" -le 68 ] && break; sleep 10; done; echo "cooled: \$(\$Q)"
+for i in \$(seq \${COOL_TRIES:-24}); do t=\$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "\$t" -le 68 ] && break; sleep 10; done; echo "cooled: \$(\$Q)"
 export HOUSHO_NATIVE_BATCH=1024 HOUSHO_DECODE_BATCH=128 HOUSHO_NATIVE_KV_GIB=\${KV_GIB:-48}
 G=\$OUT/gpu.csv
 ( while true; do nvidia-smi -i 0 --query-gpu=timestamp,temperature.gpu,clocks.sm,power.draw,utilization.gpu,memory.used,clocks_throttle_reasons.active --format=csv,noheader,nounits; sleep 2; done ) > \$G &
