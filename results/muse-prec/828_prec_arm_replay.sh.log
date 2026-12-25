@@ -1,0 +1,13 @@
+start 2026-12-25T16:54:15+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+f63df0f25c6e6e618ae0089d42c075e0ae6e26bac50e4dfd0035feb6fc360b3c  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/trace_replay.p8
+trace_replay ring 0: exit 0 2026-12-25T16:56:53+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB; peak memory.used 40783 MiB (pool budget 24 GiB)
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/sched2/replay_ring0.txt:RESULT policy fixed sessions 4 turns 24/24 errors 0 wall_s 155.3 generated_tok_s 43.59 prompt_tok_s 158.77 total_tok_s 202.36 gpu_busy_share 0.998 mean_decode_rows 1.94 ms_per_step 44.3 steps 3503 pure_decode/mixed/prefill_only 3464/28/11 ttft_s p50 1.29 p95 13.04 p99 13.04 tpot_ms p50 41.1 p95 86.3 p99 
+trace_replay ring 1: exit 0 2026-12-25T16:59:38+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB; peak memory.used 26287 MiB (pool budget 24 GiB)
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/sched2/replay_ring1.txt:RESULT policy fixed sessions 4 turns 24/24 errors 0 wall_s 161.6 generated_tok_s 41.90 prompt_tok_s 152.64 total_tok_s 194.55 gpu_busy_share 0.998 mean_decode_rows 1.94 ms_per_step 46.0 steps 3503 pure_decode/mixed/prefill_only 3464/28/11 ttft_s p50 1.35 p95 14.07 p99 14.07 tpot_ms p50 43.5 p95 98.5 p99 
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/sched2/replay_ring1.err:muse-glimmer: KV ring on: global pool 5130 pages x 26 planes, local pool 356 pages x 78 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+  session a1: turns 6, generated 1214, prompt 4123: ring off vs on IDENTICAL
+  session a2: turns 6, generated 1273, prompt 8123: ring off vs on IDENTICAL
+  session a3: turns 6, generated 793, prompt 7263: ring off vs on IDENTICAL
+  session a4: turns 6, generated 3490, prompt 5132: ring off vs on IDENTICAL
+ARM_SCHED_REPLAY OK: 4 sessions, 24 turns, whole-run hash 590ecc9b35355bc5 / 590ecc9b35355bc5
+end 2026-12-25T16:59:38+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB

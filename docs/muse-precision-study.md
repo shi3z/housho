@@ -248,3 +248,196 @@ emulator, ref32, f64; the scripts named above; GPU slot scripts `slots/801..812`
   exist for gen615, ja3100 and agent4200 only. `muse_cuda_check` applies the hidden limit per layer to short
   prompts (reading used here: section 5). Each speed cell is one run of 32 steps on a shared host (load 15..30).
 * What these differences do to an agent's task success was not measured and is not claimed.
+
+---
+
+# Part II (stage 2, 2026-12-25): cost of precision by component, a ring-capable high-precision arm, a third configuration
+
+Same labels as part I (MEASURED / EMULATED / ESTABLISHED / HYPOTHESIS / ARITHMETIC = follows from sizes or counts,
+nothing run). The default is unchanged by everything below: every new behaviour is behind a default-off switch and
+the default's logits were compared bit for bit with the muse-spa dump on every new binary (slots 813, 824). The
+fixed limits are those of part I. Numerical accuracy, speed and an agent's task success remain three axes; the
+third is measured by the integration lane, not here.
+
+## 8. References: which numbers use which
+
+Part I compared against **ref32**, the float32 CPU pass of `tools/torch_ref.py`. Section 5 of part I showed that
+ref32 itself is wrong at sensitive positions because it forms the RoPE angle `pos * inv_freq` in float32. Stage 2:
+
+* `tools/torch_ref.py` (study tools, outside this repository; patch in `scripts/prec/torch_ref_rope64.diff`, the
+  original kept as `torch_ref.py.orig-20261225`) has an explicit mode `rope64`: angle, sine and cosine in float64.
+  The default mode is unchanged. Old outputs are untouched (`ref/*.torch.json`); `rope64` outputs are in
+  `ref/rope64/`. `emu.py --rope64 1` is the same arithmetic for whole prompts: its last-position residual on the
+  2,675-token prompt differs from the tool's by 2.5e-6 relative L2 (MEASURED; different thread counts, not bit
+  identical), and both are 2.3e-6 from the float64 pass.
+* Three references now exist for all six prompts (CPU): **ref32** (`<prompt>_exact`, float32 angle: the old one),
+  **ref32a** (`<prompt>_rope64`, float32 pass with float64 angles: what a correct float32 implementation computes)
+  and **f64** (`<prompt>_f64`, everything in float64: the yardstick).
+* **Every number of part I is against ref32. Every number of part II is against f64 unless it says ref32a.**
+  The old metric files (`results/muse-prec/metrics/`) are kept; the new ones are in `results/muse-prec/metrics2/`
+  (`<prompt>.<reference>.<tag>.json`).
+
+The same runs against the three references (MEASURED runs, `results/muse-prec/reference_table.md`; mean / max
+|dlogit| of the limit metric, hidden relative L2 over all positions):
+
+| prompt | run | vs ref32 (old) | vs ref32a | vs f64 |
+|---|---|---|---|---|
+| code1500 | default | 0.00753 / 3.547, 1.5e-2 | 0.00756 / 3.566, 1.5e-2 | 0.00757 / 3.568, 1.5e-2 |
+| code1500 | scalar FP32 + float32 K/V (A) | 0.00010 / 0.078, 3.8e-4 | 0.00003 / 0.029, 8.5e-5 | 0.00002 / 0.012, 6.5e-5 |
+| code1500 | ref32 itself | - | 0.00010 / 0.066, 3.8e-4 | 0.00011 / 0.076, 4.3e-4 |
+| ja3100 | default | 0.01541 / 2.463, 1.9e-2 | 0.01544 / 2.459, 1.9e-2 | 0.01545 / 2.459, 1.9e-2 |
+| ja3100 | A | 0.00021 / 0.401, 1.1e-3 | 0.00004 / 0.128, 3.7e-4 | 0.00003 / 0.082, 2.5e-4 |
+| ja3100 | ref32 itself | - | 0.00019 / 0.273, 7.8e-4 | 0.00020 / 0.319, 9.0e-4 |
+| agent4200 | default | 0.01721 / 2.880, 2.1e-2 | 0.01690 / 2.872, 2.1e-2 | 0.01690 / 2.872, 2.1e-2 |
+| agent4200 | A | 0.00078 / 0.297, 1.1e-3 | 0.00008 / 0.029, 1.1e-4 | 0.00008 / 0.039, 1.2e-4 |
+| agent4200 | ref32 itself | - | 0.00080 / 0.325, 1.1e-3 | 0.00080 / 0.315, 1.1e-3 |
+| doc8700 | default | 0.00874 / 2.845, 1.4e-2 | 0.00874 / 2.842, 1.4e-2 | 0.00874 / 2.842, 1.4e-2 |
+| doc8700 | A | 0.00034 / 0.203, 8.4e-4 | 0.00005 / 0.025, 1.1e-4 | 0.00006 / 0.030, 1.4e-4 |
+| doc8700 | ref32 itself | - | 0.00033 / 0.222, 8.7e-4 | 0.00033 / 0.231, 8.9e-4 |
+
+Reading (ESTABLISHED, six prompts): the old reference is 4 to 10 times further from f64 than the engine's own
+scalar arm; ref32a is within 5e-5..1.3e-4 (hidden) of f64 on every prompt. The default's numbers do not move with
+the reference (its error is 20 to 200 times larger than the reference's). What moves is every statement about the
+*small* errors: part I's "fix: max 0.325 on agent4200" was the reference's error, not the arm's (0.023 against
+f64). gen615 and long2675 rows are in the file (all references agree there to 1e-4).
+
+## 9. The cost of precision, component by component
+
+Five components were made high-precision independently. "Alone" = that component only, everything else default.
+
+**RoPE (EMULATED, code1500, all else float32-exact, against f64):** float32 angle 4.4e-4 (worst position
+1.4e-2); float64 angle, float32 rotation 7.8e-5 (3.1e-3); angle *and* rotation in float64 on the float32 inputs
+6.1e-5 (2.6e-3). The angle is the whole effect; the rotation in float64 buys 1.3x, at the float32 noise level.
+The engine's `k_qk_prep` has always done both in float64 (one `sincos` per pair): cost zero, nothing to gain.
+
+**Linears, K, V, attention arithmetic (MEASURED, slots 815 / 840; hidden relative L2 over all positions; in
+brackets positions above 3e-3):**
+
+| arm (component raised) | long2675 (2,675) vs ref32a | switch |
+|---|---|---|
+| default | 5.7e-3 (321) | - |
+| attention arithmetic alone: Tensor-Core kernel, q as two float16 terms, float16 K/V | 6.3e-3 (325) | `HOUSHO_MUSE_ATTN=tc` |
+| K alone (second float16 term) | 4.1e-3 (210) | `HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=k` |
+| V alone | 7.6e-3 (346) | `..._TERMS=v` |
+| K + V | 4.8e-3 (189) | `HOUSHO_MUSE_KV_LO=all` |
+| linears alone (activations as two float16 terms) | 5.8e-3 (248) | `HOUSHO_MUSE_TC_SPLIT=all` |
+| linears + K | 1.7e-3 (70) | |
+| linears + V | 4.9e-3 (200) | |
+| linears + K + V | 3.1e-5 (0) | the high-precision arm (section 12) |
+| scalar FP32 linears + float32 K/V (reference arm A) | 2.0e-5 (0) | |
+
+Reading: **no single component improves the result** (4.1e-3 .. 7.6e-3 against 5.7e-3: all within the scatter of
+a heavy-tailed sum). Read from the pairs, the three sources left alone are: linears 4.8e-3, K 4.9e-3, V 1.7e-3
+(root sum of squares 7.1e-3 against the default's 5.7e-3). The attention arithmetic is not a source. Precision
+has to be bought in the products, in K and in V together; the order of importance is linears = K > V.
+
+The same arms on two more prompts (MEASURED, slot 840; hidden against f64):
+
+| arm | code1500 (1,499) | agent4200 (4,199) |
+|---|---|---|
+| default | 1.55e-2 (176) | 2.06e-2 (1,629) |
+| attention arithmetic alone | 1.63e-2 (158) | 1.69e-2 (1,653) |
+| K alone | 1.16e-2 (68) | 1.73e-2 (1,282) |
+| V alone | 1.57e-2 (149) | 2.07e-2 (1,734) |
+| K + V | 1.01e-2 (74) | 1.33e-2 (1,285) |
+| linears alone | 9.1e-3 (96) | 1.38e-2 (1,430) |
+| linears + K | 3.5e-3 (37) | 6.0e-3 (557) |
+| linears + V | 1.10e-2 (114) | 1.26e-2 (1,351) |
+| linears + K + V | 2.6e-4 (2) | 1.2e-4 (0) |
+
+ESTABLISHED on three prompts: one component alone leaves 55..100 % of the default's error; two leave 17..80 %;
+only all three reach the 1e-4 level. Left alone (read from the pairs): linears 1.0e-2 / 1.3e-2, K 1.1e-2 / 1.3e-2,
+V 3.5e-3 / 6.0e-3.
+
+**Product classes and layer kinds (MEASURED, code1500, slot 821; the full arm minus one part, hidden against
+f64; full arm 2.6e-4, default 1.55e-2):** feed-forward products left at float16 5.4e-3; attention-side products
+(q, k, v, gate, o) left 6.7e-3; everything but q, k, v left 1.0e-2; products of the global layers left 6.2e-3, of
+the sliding layers 9.2e-3; K/V low planes missing in the global layers 6.4e-3, in the sliding layers 1.1e-2.
+**No class and no layer kind can be left out**; global and sliding layers both matter (39 sliding layers carry
+more than 13 global ones, per layer they are alike).
+
+**What each component costs (MEASURED, slot 816, section 12 has the table):** linears: one more Tensor-Core
+product of the same size. In the joined form that is the cost of a step with 2T rows: +11 % of the linears' time
+at 1 row, +53 % at 8, +22 % at 32, +82 % at 64, +101 % for a 1,024-row chunk; workspace about 1.1 GiB
+(ARITHMETIC). K and V: a second float16 plane each (2x the K/V bytes of the layer; K alone would be 1.5x, not
+built) and the Tensor-Core attention kernel: +1.4 ms at 1 row, *faster* than the default kernel from 8 rows up.
+RoPE: nothing. Attention arithmetic: nothing to buy.
+
+## 10. Per-layer mixed precision
+
+**Leave one group of four layers out (MEASURED, slots 820 / 822 / 840):** the full arm with layers 4g..4g+3 left
+at the default precision (products and K/V), and the same for the products alone and for the K/V format alone
+(the group's K/V as int16 + scale, section 11). Hidden against f64, all positions:
+
+| group left out (layers) | code1500: all | agent4200: all | code1500: products only | code1500: K/V only (int16 in the group) |
+|---|---|---|---|---|
+| none (full arm) | 2.6e-4 | 1.2e-4 | 2.6e-4 | 2.6e-4 |
+| 0 (0-3) | 9.0e-3 | 9.9e-3 | 3.8e-3 | 2.1e-3 |
+| 1 (4-7) | 7.6e-3 | 1.17e-2 | 3.6e-3 | 1.0e-3 |
+| 2 (8-11) | 7.0e-3 | 1.02e-2 | 8.5e-3 | 8.7e-4 |
+| 3 (12-15) | 5.9e-3 | 1.20e-2 | 5.8e-3 | 3.7e-4 |
+| 4 (16-19) | 5.7e-3 | 1.66e-2 | 5.1e-3 | 2.0e-3 |
+| 5 (20-23) | 1.6e-3 | 2.3e-3 | 6.1e-4 | 3.1e-4 |
+| 6 (24-27) | 6.9e-4 | 1.2e-3 | 5.5e-4 | 2.0e-4 |
+| 7 (28-31) | 5.1e-4 | 5.8e-4 | 4.4e-4 | 2.7e-4 |
+| 8..12 (32-51) | 3.1e-4 .. 3.7e-4 | 1.9e-4 .. 3.1e-4 | 3.0e-4 .. 3.4e-4 | 2.6e-4 |
+| default (all groups) | 1.55e-2 | 2.06e-2 | | |
+
+ESTABLISHED on two independent prompts (the search prompts; the held-out prompts are in section 13): **the
+sensitivity is a step at layer 20.** Each of the five groups below it, left alone at default precision, brings
+back 37..80 % of the default's error; groups 5..7 a few percent; layers >= 32 nothing measurable. There is no
+small set of sensitive layers: there is a block of 20 (to 28) layers, all of which are needed, sliding and global
+alike (section 9). Part I's amplification measurement (gain up to 200 between layers ~19 and ~46) explains the
+shape: an error injected below layer 20 crosses the whole amplifying range, one injected above it does not.
+
+**Depth sweep (MEASURED, slot 840): products split and K/V as two planes in layers 0..n-1 only:**
+
+| n | code1500 | agent4200 |
+|---|---|---|
+| 16 | 5.8e-3 | 1.73e-2 |
+| 20 | 1.4e-3 | 2.4e-3 |
+| 24 | 8.4e-4 | 1.4e-3 |
+| 28 | 6.7e-4 | 7.2e-4 |
+| 32 | 5.1e-4 | 4.9e-4 |
+| 52 (full arm) | 2.6e-4 | 1.2e-4 |
+
+The depth sweep passes the hidden *total* from n = 20 on, but its worst positions do not (section 13 has the logit
+metrics): what is left at n = 24 is a few dozen sensitive positions, the tail of part I.
+
+## 11. K and V as separate knobs
+
+Storage precision and attention arithmetic are separate switches (`HOUSHO_MUSE_KV_LO`, `HOUSHO_MUSE_KV_I16` /
+`HOUSHO_MUSE_ATTN`). "32" below is two float16 planes; with split products it is bit-identical to float32 rows
+(slot 813). `HOUSHO_MUSE_KV_LO_TERMS=k|v` (study switch) zeroes the other low term. MEASURED, hidden against f64:
+
+| products | K / V | code1500 | agent4200 | long2675 (vs ref32a) | K/V bytes |
+|---|---|---|---|---|---|
+| default | 16 / 16 (the default) | 1.55e-2 | 2.06e-2 | 5.7e-3 | 1x |
+| default | 32 / 16 | 1.16e-2 | 1.73e-2 | 4.1e-3 | 1.5x (as built 2x) |
+| default | 16 / 32 | 1.57e-2 | 2.07e-2 | 7.6e-3 | 1.5x (as built 2x) |
+| default | 32 / 32 | 1.01e-2 | 1.33e-2 | 4.8e-3 | 2x |
+| split | 16 / 16 | 9.1e-3 | 1.38e-2 | 5.8e-3 | 1x |
+| split | 32 / 16 | 3.5e-3 | 6.0e-3 | 1.7e-3 | 1.5x (as built 2x) |
+| split | 16 / 32 | 1.10e-2 | 1.26e-2 | 4.9e-3 | 1.5x (as built 2x) |
+| split | 32 / 32 | 2.6e-4 | 1.2e-4 | 3.1e-5 | 2x |
+| split | int16 + scale, both | 3.3e-3 | 1.9e-3 | 6.7e-4 | 1.008x |
+| default | int16 + scale, both | 1.13e-2 | 1.54e-2 | 3.9e-3 | 1.008x |
+
+* K is worth about as much as all the linears, V about a third of that; **V cannot be dropped**: K32 / V16 with
+  split products fails the hidden limit on two of three prompts and has 37 / 557 / 70 positions above it.
+* **A new representation at the default's size: `HOUSHO_MUSE_KV_I16=<layers>`** (default off). A row is 128
+  int16 values and one float16 scale per (position, K/V head); the scales live in the page pool's index plane
+  (4 values per position: +0.8 % bytes). Written by `k_qk_prep` (scale = max |x| / 32767 rounded up to float16),
+  read by the Tensor-Core attention kernel as `n * scale` in float32 and split into two float16 terms there.
+  Quantisation error of real rows (MEASURED on dumped layer-51 rows, relative L2): K 2.5e-5, V 4.4e-5, against
+  float16's 2.1e-4 for both; scales per 16 channels would give 1.8e-5 / 2.3e-5 for +6 % bytes (not built).
+  K rows are flat (max / rms 3.0..6.7), V rows a little less (4.1..8.4), which is why a fixed-point row beats a
+  floating-point one here: float16 spends 5 bits on an exponent these rows do not use.
+  MEASURED (slot 824): default bits unchanged; ring on = ring off; prefill = one token per step on 626 / 626
+  positions; a second process gives the same bits. End to end it removes 80..90 % of the K/V part of the error
+  at no memory cost, but it is not float32: with split products 18 / 119 / 15 positions stay above 3e-3.
+* BF16 was not run. ARITHMETIC: 8 significand bits against float16's 11 at the same 2 bytes: strictly worse here.
+* Residual-correction forms: two float16 planes *is* the residual form (hi + residual). A residual of fewer bits
+  (int8 residual per element: 1.5x bytes, error about 2^-19 relative) is HYPOTHESIS, not built; it would sit
+  between int16 (1.008x) and two planes (2x).
+* Mixtures per layer are possible (the two switches take layer lists; a layer has one format): section 13.

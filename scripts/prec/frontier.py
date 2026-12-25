@@ -5,7 +5,9 @@
 
 configs.json: {"prompts": [...], "configs": [{"name", "label", "group", "runs": {prompt: "NAME" (metrics run name)},
   "tag": metrics2 tag that holds the run, "dec": "<speed log name>" or null, "pre": "<speed log name>" or null,
-  "lo_local": n, "lo_global": n, "i16": 0|1, "f32": 0|1, "ring": 0|1, "emulated": 0|1}]}
+  "lo_local": n, "lo_global": n, "i16": 0|1, "f32": 0|1, "ring": 0|1, "emulated": 0|1,
+  "base_dec", "base_pre": the default's logs of the same GPU slot (speed ratios are never taken across slots)}]}
+  Speed log names are paths below one of the speed log dirs, without ".log".
   group: "default", "high" (existing high-precision arms) or "third" (candidates).
 Accuracy: metrics.py results of every prompt against <reference> (worst prompt and mean over prompts).
 Speed: FORKDEC / PREFILL lines of tests/muse_attn_forkgrid logs (ms per whole step; 2,048-position prefix).
@@ -96,15 +98,19 @@ for c in C["configs"]:
     rows.append({"name": c["name"], "label": c["label"], "group": c["group"], "emulated": c.get("emulated", 0), "prompts": sorted(per), "per_prompt": per, "agg": agg,
                  "dec_ms": dec, "pre_ms": pre, "kv_bytes_per_position": per_pos, "fit": fit})
 base = next(r for r in rows if r["group"] == "default")
-for r in rows:
+for c, r in zip(C["configs"], rows):
+    # speed ratios against the default measured IN THE SAME SLOT (base_dec / base_pre), never across slots
+    bd = speed(c.get("base_dec"), r"FORKDEC n=(\d+) .*?wall\s+([0-9.]+) ms") if c.get("base_dec") else base["dec_ms"]
+    bp = speed(c.get("base_pre"), r"PREFILL chunk=(\d+) .*?wall\s+([0-9.]+) ms") if c.get("base_pre") else base["pre_ms"]
     r["rel"] = {}
     for n, ms in r["dec_ms"].items():
-        if n in base["dec_ms"]:
-            r["rel"][f"dec{n}"] = base["dec_ms"][n] / ms
+        if n in bd:
+            r["rel"][f"dec{n}"] = bd[n] / ms
     for n, ms in r["pre_ms"].items():
-        if n in base["pre_ms"]:
-            r["rel"]["pre"] = base["pre_ms"][n] / ms
+        if n in bp:
+            r["rel"]["pre"] = bp[n] / ms
     r["rel"]["speed_min"] = min(r["rel"].values()) if r["rel"] else None
+    r["rel"]["dec_min"] = min((v for k, v in r["rel"].items() if k.startswith("dec")), default=None)
     r["rel"]["capacity_min"] = min(a / b for a, b in zip(r["fit"], base["fit"]))
 os.makedirs(out, exist_ok=True)
 json.dump({"reference": REF, "pool_bytes": POOL, "rows": rows}, open(os.path.join(out, "frontier.json"), "w"), indent=1)
@@ -120,7 +126,7 @@ for r in rows:
     f.write(f"| {r['label']}{' (EMULATED)' if r['emulated'] else ''} | {len(r['prompts'])} | {a['mean_worst']:.5f} ({a['mean_avg']:.5f}) | {a['max_worst']:.3f} ({a['max_avg']:.3f}) | {a['rms_worst']:.4f} | "
             f"{a['top1_worst']:.2f} ({a['flips_ge']}) | {a['kl_worst']:.1e} / {a['kl_max_worst']:.1e} | {a['js_worst']:.1e} | {a['tv_worst']:.1e} / {a['tv_max_worst']:.1e} | "
             f"{a['s_tv_worst']:.1e} / {a['s_tv_max_worst']:.1e} | {a['hidden_worst']:.1e} / {a['hidden_max_worst']:.1e} | {a['limits']} |\n")
-f.write("\n| configuration | decode ms, 1 / 8 / 32 / 64 rows | decode tok/s, 1 / 64 rows | 1,024-row chunk ms (tok/s) | speed vs default: worst cell | K/V bytes per position | sequences at 8K / 32K / 64K | capacity vs default: worst |\n|---|---|---|---|---|---|---|---|\n")
+f.write("\n| configuration | decode ms, 1 / 8 / 32 / 64 rows | decode tok/s, 1 / 64 rows | 1,024-row chunk ms (tok/s) | decode speed vs default, 1 / 8 / 32 / 64 rows | chunk speed vs default | worst cell | K/V bytes per position | sequences at 8K / 32K / 64K | capacity vs default: worst |\n|---|---|---|---|---|---|---|---|---|---|\n")
 for r in rows:
     d, p = r["dec_ms"], r["pre_ms"]
     if not d and not p:
@@ -129,7 +135,9 @@ for r in rows:
     tk = " / ".join(f"{1000 * n / d[n]:.0f}" if n in d else "-" for n in (1, 64))
     ps = f"{p[1024]:.0f} ({1024000 / p[1024]:.0f})" if 1024 in p else "-"
     sm = r["rel"]["speed_min"]
-    f.write(f"| {r['label']} | {ds} | {tk} | {ps} | {100 * sm:.0f} % | {r['kv_bytes_per_position']:,} | {' / '.join(str(x) for x in r['fit'])} | {100 * r['rel']['capacity_min']:.0f} % |\n")
+    rl = " / ".join(f"{100 * r['rel'][f'dec{n}']:.0f}" if f"dec{n}" in r["rel"] else "-" for n in (1, 8, 32, 64))
+    rp = f"{100 * r['rel']['pre']:.0f} %" if "pre" in r["rel"] else "-"
+    f.write(f"| {r['label']} | {ds} | {tk} | {ps} | {rl} % | {rp} | {100 * sm:.0f} % | {r['kv_bytes_per_position']:,} | {' / '.join(str(x) for x in r['fit'])} | {100 * r['rel']['capacity_min']:.0f} % |\n")
 f.close()
 print(open(os.path.join(out, "frontier.md")).read())
 
