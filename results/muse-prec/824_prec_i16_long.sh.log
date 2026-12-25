@@ -1,0 +1,39 @@
+start 2026-12-25T16:18:57+09:00 gpu 84, 1410 MHz, 0x0000000000000000, 427 MiB
+417e2663681ac4207ef9d096e10fe7dd541a2feeb91b1036750b7d10ede40854  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p9
+==== RUN long2675/D_p9:  
+MUSE_DIAG_DUMP DONE
+EXIT long2675/D_p9 0
+BITS EQUAL: default, this binary vs the muse-spa default dump
+==== RUN long2675/i16_split: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_I16=all --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_I16=all: K/V of 52 layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/i16_split 0
+==== RUN long2675/i16_split_ring0: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_I16=all HOUSHO_MUSE_KV_RING=0 
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_I16=all: K/V of 52 layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/i16_split_ring0 0
+BITS EQUAL: int16 K/V, ring off vs ring on
+==== RUN long2675/i16_only: HOUSHO_MUSE_KV_I16=all --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_KV_I16=all: K/V of 52 layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/i16_only 0
+==== RUN long2675/i16_attn: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=q,k,v,gate,o HOUSHO_MUSE_KV_I16=all --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=q,k,v,gate,o: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_I16=all: K/V of 52 layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/i16_attn 0
+==== RUN long2675/i16_0-39: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-39,head HOUSHO_MUSE_KV_I16=0-39 --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-39,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_I16=0-39: K/V of 40 layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/i16_0-39 0
+==== RUN long2675/i16_tbt: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_I16=all --tbt 2049
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_I16=all: K/V of 52 layers as int16 with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+PREFILL vs DECODE: positions 2049 .. 2674 one token per step (33.0 ms per step) against the 1024-row chunks: 626 / 626 bit-identical (all 202048 logits)
+MUSE_DIAG_DUMP DONE
+EXIT long2675/i16_tbt 0
+BITS EQUAL: second process, same arm
+end 2026-12-25T16:20:06+09:00 gpu 84, 1410 MHz, 0x0000000000000000, 427 MiB
