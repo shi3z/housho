@@ -135,3 +135,26 @@ Where this amendment and the text above differ, the amendment holds.
 - Order in the queue: the pilot's runs are interleaved with repetition 3 of the cooperative repeats (one pilot run
   after every second condition) so that neither block waits for the whole of the other.
 - A third arm (C) remains open under amendment 1, item 2.
+
+## Amendment 4 (2026-12-25 19:00; third arm; before any run of arm C or of the second binary)
+
+- **Arm C, "j3_28"**: `HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO8=0-27`,
+  `HOUSHO_NATIVE_KV_GIB=54` as the other arms. Measured on `muse-prec`: passes every fixed logit limit on six
+  prompts; decode 77-92 % and prompt chunk 75 % of the default's speed; machinery checks (prefill = decode, chunk /
+  batch / fork / eviction, ring) bit-identical.
+- **Second binary**: `housho-serve` built from `muse-prec` at `bb40f83` (descends from `2a84719`), tag `b2`. The
+  default-arm identity guard is run again on it (`3zzbf0_int_prec_identity2`, with arm C's replies printed for
+  information); no `b2` run starts unless the guard shows three equal replies.
+- **Runs are marked by binary.** The first pair (seed 1101, arms A and B) runs on the first binary (`2a84719`, tag
+  b1); it is kept and reported under its tag. On `b2`: seed 2202 in the order B C A, seed 3303 in the order C A B,
+  seed 1101 arm C followed by a fresh arm A (so that C at seed 1101 has an A on its own binary). Arm B at seed 1101
+  exists only on b1. Tables give the binary tag of every run; b1 and b2 runs of the same arm are shown side by side,
+  not pooled, unless the default arm's b1 / b2 pair at seed 1101 gives no reason against it (and then the pooling is
+  stated).
+- Order rotates across seeds (A B | B C A | C A B).
+- Staging as in amendment 3: the `b2` runs are queued only after the first pair has been inspected.
+- Note from `muse-prec`: the token hash of `trace_replay` does not distinguish the precision arms (greedy decoding
+  of its synthetic prompts gives the same tokens). Likewise the identity guard here: equal greedy replies on three
+  short checks show that the default path is unchanged in the binary; they are NOT evidence that two arms behave
+  equally (in the first guard the high-precision arm also gave equal replies on all three prompts).
+- Generator: `scripts/gpu_slot/int/gen_precision_arms.sh bin_prec2 54 b2` (eight scripts, none queued by it).
