@@ -38,9 +38,9 @@ o.update(wall_s=wall, seed=seed)
 if tok:
     o["token_budget"] = tok
     if o["arm"] in ("F", "H"):
-        o["scout_tokens"] = int(0.12 * tok)
+        o["scout_tokens"] = int(0.15 * tok)
     if o["arm"] == "H":
-        o["plan_tokens"] = int(0.05 * tok)
+        o["plan_tokens"] = int(0.08 * tok)
     if arm == "5":
         o["verifier_tokens"] = int(0.06 * tok)
 print(json.dumps(o, separators=(",", ":")))

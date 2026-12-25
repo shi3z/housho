@@ -78,8 +78,8 @@ DEFAULTS = dict(
     groups=2,               # H: strategy groups; the k attempts are split evenly among them (k must be a multiple)
     scout_share=0.15,       # F, H: the scout ends at this share of the wall budget ...
     plan_share=0.10,        # H: ... the leads at scout_share + plan_share
-    scout_tokens=4000,      # F, H: most generated tokens of the scout
-    plan_tokens=1500,       # H: most generated tokens of one lead
+    scout_tokens=6000,      # F, H: most generated tokens of the scout
+    plan_tokens=2500,       # H: most generated tokens of one lead
     report_chars=6000,      # F, H: of a scout's report or a lead's plan carried into a shared level
     retry=0,                # B, F, H with select=verify: further sessions told the verifier's failures, in a copy of the chosen candidate
     retry_share=0.15,       # ... which end at attempt_share + verify_share + retry_share
@@ -138,7 +138,8 @@ PLAN_NOTE = (
     "[Runtime: you lead group {n} of {g} groups that will work on the task above. You are NOT asked to do the task now, and you must not change anything outside /tmp.\n"
     "Your group's line of attack: {strategy}\n"
     "Write the plan your group's workers will follow: the approach in concrete steps, the files and commands involved, how the result is to be checked against "
-    "the task statement, and what to do if the first step fails. You may look at the environment briefly (a few commands at most).\n"
+    "the task statement, and what to do if the first step fails. Do not run any command: what the scout reported above is what you know about the environment. "
+    "Write the plan now, in one message.\n"
     "End with a final message that IS the plan of group {n}.]")
 GROUP_NOTE = (
     "[Runtime: the plan of your group, written by its lead. Follow it unless what you observe contradicts it; then say so in one sentence and adapt.\n{plan}]")

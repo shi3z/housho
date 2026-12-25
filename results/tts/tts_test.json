@@ -273,7 +273,7 @@
   {
    "check": "wall budget: attempts are stopped at attempt_share of it (5.6 s of 8 s)",
    "ok": true,
-   "detail": "[('budget', 5.624), ('budget', 5.623)]"
+   "detail": "[('budget', 5.634), ('budget', 5.633)]"
   },
   {
    "check": "wall budget: selection and merge fit in the rest; unfinished work is still merged",
@@ -283,7 +283,7 @@
   {
    "check": "GPU budget: all sessions stop when their GPU seconds together reach it (overshoot bounded by one polling period per session)",
    "ok": true,
-   "detail": "4.5"
+   "detail": "4.25"
   },
   {
    "check": "budgets: every stop is recorded with its cause",
@@ -353,7 +353,7 @@
   {
    "check": "D: an attempt that neither stalls nor ends is stopped at its share of the time (slice)",
    "ok": true,
-   "detail": "[('budget', 4.418), ('budget', 4.317)]"
+   "detail": "[('budget', 4.419), ('budget', 4.317)]"
   },
   {
    "check": "D: when no attempt ends by itself the latest attempt with changes is merged",
@@ -368,7 +368,7 @@
   {
    "check": "F: the scout runs first, then the attempts",
    "ok": true,
-   "detail": "['scout1', 'attempt1', 'attempt2', 'attempt3', 'attempt4']"
+   "detail": "['scout1', 'attempt1', 'attempt3', 'attempt2', 'attempt4']"
   },
   {
    "check": "F: every attempt starts from the same single shared level, the scout's report; no private note",
@@ -478,12 +478,12 @@
   {
    "check": "token budget (H): scout and leads are bounded by their caps, the workers share what is left equally, the trial stays within its budget",
    "ok": true,
-   "detail": "({'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt2': 765, 'attempt4': 765}, {'scout1': 200, 'lead1': 200, 'lead2': 200, 'attempt1': 700, 'attempt3': 700, 'attempt2': 700, 'attempt4': 700})"
+   "detail": "({'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt4': 765, 'attempt2': 765}, {'scout1': 200, 'lead1': 200, 'lead2': 200, 'attempt1': 700, 'attempt3': 700, 'attempt4': 700, 'attempt2': 700})"
   },
   {
    "check": "token budget (H): what scout and leads did not use goes to the workers",
    "ok": true,
-   "detail": "{'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt2': 765, 'attempt4': 765}"
+   "detail": "{'scout1': 400, 'lead1': 300, 'lead2': 300, 'attempt1': 765, 'attempt3': 765, 'attempt4': 765, 'attempt2': 765}"
   },
   {
    "check": "older server: arms F and H refuse a server that would ignore shared levels (no session is opened)",
@@ -513,7 +513,7 @@
   {
    "check": "accounting (H): scout, leads and workers add up to the server's ledger",
    "ok": true,
-   "detail": "({'generated_tokens': 1400, 'prompt_rows': 1700, 'cached_tokens': 6580, 'rows': 3100, 'turns': 14, 'tool_calls': 7, 'gpu_row_share_s': 3.5, 'gpu_step_s': 3.5, 'attempts': 4, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'sessions': 7}, {'generated_tokens': 1400, 'prompt_rows': 1700, 'cached"
+   "detail": "({'generated_tokens': 1400, 'prompt_rows': 1732, 'cached_tokens': 6580, 'rows': 3132, 'turns': 14, 'tool_calls': 7, 'gpu_row_share_s': 3.5, 'gpu_step_s': 3.5, 'attempts': 4, 'verification_rounds': 0, 'switches': 0, 'retries': 0, 'sessions': 7}, {'generated_tokens': 1400, 'prompt_rows': 1732, 'cached"
   },
   {
    "check": "accounting: every arm's record has the same fields",

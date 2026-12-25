@@ -403,3 +403,25 @@ about +20 points with a power of 0.5-0.8 under that section's assumptions, +10 n
 5. **Arm 5's time shares** (0.62 / 0.18 / 0.15) and the cheap selection of arms 2-4: kept as they are for the
    evaluation, or revised once from the development results before any evaluation task is run.
 6. Decisions 3 (strict equal GPU seconds), 4 (task source) and 5 (network of the sandboxes) of section 9 are still open.
+
+## Addendum 1a (2026-12-26 02:15, after the plumbing check `tts_p0`, before the first slot of P1)
+
+The plumbing check ran (arm 5, two development tasks outside the six, 900 s; binary sha256 `2b71f414...c7d605`,
+source `f4ecea8`): no server error, no failed sandbox operation (0 of 38), no fallback, no container left, rewards
+recorded for both trials, shared levels taken from snapshots on the native engine (second lead and all workers
+started from the root level), one readable verifier verdict (FAIL with four failure lines), one retry started. Its
+trials enter no table. What it showed about the helper sessions, and what is changed because of it, **once, here,
+before any slot of P1** (A6):
+
+* Both scouts were stopped by their time share before writing a report (3,523 and 3,675 generated tokens in 134 s);
+  the registered substitute (their commands and the head of their outputs) became the root level. Unchanged in
+  design; the scout's token cap in (W) is raised from 4,000 to **6,000** so that at 1,500 s its time share (225 s),
+  not the cap, is what ends it.
+* All four leads spent their 1,500 tokens on looking at the environment and wrote no plan, so no group level
+  existed. The lead's note now forbids commands ("Do not run any command: what the scout reported above is what
+  you know about the environment. Write the plan now, in one message.") and its cap in (W) is **2,500** tokens.
+  The text is generic and names no task.
+* Caps in (T): scout **0.15 T**, each lead **0.08 T** (were 0.12 T and 0.05 T), each verifier 0.06 T as before.
+
+Nothing else changes. Whether leads now write plans is reported per arm (A5, item 6); a group without a plan works
+from the root level with its line of attack as a note, as registered.
