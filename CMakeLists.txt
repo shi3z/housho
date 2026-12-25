@@ -33,6 +33,7 @@ add_library(housho STATIC
   src/memory/memory.cpp
   src/memory/experience.cpp
   src/agent/agent.cpp
+  src/agent/chat_format.cpp
 )
 target_include_directories(housho PUBLIC include
   PRIVATE ${LLAMA_DIR}/include ${LLAMA_DIR}/src ${LLAMA_DIR}/ggml/include ${LLAMA_DIR}/vendor ${NVML_INCLUDE})
@@ -103,7 +104,11 @@ add_library(housho_native STATIC
   src/native/layout.cpp
   src/native/qwen38_ref.cpp
   src/native/tokenizer.cpp
+  src/native/muse_config.cpp
+  src/native/muse_ref.cpp
 )
+# The Muse CPU reference sums in float64 with vector code (AVX2, FMA) and rounds K/V rows with F16C; this file only.
+set_source_files_properties(src/native/muse_ref.cpp PROPERTIES COMPILE_OPTIONS "-O3;-mavx2;-mfma;-mf16c")
 target_include_directories(housho_native PUBLIC include)
 target_compile_options(housho_native PRIVATE -Wall -Wextra -O2)
 find_package(OpenMP REQUIRED)
@@ -148,6 +153,62 @@ target_link_libraries(native_fork_test housho_native)
 add_executable(native_layout_test tests/native_layout_test.cpp)
 target_link_libraries(native_layout_test housho_native)
 
+# Muse Glimmer (GGUF architecture muse-glimmer): Q4_K decoder, configuration and tensor inventory. CPU only.
+add_executable(native_q4k_test tests/native_q4k_test.cpp)
+target_include_directories(native_q4k_test PRIVATE include)
+add_executable(muse_config_check tests/muse_config_check.cpp)
+target_link_libraries(muse_config_check housho_native)
+add_executable(muse_q4k_blocks tests/muse_q4k_blocks.cpp)
+target_link_libraries(muse_q4k_blocks housho_native)
+# CPU reference of the forward pass against the study's float32 reference dumps.
+add_executable(muse_ref_check tests/muse_ref_check.cpp)
+target_link_libraries(muse_ref_check housho_native)
+
+# ---- Scripted engine (housho/engine_mock.h): the scheduler and the agent runtime on the CPU, with the model's own
+# tokenizer and scripted replies. Tests only.
+add_library(housho_rt_mock STATIC
+  src/inference/engine_mock.cpp
+  src/scheduler/scheduler.cpp
+  src/telemetry/telemetry.cpp
+  src/memory/memory.cpp
+  src/memory/experience.cpp
+  src/agent/agent.cpp
+  src/agent/chat_format.cpp
+)
+target_include_directories(housho_rt_mock PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
+target_link_libraries(housho_rt_mock PUBLIC housho_native ${NVML_LIB} pthread)
+# The server on the scripted engine: its HTTP paths (chat completions, streaming, sessions, fork, cancel) on the CPU.
+# Replies come from HOUSHO_MOCK_REPLIES (engine_mock.cpp). Tests only (scripts/serve_mock_test.sh).
+add_executable(housho-serve-mock src/server/serve.cpp third_party/cpp-httplib/httplib.cpp)
+target_include_directories(housho-serve-mock PRIVATE third_party third_party/cpp-httplib)
+target_link_libraries(housho-serve-mock housho_rt_mock)
+# Chat formats: rendering against the model's own template run by jinja2 (cases from scripts/gen_chat_format_cases.py),
+# the stream parser, argument typing. Needs the model file for its tokenizer only.
+add_executable(chat_format_test tests/chat_format_test.cpp)
+target_include_directories(chat_format_test PRIVATE third_party)
+target_link_libraries(chat_format_test housho_rt_mock)
+# The host side of sampling on synthetic logits: top-k, temperature, nucleus, seeds, candidate pool against whole row.
+add_executable(sampler_test tests/sampler_test.cpp)
+target_link_libraries(sampler_test housho_rt_mock)
+# The prompts the agent runtime builds, byte for byte, against a golden record (see the file's head).
+add_executable(agent_prompt_golden tests/agent_prompt_golden.cpp)
+target_link_libraries(agent_prompt_golden housho_rt_mock)
+# Row selection of the scheduler (HOUSHO_DECODE_BATCH, HOUSHO_STEP_BUDGET_MS, HOUSHO_SCHED_AGING) on the scripted engine:
+# the same output under every policy, the waiting bound, no starvation. CPU only; the model file for its tokenizer.
+# trace replay on the scripted engine (CPU): scheduler logic only, for switches whose effect is on admission and rows
+add_executable(trace_replay_mock tests/trace_replay.cpp)
+target_include_directories(trace_replay_mock PRIVATE third_party)
+target_link_libraries(trace_replay_mock housho_rt_mock)
+add_executable(sched_resume_check_mock tests/sched_resume_check.cpp)
+target_link_libraries(sched_resume_check_mock housho_rt_mock)
+add_executable(prefix_wait_test_mock tests/prefix_wait_test.cpp)
+target_compile_definitions(prefix_wait_test_mock PRIVATE HOUSHO_PWT_MOCK=1)
+target_link_libraries(prefix_wait_test_mock housho_rt_mock)
+add_executable(agent_tier_test tests/agent_tier_test.cpp)
+target_link_libraries(agent_tier_test housho_rt_mock)
+add_executable(sched_policy_test tests/sched_policy_test.cpp)
+target_link_libraries(sched_policy_test housho_rt_mock)
+
 # ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
 include(CheckLanguage)
 check_language(CUDA)
@@ -162,7 +223,8 @@ if(CMAKE_CUDA_COMPILER)
   set_target_properties(native_cuda_n4_grouped_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_link_libraries(native_cuda_n4_grouped_bench housho_native CUDA::cudart)
   # The GPU engine proper: native code, CUDA runtime only.
-  add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu src/native/cuda/agents.cpp)
+  add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu src/native/cuda/agents.cpp
+    src/native/cuda/gpu_model.cpp src/native/cuda/q4k.cu src/native/cuda/q4k_tc.cu src/native/cuda/muse_model.cu src/native/cuda/muse_layer.cu src/native/cuda/muse_attn.cu)
   set_target_properties(housho_native_cuda PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_compile_options(housho_native_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
   target_link_libraries(housho_native_cuda PUBLIC housho_native CUDA::cudart)
@@ -182,6 +244,7 @@ if(CMAKE_CUDA_COMPILER)
     src/memory/memory.cpp
     src/memory/experience.cpp
     src/agent/agent.cpp
+  src/agent/chat_format.cpp
   )
   target_include_directories(housho_rt_native PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
   target_link_libraries(housho_rt_native PUBLIC housho_native_cuda ${NVML_LIB} pthread)
@@ -193,9 +256,28 @@ if(CMAKE_CUDA_COMPILER)
   # Session server for evaluation harnesses. cpp-httplib (MIT, third_party) is the only addition; no inference code.
   add_executable(test_kv_pressure tests/test_kv_pressure.cpp)
   target_link_libraries(test_kv_pressure housho_rt_native)
+  add_executable(vcm_disk_check tests/vcm_disk_check.cpp)
+  target_link_libraries(vcm_disk_check housho_rt_native)
+  add_executable(vcm3_state_swap tests/vcm3_state_swap.cu)
+  target_link_libraries(vcm3_state_swap housho_native_cuda)
+  add_executable(bench_vcm_matrix tests/bench_vcm_matrix.cpp)
+  target_link_libraries(bench_vcm_matrix housho_rt_native)
+  add_executable(vcm3_engine_check tests/vcm3_engine_check.cpp)
+  target_link_libraries(vcm3_engine_check housho_rt_native)
+  # Sequence ids exhausted while a copy is pending and a snapshot is parked: create() must not hang the scheduler.
+  add_executable(sched_seq_exhaust tests/sched_seq_exhaust.cpp)
+  target_link_libraries(sched_seq_exhaust housho_rt_native)
   add_executable(bench_sched_mix tests/bench_sched_mix.cpp)
   target_link_libraries(bench_sched_mix housho_rt_native)
   target_include_directories(bench_sched_mix PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
+  # Replays the shape of saved agent sessions (scripts/extract_trace.py) on the scheduler: no Docker, no tools.
+  add_executable(prefix_wait_test tests/prefix_wait_test.cpp)
+  target_link_libraries(prefix_wait_test housho_rt_native)
+  add_executable(sched_resume_check tests/sched_resume_check.cpp)
+  target_link_libraries(sched_resume_check housho_rt_native)
+  add_executable(trace_replay tests/trace_replay.cpp)
+  target_include_directories(trace_replay PRIVATE third_party)
+  target_link_libraries(trace_replay housho_rt_native)
   add_executable(housho-serve src/server/serve.cpp third_party/cpp-httplib/httplib.cpp)
   target_include_directories(housho-serve PRIVATE third_party third_party/cpp-httplib)
   target_link_libraries(housho-serve housho_rt_native)
@@ -211,6 +293,8 @@ if(CMAKE_CUDA_COMPILER)
     target_include_directories(${t}_native PRIVATE third_party)
     target_link_libraries(${t}_native housho_rt_native)
   endforeach()
+  add_executable(vcm3_share_check tests/vcm3_share_check.cpp)
+  target_link_libraries(vcm3_share_check housho_native_cuda)
   add_executable(native_kv_stress tests/native_kv_stress.cpp)
   target_link_libraries(native_kv_stress housho_native_cuda)
   add_executable(native_kv_partial_restore tests/native_kv_partial_restore.cpp)
@@ -233,4 +317,35 @@ if(CMAKE_CUDA_COMPILER)
   add_executable(native_cuda_dense_check tests/native_cuda_dense_check.cpp)
   target_compile_options(native_cuda_dense_check PRIVATE -fopenmp)
   target_link_libraries(native_cuda_dense_check housho_native_cuda)
+  add_executable(native_cuda_kernel_bench tests/native_cuda_kernel_bench.cu)
+  target_link_libraries(native_cuda_kernel_bench housho_native_cuda)
+  # Selection of the model class by general.architecture; makes no CUDA call.
+  add_executable(muse_backend_select tests/muse_backend_select.cpp)
+  target_link_libraries(muse_backend_select housho_native_cuda)
+  # Q4_K kernels against the CPU decoder on real tensors of the Muse file.
+  # MuseGpu against the references, chunking / batch invariance, generation, fork, first speed numbers (GPU: slot scripts)
+  add_executable(muse_cuda_check tests/muse_cuda_check.cpp)
+  target_link_libraries(muse_cuda_check housho_native_cuda)
+  add_executable(muse_diag_dump tests/muse_diag_dump.cpp)
+  target_link_libraries(muse_diag_dump housho_native_cuda)
+  # synthetic whole-model speed grid (sequences x context, prefill chunks, sustained decode)
+  add_executable(muse_grid tests/muse_grid.cpp)
+  target_link_libraries(muse_grid housho_native_cuda)
+  # Separate page lifetimes of full and sliding layers (HOUSHO_MUSE_KV_RING) against clean executions (GPU: slot scripts)
+  add_executable(muse_kv_ring_check tests/muse_kv_ring_check.cpp)
+  target_compile_options(muse_kv_ring_check PRIVATE -fopenmp)
+  target_link_libraries(muse_kv_ring_check housho_native_cuda)
+  add_executable(muse_q4k_check tests/muse_q4k_check.cu)
+  set_target_properties(muse_q4k_check PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_compile_options(muse_q4k_check PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
+  target_link_libraries(muse_q4k_check housho_native_cuda)
+  # Linear-layer kernel families (scalar, Tensor Core) against a cuBLAS yardstick; cuBLAS is linked by this benchmark only.
+  add_executable(muse_gemm_bench tests/muse_gemm_bench.cu)
+  set_target_properties(muse_gemm_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_compile_options(muse_gemm_bench PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
+  target_link_libraries(muse_gemm_bench housho_native_cuda CUDA::cublas)
+  # Attention kernels (ref, fast) on synthetic K/V pages of the model's shapes: time per row and layer, bit identity.
+  add_executable(muse_attn_bench tests/muse_attn_bench.cu)
+  set_target_properties(muse_attn_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
+  target_link_libraries(muse_attn_bench housho_native_cuda)
 endif()

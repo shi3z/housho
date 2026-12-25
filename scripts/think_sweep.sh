@@ -26,7 +26,7 @@ for C in $CONDS; do
     [ -e "$OUT/$JOB/summary.json" ] && continue
     # stopping rules fixed in advance (docs/think-budget-protocol.md); decisions are logged
     python3 scripts/think_sweep_gate.py "$OUT" "${SET//:/_}" "$C" >> "$OUT/sweep_decisions_${SET//:/_}.txt" || continue
-    JOB=$JOB OPTIONS=$O SERVE_ARGS="--prefill-chunk 1024" SEQS=24 CTX=65536 OUT_LADDER=$OUT scripts/run_terminal_bench.sh "$MODEL" "$SET" $MODE ${CONCURRENT:-8} 1
+    JOB=$JOB OPTIONS=$O SERVE_ARGS="--prefill-chunk 1024" SEQS=24 CTX=${SWEEP_CTX:-65536} OUT_LADDER=$OUT scripts/run_terminal_bench.sh "$MODEL" "$SET" $MODE ${CONCURRENT:-8} 1
     python3 scripts/summarize_harbor_job.py "$OUT/$JOB" > "$OUT/$JOB/summary.txt" 2>&1 || true
     python3 -I scripts/failure_analysis.py "$OUT/$JOB" > /dev/null || true
     case $C in *P|*P[IX]) python3 scripts/probe_report.py "$OUT/$JOB" > /dev/null || true ;; esac

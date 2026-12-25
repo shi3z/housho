@@ -1,0 +1,29 @@
+LiteLLM could not resolve model 'housho/muse-glimmer-1.5-30b-int4-q4_k'; passing it unchanged to the agent. For an OpenAI-compatible endpoint, use openai/<model-id> with OPENAI_API_KEY and OPENAI_BASE_URL. Use --api-format if supported, or --api-key-name and --base-url to override the connection.
+LiteLLM could not resolve model 'housho/muse-glimmer-1.5-30b-int4-q4_k'; passing it unchanged to the agent. For an OpenAI-compatible endpoint, use openai/<model-id> with OPENAI_API_KEY and OPENAI_BASE_URL. Use --api-format if supported, or --api-key-name and --base-url to override the connection.
+  16/16 Mean: 0.125 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 0:43:58 0:00:00
+terminal-bench • housho • housho/muse-glimmer-1.5-30b-int4-q4_k
+┏━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━┳━━━━━━━━┓
+┃ Trials ┃ Exceptions ┃  Mean ┃ Pass@2 ┃
+┡━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━╇━━━━━━━━┩
+│     16 │         12 │ 0.125 │  0.125 │
+└────────┴────────────┴───────┴────────┘
+
+┏━━━━━━━━┳━━━━━━━┓
+┃ Reward ┃ Count ┃
+┡━━━━━━━━╇━━━━━━━┩
+│ 0.0    │    14 │
+│ 1.0    │     2 │
+└────────┴───────┘
+
+┏━━━━━━━━━━━━━━━━━━━┳━━━━━━━┓
+┃ Exception         ┃ Count ┃
+┡━━━━━━━━━━━━━━━━━━━╇━━━━━━━┩
+│ AgentTimeoutError │    12 │
+└───────────────────┴───────┘
+
+Job Info
+Total runtime: 43m 58s
+Results written to results/muse-int/agents/muse_p16/harbor/result.json
+Inspect results by running `harbor view results/muse-int/agents/muse_p16`
+Share results by running `harbor upload results/muse-int/agents/muse_p16/harbor`
+

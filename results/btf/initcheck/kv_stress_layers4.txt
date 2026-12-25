@@ -1,0 +1,1106 @@
+========= COMPUTE-SANITIZER
+slots 8 maxlen 256 host tier on; tested pool 16 pages (2 contexts), reference pool 48 pages; vocab 248320
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001000 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001020 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001040 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001060 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001080 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80010a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80010c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80010e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001100 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001120 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001140 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001160 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001180 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80011a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80011c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80011e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001200 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001220 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001240 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001260 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001280 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80012a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80012c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80012e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001300 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001320 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001340 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001360 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001380 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80013a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80013c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80013e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001400 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001420 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001440 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001460 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001480 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80014a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80014c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80014e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001500 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001520 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001540 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001560 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001580 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80015a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80015c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80015e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001600 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001620 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001640 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001660 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001680 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80016a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80016c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80016e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001700 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001720 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001740 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001760 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001780 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80017a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80017c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80017e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001800 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001820 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001840 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001860 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001880 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80018a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80018c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80018e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001900 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001920 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001940 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001960 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001980 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80019a0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80019c0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d80019e0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001a00 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001a20 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001a40 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001a60 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001a80 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001aa0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001ac0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001ae0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001b00 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001b20 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001b40 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001b60 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001b80 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001ba0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001bc0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001be0 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001c00 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001c20 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001c40 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+========= Host API memory access error at host access to 0x7254d8000000 of size 786432 bytes
+=========     Uninitialized access at 0x7254d8001c60 on access by cudaMemcpy source
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: cuMemcpyDtoDAsync_v2 [0x37c92f] in libcuda.so.1
+=========         Host Frame:  [0x4a080] in libcudart.so.12
+=========         Host Frame:  [0x17687] in libcudart.so.12
+=========         Host Frame: cudaMemcpyAsync [0x799fc] in libcudart.so.12
+=========         Host Frame: housho::native::cuda::KvManager::append(int) [0x37995] in native_kv_stress
+=========         Host Frame: housho::native::cuda::QwenGpu::decode(std::vector<int, std::allocator<int> > const&, std::vector<int, std::allocator<int> > const&, std::vector<char, std::allocator<char> > const&, std::vector<int, std::allocator<int> >*, std::vector<float, std::allocator<float> >*) [0x17ba4] in native_kv_stress
+=========         Host Frame: main [0xce0b] in native_kv_stress
+========= 
+RESULT ops 250 steps 124 refused 0 mismatches 0 forks 18 releases 23 evict_calls 29 prefetch_calls 31 aborts 17 | kv evictions 29 (by pressure 1) restores 17 pages_to_host 43 pages_to_gpu 33 pages_hit 1 pages_kept 5
+PASSED
+========= ERROR SUMMARY: 1920528 errors
+========= ERROR SUMMARY: 1920428 errors were not printed. Use --print-limit option to adjust the number of printed errors

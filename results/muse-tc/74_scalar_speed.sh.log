@@ -1,0 +1,159 @@
+start 2026-12-24T17:03:02+09:00 gpu 83, 1410 MHz, 427 MiB
+76f6d57b56db7fe807bfff803be805f31d457cf12d085f1d4ded5c325d97883a  /tmp/claude-1000/s/361883821474/scratchpad/tc/bin/muse_cuda_check.tc3
+after waiting: 2026-12-24T17:04:52+09:00 gpu 68, 1410 MHz, 427 MiB
+kernel family of the matrix products: scalar (float32 products)
+GPU before load: 68, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 1.5 s; layers 52 of 52; page pool 700 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 68, 1410 MHz, 18815 MiB
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        2.222 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.220 GiB
+
+==== gen: greedy generation from the chat957 prompt (rendered chat template, ends with the generation prompt)
+8 tokens in 0.52 s (64.7 ms per step, one sequence, logits read back every step)
+ids: 328 19669 200023 2991 1657 328 12017 26
+---- text
+ to=self<|message|>We need to respond.
+---- end of text
+CPU reference (cpu_kvf16) greedy continuation: 200 tokens available; the first 8 are equal to the GPU's
+NOTE: differs within the first 32 tokens
+CPU reference (cpu) greedy continuation: 64 tokens available; the first 8 are equal to the GPU's
+greedy continuation of the other kernel family (/tmp/claude-1000/s/361883821474/scratchpad/tc/scalar_gen_ids.txt): 159 tokens; this run 8 tokens; the first 8 are equal
+smallest top1 - top2 of this run's steps: 0.1796 at step 4
+
+==== speed: FIRST MEASUREMENTS OF ONE RUN, kernel family scalar (float32 products) (no fused projections, one attention block per token and head)
+GPU 68, 1410 MHz, 18817 MiB after waiting 40 s for <= 68 C
+GPU before: 68, 1410 MHz, 18817 MiB (temperature C, SM clock, memory used)
+prompt chunk of 1,024 rows at positions 0..1023 (one output): 16.133 s = 63.5 tokens/s  [gpu 78, 1380 MHz, 18817 MiB]
+prompt chunk of 1,024 rows at positions 1024..2047 (one output): 19.485 s = 52.6 tokens/s  [gpu 83, 1335 MHz, 18817 MiB]
+the same chunk 0..1023 again, profiled: 17.121 s = 59.8 tokens/s
+  breakdown of a step, 1,024 prompt rows, one output (1 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.421 ms    0.0 %
+    norms (4 per layer)                   13.478 ms    0.1 %
+    tc input preparation                   0.526 ms    0.0 %
+    attn q product                       898.746 ms    5.2 %
+    attn k, v products                   116.824 ms    0.7 %
+    attn gate product                    895.437 ms    5.2 %
+    q/k norm, rotation, K/V write          2.805 ms    0.0 %
+    attention                           1767.255 ms   10.3 %
+    attn o product                       617.122 ms    3.6 %
+    ffn gate product                    4254.942 ms   24.9 %
+    ffn up product                      4302.995 ms   25.1 %
+    SiLU x up                              9.992 ms    0.1 %
+    ffn down product                    4235.796 ms   24.7 %
+    head (rows, norm, product, cap)        2.035 ms    0.0 %
+    argmax                                 0.085 ms    0.0 %
+    host and transfers (wall - events)     2.069 ms    0.0 %
+    wall per step                      17120.529 ms
+    (products of the 52 layers together 15321.863 ms = 89.5 %)
+GPU 68, 1410 MHz, 18817 MiB after waiting 90 s for <= 68 C
+decode,  1 sequences per step (context about 1,000): 63.97 ms per step = 15.6 tokens/s in total  [gpu before 70, 1410 MHz, 18817 MiB, after 71, 1410 MHz, 18817 MiB]
+  breakdown of a step, 1 decoding rows (6 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.050 ms    0.1 %
+    norms (4 per layer)                    3.963 ms    5.9 %
+    tc input preparation                   0.500 ms    0.7 %
+    attn q product                         2.303 ms    3.4 %
+    attn k, v products                     1.437 ms    2.1 %
+    attn gate product                      2.291 ms    3.4 %
+    q/k norm, rotation, K/V write          0.590 ms    0.9 %
+    attention                             24.536 ms   36.3 %
+    attn o product                         2.346 ms    3.5 %
+    ffn gate product                       8.952 ms   13.2 %
+    ffn up product                         8.923 ms   13.2 %
+    SiLU x up                              0.343 ms    0.5 %
+    ffn down product                       8.419 ms   12.5 %
+    head (rows, norm, product, cap)        1.649 ms    2.4 %
+    argmax                                 0.068 ms    0.1 %
+    host and transfers (wall - events)     1.201 ms    1.8 %
+    wall per step                         67.570 ms
+    (products of the 52 layers together    34.670 ms = 51.3 %)
+decode,  8 sequences per step (context about 1,000): 143.34 ms per step = 55.8 tokens/s in total  [gpu before 72, 1410 MHz, 18817 MiB, after 72, 1410 MHz, 18817 MiB]
+  breakdown of a step, 8 decoding rows (6 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.054 ms    0.0 %
+    norms (4 per layer)                    3.663 ms    2.5 %
+    tc input preparation                   0.499 ms    0.3 %
+    attn q product                         6.351 ms    4.3 %
+    attn k, v products                     3.005 ms    2.0 %
+    attn gate product                      6.356 ms    4.3 %
+    q/k norm, rotation, K/V write          0.615 ms    0.4 %
+    attention                             40.024 ms   27.2 %
+    attn o product                         6.177 ms    4.2 %
+    ffn gate product                      24.606 ms   16.7 %
+    ffn up product                        24.567 ms   16.7 %
+    SiLU x up                              0.399 ms    0.3 %
+    ffn down product                      24.895 ms   16.9 %
+    head (rows, norm, product, cap)        4.638 ms    3.2 %
+    argmax                                 0.070 ms    0.0 %
+    host and transfers (wall - events)     1.083 ms    0.7 %
+    wall per step                        147.003 ms
+    (products of the 52 layers together    95.958 ms = 65.3 %)
+decode, 16 sequences per step (context about 1,000): 250.49 ms per step = 63.9 tokens/s in total  [gpu before 73, 1410 MHz, 18817 MiB, after 74, 1410 MHz, 18817 MiB]
+  breakdown of a step, 16 decoding rows (6 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.047 ms    0.0 %
+    norms (4 per layer)                    3.693 ms    1.5 %
+    tc input preparation                   0.494 ms    0.2 %
+    attn q product                        10.868 ms    4.3 %
+    attn k, v products                     3.090 ms    1.2 %
+    attn gate product                     10.873 ms    4.3 %
+    q/k norm, rotation, K/V write          0.629 ms    0.2 %
+    attention                             62.440 ms   24.5 %
+    attn o product                        11.072 ms    4.4 %
+    ffn gate product                      47.539 ms   18.7 %
+    ffn up product                        47.471 ms   18.7 %
+    SiLU x up                              0.471 ms    0.2 %
+    ffn down product                      45.346 ms   17.8 %
+    head (rows, norm, product, cap)        9.207 ms    3.6 %
+    argmax                                 0.073 ms    0.0 %
+    host and transfers (wall - events)     1.164 ms    0.5 %
+    wall per step                        254.476 ms
+    (products of the 52 layers together   176.259 ms = 69.3 %)
+decode, 32 sequences per step (context about 1,000): 465.82 ms per step = 68.7 tokens/s in total  [gpu before 76, 1395 MHz, 18817 MiB, after 78, 1395 MHz, 18817 MiB]
+  breakdown of a step, 32 decoding rows (6 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.055 ms    0.0 %
+    norms (4 per layer)                    3.794 ms    0.8 %
+    tc input preparation                   0.500 ms    0.1 %
+    attn q product                        19.544 ms    4.2 %
+    attn k, v products                     3.531 ms    0.8 %
+    attn gate product                     19.499 ms    4.2 %
+    q/k norm, rotation, K/V write          0.657 ms    0.1 %
+    attention                            113.305 ms   24.1 %
+    attn o product                        20.636 ms    4.4 %
+    ffn gate product                      91.820 ms   19.6 %
+    ffn up product                        91.723 ms   19.5 %
+    SiLU x up                              0.600 ms    0.1 %
+    ffn down product                      84.465 ms   18.0 %
+    head (rows, norm, product, cap)       17.950 ms    3.8 %
+    argmax                                 0.111 ms    0.0 %
+    host and transfers (wall - events)     1.310 ms    0.3 %
+    wall per step                        469.500 ms
+    (products of the 52 layers together   331.217 ms = 70.5 %)
+GPU 68, 1410 MHz, 18817 MiB after waiting 35 s for <= 68 C
+decode, 64 sequences per step (context about 1,000): 880.70 ms per step = 72.7 tokens/s in total  [gpu before 73, 1395 MHz, 18817 MiB, after 77, 1380 MHz, 18817 MiB]
+  breakdown of a step, 64 decoding rows (6 profiled steps; events on the stream, launch gaps count for the component being launched):
+    embedding (decode rows, norm)          0.063 ms    0.0 %
+    norms (4 per layer)                    3.875 ms    0.4 %
+    tc input preparation                   0.499 ms    0.1 %
+    attn q product                        37.433 ms    4.2 %
+    attn k, v products                     6.282 ms    0.7 %
+    attn gate product                     37.272 ms    4.2 %
+    q/k norm, rotation, K/V write          0.728 ms    0.1 %
+    attention                            207.433 ms   23.3 %
+    attn o product                        39.733 ms    4.5 %
+    ffn gate product                     178.633 ms   20.1 %
+    ffn up product                       178.465 ms   20.1 %
+    SiLU x up                              0.861 ms    0.1 %
+    ffn down product                     160.808 ms   18.1 %
+    head (rows, norm, product, cap)       35.062 ms    3.9 %
+    argmax                                 0.142 ms    0.0 %
+    host and transfers (wall - events)     1.237 ms    0.1 %
+    wall per step                        888.525 ms
+    (products of the 52 layers together   638.626 ms = 71.9 %)
+GPU after: 80, 1380 MHz, 18817 MiB
+
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+end 2026-12-24T17:09:24+09:00 gpu 75, 1410 MHz, 427 MiB

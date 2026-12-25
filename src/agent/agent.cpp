@@ -1,4 +1,5 @@
 #include "housho/agent.h"
+#include "housho/chat_format.h"
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -19,23 +20,6 @@ namespace fs = std::filesystem;
 // ---------------------------------------------------------------------------------------------------------------
 // small helpers
 // ---------------------------------------------------------------------------------------------------------------
-
-static std::string json_escape(const std::string & s) {
-    std::string o;
-    for (unsigned char c : s) {
-        switch (c) {
-            case '"':  o += "\\\""; break;
-            case '\\': o += "\\\\"; break;
-            case '\n': o += "\\n"; break;
-            case '\t': o += "\\t"; break;
-            case '\r': o += "\\r"; break;
-            default:
-                if (c < 0x20) { char b[8]; snprintf(b, sizeof(b), "\\u%04x", c); o += b; }
-                else o += (char) c;
-        }
-    }
-    return o;
-}
 
 static std::string trim(const std::string & s) {
     size_t a = 0, b = s.size();
@@ -118,43 +102,26 @@ struct Call {
     ToolArgs args;
 };
 
-// <tool_call>\n<function=name>\n<parameter=p>\nvalue\n</parameter>\n</function>\n</tool_call>
-// A call whose closing tag is missing was cut off by the token limit: it is not returned (running half a
-// write_file would leave a truncated file) and *truncated is set.
-static std::vector<Call> parse_calls(const std::string & text, bool * truncated) {
+// The calls of a reply as the tools take them: argument name -> text. The syntax is the chat format's
+// (housho/chat_format.h); a call that was cut off is not among them.
+static std::vector<Call> to_calls(const std::vector<ChatCall> & in) {
     std::vector<Call> out;
-    *truncated = false;
-    size_t pos = 0;
-    for (;;) {
-        const size_t f = text.find("<function=", pos);
-        if (f == std::string::npos) break;
-        const size_t gt = text.find('>', f);
-        if (gt == std::string::npos) break;
-        const size_t end = text.find("</function>", gt);
-        if (end == std::string::npos) {
-            *truncated = true;
-            break;
-        }
-        Call c;
-        c.name = trim(text.substr(f + 10, gt - f - 10));
-        size_t p = gt;
-        for (;;) {
-            const size_t ps = text.find("<parameter=", p);
-            if (ps == std::string::npos || ps >= end) break;
-            const size_t pg = text.find('>', ps);
-            if (pg == std::string::npos) break;
-            size_t pe = text.find("</parameter>", pg);
-            if (pe == std::string::npos || pe > end) pe = end;
-            std::string v = text.substr(pg + 1, pe - pg - 1);
-            if (!v.empty() && v.front() == '\n') v.erase(0, 1);
-            if (!v.empty() && v.back() == '\n') v.pop_back();
-            c.args[trim(text.substr(ps + 11, pg - ps - 11))] = v;
-            p = pe + 1;
-        }
-        out.push_back(std::move(c));
-        pos = end + 1;
+    for (const ChatCall & c : in) {
+        Call k;
+        k.name = c.name;
+        for (const auto & a : c.args) k.args[a.first] = a.second;
+        out.push_back(std::move(k));
     }
     return out;
+}
+
+// Sampling of the runtime's own short questions (plans, evaluations, reports): the family's default. For the old
+// model that is greedy, as these calls always were; Muse Glimmer is sampled as its file recommends.
+static void default_sampling(const Engine & eng, GenParams & p) {
+    const Engine::Sampling d = eng.default_sampling();
+    p.temperature = d.temperature;
+    p.top_p = d.top_p;
+    p.top_k = d.top_k;
 }
 
 static double since(Clock::time_point t) { return seconds_since(t); }
@@ -252,33 +219,21 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
 }
 
 std::string Runtime::system_prompt(const AgentConfig & cfg) const {
-    std::string s = "<|im_start|>system\n";
-    if (cfg.reasoning == "low") {
-        s += "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.\n\n";
-    } else if (cfg.reasoning == "xhigh") {
-        s += "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\n";
-    }
-    s += "# Tools\n\nYou have access to the following functions:\n\n<tools>";
+    // The frame of the system turn, the declaration of the tools and the reasoning setting are the chat format's;
+    // the instructions below are the runtime's and the same for every model family.
+    ChatSystem sys;
+    sys.reasoning = cfg.reasoning;
+    sys.current_date = chat_today();
     for (const Tool & t : tools_) {
         if (!find_tool(t.name, cfg)) continue;
-        std::string props, req;
-        for (const ToolParam & p : t.params) {
-            props += (props.empty() ? "" : ", ") + ("\"" + p.name + "\": {\"type\": \"" + p.type + "\", \"description\": \"" + json_escape(p.description) + "\"}");
-            if (p.required) req += (req.empty() ? "" : ", ") + ("\"" + p.name + "\"");
-        }
-        s += "\n{\"type\": \"function\", \"function\": {\"name\": \"" + t.name + "\", \"description\": \"" + json_escape(t.description) +
-             "\", \"parameters\": {\"type\": \"object\", \"properties\": {" + props + "}, \"required\": [" + req + "]}}}";
+        ChatTool ct;
+        ct.name = t.name;
+        ct.description = t.description;
+        for (const ToolParam & p : t.params) ct.params.push_back({p.name, p.type, p.description, p.required});
+        sys.tools.push_back(std::move(ct));
     }
-    s += "\n</tools>";
-    s += "\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n"
-         "<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\n"
-         "that can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n"
-         "- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n"
-         "- Required parameters MUST be specified\n"
-         "- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n"
-         "- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n"
-         "</IMPORTANT>";
-    s += "\n\nYou are an autonomous software engineering agent. Work in the workspace with the tools until the task is done, "
+    std::string s;
+    s += "You are an autonomous software engineering agent. Work in the workspace with the tools until the task is done, "
          "then reply with a short final report and no tool call. Paths are relative to the workspace root.";
     if (cfg.memory_tools) {
         s += "\nYour active context is limited and is compacted from time to time. Everything you have seen or written is "
@@ -311,8 +266,8 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
              "Small or tightly coupled work is faster done yourself.";
     }
     if (!cfg.role.empty()) s += "\n\n" + cfg.role;
-    s += "<|im_end|>\n";
-    return s;
+    sys.instructions = s;
+    return sched_.engine().chat().system_message(sys);
 }
 
 static std::string join_str(const std::vector<std::string> & v, const char * sep);
@@ -489,13 +444,14 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         Engine & eng = sched_.engine();
         const CtxId tmp = sched_.create(from);
         if (lead.led_) sched_.set_account(tmp, lead.led_->fork_plan);
-        const std::string ask = history_tail + "<|im_start|>user\n[Runtime: before acting, name " + std::to_string(n) +
+        const ChatFormat & fmt = eng.chat();
+        const std::string ask = history_tail + fmt.user_message("[Runtime: before acting, name " + std::to_string(n) +
                                 " materially different ways to carry out the next step: a different hypothesis about the cause, a different "
                                 "implementation approach or a different debugging strategy each. One line each, numbered 1 to " + std::to_string(n) +
-                                ", at most 30 words per line. No tool call.]<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+                                ", at most 30 words per line. No tool call.]") + fmt.generation_prompt_direct();
         GenParams p;
         p.max_tokens = 60 * n;
-        p.temperature = 0;
+        default_sampling(eng, p);
         p.priority = lead.cfg_.priority;
         const GenResult r = sched_.generate(tmp, eng.tokenize(ask), p).get();
         sched_.release(tmp);
@@ -558,7 +514,8 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
         c.sandbox = br[k].sandbox;
         c.branch_of = lead.id_;
         c.priority = lead.cfg_.priority;
-        if (k > 0) c.temperature = lead.cfg_.branch_temperature;
+        // branches other than the first sample at branch_temperature; a model that is sampled anyway (Muse Glimmer) keeps its own sampling
+        if (k > 0 && sched_.engine().default_sampling().temperature <= 0.0f) c.temperature = lead.cfg_.branch_temperature;
         const std::string where = iso ? " You work in a private copy of the whole environment: the same paths as before, your own processes, your own /tmp; nothing you do "
                                         "there reaches the other attempts. Processes that were running before are not running in your copy, and there is no outside network in it."
                                   : cfg_.remote_exec ? " Your copy of the workspace is " + br[k].dir + " (commands start there; use relative paths)." : "";
@@ -750,6 +707,7 @@ std::string Runtime::thought_fork(Agent & lead, CtxId from, const std::string & 
             lead.res_.pf_tool += b.pf_tool; lead.res_.pf_mem += b.pf_mem; lead.res_.pf_fork += b.pf_fork + b.pf_initial; lead.res_.pf_strip += b.pf_strip;
             lead.res_.pf_other += b.pf_other;
             lead.res_.compact_evaluated += b.compact_evaluated; lead.res_.compact_reused += b.compact_reused;
+            lead.res_.compact_evaluated_stall += b.compact_evaluated_stall; lead.res_.compactions_stall += b.compactions_stall;
             lead.res_.fold_pf_tool += b.pf_tool; lead.res_.fold_pf_mem += b.pf_mem; lead.res_.fold_pf_fork += b.pf_fork + b.pf_initial; lead.res_.fold_pf_strip += b.pf_strip;
             lead.res_.fold_pf_other += b.pf_other; lead.res_.fold_compact_evaluated += b.compact_evaluated; lead.res_.fold_compact_reused += b.compact_reused;
             lead.res_.branch_prompt += b.prompt_tokens - b.cached_tokens;
@@ -887,14 +845,15 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         if (lead.led_) sched_.set_account(tmp, lead.led_->fork_plan);
         std::string known;
         { std::lock_guard<std::recursive_mutex> lk(mu_); known = knowledge_text(3000); }
-        const std::string ask = history_tail + "<|im_start|>user\n[Runtime: the work is not moving. Before acting, name " + std::to_string(n) +
+        const ChatFormat & fmt = eng.chat();
+        const std::string ask = history_tail + fmt.user_message("[Runtime: the work is not moving. Before acting, name " + std::to_string(n) +
                                 " materially different hypotheses about what is wrong or about how to carry out the next step, and for each one a concrete check "
                                 "(a command to run or an observation to make in this environment) whose outcome would confirm or refute it. Do not name a "
                                 "hypothesis that what you have already seen rules out." + known + "\nOne line each, numbered 1 to " + std::to_string(n) +
-                                ", in the form: <hypothesis> || CHECK: <check>. At most 45 words per line. No tool call.]<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+                                ", in the form: <hypothesis> || CHECK: <check>. At most 45 words per line. No tool call.]") + fmt.generation_prompt_direct();
         GenParams p;
         p.max_tokens = 90 * n;
-        p.temperature = 0;
+        default_sampling(eng, p);
         p.priority = lc.priority;
         const std::vector<Token> ask_toks = eng.tokenize(ask);
         lead.res_.btf_plan_prefill += (long) ask_toks.size();
@@ -1050,15 +1009,15 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         if (semantic && ctx >= 0) {
             // An evaluation generated from the branch's own state (a copy that shares its pages and recurrent state, as
             // the thinking probe does; the branch's context is not touched). Its tokens, prompt included, are the fork's.
-            const std::string ask = tail + "<|im_start|>user\n[Runtime evaluation of this attempt; this is not part of your work and nothing here is executed. Answer from what "
-                                    "has actually been observed so far, not from what you expect. Exactly these six lines, no tool call:\n"
+            const ChatFormat & fmt = eng.chat();
+            const std::string ask = tail + fmt.user_message("[Runtime evaluation of this attempt; this is not part of your work and nothing here is executed. Answer from what "
+                                    "has actually been observed so far, not from what you expect. Exactly these six lines in this order, each at most 25 words, no tool call:\n"
                                     "STATUS: confirmed | refuted | partly | untested   (your hypothesis: " + cut(plans[k].hyp, 200) + ")\n"
-                                    "FACTS: <number of new facts established in this attempt> ; <the most important one>\n"
-                                    "REFUTED: <number of explanations ruled out in this attempt> ; <which>\n"
+                                    "MORE: <0 to 3: is more budget for this attempt worth it? 0 = no, stop it; 3 = close to a verified solution>\n"
                                     "EVIDENCE: reproducible | weak | none ; <the command or observation that shows it>\n"
                                     "REMAINING: small | medium | large ; <what is left until the request is solved>\n"
-                                    "MORE: <0 to 3: is more budget for this attempt worth it? 0 = no, stop it; 3 = close to a verified solution>]<|im_end|>\n"
-                                    "<|im_start|>assistant\n<think>\n\n</think>\n\n";
+                                    "FACTS: <number of new facts established in this attempt> ; <the most important one>\n"
+                                    "REFUTED: <number of explanations ruled out in this attempt> ; <which>]") + fmt.generation_prompt_direct();
             const std::vector<Token> q = eng.tokenize(ask);
             // only if the fork can pay for it (and for the ones still due, and for everyone's findings); else the rule decides
             const long can = left0 - plan_tokens - all_gen() - eval_spent - reserve * (long) n_alive_eval - eval_cost * (long) std::max(0, evals_pending - 1);
@@ -1071,7 +1030,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             if (probe_acct) sched_.set_account(tmp, probe_acct);
             GenParams p;
             p.max_tokens = std::max(60, lc.btf_eval_tokens);
-            p.temperature = 0;
+            default_sampling(eng, p);
             p.priority = lc.priority;
             const GenResult r = sched_.generate(tmp, q, p).get();
             sched_.release(tmp);
@@ -1080,6 +1039,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             e.text = trim(eng.detokenize(toks));
             e.eval_generated = (long) r.tokens.size();
             e.eval_prefill = (long) q.size();
+            e.eval_queue_s = r.t_queue; e.eval_first_token_s = r.ttft; e.eval_decode_s = std::max(0.0, r.t_total - r.ttft);
+            lead.res_.btf_eval_s += r.t_total;
             eval_spent += e.eval_generated;
             lead.res_.btf_eval_generated += e.eval_generated;
             lead.res_.btf_eval_prefill += e.eval_prefill;
@@ -1181,6 +1142,23 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             else if (alive.size() == 1 && br[k].final_rung) { stop.push_back(k); why[k] = "stopped: allotment spent"; }
             else if ((int) keep.size() < want) keep.push_back(k);
             else { stop.push_back(k); why[k] = "eliminated at checkpoint " + std::to_string(rung); lead.res_.btf_eliminated++; }
+        }
+        {   // measured only: what the fixed rule alone would have kept here (same order rule, same number, no early stop)
+            std::vector<int> ro = alive;
+            std::sort(ro.begin(), ro.end(), [&](int a, int b) {
+                if (br[a].last.rule_score != br[b].last.rule_score) return br[a].last.rule_score > br[b].last.rule_score;
+                return br[a].last.generated < br[b].last.generated;
+            });
+            bool read = false, differs = false;
+            for (size_t i = 0; i < ro.size(); ++i) {
+                const int k = ro[i];
+                const bool only_spent = alive.size() == 1 && br[k].final_rung;
+                br[k].last.rule_kept = !only_spent && (int) i < want ? 1 : 0;
+                br[k].last.kept = std::find(keep.begin(), keep.end(), k) != keep.end() ? 1 : 0;
+                read = read || br[k].last.method == "semantic";
+                differs = differs || br[k].last.kept != br[k].last.rule_kept;
+            }
+            if (read) { lead.res_.btf_eval_checkpoints++; if (differs) lead.res_.btf_eval_changed++; }
         }
         const long per = keep.empty() ? 0 : remaining / (long) keep.size();
         if (per < 300) {
@@ -1305,6 +1283,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         lead.res_.pf_tool += b.pf_tool; lead.res_.pf_mem += b.pf_mem; lead.res_.pf_fork += b.pf_fork + b.pf_initial; lead.res_.pf_strip += b.pf_strip;
         lead.res_.pf_other += b.pf_other;
         lead.res_.compact_evaluated += b.compact_evaluated; lead.res_.compact_reused += b.compact_reused;
+            lead.res_.compact_evaluated_stall += b.compact_evaluated_stall; lead.res_.compactions_stall += b.compactions_stall;
         lead.res_.fold_pf_tool += b.pf_tool; lead.res_.fold_pf_mem += b.pf_mem; lead.res_.fold_pf_fork += b.pf_fork + b.pf_initial; lead.res_.fold_pf_strip += b.pf_strip;
         lead.res_.fold_pf_other += b.pf_other; lead.res_.fold_compact_evaluated += b.compact_evaluated; lead.res_.fold_compact_reused += b.compact_reused;
         lead.res_.branch_prompt += b.prompt_tokens - b.cached_tokens;
@@ -2351,10 +2330,6 @@ std::string Runtime::cancel_task(AgentId lead, const std::string & key) {
 // agent loop
 // ---------------------------------------------------------------------------------------------------------------
 
-static std::string gen_prompt(const AgentConfig & cfg) {
-    return cfg.reasoning == "off" ? "<|im_start|>assistant\n<think>\n\n</think>\n\n" : "<|im_start|>assistant\n<think>\n";
-}
-
 static std::string describe(const Segment & s, size_t chars) {
     std::string t = s.text.size() > chars ? s.text.substr(0, chars) + " ..." : s.text;
     return "#" + std::to_string(s.addr) + " [" + to_string(s.kind) + ", agent " + std::to_string(s.agent) + "]\n" + t;
@@ -2377,11 +2352,12 @@ std::string Agent::digest(Addr addr, size_t budget_chars) const {
             return "";                                           // already in the assistant turn's digest
         case Kind::Assistant: {
             bool cutoff = false;
-            const size_t tc = s.text.find("<tool_call>");
+            const ChatFormat & fmt = rt_.sched().engine().chat();
+            const size_t tc = fmt.calls_begin(s.text);
             std::string prose = trim(tc == std::string::npos ? s.text : s.text.substr(0, tc));
             if (prose.size() > 500) prose = prose.substr(0, 500) + " ...";
             std::string out = tag + "you: " + prose;
-            for (const Call & c : parse_calls(s.text, &cutoff)) {
+            for (const Call & c : to_calls(fmt.text_calls(s.text, &cutoff))) {
                 out += "\n   -> " + c.name + "(";
                 bool first = true;
                 for (const auto & kv : c.args) {
@@ -2422,7 +2398,12 @@ static uint64_t fnv(const std::string & t) {
     return h;
 }
 
-void Agent::note_progress() {
+void Agent::emit_event(const char * event, const std::string & members) {
+    if (rt_.config().on_event) rt_.config().on_event(id_, res_.turns, event, members);
+}
+
+void Agent::note_progress(const char * kind) {
+    if (kind) emit_event("progress", std::string("\"kind\":\"") + kind + "\",\"turns_since_progress\":" + std::to_string(turns_since_progress_));
     turns_since_progress_ = 0;
     live_stall_ = 0;
     window_calls_.clear();
@@ -2675,6 +2656,7 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     rt_.sched().release(ctx_);                                   // first: the new context can then take the same place
     ctx_ = rt_.sched().create();
     if (led_) rt_.sched().set_account(ctx_, led_->main);
+    const ChatFormat & fmt = eng.chat();
     const std::string sys = rt_.system_prompt(cfg_);
     std::vector<Token> prompt = eng.tokenize(sys);
     const int n_sys = (int) prompt.size();
@@ -2682,18 +2664,19 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     int n_stable = 0;
     if (cfg_.stable_prefix) {
         // tokenized apart, so that the stable part's tokens do not depend on what follows it
-        rest = eng.tokenize("<|im_start|>user\n" + stable);
+        rest = eng.tokenize(fmt.user_open() + fmt.user_text(stable));
         n_stable = (int) rest.size();
-        const std::vector<Token> vol = eng.tokenize(body + "<|im_end|>\n");
+        const std::vector<Token> vol = eng.tokenize(fmt.user_text(body) + fmt.user_close());
         rest.insert(rest.end(), vol.begin(), vol.end());
     } else {
-        rest = eng.tokenize("<|im_start|>user\n" + body + "<|im_end|>\n");
+        rest = eng.tokenize(fmt.user_message(body));
     }
     prompt.insert(prompt.end(), rest.begin(), rest.end());
     GenParams p;
     p.max_tokens = 0;
     p.cache_prefix = n_sys + n_stable;
     p.priority = cfg_.priority;
+    p.prefill_again = true;                                      // measurement tag: these rows are the compaction rebuild (Stats::prefill_again_*)
     p.on_scheduled = [this] { set_state(AgentState::Running); };
     set_state(AgentState::Ready);
     const GenResult r = rt_.sched().generate(ctx_, prompt, p).get();
@@ -2701,7 +2684,13 @@ void Agent::compact(const std::string & task, const std::string & notice) {
     res_.cached_tokens += r.n_prompt_cached;
     res_.compact_reused += r.n_prompt_cached;
     res_.compact_evaluated += r.n_prompt - r.n_prompt_cached;
+    if (!notice.empty()) res_.compact_evaluated_stall += r.n_prompt - r.n_prompt_cached, res_.compactions_stall++;
     res_.compactions++;
+    emit_event("compaction", std::string("\"reason\":\"") + (notice.empty() ? "budget" : "stall") + "\",\"evaluated\":" + std::to_string(r.n_prompt - r.n_prompt_cached) +
+               ",\"reused\":" + std::to_string(r.n_prompt_cached) + ",\"context_len_before\":" + std::to_string(ev_len_) +
+               ",\"context_len_after\":" + std::to_string(n_sys + (int) rest.size()) + ",\"context_budget\":" + std::to_string(cfg_.context_budget));
+    ev_len_ = n_sys + (int) rest.size();
+    ev_len_max_ = std::max(ev_len_max_, ev_len_);
     pc_tool_ = pc_mem_ = pc_fork_ = pc_init_ = 0;                // what was pending is part of the rebuilt context now
     recent_calls_.clear();                                       // what those calls returned is no longer in view
     for (const auto & kv : views_) {                             // except the files that are still in view
@@ -2762,6 +2751,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         return true;
     };
     Engine & eng = rt_.sched().engine();
+    const ChatFormat & fmt = eng.chat();
     Scheduler & sch = rt_.sched();
     MemoryStore & mem = rt_.mem();
     Runtime::tl_sandbox = cfg_.sandbox;                          // ... or in a sandbox of its own, with the same paths as the environment
@@ -2774,18 +2764,18 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     if (cfg_.start_ctx >= 0) {
         // fork: the context is a copy of the parent's, taken when the task was posted
         ctx_ = cfg_.start_ctx;
-        pending = cfg_.fork_sep + "<|im_start|>user\n" + task + "<|im_end|>\n";
+        pending = cfg_.fork_sep + fmt.user_message(task);
         pc_fork_ = (long) pending.size();
         pages_.push_back({"inherited", sch.length(ctx_), 0, 0, true});
     } else if (fork_from >= 0) {
         ctx_ = sch.create(fork_from);
-        pending = "<|im_end|>\n<|im_start|>user\n[You are now a subagent of that conversation. Do only the following and report back.]\n" + task + "<|im_end|>\n";
+        pending = fmt.after_turn(false) + fmt.user_message("[You are now a subagent of that conversation. Do only the following and report back.]\n" + task);
         pages_.push_back({"inherited", sch.length(ctx_), 0, 0, true});
     } else {
         ctx_ = sch.create();
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
-        pending = "<|im_start|>user\n" + task + "<|im_end|>\n";
+        pending = fmt.user_message(task);
         pc_init_ = (long) pending.size();
         if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
         pages_.push_back({"prefix", n_sys, 0, 0, true});
@@ -2802,7 +2792,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         last = mem.write(Kind::User, id_, cfg_.task, last, task);
         turns_.push_back(last);
         requests_.push_back(last);
-        const std::string msg = "<|im_start|>user\n" + task + "<|im_end|>\n";
+        const std::string msg = fmt.user_message(task);
         pending = append ? pending + msg : msg;
     };
     // stop for a reason that is not the agent's own decision; workers of this agent are stopped with it
@@ -2843,7 +2833,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             if (cancel_) { res_.status = "cancelled"; break; }
             if (wrap_up_) {
                 // its findings, from its own state: what it established is returned whether or not it is adopted
-                const std::string ask = sep_ + pending + "<|im_start|>user\n[Runtime: this attempt is stopped here by the runtime's budget; that says nothing about your work. "
+                const std::string ask = sep_ + pending + fmt.user_message("[Runtime: this attempt is stopped here by the runtime's budget; that says nothing about your work. "
                                         "State your findings for the main agent, facts only, no tool call, under exactly these headings (write `none` where there is nothing):\n"
                                         "VERDICT: confirmed | refuted | open   (about your hypothesis)\n"
                                         "FACTS:\n- <a fact you established> [evidence: <the command you ran, or file:line, that shows it>]\n"
@@ -2852,11 +2842,10 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                                         "FILES:\n- <path you changed and what the change does>\n"
                                         "REPRODUCE:\n- <a command that shows the problem or the result again>\n"
                                         "NEXT:\n- <what should be done next>\n"
-                                        "Be as long as the content needs and no longer; your changes are saved as a diff by the runtime, do not paste code.]<|im_end|>\n"
-                                        "<|im_start|>assistant\n<think>\n\n</think>\n\n";
+                                        "Be as long as the content needs and no longer; your changes are saved as a diff by the runtime, do not paste code.]") + fmt.generation_prompt_direct();
                 GenParams p;
                 p.max_tokens = (int) std::max(60L, report_limit_.load());
-                p.temperature = 0;
+                default_sampling(eng, p);
                 p.priority = cfg_.priority;
                 const GenResult r = sch.generate(ctx_, eng.tokenize(ask), p).get();
                 if (r.reason == StopReason::Eog || r.reason == StopReason::MaxTokens) {
@@ -2897,9 +2886,9 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 if (air_stage_ < 1) {
                     air_stage_ = 1;
                     if (cfg_.experience_tools && rt_.config().experience && !pending.empty()) {
-                        pending += "<|im_start|>user\n[Runtime: nothing has moved for " + std::to_string(eff) + " turns (no file change, no new test outcome). "
+                        pending += fmt.user_message("[Runtime: nothing has moved for " + std::to_string(eff) + " turns (no file change, no new test outcome). "
                                    "Before trying again, search the experience archive (exp_search) for a strategy for this kind of problem or this error, "
-                                   "and read what looks relevant.]<|im_end|>\n";
+                                   "and read what looks relevant.]");
                         res_.air_hints++;
                     }
                 }
@@ -2928,11 +2917,11 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             Scheduler & s; CtxId id = -1;
             ~CtxGuard() { if (id >= 0) s.release(id); }
         } ckpt{sch};
-        const bool strip = cfg_.strip_thinking && cfg_.reasoning != "off" && head.empty() && !may_branch;
+        const bool strip = cfg_.strip_thinking && cfg_.reasoning != "off" && fmt.has_think_block() && head.empty() && !may_branch;
         // what the prompt of this turn consists of (characters, turned into shares of the evaluated tokens below)
         const long mix_head = (long) head.size();
         const bool head_fork = cfg_.branch_of != 0;
-        const long mix_strip = sep_.rfind("<|im_start|>assistant", 0) == 0 ? (long) sep_.size() : 0;
+        const long mix_strip = fmt.is_assistant_message(sep_) ? (long) sep_.size() : 0;
         const long mix_all = std::max<long>(1, (long) (sep_.size() + pending.size()));
         const long mix_tool = pc_tool_, mix_mem = pc_mem_, mix_fork = pc_fork_, mix_init = pc_init_;
         pc_tool_ = pc_mem_ = pc_fork_ = pc_init_ = 0;
@@ -2951,9 +2940,9 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 strip_prompt = r0.n_prompt;
             }
             ckpt.id = sch.create(ctx_);
-            prompt = eng.tokenize(gen_prompt(cfg_));
+            prompt = eng.tokenize(fmt.generation_prompt(cfg_.reasoning));
         } else {
-            const std::vector<Token> more = eng.tokenize(sep_ + pending + gen_prompt(cfg_));
+            const std::vector<Token> more = eng.tokenize(sep_ + pending + fmt.generation_prompt(cfg_.reasoning));
             prompt.insert(prompt.end(), more.begin(), more.end());
         }
         GenParams p;
@@ -2961,8 +2950,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         if (cfg_.token_budget > 0) room = std::min(room, cfg_.token_budget - res_.generated_tokens);
         if (cfg_.btf && cfg_.branch_of != 0 && hard_limit_.load() > 0) room = std::min(room, hard_limit_.load() - res_.generated_tokens);   // its share of the fork's budget
         p.max_tokens = (int) std::min<long>(cfg_.max_tokens, std::max(16L, room));
-        p.temperature = cfg_.temperature;
-        p.seed = (uint64_t) id_ * 7919 + res_.turns;
+        {   // sampling: what the request set, otherwise the family's default (old model: greedy; Muse Glimmer: its file's values)
+            const Engine::Sampling d = eng.default_sampling();
+            p.temperature = cfg_.temperature >= 0.0f ? cfg_.temperature : d.temperature;
+            p.top_p = cfg_.top_p > 0.0f ? cfg_.top_p : d.top_p;
+            p.top_k = cfg_.top_k > 0 ? cfg_.top_k : d.top_k;
+        }
+        p.seed = cfg_.seed != 0 ? cfg_.seed + (uint64_t) res_.turns : (uint64_t) id_ * 7919 + res_.turns;
         p.priority = cfg_.priority;
         p.cache_prefix = n_sys;
         // Thinking budget. Tokens are counted until the think block closes.
@@ -2970,9 +2964,11 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         //   adaptive: at each checkpoint the generation is paused. Attention cache, recurrent state and sampler stay
         //             where they are; the runtime looks at what the last stretch of thinking added and either lets
         //             it go on (nothing is evaluated again) or closes it. The answer has its own budget.
-        const bool think_limit = cfg_.think_budget > 0 && cfg_.reasoning != "off";
+        // Only for a family whose reasoning is a block the runtime can close (the old model). Muse Glimmer's reasoning is
+        // set by the Reasoning strength of its system turn: think_budget and everything built on it is off there.
+        const bool think_limit = cfg_.think_budget > 0 && cfg_.reasoning != "off" && fmt.has_think_block();
         if (think_limit && think_end_ < 0) {
-            const std::vector<Token> te = eng.tokenize("</think>");
+            const std::vector<Token> te = eng.tokenize(fmt.think_close());
             think_end_ = te.size() == 1 ? te[0] : -2;            // -2: not a single token in this vocabulary, no limit
         }
         const bool adaptive = think_limit && cfg_.think_adaptive && think_end_ >= 0;
@@ -3195,6 +3191,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         } else {
             res_.think_tokens += think_n;
         }
+        if (!fmt.has_think_block()) {
+            // a family without a think block: reasoning is what the parsed stream says it is
+            std::vector<Token> tk = r.tokens;
+            if (r.reason == StopReason::Eog && !tk.empty()) tk.pop_back();
+            think_n = (int) fmt.parse_turn(tk, false).reasoning_tokens;
+            res_.think_tokens += think_n;
+        }
         set_state(AgentState::WaitIo);
         res_.llm_s += since(tl);
         res_.turns++;
@@ -3226,13 +3229,16 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             break;
         }
         const bool closed = r.reason == StopReason::Eog;
-        sep_ = closed ? "\n" : "<|im_end|>\n";
+        sep_ = fmt.after_turn(closed);
 
         std::vector<Token> toks = r.tokens;
         if (closed && !toks.empty()) toks.pop_back();
-        const std::string full = eng.detokenize(toks);
-        const size_t th = full.find("</think>");
-        const std::string content = trim(th == std::string::npos ? full : full.substr(th + 8));
+        const ParsedTurn turn = fmt.parse_turn(toks, false);     // reasoning, text and calls in the family's syntax
+        const std::string & full = turn.raw;
+        const size_t th = turn.reasoning_closed ? turn.reasoning_chars : std::string::npos;
+        const std::string & content = turn.content;
+        res_.visible_tokens += turn.visible_tokens;
+        res_.call_tokens += turn.call_tokens;
         last = mem.write(Kind::Assistant, id_, cfg_.task, last, content.empty() ? full : content);
         turns_.push_back(last);
         if (ckpt.id >= 0 && th != std::string::npos && th > 600 && !content.empty()) {
@@ -3242,7 +3248,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             sch.release(ctx_);
             ctx_ = ckpt.id;
             ckpt.id = -1;
-            sep_ = "<|im_start|>assistant\n" + content + "<|im_end|>\n";
+            sep_ = fmt.assistant_message(content);
             res_.think_stripped += before - sch.length(ctx_) - (long) content.size() / 3;
             res_.think_strips++;
         }
@@ -3254,8 +3260,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             continue;
         }
 
-        bool cut_call = false;
-        const std::vector<Call> calls = parse_calls(content, &cut_call);
+        const bool cut_call = turn.truncated_call;
+        const std::vector<Call> calls = to_calls(turn.calls);
         {
             bool writes = false;
             for (const Call & c : calls) writes |= c.name == "write_file" || c.name == "edit_file";
@@ -3306,27 +3312,27 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     if (pre_ctx >= 0) sch.release(pre_ctx);
                     pre_ctx = -1;
                     ctx_ = won;
-                    if (led_) sch.set_account(ctx_, led_->main);     // the adopted branch's context is this agent's from here on
+                    if (led_) sch.set_account(ctx_, led_->main, false); // the adopted branch's context is this agent's from here on; the fork stays counted for the branch
                     sep_ = won_sep;
                     res_.branch_state_adopted++;
-                    pending = "<|im_start|>user\n[Runtime: your attempt was the one kept; its files are now the workspace at " + rt_.config().workspace +
-                              " (your copy is gone: use the workspace from now on). You are the only agent again. Go on from here.]<|im_end|>\n";
+                    pending = fmt.user_message("[Runtime: your attempt was the one kept; its files are now the workspace at " + rt_.config().workspace +
+                                               " (your copy is gone: use the workspace from now on). You are the only agent again. Go on from here.]");
                 } else if (pre_ctx >= 0) {                       // go on from the state before the dropped turn
                     sch.release(ctx_);
                     ctx_ = pre_ctx;
                     pre_ctx = -1;
                     sep_.clear();
-                    pending = pre_tail + "<|im_start|>user\n" + outcome + "<|im_end|>\n";
+                    pending = pre_tail + fmt.user_message(outcome);
                     pc_fork_ = (long) outcome.size();
                 } else {
-                    pending = "<|im_start|>user\n" + outcome + "<|im_end|>\n";
+                    pending = fmt.user_message(outcome);
                     pc_fork_ = (long) outcome.size();
                 }
                 const Addr a_o = mem.write(Kind::AgentMessage, id_, cfg_.task, last, outcome);
                 turns_.push_back(a_o);
                 last = a_o;
                 recent_calls_.clear();
-                note_progress();
+                note_progress("fork_outcome");
                 continue;
             }
             if (pre_ctx >= 0) sch.release(pre_ctx);
@@ -3348,19 +3354,21 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
 
         std::string inbox = rt_.take_inbox(*this);
         if (cfg_.can_spawn) inbox += rt_.collect_finished(id_);
+        if (!turn.malformed.empty())                             // a call block the model closed but that does not follow the syntax: say so instead of taking the turn for an answer
+            inbox += "[Runtime: a tool call in your reply could not be read (" + turn.malformed + ") and was not executed. Write that call again, complete and in the required form.]\n";
         if (calls.empty() && inbox.empty() && !closed && !cancel_) {
             // The turn ran into the token limit without a complete tool call. That is not an answer: say so and go on.
             add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
             res_.think_discarded += think_n;
-            pending = std::string("<|im_start|>user\n") +
+            pending = fmt.user_message(std::string() +
                       (cut_call ? "[Your tool call was cut off by the output limit and was NOT executed. Repeat it in a smaller form: "
                                   "write long files in several steps (a first part with write_file, then additions with edit_file), or split them into modules.]"
                                 : "[Your reply was cut off by the output limit before any tool call. Do not write long plans or code in prose: "
-                                  "act now with one tool call.]") +
-                      "<|im_end|>\n";
+                                  "act now with one tool call.]"));
             res_.cutoffs++;
             if (res_.cutoffs_in_a_row++ < 3) {
-                if (cfg_.context_budget > 0 && sch.length(ctx_) > cfg_.context_budget) {
+                if (cfg_.context_budget > 0 && (ev_len_ = sch.length(ctx_)) > cfg_.context_budget) {
+                    ev_len_max_ = std::max(ev_len_max_, ev_len_);
                     compact(task);
                     sep_.clear();
                 }
@@ -3382,13 +3390,15 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         if (calls.empty() && inbox.empty()) {
             res_.text = content;
             res_.status = closed ? "done" : "stopped (output limit)";    // not an answer: the turn was cut off repeatedly
-            publish(sch.length(ctx_));
+            ev_len_ = sch.length(ctx_);
+            ev_len_max_ = std::max(ev_len_max_, ev_len_);
+            publish(ev_len_);
             if (!next_request()) break;
             take_request(false);
             continue;
         }
 
-        std::string responses;
+        std::vector<ChatFormat::ToolResult> results;                // of this turn's calls, in order; an empty name: a note of the runtime
         pending_tools_ = (int) calls.size();
         last_fail_ = false;
         last_simple_ = !calls.empty();
@@ -3517,7 +3527,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     } else {
                         touch_file(rel, false, true, a_res);
                         changes_.push_back(c.name + " " + rel + (cfg_.memory_tools ? " (#" + std::to_string(a_res) + ")" : ""));
-                        note_progress();
+                        note_progress("file_change");
                     }
                 } else if (failed && !repeat && !is_mem) {
                     std::string what = c.name;
@@ -3539,7 +3549,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     bool news = true;
                     for (size_t i = tests_.size(); i > 0; --i)
                         if (tests_[i - 1].command == t.command) { news = tests_[i - 1].exit != t.exit || tests_[i - 1].summary != t.summary; break; }
-                    if (news) note_progress();
+                    if (news) note_progress("test_outcome");
                     tests_.push_back(t);
                     if (t.exit != 0) failed_.push_back({"run " + cut(t.command, 80), t.summary, a_res});
                 }
@@ -3559,7 +3569,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 out = cut(out, (size_t) cfg_.tool_output_chars);
                 if (cfg_.memory_tools) out += "\n[full output archived at #" + std::to_string(a_res) + "]";
             }
-            responses += "\n<tool_response>\n" + out + "\n</tool_response>";
+            results.push_back({c.name, out});
             ((is_mem || c.name.rfind("exp_", 0) == 0) ? pc_mem_ : pc_tool_) += (long) out.size() + 34;
         }
         pending_tools_ = 0;
@@ -3568,9 +3578,9 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             const std::string started = rt_.commit(*this);
             const Addr a_c = mem.write(started.rfind("error", 0) == 0 ? Kind::Error : Kind::Plan, id_, cfg_.task, last, started);
             turns_.push_back(a_c);
-            responses += "\n<tool_response>\n" + started + "\n</tool_response>";
+            results.push_back({"", started});
         }
-        if (cut_call) responses += "\n<tool_response>\nerror: a later tool call in your reply was cut off by the output limit and was not executed\n</tool_response>";
+        if (cut_call) results.push_back({"", "error: a later tool call in your reply was cut off by the output limit and was not executed"});
         if (cfg_.can_spawn) {
             const std::string fin = rt_.collect_finished(id_);  // workers that finished while the tools ran
             if (!fin.empty()) {
@@ -3579,14 +3589,17 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             }
         }
         inbox += rt_.take_inbox(*this);
+        std::string more;                                        // what follows the results in the same message to the model
         if (!inbox.empty()) {
             const Addr a_in = mem.write(Kind::AgentMessage, id_, cfg_.task, last, trim(inbox));
             turns_.push_back(a_in);
-            responses += (responses.empty() ? "\n" : "\n\n") + trim(inbox);
+            more = trim(inbox);
         }
-        pending = "<|im_start|>user" + responses + "<|im_end|>\n";
+        pending = fmt.tool_results(results, more);
 
         const int len = sch.length(ctx_);
+        ev_len_ = len;
+        ev_len_max_ = std::max(ev_len_max_, len);
         publish(len);
         turns_since_progress_++;
         live_stall_ = turns_since_progress_;
@@ -3606,10 +3619,20 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 cfg_.context_budget = std::min(cfg_.context_budget_max, cfg_.context_budget * 3 / 2);
                 res_.budget_grows++;
             }
+            const bool ev_append = cfg_.stall_append && len + (int) ((pending.size() + notice.size()) / 3) <= cfg_.context_budget;
+            emit_event("stall", std::string("\"answered\":\"") + (ev_append ? "append" : "rebuild") + "\",\"context_len\":" + std::to_string(len) +
+                       ",\"pending_chars\":" + std::to_string(pending.size()) + ",\"notice_chars\":" + std::to_string(notice.size()) +
+                       ",\"turns_since_progress\":" + std::to_string(turns_since_progress_) + ",\"context_budget\":" + std::to_string(cfg_.context_budget));
             note_progress();
-            compact(task, notice);
-            pending.clear();
-            sep_.clear();
+            if (cfg_.stall_append && len + (int) ((pending.size() + notice.size()) / 3) <= cfg_.context_budget) {
+                // nothing already evaluated is evaluated again: the notice follows the tool results of this turn
+                pending = fmt.append_notice(pending, notice);
+                res_.stall_appends++;
+            } else {
+                compact(task, notice);
+                pending.clear();
+                sep_.clear();
+            }
         } else if (cfg_.context_budget > 0 && len + (int) (pending.size() / 3) > cfg_.context_budget) {
             // what is pending is already archived: the compacted context shows it as recent activity
             compact(task);
@@ -3619,13 +3642,12 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     }
     if (cfg_.experience_lesson && ctx_ >= 0 && !cancel_ && res_.status.rfind("error", 0) != 0 && res_.status != "cancelled") {
         // One turn for the experience archive, from the state the work ended in. It changes nothing in the workspace.
-        const std::string ask = sep_ + "<|im_start|>user\n[Runtime: the work on this task has ended. For the experience archive write at most 12 "
+        const std::string ask = sep_ + fmt.user_message("[Runtime: the work on this task has ended. For the experience archive write at most 12 "
                                 "short lines, facts only and no tool call: (1) what kind of problem this was, (2) the approach that worked or came "
-                                "closest, (3) what failed and why, (4) how the result can be checked, (5) what to do first next time.]<|im_end|>\n"
-                                "<|im_start|>assistant\n<think>\n\n</think>\n\n";
+                                "closest, (3) what failed and why, (4) how the result can be checked, (5) what to do first next time.]") + fmt.generation_prompt_direct();
         GenParams p;
         p.max_tokens = 500;
-        p.temperature = 0;
+        default_sampling(eng, p);
         p.priority = cfg_.priority;
         const GenResult r = sch.generate(ctx_, eng.tokenize(ask), p).get();
         if (r.reason == StopReason::Eog || r.reason == StopReason::MaxTokens) {
@@ -3643,6 +3665,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         sch.release(ctx_);
     }
     ctx_ = -1;
+    emit_event("end", "\"context_len_max\":" + std::to_string(ev_len_max_) + ",\"turns_since_progress\":" + std::to_string(turns_since_progress_));
     res_.wall_s = since(t0);
     set_state(res_.status.rfind("done", 0) == 0 ? AgentState::Completed : AgentState::Failed);
     publish(0);

@@ -1,4 +1,5 @@
 #include "housho/native/cuda/layer.h"
+#include "housho/native/cuda/stream.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -401,13 +402,13 @@ MixerW upload_mixer(const Gguf & g, const std::string & p, bool inject, size_t &
 // hyper-connection mix of the residual: cur (float32 and float16) and the injection logits
 template <class W> void mixer(const MixerW & m, const W & w, LayerWs & s, const float * d_res, int T) {
     const int hcd = w.hcd();
-    k_mix_norm<<<dim3(w.hc, T), 256>>>(d_res, m.norm, w.d, w.eps, s.xn, (__half *) s.xnh);
+    k_mix_norm<<<dim3(w.hc, T), 256, 0, hs()>>>(d_res, m.norm, w.d, w.eps, s.xn, (__half *) s.xnh);
     q8_forward(m.down, s.xnh, T, s.lo);
     const size_t nl = (size_t) T * w.low;
-    k_mix_low<<<(unsigned) ((nl + 255) / 256), 256>>>(s.lo, (__half *) s.loh, nl, 1.0f / (float) w.hc);
+    k_mix_low<<<(unsigned) ((nl + 255) / 256), 256, 0, hs()>>>(s.lo, (__half *) s.loh, nl, 1.0f / (float) w.hc);
     q8_forward(m.up, s.loh, T, s.gate);
-    k_mix_out<<<dim3((w.d + 255) / 256, T), 256>>>(s.xn, s.gate, w.hc, w.d, s.cur, (__half *) s.curh);
-    if (m.inject) k_dot<<<dim3(w.hc, T), 256>>>(m.inject, s.xn, hcd, s.inject);
+    k_mix_out<<<dim3((w.d + 255) / 256, T), 256, 0, hs()>>>(s.xn, s.gate, w.hc, w.d, s.cur, (__half *) s.curh);
+    if (m.inject) k_dot<<<dim3(w.hc, T), 256, 0, hs()>>>(m.inject, s.xn, hcd, s.inject);
 }
 
 // experts and shared expert, residual update
@@ -418,11 +419,11 @@ template <class W> void ffn_part(const W & w, LayerWs & s, float * d_res, int T)
     q8_forward(w.sh_up, s.curh, T, s.sup);
     q8_forward(w.sh_gate, s.curh, T, s.sgt);
     const size_t nf = (size_t) T * w.nfs;
-    k_silu_mul<<<(unsigned) ((nf + 255) / 256), 256>>>(s.sup, s.sgt, (__half *) s.suph, nf);
+    k_silu_mul<<<(unsigned) ((nf + 255) / 256), 256, 0, hs()>>>(s.sup, s.sgt, (__half *) s.suph, nf);
     q8_forward(w.sh_down, s.suph, T, s.sdn);
-    k_dot<<<dim3(1, T), 256>>>(w.sh_gate_inp, s.cur, d, s.sg);
-    k_ffn_out<<<dim3((d + 255) / 256, T), 256>>>(s.moe_y, s.sdn, s.sg, d, s.block);
-    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
+    k_dot<<<dim3(1, T), 256, 0, hs()>>>(w.sh_gate_inp, s.cur, d, s.sg);
+    k_ffn_out<<<dim3((d + 255) / 256, T), 256, 0, hs()>>>(s.moe_y, s.sdn, s.sg, d, s.block);
+    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256, 0, hs()>>>(d_res, s.block, s.inject, w.hc, d);
 }
 
 // ---------------------------------------------------------------- per-layer embedding
@@ -786,21 +787,21 @@ void ple_gather(const Gguf & g, const QwenConfig & c, const int32_t * window, in
 }
 
 void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & s, PleState & st, const int * d_slots, const float * d_emb, float * d_res, int T) {
-    k_trivial_runs<<<(T + 255) / 256, 256>>>(s.run_start, s.run_len, T);
+    k_trivial_runs<<<(T + 255) / 256, 256, 0, hs()>>>(s.run_start, s.run_len, T);
     ple_forward(w, c, s, st, Runs{T, s.run_start, s.run_len, d_slots}, d_emb, d_res, T);
 }
 
 void ple_forward(const PleW & w, const QwenConfig & c, LayerWs & s, PleState & st, const Runs & runs, const float * d_emb, float * d_res, int T) {
     const int d = c.n_embd, hc = c.hc, hcd = c.hc_dim();
     const size_t ne = (size_t) T * d;
-    k_to_half<<<(unsigned) ((ne + 255) / 256), 256>>>(d_emb, (__half *) s.embh, ne);
+    k_to_half<<<(unsigned) ((ne + 255) / 256), 256, 0, hs()>>>(d_emb, (__half *) s.embh, ne);
     q8_forward(w.key, s.embh, T, s.gate);
     q8_forward(w.value, s.embh, T, s.block);
-    k_mix_norm<<<dim3(hc, T), 256>>>(s.gate, w.norm_key, d, c.eps, s.xn, (__half *) s.xnh);
-    k_mix_norm<<<dim3(hc, T), 256>>>(d_res, w.norm_query, d, c.eps, s.ple_a, (__half *) s.xnh);
-    k_ple_gate<<<dim3(hc, T), 256>>>(s.xn, s.ple_a, s.block, d, s.ple_b);
-    k_mix_norm<<<dim3(hc, T), 256>>>(s.ple_b, w.norm_conv, d, c.eps, s.ple_a, (__half *) s.xnh);
-    k_ple_conv<<<dim3((hcd + 255) / 256, runs.n), 256>>>(s.ple_a, s.ple_b, st.hist, st.stride, w.conv, runs.start, runs.len, runs.buf, hcd, w.K, w.dil, d_res);
+    k_mix_norm<<<dim3(hc, T), 256, 0, hs()>>>(s.gate, w.norm_key, d, c.eps, s.xn, (__half *) s.xnh);
+    k_mix_norm<<<dim3(hc, T), 256, 0, hs()>>>(d_res, w.norm_query, d, c.eps, s.ple_a, (__half *) s.xnh);
+    k_ple_gate<<<dim3(hc, T), 256, 0, hs()>>>(s.xn, s.ple_a, s.block, d, s.ple_b);
+    k_mix_norm<<<dim3(hc, T), 256, 0, hs()>>>(s.ple_b, w.norm_conv, d, c.eps, s.ple_a, (__half *) s.xnh);
+    k_ple_conv<<<dim3((hcd + 255) / 256, runs.n), 256, 0, hs()>>>(s.ple_a, s.ple_b, st.hist, st.stride, w.conv, runs.start, runs.len, runs.buf, hcd, w.K, w.dil, d_res);
     ck(cudaGetLastError(), "ple_forward");
 }
 
@@ -1084,8 +1085,27 @@ __global__ void k_attn_out_sum(const float * part, int n_chunk, int n_head, int 
     atth[at] = __float2half(acc * sigmoidf(gate[at]));
 }
 
+static int idx_bucket() {
+    static const int bucket = [] { const char * e = getenv("HOUSHO_IDX_BUCKET"); return e ? std::max(1, atoi(e)) : 1; }();
+    return bucket;
+}
+// Everything in attn_forward's launches that depends on the longest position of the step (the rest depends on the
+// number of tokens and runs). attn_forward takes its grid sizes from here, and a captured step is reused only for
+// steps with the same values.
+AttnShape attn_shape(const AttnLayerW & w, const AttnWs & a, int max_pos) {
+    AttnShape sh;
+    const int budget = w.top_k + w.ratio - 1;
+    sh.dense = max_pos + 1 <= budget;
+    sh.nb_now = sh.dense ? 0 : std::min(a.nb_max, ((max_pos + 1) / w.ratio + idx_bucket() - 1) / idx_bucket() * idx_bucket());
+    sh.vis_now = std::min(max_pos + 1, a.max_vis);
+    sh.vis512 = (sh.vis_now + 511) / 512;
+    sh.n_chunk = std::min(a.n_chunk, (sh.vis_now + kAttnChunk - 1) / kAttnChunk);
+    return sh;
+}
+
 void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_res, int T, int max_pos,
                   const Runs * runs) {
+    const AttnShape sh = attn_shape(w, a, max_pos);
     if (T > s.max_tokens || T > a.max_tokens) throw std::runtime_error("attn_forward: more tokens than the workspace holds");
     const int d = w.d, hd = w.head_dim, per_kv = w.n_head / w.n_head_kv;
     const float theta_scale = powf(w.freq_base, -2.0f / (float) w.n_rot);
@@ -1093,54 +1113,57 @@ void attn_forward(const AttnLayerW & w, LayerWs & s, AttnWs & a, const KvPoolDev
     q8_forward(w.wq, s.curh, T, a.qfull);
     q8_forward(w.wk, s.curh, T, a.kcur);
     q8_forward(w.wv, s.curh, T, a.vcur);
-    k_dot<<<dim3(w.idx_dim, T), 256>>>(w.idx_k, s.cur, d, a.ik);
-    k_attn_prep<<<dim3(w.n_head, T), hd>>>(0, a.qfull, w.q_norm, d_pos, d_slots, kv, w.attn_index, hd, w.n_rot, theta_scale, w.eps, a.q, a.qgate, nullptr, nullptr);
-    k_attn_prep<<<dim3(w.n_head_kv, T), hd>>>(1, a.kcur, w.k_norm, d_pos, d_slots, kv, w.attn_index, hd, w.n_rot, theta_scale, w.eps, nullptr, nullptr, a.vcur, a.ik);
+    k_dot<<<dim3(w.idx_dim, T), 256, 0, hs()>>>(w.idx_k, s.cur, d, a.ik);
+    k_attn_prep<<<dim3(w.n_head, T), hd, 0, hs()>>>(0, a.qfull, w.q_norm, d_pos, d_slots, kv, w.attn_index, hd, w.n_rot, theta_scale, w.eps, a.q, a.qgate, nullptr, nullptr);
+    k_attn_prep<<<dim3(w.n_head_kv, T), hd, 0, hs()>>>(1, a.kcur, w.k_norm, d_pos, d_slots, kv, w.attn_index, hd, w.n_rot, theta_scale, w.eps, nullptr, nullptr, a.vcur, a.ik);
     // which positions are attended
     const int budget = w.top_k + w.ratio - 1;
     if (max_pos + 1 <= budget) {
-        k_vis_all<<<dim3((a.max_vis + 255) / 256, T), 256>>>(d_pos, a.max_vis, a.vis, a.nvis);
+        k_vis_all<<<dim3((a.max_vis + 255) / 256, T), 256, 0, hs()>>>(d_pos, a.max_vis, a.vis, a.nvis);
     } else {
         if ((max_pos + 1) / w.ratio > a.nb_max) throw std::runtime_error("attn_forward: sequence longer than the workspace allows");
-        k_dot<<<dim3(w.idx_heads * w.idx_dim, T), 256>>>(w.idx_q, s.cur, d, a.iqraw);
-        k_attn_prep<<<dim3(w.idx_heads, T), w.idx_dim>>>(2, a.iqraw, w.idx_q_norm, d_pos, d_slots, kv, w.attn_index, w.idx_dim, w.n_rot, theta_scale, w.eps, a.iq, nullptr,
+        k_dot<<<dim3(w.idx_heads * w.idx_dim, T), 256, 0, hs()>>>(w.idx_q, s.cur, d, a.iqraw);
+        k_attn_prep<<<dim3(w.idx_heads, T), w.idx_dim, 0, hs()>>>(2, a.iqraw, w.idx_q_norm, d_pos, d_slots, kv, w.attn_index, w.idx_dim, w.n_rot, theta_scale, w.eps, a.iq, nullptr,
                                                          nullptr, nullptr);
-        const int nb_now = (max_pos + 1) / w.ratio;
+        // HOUSHO_IDX_BUCKET=n: the grids of the indexer kernels are rounded up to n position blocks, so that their size
+        // changes every n * ratio positions instead of every ratio (a captured step then stays valid that long). The
+        // blocks beyond a token's own count return at once, as they do for the shorter sequences of a mixed step.
+        const int nb_now = sh.nb_now;
         if (runs && a.pooled && runs->n <= a.max_runs && w.idx_dim <= 256 && attn_tile()) {
-            k_run_of<<<runs->n, 256>>>(runs->start, runs->len, a.run_of);
-            k_idx_pool<<<dim3(nb_now, runs->n), w.idx_dim>>>(kv, w.attn_index, d_slots, d_pos, runs->start, runs->len, w.ratio, budget, w.idx_k_norm, w.n_rot, theta_scale,
+            k_run_of<<<runs->n, 256, 0, hs()>>>(runs->start, runs->len, a.run_of);
+            k_idx_pool<<<dim3(nb_now, runs->n), w.idx_dim, 0, hs()>>>(kv, w.attn_index, d_slots, d_pos, runs->start, runs->len, w.ratio, budget, w.idx_k_norm, w.n_rot, theta_scale,
                                                            w.eps, a.nb_max, a.pooled);
-            k_idx_score_run<<<dim3((nb_now + 127) / 128, T), 128>>>(a.iq, a.pooled, a.run_of, d_pos, w.ratio, budget, w.idx_heads, w.idx_dim, a.nb_max, a.score);
+            k_idx_score_run<<<dim3((nb_now + 127) / 128, T), 128, 0, hs()>>>(a.iq, a.pooled, a.run_of, d_pos, w.ratio, budget, w.idx_heads, w.idx_dim, a.nb_max, a.score);
         } else
-        k_idx_score<<<dim3((max_pos + 1) / w.ratio, T), w.idx_dim>>>(a.iq, kv, w.attn_index, d_slots, d_pos, w.ratio, budget, w.idx_heads, w.idx_k_norm, w.n_rot, theta_scale,
+        k_idx_score<<<dim3(nb_now, T), w.idx_dim, 0, hs()>>>(a.iq, kv, w.attn_index, d_slots, d_pos, w.ratio, budget, w.idx_heads, w.idx_k_norm, w.n_rot, theta_scale,
                                                                     w.eps, a.nb_max, a.score);
-        k_idx_select<<<T, 1024>>>(a.score, d_pos, w.ratio, budget, w.top_k / w.ratio, a.nb_max, a.max_vis, a.vis, a.nvis);
+        k_idx_select<<<T, 1024, 0, hs()>>>(a.score, d_pos, w.ratio, budget, w.top_k / w.ratio, a.nb_max, a.max_vis, a.vis, a.nvis);
     }
     const int tile = per_kv == 12 && hd % 4 == 0 && a.part ? attn_tile() : 0;
     // blocks only as far as the longest context of this step reaches
-    const int vis_now = std::min(max_pos + 1, a.max_vis);
+    const int vis_now = sh.vis_now;
     if (tile == 8)
-        k_attn_scores_rt<8><<<dim3((vis_now + 128 * 8 - 1) / (128 * 8), w.n_head_kv, T), 128, (size_t) per_kv * hd * sizeof(float)>>>(
+        k_attn_scores_rt<8><<<dim3((vis_now + 128 * 8 - 1) / (128 * 8), w.n_head_kv, T), 128, (size_t) per_kv * hd * sizeof(float), hs()>>>(
             a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
     else if (tile == 4)
-        k_attn_scores_rt<4><<<dim3((vis_now + 128 * 4 - 1) / (128 * 4), w.n_head_kv, T), 128, (size_t) per_kv * hd * sizeof(float)>>>(
+        k_attn_scores_rt<4><<<dim3((vis_now + 128 * 4 - 1) / (128 * 4), w.n_head_kv, T), 128, (size_t) per_kv * hd * sizeof(float), hs()>>>(
             a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
     else
-    k_attn_scores<<<dim3((a.max_vis + 255) / 256, w.n_head_kv, T), 256, (size_t) per_kv * hd * sizeof(float)>>>(
+    k_attn_scores<<<dim3((a.max_vis + 255) / 256, w.n_head_kv, T), 256, (size_t) per_kv * hd * sizeof(float), hs()>>>(
         a.q, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, 1.0f / sqrtf((float) hd), a.sc);
-    k_attn_softmax<<<dim3(w.n_head, T), 256>>>(a.sc, a.nvis, a.max_vis);
+    k_attn_softmax<<<dim3(w.n_head, T), 256, 0, hs()>>>(a.sc, a.nvis, a.max_vis);
     if (a.part) {
         // only as many chunks as the longest context of this step needs
-        const int n_chunk = std::min(a.n_chunk, (std::min(max_pos + 1, a.max_vis) + kAttnChunk - 1) / kAttnChunk);
-        if (tile) k_attn_out_part_rt<4><<<dim3(w.n_head_kv, n_chunk, T), hd / 4>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, n_chunk, a.part);
+        const int n_chunk = sh.n_chunk;
+        if (tile) k_attn_out_part_rt<4><<<dim3(w.n_head_kv, n_chunk, T), hd / 4, 0, hs()>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, w.n_head, n_chunk, a.part);
         else
-        k_attn_out_part<<<dim3(w.n_head_kv, n_chunk, T), hd>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, n_chunk, a.part);
-        k_attn_out_sum<<<dim3(w.n_head, T), hd>>>(a.part, n_chunk, w.n_head, hd, a.qgate, (__half *) a.atth);
+        k_attn_out_part<<<dim3(w.n_head_kv, n_chunk, T), hd, 0, hs()>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, n_chunk, a.part);
+        k_attn_out_sum<<<dim3(w.n_head, T), hd, 0, hs()>>>(a.part, n_chunk, w.n_head, hd, a.qgate, (__half *) a.atth);
     } else {
-        k_attn_out<<<dim3(w.n_head_kv, T), hd>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, a.qgate, (__half *) a.atth);
+        k_attn_out<<<dim3(w.n_head_kv, T), hd, 0, hs()>>>(a.sc, kv, w.attn_index, d_slots, a.vis, a.nvis, a.max_vis, hd, per_kv, w.n_head, a.qgate, (__half *) a.atth);
     }
     q8_forward(w.wo, a.atth, T, s.block);
-    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
+    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256, 0, hs()>>>(d_res, s.block, s.inject, w.hc, d);
     ffn_part(w, s, d_res, T);
     ck(cudaGetLastError(), "attn_forward");
 }
@@ -1235,12 +1258,16 @@ static int gdn_chunk() {
     return g_gdn_chunk;
 }
 
+static int gdn_direct_min() {
+    static const int v = getenv("HOUSHO_GDN_DIRECT") ? atoi(getenv("HOUSHO_GDN_DIRECT")) : 0;
+    return v;
+}
 static bool Sd_check(const RecLayerW & w) { return w.Sd > 128 || w.K > 9; }
 
 void set_gdn_chunk(int c) { g_gdn_chunk = c < 2 ? 0 : std::min(c, 32); }
 
 void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const int * d_slots, float * d_res, int T) {
-    k_trivial_runs<<<(T + 255) / 256, 256>>>(s.run_start, s.run_len, T);
+    k_trivial_runs<<<(T + 255) / 256, 256, 0, hs()>>>(s.run_start, s.run_len, T);
     rec_forward(w, s, st, Runs{T, s.run_start, s.run_len, d_slots}, d_res, T);
 }
 
@@ -1252,29 +1279,46 @@ void rec_forward(const RecLayerW & w, LayerWs & s, RecState & st, const Runs & r
     mixer(w.mix_attn, w, s, d_res, T);
     q8_forward(w.qkv, s.curh, T, s.qkv);
     q8_forward(w.zgate, s.curh, T, s.z);
-    k_dot<<<dim3(w.Hv, T), 256>>>(w.alpha, s.cur, d, s.alpha);
-    k_dot<<<dim3(w.Hv, T), 256>>>(w.beta, s.cur, d, s.beta);
-    k_gdn_conv<<<dim3((cd + 255) / 256, runs.n), 256>>>(s.qkv, st.conv, st.stride_conv, w.conv, runs.start, runs.len, runs.buf, cd, w.K);
-    k_l2<<<dim3(2 * w.Hk, T), Sd>>>(s.qkv, cd, Sd, w.eps);
+    k_dot<<<dim3(w.Hv, T), 256, 0, hs()>>>(w.alpha, s.cur, d, s.alpha);
+    k_dot<<<dim3(w.Hv, T), 256, 0, hs()>>>(w.beta, s.cur, d, s.beta);
+    k_gdn_conv<<<dim3((cd + 255) / 256, runs.n), 256, 0, hs()>>>(s.qkv, st.conv, st.stride_conv, w.conv, runs.start, runs.len, runs.buf, cd, w.K);
+    k_l2<<<dim3(2 * w.Hk, T), Sd, 0, hs()>>>(s.qkv, cd, Sd, w.eps);
     if (st.sim) {
         // experiments: rounding of the stored state per buffer; single tokens only
         if (runs.n != T) throw std::runtime_error("rec_forward: state rounding experiments need one token per sequence");
-        k_gdn_update<<<dim3(w.Hv, T), Sd>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, st.sim, runs.buf, Sd, w.Hk, w.Hv, s.o);
+        k_gdn_update<<<dim3(w.Hv, T), Sd, 0, hs()>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, st.sim, runs.buf, Sd, w.Hk, w.Hv, s.o);
     } else if (gdn_chunk() > 0 && runs.n <= kChunkRuns && T >= 4 * runs.n) {
         // few long runs (prefill of a few sequences): the chunked form uses threads the token-by-token form leaves idle
         static float * ws = nullptr;      // 2 * C * Sd floats per (run, head); allocated once
         if (!ws) ck(cudaMalloc(&ws, (size_t) kChunkRuns * w.Hv * 2 * 32 * Sd * sizeof(float)), "cudaMalloc gdn chunk workspace");
-        k_gdn_update_chunk<<<dim3(w.Hv, runs.n), 512>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk,
+        k_gdn_update_chunk<<<dim3(w.Hv, runs.n), 512, 0, hs()>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk,
                                                         w.Hv, gdn_chunk(), ws, s.o);
+    } else if (gdn_direct_min() > 0 && runs.n == T && T >= gdn_direct_min()) {
+        // HOUSHO_GDN_DIRECT=<n>: with n or more sequences, all single tokens, the kernel that reads and writes the state in
+        // global memory without a thread-local copy (bit-equal state and output in the micro-benchmark). Default: off.
+        k_gdn_update<<<dim3(w.Hv, T), Sd, 0, hs()>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, nullptr, runs.buf, Sd, w.Hk, w.Hv, s.o);
     } else {
-        k_gdn_update_run<<<dim3(w.Hv, runs.n), Sd>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk, w.Hv,
+        k_gdn_update_run<<<dim3(w.Hv, runs.n), Sd, 0, hs()>>>(s.qkv, s.alpha, s.beta, w.dt, w.a, st.s, st.stride_s, st.half ? 1 : 0, runs.start, runs.len, runs.buf, Sd, w.Hk, w.Hv,
                                                      s.o);
     }
-    k_gdn_gate<<<dim3(w.Hv, T), Sd>>>(s.o, s.z, w.norm, Sd, w.Hv, w.eps, (__half *) s.oh);
+    k_gdn_gate<<<dim3(w.Hv, T), Sd, 0, hs()>>>(s.o, s.z, w.norm, Sd, w.Hv, w.eps, (__half *) s.oh);
     q8_forward(w.out, s.oh, T, s.block);
-    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256>>>(d_res, s.block, s.inject, w.hc, d);
+    k_combine<<<dim3((d + 255) / 256, w.hc, T), 256, 0, hs()>>>(d_res, s.block, s.inject, w.hc, d);
     ffn_part(w, s, d_res, T);
     ck(cudaGetLastError(), "rec_forward");
+}
+
+// ---- micro-benchmark entry: see layer.h
+const char * gdn_update_bench_name(int variant) {
+    static const char * names[] = {"run (engine): column copied to thread-local memory", "direct: state read twice from global memory, no local copy"};
+    return variant >= 0 && variant < 2 ? names[variant] : nullptr;
+}
+void gdn_update_bench(int variant, const GdnBenchArgs & a) {
+    if (variant == 0)
+        k_gdn_update_run<<<dim3(a.Hv, a.n), a.Sd, 0, hs()>>>(a.co, a.alpha, a.beta, a.dt, a.a, a.state, a.stride, a.half, a.run_start, a.run_len, a.run_buf, a.Sd, a.Hk, a.Hv, a.o);
+    else if (variant == 1)
+        k_gdn_update<<<dim3(a.Hv, a.n), a.Sd, 0, hs()>>>(a.co, a.alpha, a.beta, a.dt, a.a, a.state, a.stride, a.half, nullptr, a.run_buf, a.Sd, a.Hk, a.Hv, a.o);
+    else throw std::runtime_error("gdn_update_bench: no such variant");
 }
 
 } // namespace housho::native::cuda

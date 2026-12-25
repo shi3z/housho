@@ -1,0 +1,11 @@
+housho: decode failed: no recurrent state buffer can be freed (buffers 32, slots resident 32, of them in this step 32, slots in this step 32, references 32, most on one buffer 1, buffers whose count differs from their slots 0)
+agents 64, all at once, state seats 32 (0: one state per sequence), state 58.6 MiB, sequences 64
+  gpu memory CUDA0.compute 0.49 GiB
+  gpu memory CUDA0.context 8.69 GiB
+  gpu memory CUDA0.model 60.09 GiB
+VCM3ENGINE_STEPS {"agents":64,"seats":32,"steps":454,"busy_s":70.97,"decoding_per_step_mean":27.52,"decoding_per_decode_step_mean":28.53,"decoding_per_step_max":32,"prompt_rows_per_step_mean":52.5,"step_ms_mean":156.33}
+agent 46 error: turn 3: decode failed (-1)
+VCM3ENGINE_RESULT {"agents":64,"wave":0,"seats":32,"idle_evict":0,"tool_wait_ms":0,"wall_s":75.78,"generated":12749,"tok_s":168.25,"prompt_submitted":23702,"prompt_evaluated":23846,"re_evaluated":144,"errors":1,"first_token_wait_max_s":27.37,"state_evictions":225,"state_reloads":208,"state_gib_to_host":12.87,"state_gib_to_gpu":11.90,"state_sync_waits":0,"state_sync_wait_s":0.000,"kv_gib_to_host":0.00,"kv_gib_to_gpu":0.00,"parks":224,"rotations":0,"rotated_out":0,"seat_state_evictions":0,"idle_state_evictions":0,"seats_blocking":0,"park_wait_s":2198.5,"park_wait_max_s":19.91}
+VCM3ENGINE_TRANSFER {"xfer_s":0.0000,"xfer_batches":0,"compute_stall_s":0.0000,"compute_stalls":0,"host_wait_s":0.0000,"host_waits":0,"bytes_to_host":0,"bytes_to_gpu":0,"state_bytes_to_host":13818470400,"state_bytes_to_gpu":12774408192,"state_evictions":225,"state_reloads":208,"state_sync_waits":0,"state_sync_wait_s":0.0000,"pages_to_disk":0,"pages_from_disk":0,"bytes_to_disk":0,"bytes_from_disk":0,"disk_write_s":0.0000,"disk_read_s":0.0000,"disk_pages_in_use":0,"host_copies_dropped":0,"host_pages_in_use":0}
+VCM3ENGINE_SCHED {"relocations":37}
+RUN FAILED

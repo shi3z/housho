@@ -1,0 +1,68 @@
+muse_kv_ring_check --mode matrix --layers -1; GPU before: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse-glimmer: KV ring on: global pool 1576 pages x 13 planes, local pool 408 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 1125 / 291
+matrix: ring ON, window 2048, F1 1500 F2 3000 F3 2250 EXT 2200 NT 7200; host tier on; loaded in 1.5 s
+  compute workspace                               1.106 GiB
+  positional pages, full layers (K, V float16) + tables    1.251 GiB
+  positional pages, sliding layers: window pool (K, V float16) + tables    0.971 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.220 GiB
+-- 1. trunk to F1 = 1500 (the window is not full); snapshot S1 and a live child C1
+  trunk (parent)                                             slot  0 trunk ->  1500  (1500 rows, chunk 1024, 31.8 s) ok
+  b: fork before the window fills, child first               slot  4 A     ->  2050  (550 rows, chunk 1024, 12.1 s) ok
+  trunk (parent)                                             slot  0 trunk ->  2250  (750 rows, chunk 1024, 16.1 s) ok
+  b: fork before the window fills, child                     slot  4 A     ->  2600  (550 rows, chunk 333, 12.1 s) ok
+-- 2. trunk to F2 = 3000 (trimming has begun); snapshot S2 and a live child C2
+  trunk (parent)                                             slot  0 trunk ->  3000  (750 rows, chunk 1024, 16.7 s) ok
+  usage: ring on; global pool 1576 pages of 851968 B (free 1509, pending 0, referenced 67); local pool 408 pages of 2555904 B (free 341, pending 0, referenced 67); trim: 22 references dropped, 0 pages freed; copies on write 3 + 3; GPU bytes in use 228327424
+-- 3. parent and children advance by different amounts; evictions of idle sequences and of forks with shared pages
+  trunk (parent)                                             slot  0 trunk ->  3700  (700 rows, chunk 1024, 16.4 s) ok
+  d: evicted fork returns (pages shared with a resident)     slot  5 B     ->  4100  (1100 rows, chunk 1024, 29.3 s) ok
+  b: fork of a fork                                          slot  6 C     ->  3700  (1100 rows, chunk 1024, 31.2 s) ok
+  b: fork before the window fills, child                     slot  4 A     ->  3800  (1200 rows, chunk 1024, 31.7 s) ok
+  b: fork of a fork, its parent released                     slot  6 C     ->  4800  (1100 rows, chunk 1024, 30.3 s) ok
+  d: evicted fork returns (all owners were evicted)          slot  5 B     ->  5200  (1100 rows, chunk 1024, 31.4 s) ok
+  d: evicted parent returns (prefetch)                       slot  0 trunk ->  4000  (300 rows, chunk 1024, 7.2 s) ok
+  trunk (parent), 1-row steps                                slot  0 trunk ->  4024  (24 rows, chunk 1, 2.7 s) ok
+  d: evicted parent returns (decode restores it)             slot  0 trunk ->  5048  (1024 rows, chunk 1024, 28.1 s) ok
+  b: parent after its children were released                 slot  0 trunk ->  7200  (2152 rows, chunk 1024, 62.9 s) ok
+  usage: ring on; global pool 1576 pages of 851968 B (free 1293, pending 168, referenced 116); local pool 408 pages of 2555904 B (free 103, pending 235, referenced 82); trim: 177 references dropped, 57 pages freed; copies on write 6 + 6; GPU bytes in use 276889600
+-- 4. snapshots: the original is 5700 beyond S1 and 4200 beyond S2
+  c: restore of an evicted snapshot taken after trimming began slot  8 B     ->  5200  (2200 rows, chunk 1024, 59.9 s) ok
+  c: restore of a snapshot taken before the window filled    slot  7 A     ->  2100  (600 rows, chunk 1024, 13.0 s) ok
+  c: restore of an evicted snapshot (before trimming)        slot 10 A     ->  1800  (300 rows, chunk 100, 5.7 s) ok
+  c: restored sequence after its snapshot was deleted        slot 10 A     ->  3800  (2000 rows, chunk 1024, 51.5 s) ok
+  c: restored sequence after its snapshot was deleted        slot  7 A     ->  2300  (200 rows, chunk 1, 19.9 s) ok
+  c: second restore of S2, evicted and prefetched            slot  9 B     ->  3040  (40 rows, chunk 1, 4.1 s) ok
+  c: second restore of S2, evicted and prefetched            slot  9 B     ->  3600  (560 rows, chunk 1024, 11.5 s) ok
+  c: restored sequence after its snapshot was deleted        slot  9 B     ->  3800  (200 rows, chunk 64, 5.3 s) ok
+-- 5. 16 forks of S3 (length 2250), 4 distinct continuations, one row each per step
+  b: 16 forks of one parent                                  80 steps (28.7 s) ok
+  usage: ring on; global pool 1576 pages of 851968 B (free 1158, pending 359, referenced 59); local pool 408 pages of 2555904 B (free 238, pending 115, referenced 55); trim: 267 references dropped, 68 pages freed; copies on write 26 + 26; GPU bytes in use 190840832
+after everything was released: ring on; global pool 1576 pages of 851968 B (free 1158, pending 418, referenced 0); local pool 408 pages of 2555904 B (free 238, pending 170, referenced 0); trim: 267 references dropped, 68 pages freed; copies on write 26 + 26; GPU bytes in use 0
+tiers: 20 evictions, 22 restores, 108 pages to the host, 176 to the GPU, 628 kept (shared with a resident), 72 dropped; host pages in use 0
+
+case                                                         positions   failed
+  b: 16 forks of one parent                                       1120        0
+  b: fork before the window fills, child                          1750        0
+  b: fork before the window fills, child first                     550        0
+  b: fork of a fork                                               1100        0
+  b: fork of a fork, its parent released                          1100        0
+  b: parent after its children were released                      2152        0
+  c: restore of a snapshot taken before the window filled          600        0
+  c: restore of an evicted snapshot (before trimming)              300        0
+  c: restore of an evicted snapshot taken after trimming began      2200        0
+  c: restored sequence after its snapshot was deleted             2400        0
+  c: second restore of S2, evicted and prefetched                  600        0
+  d: evicted fork returns (all owners were evicted)               1100        0
+  d: evicted fork returns (pages shared with a resident)          1100        0
+  d: evicted parent returns (decode restores it)                  1024        0
+  d: evicted parent returns (prefetch)                             300        0
+  trunk (parent)                                                  3700        0
+  trunk (parent), 1-row steps                                       24        0
+MATRIX ring=1 layers=-1: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+GPU after: 82, 1410 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK matrix ok

@@ -1,0 +1,33 @@
+muse_kv_ring_check --mode stress --layers 4; GPU before: 83, 1410 MHz, 427 MiB (temperature, clock, memory used)
+muse-glimmer: TEST WINDOW 200 for the sliding layers: the values are NOT the model's
+muse-glimmer: TEST WINDOW 200 for the sliding layers: the values are NOT the model's
+stress: ring off, window 200, 4 layers, 32 slots, 1200 operations, seed 4; pool 109 pages (+ host 436); longest sequence 700
+start: ring off; global pool 109 pages of 3407872 B (free 109, pending 0, referenced 0); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 0
+  120 operations, 4604 rows, 61 positions verified at 9 checkpoints, 0 different, 8 s
+   : ring off; global pool 109 pages of 3407872 B (free 43, pending 0, referenced 70); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 17 + 0; GPU bytes in use 224919552
+  240 operations, 7975 rows, 103 positions verified at 14 checkpoints, 0 different, 13 s
+   : ring off; global pool 109 pages of 3407872 B (free 6, pending 14, referenced 104); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 33 + 0; GPU bytes in use 303300608
+  360 operations, 10943 rows, 210 positions verified at 24 checkpoints, 0 different, 22 s
+   : ring off; global pool 109 pages of 3407872 B (free 0, pending 2, referenced 135); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 39 + 0; GPU bytes in use 364642304
+  480 operations, 12610 rows, 387 positions verified at 33 checkpoints, 0 different, 30 s
+   : ring off; global pool 109 pages of 3407872 B (free 2, pending 2, referenced 124); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 47 + 0; GPU bytes in use 357826560
+  600 operations, 14446 rows, 476 positions verified at 42 checkpoints, 0 different, 38 s
+   : ring off; global pool 109 pages of 3407872 B (free 2, pending 1, referenced 144); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 53 + 0; GPU bytes in use 361234432
+  720 operations, 16845 rows, 566 positions verified at 49 checkpoints, 0 different, 44 s
+   : ring off; global pool 109 pages of 3407872 B (free 1, pending 3, referenced 143); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 58 + 0; GPU bytes in use 357826560
+  840 operations, 20525 rows, 716 positions verified at 59 checkpoints, 0 different, 54 s
+   : ring off; global pool 109 pages of 3407872 B (free 2, pending 0, referenced 170); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 66 + 0; GPU bytes in use 364642304
+  960 operations, 23069 rows, 828 positions verified at 64 checkpoints, 0 different, 61 s
+   : ring off; global pool 109 pages of 3407872 B (free 2, pending 0, referenced 171); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 71 + 0; GPU bytes in use 364642304
+  1080 operations, 25765 rows, 965 positions verified at 72 checkpoints, 0 different, 69 s
+   : ring off; global pool 109 pages of 3407872 B (free 1, pending 7, referenced 187); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 75 + 0; GPU bytes in use 344195072
+  1200 operations, 27624 rows, 1129 positions verified at 80 checkpoints, 0 different, 77 s
+   : ring off; global pool 109 pages of 3407872 B (free 0, pending 3, referenced 157); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 80 + 0; GPU bytes in use 361234432
+end, before the release: ring off; global pool 109 pages of 3407872 B (free 0, pending 3, referenced 157); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 80 + 0; GPU bytes in use 361234432
+end: ring off; global pool 109 pages of 3407872 B (free 0, pending 109, referenced 0); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 80 + 0; GPU bytes in use 0
+operations: create 27; advance 407; fork 136; snapshot 57; restore 93; release 88; evict 109; prefetch 81; checkpoint 67; advance (several sequences in a step) 135;
+tiers: 225 evictions (154 by allocation pressure), 211 restores, 474 pages to the host, 837 to the GPU, 756 kept, 567 dropped; steps skipped for lack of room 0
+STRESS ring=0 window=200 layers=4 seed=4: 1200 operations, 27624 rows, 104 checkpoints (clean recomputations), 1403 positions verified, 0 different, 0 rows with NaN/Inf; 1201 invariant checks; pages leaked: no; 87 s
+GPU after: 83, 1395 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK stress ok

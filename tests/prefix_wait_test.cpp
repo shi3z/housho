@@ -1,0 +1,422 @@
+// Single-flight evaluation of a shared prompt prefix (HOUSHO_PREFIX_WAIT, see Scheduler::step()).
+//
+//   prefix_wait_test <model.gguf> [--n 64] [--prefix 1024] [--suffix 48] [--gen 12] [--chunk 64] [--seqs N]
+//                    [--ctx-per-seq N] [--sweep 8,32,128] [--sweep-base-max 256] [--only-sweep]
+//
+// Built twice: prefix_wait_test_mock on the scripted engine (CPU; a reply is a function of the text a sequence has
+// evaluated, so equal replies mean equal context contents) and prefix_wait_test on the native engine (GPU; greedy
+// decoding, so equal replies mean the fork from the snapshot continues exactly like a context that evaluated the
+// prefix itself).
+//
+// Every case compares the generated tokens of every context with the same load run with the switch off, and has a
+// deadline (a waiter that hangs fails the case). Cases:
+//   share      n contexts submitted together: the prefix is evaluated once, n-1 start from its snapshot; reference
+//              counts (cells) while they live; after release and eviction of the snapshot nothing is left
+//   cancel     the creator is cancelled inside the prefix: a waiter takes over, the others start from ITS snapshot
+//   release    the creator's context is released inside the prefix
+//   pause      the creator is paused inside the prefix: a waiter takes over; the creator, resumed, ends normally
+//   timeout    HOUSHO_PREFIX_WAIT_MAX_S shorter than the prefix takes: the waiters go on alone
+//   nopark     no snapshot can be parked (max_snapshots 0): the waiters go on together, not one after another
+//   tokens     same length, one token different: two creators, no sharing across the two groups
+//   offset     the same tokens after a first turn (not at position 0): not shared, nobody waits
+//   nested     one group snapshots the prefix, another only its first half: both keys evaluated, replies equal
+//   sweep      (--sweep) per n: prompt tokens evaluated, waits, time to first token, memory
+#include "housho/engine.h"
+#include "housho/scheduler.h"
+#ifdef HOUSHO_PWT_MOCK
+#include "housho/engine_mock.h"
+#endif
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <future>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace housho;
+using Clock = std::chrono::steady_clock;
+
+static double since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
+static uint64_t mix64(uint64_t x) { x ^= x >> 33; x *= 0xff51afd7ed558ccdull; x ^= x >> 33; x *= 0xc4ceb9fe1a85ec53ull; x ^= x >> 33; return x; }
+
+struct Load {
+    std::vector<std::vector<Token>> prompt;     // per context
+    std::vector<int> cache_prefix;
+    std::vector<std::vector<Token>> first;      // per context: a first turn evaluated before (the offset case); may be empty
+};
+
+struct Opt {
+    bool wait = false;
+    const char * max_s = nullptr;
+    int max_snapshots = 4;
+    int chunk = 64;
+    int gen = 12;
+    enum Act { None, Cancel, Release, Pause } act = None;   // applied to context 0 once it has evaluated part of the prefix
+    bool keep = false;                           // measure the reference counts before the contexts are released
+    double deadline_s = 120;
+};
+
+struct Out {
+    std::vector<std::vector<Token>> toks;
+    std::vector<StopReason> why;
+    std::vector<int> cached;
+    std::vector<double> ttft;
+    Stats st, st_live, st_end;
+    std::string mem_live, mem_end;
+    int64_t kv_free_start = 0, kv_free_live = 0, kv_free_end = 0;
+    double wall = 0;
+    bool hung = false;
+    int dropped = 0;
+};
+
+static Out run(Engine & eng, const Load & L, const Opt & o) {
+    setenv("HOUSHO_PREFIX_WAIT", o.wait ? "1" : "0", 1);
+    if (o.max_s) setenv("HOUSHO_PREFIX_WAIT_MAX_S", o.max_s, 1); else unsetenv("HOUSHO_PREFIX_WAIT_MAX_S");
+    const int n = (int) L.prompt.size();
+    Out r;
+    r.toks.resize((size_t) n), r.why.assign((size_t) n, StopReason::None), r.cached.assign((size_t) n, 0), r.ttft.assign((size_t) n, 0);
+    SchedConfig sc;
+    sc.prefill_chunk = o.chunk;
+    sc.max_snapshots = o.max_snapshots;
+    Scheduler sched(eng, sc);
+    r.kv_free_start = eng.kv_free_positions();
+    std::vector<CtxId> ctx((size_t) n);
+    for (int a = 0; a < n; ++a) ctx[(size_t) a] = sched.create();
+    GenParams gp;
+    gp.max_tokens = o.gen;
+    gp.temperature = 0;
+    for (int a = 0; a < n; ++a) {                               // first turns (the offset case), one after another
+        if (L.first.empty() || L.first[(size_t) a].empty()) continue;
+        sched.generate(ctx[(size_t) a], L.first[(size_t) a], gp).get();
+    }
+    const auto t0 = Clock::now();
+    std::vector<std::shared_future<GenResult>> fut((size_t) n);
+    for (int a = 0; a < n; ++a) {
+        GenParams g = gp;
+        g.cache_prefix = L.cache_prefix[(size_t) a];
+        fut[(size_t) a] = sched.generate(ctx[(size_t) a], L.prompt[(size_t) a], g);
+    }
+    if (o.act != Opt::None) {
+        // context 0 was submitted first, so it is the creator; act when it is inside the prefix
+        while (since(t0) < o.deadline_s) {
+            const CtxInfo i = sched.info(ctx[0]);
+            if (i.evaluated > 0 || !i.has_job) break;
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        if (o.act == Opt::Cancel) sched.cancel(ctx[0]);
+        if (o.act == Opt::Release) sched.release(ctx[0]);
+        if (o.act == Opt::Pause) sched.pause(ctx[0]);
+    }
+    auto collect = [&](int a) {
+        if (fut[(size_t) a].wait_for(std::chrono::duration<double>(std::max(0.0, o.deadline_s - since(t0)))) != std::future_status::ready) { r.hung = true; return; }
+        const GenResult g = fut[(size_t) a].get();
+        r.toks[(size_t) a] = g.tokens, r.why[(size_t) a] = g.reason, r.cached[(size_t) a] = g.n_prompt_cached, r.ttft[(size_t) a] = g.ttft;
+    };
+    for (int a = o.act == Opt::Pause ? 1 : 0; a < n; ++a) collect(a);
+    if (o.act == Opt::Pause) { sched.resume(ctx[0]); collect(0); }
+    r.wall = since(t0);
+    if (r.hung) {
+        for (int a = 0; a < n; ++a) sched.cancel(ctx[(size_t) a]);
+        return r;
+    }
+    r.st_live = sched.stats();
+    r.kv_free_live = eng.kv_free_positions();
+    r.mem_live = eng.memory_report();
+    for (int a = 0; a < n; ++a) if (!(o.act == Opt::Release && a == 0)) sched.release(ctx[(size_t) a]);
+    r.st = sched.stats();                                       // (a call: the releases above have been carried out)
+    r.dropped = sched.drop_snapshots();
+    // a sequence that was the source of a copy is removed after the next pass: one small job makes that pass
+    {
+        const CtxId c = sched.create();
+        GenParams g = gp;
+        g.max_tokens = 1;
+        sched.generate(c, std::vector<Token>(L.prompt[0].begin(), L.prompt[0].begin() + 2), g).get();
+        sched.release(c);
+        const CtxId d = sched.create();
+        sched.generate(d, std::vector<Token>(L.prompt[0].begin(), L.prompt[0].begin() + 2), g).get();
+        sched.release(d);
+    }
+    r.st_end = sched.stats();
+    r.kv_free_end = eng.kv_free_positions();
+    r.mem_end = eng.memory_report();
+    return r;
+}
+
+static int g_fail = 0;
+static void check(bool ok, const char * what) {
+    std::printf("    %-4s %s\n", ok ? "ok" : "FAIL", what);
+    if (!ok) g_fail++;
+}
+
+static bool same(const Out & a, const Out & b, int skip = -1) {
+    for (size_t i = 0; i < a.toks.size(); ++i) {
+        if ((int) i == skip) continue;
+        if (a.toks[i] != b.toks[i] || a.toks[i].empty()) return false;
+    }
+    return true;
+}
+
+static double pct(std::vector<double> v, double p) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, (size_t) (p * (double) (v.size() - 1) + 0.5))];
+}
+
+static std::string json_num(const std::string & j, const char * pool, const char * key) {
+    size_t at = 0;
+    if (pool) { at = j.find(std::string("\"") + pool + "\""); if (at == std::string::npos) return "-"; }
+    const std::string k = std::string("\"") + key + "\":";
+    at = j.find(k, at);
+    if (at == std::string::npos) return "-";
+    at += k.size();
+    size_t e = at;
+    while (e < j.size() && (std::isdigit((unsigned char) j[e]) || j[e] == '.' || j[e] == '-')) ++e;
+    return j.substr(at, e - at);
+}
+
+int main(int argc, char ** argv) {
+    if (argc < 2) { std::fprintf(stderr, "usage: %s <model.gguf> [--n N] [--prefix N] [--suffix N] [--gen N] [--chunk N] [--seqs N] [--ctx-per-seq N] [--sweep a,b,c] [--sweep-base-max N] [--only-sweep]\n", argv[0]); return 2; }
+    int n = 64, n_prefix = 1024, n_suffix = 48, gen = 12, chunk = 64, seqs = 0, ctx_per_seq = 8192, base_max = 256;
+    std::vector<int> sweep;
+    bool only_sweep = false;
+    for (int i = 2; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto val = [&] { return i + 1 < argc ? argv[++i] : "0"; };
+        if (a == "--n") n = atoi(val());
+        else if (a == "--prefix") n_prefix = atoi(val());
+        else if (a == "--suffix") n_suffix = atoi(val());
+        else if (a == "--gen") gen = atoi(val());
+        else if (a == "--chunk") chunk = atoi(val());
+        else if (a == "--seqs") seqs = atoi(val());
+        else if (a == "--ctx-per-seq") ctx_per_seq = atoi(val());
+        else if (a == "--sweep-base-max") base_max = atoi(val());
+        else if (a == "--only-sweep") only_sweep = true;
+        else if (a == "--sweep") { for (char * t = std::strtok(argv[++i], ","); t; t = std::strtok(nullptr, ",")) sweep.push_back(atoi(t)); }
+    }
+    int n_max = n;
+    for (int s : sweep) n_max = std::max(n_max, s);
+#ifdef HOUSHO_PWT_MOCK
+    setenv("HOUSHO_MOCK_STEP_MS", "1", 1);
+#endif
+    EngineConfig ec;
+    ec.kv_unified = false, ec.quiet = true, ec.model_path = argv[1];
+    ec.n_seq_max = seqs > 0 ? seqs : n_max + 8;
+    ec.n_ctx = ec.n_seq_max * ctx_per_seq;
+#ifdef HOUSHO_PWT_MOCK
+    ec.n_batch = chunk;                                         // a pass of the scripted engine carries this many rows, so the prefix takes passes
+#endif
+    Engine eng(ec);
+#ifdef HOUSHO_PWT_MOCK
+    static const char * const words[] = {"alpha", " beta", " gamma", " delta", " run", " the", " tests", " again", " heap", " page", " row", " pass", ".\n", " 17", " ok"};
+    mock::set_script([](const std::string & prompt) {
+        uint64_t h = 1469598103934665603ull;
+        for (unsigned char ch : prompt) h = (h ^ ch) * 1099511628211ull;
+        mock::Reply r;
+        for (int i = 0; i < 40; ++i) r.text += words[mix64(h + (uint64_t) i) % (sizeof words / sizeof *words)];
+        r.end = "";
+        return r;
+    });
+#endif
+    const std::vector<Token> corpus = eng.tokenize(
+        "The runtime keeps one model on the device and gives every agent a context of its own. $ ls -la /app && wc -l src/*.c\n"
+        "static int heap_push(struct heap * h, int key) { if (h->n == h->cap) return -1; h->v[h->n++] = key; return 0; }\n"
+        "The test fails on the third case: expected 17, got 23. Fix the bound, rebuild, run the tests again.\n", true);
+    // corpus[0] is the begin-of-text token where the vocabulary has one; text positions cycle through the rest
+    const int c0 = corpus.size() > 8 ? 1 : 0;
+    auto text = [&](uint64_t seed, int count, std::vector<Token> & out) {
+        for (int i = 0; i < count; ++i) out.push_back(corpus[(size_t) c0 + (size_t) ((seed + (uint64_t) i * 7 + (uint64_t) (i / 13)) % (corpus.size() - (size_t) c0))]);
+    };
+    auto prefix = [&](uint64_t seed, int count) {
+        std::vector<Token> p;
+        if (c0) p.push_back(corpus[0]);
+        text(seed, count - (int) p.size(), p);
+        return p;
+    };
+    auto make = [&](int count, const std::vector<Token> & pfx, int cache, uint64_t salt) {
+        Load L;
+        for (int a = 0; a < count; ++a) {
+            std::vector<Token> p = pfx;
+            text(mix64(salt * 7919 + (uint64_t) a) % 100000, n_suffix + a % 5, p);
+            L.prompt.push_back(std::move(p));
+            L.cache_prefix.push_back(cache);
+        }
+        return L;
+    };
+    auto append = [](Load & a, const Load & b) {
+        a.prompt.insert(a.prompt.end(), b.prompt.begin(), b.prompt.end());
+        a.cache_prefix.insert(a.cache_prefix.end(), b.cache_prefix.begin(), b.cache_prefix.end());
+    };
+    const std::vector<Token> P = prefix(3, n_prefix);
+    std::printf("prefix_wait_test: %s, %d contexts, prefix %d tokens, suffix %d..%d, %d generated, %d prompt rows per pass\n",
+                eng.architecture().c_str(), n, n_prefix, n_suffix, n_suffix + 4, gen, chunk);
+    const char * timeout_s =
+#ifdef HOUSHO_PWT_MOCK
+        "0.004";
+#else
+        "0.15";
+#endif
+    Opt off, on;
+    off.chunk = on.chunk = chunk, off.gen = on.gen = gen;
+    on.wait = true;
+
+    if (!only_sweep) {
+        const Load L = make(n, P, n_prefix, 1);
+        uint64_t sum_prompt = 0;
+        for (const auto & p : L.prompt) sum_prompt += p.size();
+        const Out ref = run(eng, L, off);
+        std::printf("  reference (switch off): prompt tokens evaluated %llu of %llu submitted, wall %.3f s\n", (unsigned long long) ref.st.prefill_tokens, (unsigned long long) sum_prompt, ref.wall);
+        check(!ref.hung, "reference ends");
+
+        std::printf("  share\n");
+        {
+            const Out r = run(eng, L, on);
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu (once: %llu), waits %llu, from the snapshot %llu, takeovers %llu, wait mean %.4f s max %.4f s, wall %.3f s\n",
+                        (unsigned long long) s.prefill_tokens, (unsigned long long) (sum_prompt - (uint64_t) (n - 1) * n_prefix), (unsigned long long) s.prefix_waits,
+                        (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers, s.prefix_wait_ended ? s.prefix_wait_s / (double) s.prefix_wait_ended : 0.0, s.prefix_wait_max_s, r.wall);
+            check(!r.hung, "every context ends");
+            check(same(r, ref), "every reply equal to the reference");
+            check(s.prefill_tokens == sum_prompt - (uint64_t) (n - 1) * n_prefix, "the prefix was evaluated exactly once");
+            check(s.snapshot_hits == (uint64_t) n - 1 && s.prefix_waits >= 1 && s.prefix_wait_hits == s.prefix_waits, "n-1 started from the snapshot; every one that waited is among them");
+            bool all_cached = true;
+            for (int a = 1; a < n; ++a) all_cached = all_cached && r.cached[(size_t) a] == n_prefix;
+            check(all_cached, "n_prompt_cached = prefix for each of them");
+            // reference counts: n contexts and the snapshot hold the prefix, one copy exists
+            std::printf("    live: cells unique %lld, logical %lld; after release and eviction: unique %lld, logical %lld, snapshots dropped %d\n",
+                        (long long) r.st_live.cells_unique, (long long) r.st_live.cells_logical, (long long) r.st_end.cells_unique, (long long) r.st_end.cells_logical, r.dropped);
+            check(r.st_live.cells_logical - r.st_live.cells_unique == (int64_t) n * n_prefix, "the prefix is held n+1 times and stored once");
+            check(r.st_end.cells_unique == 0 && r.st_end.cells_logical == 0 && r.st_end.parked_snapshots == 0, "nothing is held after the last sharer and the snapshot are gone");
+            std::printf("    KV positions free: start %lld, live %lld, end %lld\n", (long long) r.kv_free_start, (long long) r.kv_free_live, (long long) r.kv_free_end);
+            check(r.kv_free_end == r.kv_free_start, "the backend's pool is back to where it started");
+            if (r.mem_live.size() > 4) std::printf("    backend, live: %s\n    backend, end:  %s\n", r.mem_live.c_str(), r.mem_end.c_str());
+        }
+        const struct { const char * name; Opt::Act act; } acts[] = {{"cancel", Opt::Cancel}, {"release", Opt::Release}, {"pause", Opt::Pause}};
+        for (const auto & ac : acts) {
+            std::printf("  %s (the creator, inside the prefix)\n", ac.name);
+            Opt o = on;
+            o.act = ac.act;
+            const Out r = run(eng, L, o);
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu, waits %llu, from the snapshot %llu, takeovers %llu, wait max %.4f s, creator: %s, %zu tokens\n", (unsigned long long) s.prefill_tokens,
+                        (unsigned long long) s.prefix_waits, (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers, s.prefix_wait_max_s, to_string(r.why[0]), r.toks[0].size());
+            check(!r.hung, "every context ends");
+            check(same(r, ref, ac.act == Opt::Pause ? -1 : 0), ac.act == Opt::Pause ? "every reply equal to the reference (the creator's too, after resume)" : "every other reply equal to the reference");
+            if (ac.act != Opt::Pause) check(r.why[0] == StopReason::Cancelled, "the creator ended as cancelled");
+            check(s.prefix_wait_takeovers >= 1, "a waiter took over");
+            check(s.snapshot_hits >= (uint64_t) n - 2, "the others started from the second creator's snapshot");
+            check(s.prefill_tokens < sum_prompt - (uint64_t) (n - 3) * n_prefix, "the prefix was evaluated at most twice (once in part)");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
+        std::printf("  timeout (HOUSHO_PREFIX_WAIT_MAX_S shorter than the prefix takes)\n");
+        {
+            Opt o = on;
+            o.max_s = timeout_s;
+            const Out r = run(eng, L, o);
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu, waits %llu, timeouts %llu, from the snapshot %llu, wait max %.4f s\n", (unsigned long long) s.prefill_tokens, (unsigned long long) s.prefix_waits,
+                        (unsigned long long) s.prefix_wait_timeouts, (unsigned long long) s.prefix_wait_hits, s.prefix_wait_max_s);
+            check(!r.hung, "every context ends");
+            check(same(r, ref), "every reply equal to the reference");
+            check(s.prefix_wait_timeouts >= 1, "waiters went on alone");
+            check(s.prefix_wait_timeouts + s.prefix_wait_hits + s.prefix_wait_takeovers == s.prefix_waits, "every wait ended as a timeout, a hit or a takeover");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
+        std::printf("  nopark (no snapshot can be parked)\n");
+        {
+            Opt o = on, o_off = off;
+            o.max_snapshots = o_off.max_snapshots = 0;
+            const Out r0 = run(eng, L, o_off);
+            const Out r = run(eng, L, o);
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu, waits %llu, park failed %llu, went on unshared %llu, takeovers %llu, wall %.3f s (switch off %.3f s)\n", (unsigned long long) s.prefill_tokens,
+                        (unsigned long long) s.prefix_waits, (unsigned long long) s.prefix_wait_park_failed, (unsigned long long) s.prefix_wait_unshared, (unsigned long long) s.prefix_wait_takeovers, r.wall, r0.wall);
+            check(!r.hung, "every context ends");
+            check(same(r, ref), "every reply equal to the reference");
+            check(s.prefix_wait_park_failed >= 1 && r.wall < 2 * r0.wall + 0.5, "the prefix was not evaluated one context after another (wall as with the switch off)");
+            check(s.prefix_wait_unshared + s.prefix_wait_takeovers >= (uint64_t) n - 2, "the waiters went on together");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
+        std::printf("  tokens (same length, one token different)\n");
+        {
+            std::vector<Token> P2 = P;
+            P2[(size_t) n_prefix / 2] = P2[(size_t) n_prefix / 2] == corpus[(size_t) c0 + 1] ? corpus[(size_t) c0 + 2] : corpus[(size_t) c0 + 1];
+            const int h = std::max(2, n / 2);
+            Load L2 = make(h, P, n_prefix, 2);
+            append(L2, make(h, P2, n_prefix, 3));
+            uint64_t sum2 = 0;
+            for (const auto & p : L2.prompt) sum2 += p.size();
+            const Out r0 = run(eng, L2, off);
+            const Out r = run(eng, L2, on);
+            std::printf("    evaluated %llu (each prefix once: %llu), from the snapshot %llu\n", (unsigned long long) r.st.prefill_tokens, (unsigned long long) (sum2 - (uint64_t) (2 * h - 2) * n_prefix), (unsigned long long) r.st.prefix_wait_hits);
+            check(!r.hung && same(r, r0), "every reply equal to the same load with the switch off");
+            check(r.st.prefill_tokens == sum2 - (uint64_t) (2 * h - 2) * n_prefix, "two creators: each prefix evaluated once, none shared across");
+            bool ok = true;
+            for (int a = 0; a < 2 * h; ++a) ok = ok && (r.cached[(size_t) a] == 0 || r.cached[(size_t) a] == n_prefix);
+            check(ok && r.cached[0] == 0 && r.cached[(size_t) h] == 0, "the first context of each group evaluated its own prefix");
+        }
+        std::printf("  offset (the same tokens, not at position 0)\n");
+        {
+            const int h = std::min(n, 8);
+            Load L3 = make(h, P, n_prefix, 4);
+            for (int a = 0; a < h; ++a) { std::vector<Token> f; if (c0) f.push_back(corpus[0]); text(900 + (uint64_t) a, 24, f); L3.first.push_back(f); }
+            const Out r0 = run(eng, L3, off);
+            const Out r = run(eng, L3, on);
+            std::printf("    evaluated %llu (switch off %llu), waits %llu\n", (unsigned long long) r.st.prefill_tokens, (unsigned long long) r0.st.prefill_tokens, (unsigned long long) r.st.prefix_waits);
+            check(!r.hung && same(r, r0), "every reply equal to the same load with the switch off");
+            check(r.st.prefix_waits == 0 && r.st.prefill_tokens == r0.st.prefill_tokens, "nobody waited, every context evaluated its tokens itself");
+        }
+        std::printf("  nested (one group snapshots the prefix, the other its first half)\n");
+        {
+            const int h = std::max(2, n / 2);
+            Load L4 = make(h, P, n_prefix, 5);
+            append(L4, make(h, P, n_prefix / 2, 6));
+            uint64_t sum4 = 0;
+            for (const auto & p : L4.prompt) sum4 += p.size();
+            const Out r0 = run(eng, L4, off);
+            const Out r = run(eng, L4, on);
+            std::printf("    evaluated %llu of %llu submitted (switch off %llu), waits %llu, from a snapshot %llu, takeovers %llu\n", (unsigned long long) r.st.prefill_tokens, (unsigned long long) sum4,
+                        (unsigned long long) r0.st.prefill_tokens, (unsigned long long) r.st.prefix_waits, (unsigned long long) r.st.snapshot_hits, (unsigned long long) r.st.prefix_wait_takeovers);
+            check(!r.hung && same(r, r0), "every reply equal to the same load with the switch off");
+            check(r.st.prefill_tokens <= r0.st.prefill_tokens, "not more evaluated than with the switch off");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
+    }
+
+    if (!sweep.empty()) std::printf("  sweep: prefix %d, suffix %d..%d, %d generated; base = switch off (run up to n = %d, above it arithmetic)\n", n_prefix, n_suffix, n_suffix + 4, gen, base_max);
+    for (int m : sweep) {
+        const Load L = make(m, P, n_prefix, 10 + (uint64_t) m);
+        uint64_t sum = 0;
+        for (const auto & p : L.prompt) sum += p.size();
+        Out b;
+        const bool have_base = m <= base_max;
+        if (have_base) b = run(eng, L, off);
+        const Out r = run(eng, L, on);
+        const Stats & s = r.st;
+        const uint64_t ev = s.prefill_tokens, ev_b = have_base ? b.st.prefill_tokens : sum;
+        std::printf("SWEEP n %d submitted %llu | wait: evaluated %llu (%.1f %% fewer than %s base %llu) waits %llu hits %llu takeovers %llu timeouts %llu wait_mean_s %.3f wait_max_s %.3f "
+                    "ttft_p50 %.3f p95 %.3f max %.3f wall %.3f kv_positions_used_live %lld",
+                    m, (unsigned long long) sum, (unsigned long long) ev, 100.0 * (1.0 - (double) ev / (double) ev_b), have_base ? "measured" : "arithmetic", (unsigned long long) ev_b,
+                    (unsigned long long) s.prefix_waits, (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers, (unsigned long long) s.prefix_wait_timeouts,
+                    s.prefix_wait_ended ? s.prefix_wait_s / (double) s.prefix_wait_ended : 0.0, s.prefix_wait_max_s, pct(r.ttft, 0.5), pct(r.ttft, 0.95), pct(r.ttft, 1.0), r.wall,
+                    (long long) (r.kv_free_start - r.kv_free_live));
+        if (have_base) std::printf(" | base: ttft_p50 %.3f p95 %.3f max %.3f wall %.3f kv_positions_used_live %lld equal_replies %s", pct(b.ttft, 0.5), pct(b.ttft, 0.95), pct(b.ttft, 1.0), b.wall,
+                                   (long long) (b.kv_free_start - b.kv_free_live), same(r, b) ? "yes" : "NO");
+        std::printf("\n");
+        if (r.mem_live.size() > 4) {
+            for (const char * pool : {"global", "local"})
+                std::printf("SWEEP n %d pool %s: gpu_bytes_in_use %s pages_shared %s references %s bytes_saved_by_sharing %s (base gpu_bytes_in_use %s)\n", m, pool, json_num(r.mem_live, pool, "gpu_bytes_in_use").c_str(),
+                            json_num(r.mem_live, pool, "pages_shared").c_str(), json_num(r.mem_live, pool, "references").c_str(), json_num(r.mem_live, pool, "bytes_saved_by_sharing").c_str(),
+                            have_base ? json_num(b.mem_live, pool, "gpu_bytes_in_use").c_str() : "-");
+        }
+        check(!r.hung, "sweep: every context ends");
+        if (have_base) check(same(r, b), "sweep: every reply equal to the switch-off run");
+        check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "sweep: nothing is held at the end");
+        std::fflush(stdout);
+    }
+    std::printf(g_fail ? "PREFIX_WAIT_TEST FAILED (%d)\n" : "PREFIX_WAIT_TEST ALL PASS\n", g_fail);
+    return g_fail ? 1 : 0;
+}

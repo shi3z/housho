@@ -1,0 +1,8 @@
+start 2026-12-24T18:11:36+09:00 gpu 74, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== stale_gen: --layers 4 --mode gen --ring 2 --steps 3000 --tag stale --fault stale
+EXIT stale_gen 1 2026-12-24T18:12:16+09:00 gpu 83, 1395 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 3183 MiB
+gen: ring off, 4 layers: 3000 greedy 1-row steps from position 600 to 3600 (the window boundary of the first position passes 2,048 x k: 1 crossings of a multiple of the window); 8.9 ms per step; rows with NaN/Inf 0; GPU 83, 1410 MHz, 3183 MiB
+muse-glimmer: FAULT INJECTION 'stale': local pages are freed while still in the window
+muse_kv_ring_check: EXCEPTION: decode: token id out of range
+end 2026-12-24T18:12:16+09:00 gpu 83, 1395 MHz, 427 MiB

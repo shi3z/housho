@@ -1,0 +1,59 @@
+scheduler: row selection: decode batch 4, step budget 0 ms, max wait 0 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 16, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 1, step budget 0 ms, max wait 0 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 2, step budget 0 ms, max wait 0.03 s, cost 26 + 0.61 * rows + 0.036 * kpos
+scheduler: row selection: decode batch 0, step budget 8 ms, max wait 0 s, cost 1 + 0.5 * rows + 0.05 * kpos
+scheduler: row selection: decode batch 0, step budget 8 ms (aging), max wait 0 s, cost 1 + 0.5 * rows + 0.05 * kpos
+scheduler: row selection: decode batch 8, step budget 8 ms (aging), max wait 0.05 s, cost 1 + 0.5 * rows + 0.05 * kpos
+scheduler: row selection: decode batch 0, step budget 0.5 ms (aging), max wait 0 s, cost 1 + 0.5 * rows + 0.05 * kpos
+scheduler: HOUSHO_MAX_ACTIVE=6
+scheduler: HOUSHO_MAX_ACTIVE=12
+scheduler: row selection: decode batch 4, step budget 8 ms, max wait 0.05 s, cost 1 + 0.5 * rows + 0.05 * kpos
+sched_policy_test: 40 agents x 4 turns, scripted engine (muse-glimmer), 2 ms per pass
+default (no switch)                              wall 1.24 s, passes 314, most decoding rows 40, most rows 355, sat out 0, forced 0, gap max 0 passes / 0.0 ms, ITL max 31.0 ms, TTFT max 0.12 s, generated 7643
+HOUSHO_DECODE_BATCH=4, no bound                  wall 5.09 s, passes 1889, most decoding rows 4, most rows 355, sat out 54806, forced 0, gap max 9 passes / 52.9 ms, ITL max 55.0 ms, TTFT max 0.09 s, generated 7643
+HOUSHO_DECODE_BATCH=16                           wall 1.91 s, passes 525, most decoding rows 16, most rows 355, sat out 7250, forced 0, gap max 2 passes / 38.0 ms, ITL max 40.2 ms, TTFT max 0.13 s, generated 7643
+HOUSHO_DECODE_BATCH=1                            wall 15.61 s, passes 7484, most decoding rows 1, most rows 1024, sat out 244747, forced 0, gap max 39 passes / 92.0 ms, ITL max 94.0 ms, TTFT max 0.07 s, generated 7643
+HOUSHO_DECODE_BATCH=2, max wait 0.03 s           wall 6.88 s, passes 3305, most decoding rows 8, most rows 355, sat out 100652, forced 888, gap max 15 passes / 33.6 ms, ITL max 35.7 ms, TTFT max 0.07 s, generated 7643
+HOUSHO_STEP_BUDGET_MS=8 (cost 1 + 0.5/row)       wall 1.45 s, passes 664, most decoding rows 19, most rows 77, sat out 79, forced 0, gap max 1 passes / 2.2 ms, ITL max 2.8 ms, TTFT max 0.47 s, generated 7643
+budget 8 ms + HOUSHO_SCHED_AGING=1               wall 1.50 s, passes 685, most decoding rows 40, most rows 77, sat out 13836, forced 0, gap max 36 passes / 75.3 ms, ITL max 77.1 ms, TTFT max 0.25 s, generated 7643
+budget 8 ms + aging + batch 8, max wait 0.05 s   wall 2.81 s, passes 1308, most decoding rows 8, most rows 522, sat out 35598, forced 24, gap max 25 passes / 52.1 ms, ITL max 53.5 ms, TTFT max 0.24 s, generated 7643
+budget 0.5 ms (below one row) + aging            wall 17.78 s, passes 8612, most decoding rows 1, most rows 32, sat out 288019, forced 0, gap max 39 passes / 83.1 ms, ITL max 85.2 ms, TTFT max 1.16 s, generated 7643
+HOUSHO_MAX_ACTIVE=6                              wall 2.79 s, passes 1313, most decoding rows 6, most rows 355, sat out 0, forced 0, gap max 0 passes / 0.0 ms, ITL max 2.5 ms, TTFT max 0.73 s, generated 7643
+HOUSHO_MAX_ACTIVE=12 + batch 4 + budget 8 ms     wall 4.04 s, passes 1908, most decoding rows 4, most rows 76, sat out 13279, forced 0, gap max 2 passes / 7.3 ms, ITL max 9.5 ms, TTFT max 0.89 s, generated 7643
+  [PASS] default: every turn ended with the end-of-generation token (7643 tokens)
+  [PASS] default: the row selection counters stay zero
+  [PASS] HOUSHO_DECODE_BATCH=4, no bound: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] HOUSHO_DECODE_BATCH=4, no bound: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] HOUSHO_DECODE_BATCH=16: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] HOUSHO_DECODE_BATCH=16: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] HOUSHO_DECODE_BATCH=1: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] HOUSHO_DECODE_BATCH=1: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] HOUSHO_DECODE_BATCH=2, max wait 0.03 s: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] HOUSHO_DECODE_BATCH=2, max wait 0.03 s: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] HOUSHO_STEP_BUDGET_MS=8 (cost 1 + 0.5/row): every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] HOUSHO_STEP_BUDGET_MS=8 (cost 1 + 0.5/row): the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] budget 8 ms + HOUSHO_SCHED_AGING=1: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] budget 8 ms + HOUSHO_SCHED_AGING=1: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] budget 8 ms + aging + batch 8, max wait 0.05 s: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] budget 8 ms + aging + batch 8, max wait 0.05 s: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] budget 0.5 ms (below one row) + aging: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] budget 0.5 ms (below one row) + aging: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] HOUSHO_MAX_ACTIVE=6: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] HOUSHO_MAX_ACTIVE=6: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] HOUSHO_MAX_ACTIVE=12 + batch 4 + budget 8 ms: every turn of every agent generated the same tokens as the default and ended (no starvation)
+  [PASS] HOUSHO_MAX_ACTIVE=12 + batch 4 + budget 8 ms: the same rows were evaluated (33624 prompt, 7643 generated)
+  [PASS] batch 4: no pass carried more than 4 decoding rows, and contexts did sit out
+  [PASS] batch 4, no bound: no runnable context was left out of more than ceil(agents / 4) + 1 = 11 passes in a row (9)
+  [PASS] batch 16: no pass carried more than 16 decoding rows
+  [PASS] batch 1: one decoding row per pass, everybody within agents + 1 passes
+  [PASS] batch 2 with a 30 ms bound: the bound was used (888 forced rows)
+  [PASS] batch 2 with a 30 ms bound: longest time without a pass 33.575103 ms <= 30 ms + two passes + 10 ms = 49.474928 ms
+  [PASS] without the bound the cap alone makes contexts wait longer than that (batch 1: 91.955451 ms)
+  [PASS] budget: passes were smaller than the default's (77 < 355 rows)
+  [PASS] budget + aging: contexts sat out and all ended
+  [PASS] budget + aging + batch 8 with a 50 ms bound: longest time without a pass 52.133655 ms <= 68.119524 ms
+  [PASS] max active 6: admission width 6, never more than 6 decoding rows, no row selection
+  [PASS] max active 12 + batch 4 + budget: width 12 in force
+  [PASS] a budget below the cost of one row: every pass still carries its first context (all turns ended above)
+ALL PASS

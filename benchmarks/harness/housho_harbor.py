@@ -6,8 +6,14 @@ model for all trials). This class relays the commands HOUSHO's agents ask for to
 their output; file reads and writes are commands too, so nothing of the task is mounted on the host and nothing of
 the host is visible in the task.
 
-    harbor run -d terminal-bench/terminal-bench@4.1.0 -a housho_harbor:HoushoAgent -m housho/qwen3.8-flash-next-iq4xs \\
+    harbor run -d terminal-bench/terminal-bench@4.1.0 -a housho_harbor:HoushoAgent -m housho/muse-glimmer-1.5-30b-int4-q4_k \\
         --ak server=http://127.0.0.1:8088 --ak mode=D -n 4 -k 3
+
+The model is whatever the server loaded (default since 2026-12-25: Muse Glimmer 1.5 30B; the earlier Qwen hybrid when
+housho-serve was started with its file). `-m` is only the label Harbor records. Sampling, reasoning setting and
+context budget that a session does not name are the server's defaults for its model family (`/v1/stats`:
+default_sampling, default_reasoning, default_context_budget): Muse Glimmer 1.0 / 0.95 / 64, xhigh, 48,000; the earlier
+model greedy, low, 12,000 as before. `think_budget` and the R* / RA / DYN* modes act on the earlier model only.
 
 Modes (docs/benchmark-methodology.md):
     B      HOUSHO native, single agent, fixed context budget with plain compaction
@@ -31,7 +37,7 @@ from harbor.agents.base import BaseAgent  # noqa: E402
 from harbor.environments.base import BaseEnvironment  # noqa: E402
 from harbor.models.agent.context import AgentContext  # noqa: E402
 
-from housho_client import run_session_async  # noqa: E402
+from housho_client import _call, run_session_async  # noqa: E402
 
 VIRTUAL = dict(working_memory=True, file_pages=True, context_budget_max=24000, stall_turns=12, file_prefetch=True)
 MODES = {
@@ -107,15 +113,18 @@ for _n in (2, 4, 8, 16):
 
 class HoushoAgent(BaseAgent):
     def __init__(self, logs_dir, model_name=None, server="http://127.0.0.1:8088", mode="D", max_turns=500, token_budget=0,
-                 context_budget=12000, think_budget=3000, options=None, **kwargs):
+                 context_budget=None, think_budget=3000, options=None, **kwargs):
         super().__init__(logs_dir, model_name, **kwargs)
         self.server = server
         self.mode = str(mode)
         if self.mode not in MODES:
             raise ValueError(f"unknown mode {mode}; one of {sorted(MODES)}")
         # think_budget is part of every condition: without it a turn whose thinking reaches the output limit is lost
-        self.session_options = dict(dict(think_budget=int(think_budget)), **MODES[self.mode], max_turns=int(max_turns), token_budget=int(token_budget),
-                                    context_budget=int(context_budget))
+        self.session_options = dict(dict(think_budget=int(think_budget)), **MODES[self.mode], max_turns=int(max_turns), token_budget=int(token_budget))
+        # context_budget: None = the server's default for its model family (the earlier model 12,000, as this class
+        # always sent; Muse Glimmer 48,000). It is resolved in run() so that housho_session.json records the value used.
+        if context_budget is not None:
+            self.session_options["context_budget"] = int(context_budget)
         if options:
             self.session_options.update(json.loads(options) if isinstance(options, str) else options)
 
@@ -148,6 +157,12 @@ class HoushoAgent(BaseAgent):
             context.cost_usd = 0.0
             context.metadata = {"housho": {k: v for k, v in res.items() if k != "final_text"}, "housho_mode": self.mode}
 
+        if "context_budget" not in self.session_options:
+            try:
+                stats = await asyncio.to_thread(_call, self.server, "GET", "/v1/stats")
+                self.session_options["context_budget"] = int(stats.get("default_context_budget", 12000))    # a server before the per-model default: 12,000
+            except Exception:
+                pass                                 # not sent: the server applies its default
         opts = dict(self.session_options)
         # Labels for the server's ledger (scripts/summarize_harbor_job.py joins on them). They are not part of the
         # prompt and no option of the agent reads them.

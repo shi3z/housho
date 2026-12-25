@@ -1,0 +1,6 @@
+state buffers: reference 4, tested 2; state 5.2 MiB
+A (slot 0): 20 tokens                                      rows 20 logits equal | free buffers 1, resident 0:gpu 1:- 2:- 3:-
+B (slot 1): 20 tokens                                      rows 20 logits equal | free buffers 0, resident 0:gpu 1:gpu 2:- 3:-
+fork 0 -> 2: C shares A's buffer; free buffers 0
+exception at 'step of B and C; A outside, shares C's buffer': no recurrent state buffer can be freed (buffers 2, slots resident 2, of them in this step 2, slots in this step 2, references 2, most on one buffer 1, buffers whose count differs from their slots 0)
+REPRODUCED

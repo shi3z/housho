@@ -1,0 +1,30 @@
+gpu before: 77, 1410 MHz, 427 MiB
+server up after 2 s; gpu: 76, 1410 MHz, 18845 MiB
+server: architecture muse-glimmer, chat format muse, default sampling {"temperature": 1.0, "top_k": 64, "top_p": 0.949999988079071}, state seats 0, places 6
+--- thought fork: agent session in /home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serve_c/muse_fork_dutlj7b5 (85 s)
+  t=27.3s exit 0: "cd '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serve_c/muse_fork_dutlj7b5/' && find . \\( -name .git -o -name __pycache__ -o -name "
+  t=32.4s exit 0: "test -f '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serve_c/muse_fork_dutlj7b5/README' && head -c 4000000 -- '/home/shi3z/git/hous"
+  t=45.1s exit 0: "rm -rf '/tmp/housho-branches/1/0' && mkdir -p '/tmp/housho-branches/1/0' && cp -a '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serv"
+  t=45.1s exit 0: "rm -rf '/tmp/housho-branches/1/1' && mkdir -p '/tmp/housho-branches/1/1' && cp -a '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serv"
+  t=57.7s exit 0: 'mkdir -p "$(dirname \'/tmp/housho-branches/1/0/fork.txt\')" && : > \'/tmp/housho-branches/1/0/fork.txt\''
+  t=57.7s exit 0: "printf %s 'YnJhbmNoCg==' | base64 -d >> '/tmp/housho-branches/1/0/fork.txt'"
+  t=59.8s exit 0: "cd '/tmp/housho-branches/1/1' && pwd; cat README; git status --short 2>&1 | head -20; echo branch > fork.txt; cat fork.txt; ls -l"
+  t=66.1s exit 0: "cd '/tmp/housho-branches/1/0' && cat fork.txt; ls -l"
+  t=70.5s exit 0: "cd '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serve_c/muse_fork_dutlj7b5' && find . -type f | while IFS= read -r f; do [ -e '/tmp"
+  t=70.5s exit 0: "rm -rf '/tmp/housho-branches/1/0'"
+  t=70.5s exit 0: "rm -rf '/tmp/housho-branches/1/1'"
+  t=81.6s exit 0: "cd '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serve_c/muse_fork_dutlj7b5/' && find . \\( -name .git -o -name __pycache__ -o -name "
+  t=81.6s exit 0: "test -f '/home/shi3z/git/housho-muse/results/muse_glimmer/serve/57_muse_serve_c/muse_fork_dutlj7b5/fork.txt' && head -c 4000000 -- '/home/shi3z/git/ho"
+  result: {"status": "done", "turns": 5, "tool_calls": 4, "generated_tokens": 637, "think_tokens": 36, "thought_forks": 1, "branches": 2, "branch_generated": 320, "branch_state_adopted": 1, "branch_plans": 1, "branches_stopped": 0, "branches_pruned": 0}
+  final text: 'Verified: `fork.txt` exists and contains `branch`.'
+  scheduler forks 0 -> 5
+  fork.txt in the workspace: 'branch'
+CHECK thoughtfork: PASS -- status done, thought forks 1, branches 2, fork.txt 'branch'
+[thoughtfork: 85 s]
+server at the end: places used 0, live contexts 0, state seats 0, state evictions 0 + 0, snapshot evictions 0, sampled tokens 637 from candidates / 0 from a whole row, chat {"cancelled": 0, "continued_in_place": 0, "forks": 0, "generated": {"framing": 0, "reasoning": 0, "tool_call": 0, "visible": 0}, "idle_sessions_evicted": 0, "requests": 0, "reused_context_tokens": 0, "sessions": 0, "sessions_holding_a_context": 0, "started_again": 0, "streamed": 0}
+ALL PASSED
+check exit 0
+--- server log (tail)
+housho-serve: 8 sequences x 8192 tokens, 6 places for sessions, listening on 127.0.0.1:8188
+housho-serve: signal 15, ledger written for 0 session(s)
+gpu after: 82, 1410 MHz, 427 MiB

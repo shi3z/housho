@@ -1,8 +1,9 @@
 // Run one agent on a task from the command line.
-//   housho-agent --model <gguf> --workspace <dir> [--memory <dir>] [--sandbox <docker image>] [--budget N]
+//   housho-agent [--model <gguf>] --workspace <dir> [--memory <dir>] [--sandbox <docker image>] [--budget N]
 //                [--no-memory-tools] [--engramer] "task"
 #include "housho/agent.h"
 #include "housho/engine.h"
+#include "housho/default_model.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -31,8 +32,10 @@ int main(int argc, char ** argv) {
         else if (!strcmp(argv[i], "--engramer")) ac.engramer = true;
         else task = argv[i];
     }
-    if (ec.model_path.empty() || rc.workspace.empty() || task.empty()) {
-        std::fprintf(stderr, "usage: %s --model <gguf> --workspace <dir> [--memory <dir>] [--sandbox <image>] [--budget N] \"task\"\n", argv[0]);
+    if (ec.model_path.empty()) ec.model_path = default_model_path();     // $HOUSHO_MODEL, else Muse Glimmer 1.5 30B (housho/default_model.h)
+    if (rc.workspace.empty() || task.empty()) {
+        std::fprintf(stderr, "usage: %s [--model <gguf>] --workspace <dir> [--memory <dir>] [--sandbox <image>] [--budget N] \"task\"\n"
+                             "       default model: %s\n", argv[0], ec.model_path.c_str());
         return 2;
     }
     if (memdir.empty()) memdir = rc.workspace + "/.housho-memory";

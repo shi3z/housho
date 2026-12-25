@@ -2,6 +2,12 @@
 
 One process, one model instance, one scheduler thread that owns the GPU context.
 
+The model is chosen by the GGUF file (`general.architecture`): the default since 2026-12-25 is Muse Glimmer 1.5 30B
+(`MuseGpu`), the earlier Qwen hybrid (`QwenGpu`) is selected by naming its file
+([default-model-switch.md](default-model-switch.md)). What follows describes the layers above the `GpuModel`
+interface, which are the same for both; the native engine below it is described in
+[engine-optimizations.md](engine-optimizations.md).
+
 ```
  agents (threads)        Runtime: tools, sandbox, subagents, compaction
         |  generate(ctx, tokens)            | write / search / read

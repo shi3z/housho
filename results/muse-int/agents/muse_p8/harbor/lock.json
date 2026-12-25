@@ -1,0 +1,442 @@
+{
+    "schema_version": 3,
+    "created_at": "2026-12-24T13:34:20.799068Z",
+    "harbor": {
+        "version": "0.30.0",
+        "is_editable": false
+    },
+    "n_concurrent_trials": 8,
+    "retry": {
+        "max_retries": 0,
+        "exclude_exceptions": [
+            "APIResponseValidationError",
+            "AgentAuthenticationError",
+            "AgentSafetyRefusalError",
+            "AgentTimeoutError",
+            "AgentVersionTooOldError",
+            "ApiProviderResourceNotFoundError",
+            "AuthenticationError",
+            "BadRequestError",
+            "BudgetExceededError",
+            "CancelledError",
+            "ContentPolicyViolationError",
+            "ContextLengthExceededError",
+            "ContextWindowExceededError",
+            "DspyImportError",
+            "MissingExtraError",
+            "ModelNotFoundError",
+            "NonZeroAgentExitCodeError",
+            "NotFoundError",
+            "OutputLengthExceededError",
+            "OutputTokenExceededError",
+            "PermissionDeniedError",
+            "RegradeError",
+            "RewardFileEmptyError",
+            "RewardFileNotFoundError",
+            "ServiceOperationsUnsupportedError",
+            "UnprocessableEntityError",
+            "UnsupportedModelParametersError",
+            "UnsupportedParamsError",
+            "VercelScopeError",
+            "VerifierOutputParseError",
+            "VerifierTimeoutError"
+        ],
+        "wait_multiplier": 1.0,
+        "min_wait_sec": 1.0,
+        "max_wait_sec": 60.0
+    },
+    "trials": [
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "custom-memory-heap-crash",
+                "type": "local",
+                "digest": "sha256:e0d2dd47db5563f3605aa663551cb80a646a135962a0f2e39fa4de9899021abc",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/custom-memory-heap-crash"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "dna-assembly",
+                "type": "local",
+                "digest": "sha256:2fd8b669a425ed8271e336e97eb7a272071796ea3d38398931913f74f8012c5d",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/dna-assembly"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "fix-ocaml-gc",
+                "type": "local",
+                "digest": "sha256:2cc6444da9999a867a947efead096478eb75b635aa7bafe56b6b34df2a9a5323",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/fix-ocaml-gc"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "install-windows-3.11",
+                "type": "local",
+                "digest": "sha256:8c94fd5fb4cc3c0a44ee7fea04ce2b295319a6c7ea9c071ec4fb08d456c19f7f",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/install-windows-3.11"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "large-scale-text-editing",
+                "type": "local",
+                "digest": "sha256:4ffdfb425e068bdfd6cf75d35f997a0e9d52e11a4b7ba7ecf611d01f2b97ef61",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/large-scale-text-editing"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "mailman",
+                "type": "local",
+                "digest": "sha256:217914a8f3ce49066e39dd2898e9f161e8136a198503f23bb4df7c5f388ec9de",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/mailman"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "qemu-startup",
+                "type": "local",
+                "digest": "sha256:8ca9793ec30d3b26ac351f5b9ac0a2631003c365c60be9fcafc0451256a072a7",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/qemu-startup"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        },
+        {
+            "schema_version": 2,
+            "task": {
+                "name": "rstan-to-pystan",
+                "type": "local",
+                "digest": "sha256:caaf57bb59d6b600a2923ce5fb409460adeb868327ef68d7342256a67cfe4220",
+                "source": "terminal-bench",
+                "path": "/home/shi3z/git/housho-ext/tb2/terminal-bench/rstan-to-pystan"
+            },
+            "install_only": false,
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "housho_harbor:HoushoAgent",
+                "model_name": "housho/muse-glimmer-1.5-30b-int4-q4_k",
+                "skip_model_parsing": false,
+                "skills": [],
+                "resume_trajectory": false,
+                "extra_allowed_hosts": [],
+                "kwargs": {
+                    "server": "http://127.0.0.1:8191",
+                    "mode": "D",
+                    "max_turns": 500,
+                    "options": {
+                        "token_budget": 20000
+                    }
+                },
+                "mcp_servers": []
+            },
+            "bridge_inputs": {},
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "stream": false,
+                "record": false,
+                "cpu_enforcement_policy": "auto",
+                "memory_enforcement_policy": "auto",
+                "extra_docker_compose": [],
+                "kwargs": {},
+                "extra_allowed_hosts": []
+            },
+            "verifier": {
+                "disable": false,
+                "environment_mode": "shared"
+            },
+            "artifacts": [],
+            "override_error_policy": {}
+        }
+    ]
+}

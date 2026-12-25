@@ -1,0 +1,44 @@
+start 2026-12-24T21:38:21+09:00 gpu 84, 1410 MHz, 427 MiB
+75cb4c6f7e7858829a8af859cefbd0c5196ddbb82b44164cfd5f212fc3a9d706  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_grid.v3
+muse_grid: mode prefill, sequences are one; products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic), norms separate
+K/V: 53248 B per position and distinct sequence; page pool 1890 pages = 6.00 GiB
+KV ring: off (one pool, every position of every layer kept)
+GPU before load: 68, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 1.9 s; GPU after load: 68, 1410 MHz, 22157 MiB
+  compute workspace                               1.505 GiB
+  positional pages (K, V float16) + tables        5.999 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  20.664 GiB
+attention score workspace 0.000 GiB
+prefill  256-row chunks at     0.. 2047  wall    160.46 ms =   1595.4 tok/s | linears   111.02  attn global     8.13  attn local    24.48  Q norm(+RoPE) g   0.18 l   0.65  K norm(+RoPE)+KV write g   0.11 l   0.35  RMSNorm   4.59  f16 prep   6.00  SiLU   2.64  embed  0.16  head+argmax   0.71  host/launch/sync   1.43 | 68, 1410 MHz, 22157 MiB -> 73, 1365 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 5 s for <= 68 C)
+prefill  512-row chunks at     0.. 2047  wall    309.25 ms =   1655.6 tok/s | linears   222.26  attn global    15.27  attn local    45.81  Q norm(+RoPE) g   0.27 l   1.05  K norm(+RoPE)+KV write g   0.12 l   0.38  RMSNorm   6.18  f16 prep  10.47  SiLU   5.06  embed  0.19  head+argmax   0.71  host/launch/sync   1.49 | 68, 1410 MHz, 22437 MiB -> 73, 1365 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 5 s for <= 68 C)
+prefill 1024-row chunks at     0.. 2047  wall    602.76 ms =   1698.9 tok/s | linears   434.82  attn global    29.78  attn local    89.47  Q norm(+RoPE) g   0.45 l   1.81  K norm(+RoPE)+KV write g   0.14 l   0.46  RMSNorm  13.49  f16 prep  19.66  SiLU   9.90  embed  0.36  head+argmax   0.71  host/launch/sync   1.72 | 68, 1410 MHz, 22437 MiB -> 72, 1350 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 5 s for <= 68 C)
+prefill 2048-row chunks at     0.. 2047  wall   1258.48 ms =   1627.4 tok/s | linears   842.83  attn global    81.63  attn local   244.15  Q norm(+RoPE) g   0.80 l   3.29  K norm(+RoPE)+KV write g   0.19 l   0.62  RMSNorm  24.53  f16 prep  37.39  SiLU  19.65  embed  0.68  head+argmax   0.72  host/launch/sync   2.00 | 68, 1410 MHz, 22437 MiB -> 73, 1290 MHz, 22437 MiB | THROTTLED
+  (base sequence 0 -> 8192 positions in 6.2 s = 1312 tok/s, unprofiled; GPU 76, 1365 MHz, 22437 MiB)
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 25 s for <= 68 C)
+prefill  256-row chunks at  8192..10239  wall    254.78 ms =   1004.8 tok/s | linears   108.91  attn global    85.41  attn local    44.03  Q norm(+RoPE) g   0.17 l   0.64  K norm(+RoPE)+KV write g   0.11 l   0.34  RMSNorm   4.52  f16 prep   5.92  SiLU   2.60  embed  0.11  head+argmax   0.70  host/launch/sync   1.31 | 68, 1410 MHz, 22437 MiB -> 74, 1380 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 10 s for <= 68 C)
+prefill  512-row chunks at  8192..10239  wall    509.96 ms =   1004.0 tok/s | linears   216.47  attn global   183.30  attn local    84.86  Q norm(+RoPE) g   0.27 l   1.01  K norm(+RoPE)+KV write g   0.12 l   0.37  RMSNorm   6.08  f16 prep  10.23  SiLU   4.98  embed  0.19  head+argmax   0.70  host/launch/sync   1.38 | 68, 1410 MHz, 22437 MiB -> 72, 1350 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 10 s for <= 68 C)
+prefill 1024-row chunks at  8192..10239  wall    982.44 ms =   1042.3 tok/s | linears   422.96  attn global   346.41  attn local   165.27  Q norm(+RoPE) g   0.45 l   1.75  K norm(+RoPE)+KV write g   0.14 l   0.45  RMSNorm  13.36  f16 prep  19.13  SiLU   9.73  embed  0.35  head+argmax   0.70  host/launch/sync   1.74 | 68, 1410 MHz, 22437 MiB -> 73, 1335 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 5 s for <= 68 C)
+prefill 2048-row chunks at  8192..10239  wall   2055.63 ms =    996.3 tok/s | linears   822.89  attn global   682.60  attn local   461.92  Q norm(+RoPE) g   0.81 l   3.24  K norm(+RoPE)+KV write g   0.19 l   0.61  RMSNorm  24.35  f16 prep  36.44  SiLU  19.32  embed  0.66  head+argmax   0.70  host/launch/sync   1.91 | 68, 1410 MHz, 22437 MiB -> 73, 1320 MHz, 22437 MiB | THROTTLED
+  (base sequence 8192 -> 32768 positions in 33.9 s = 726 tok/s, unprofiled; GPU 83, 1275 MHz, 22437 MiB)
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 95 s for <= 68 C)
+prefill  256-row chunks at 32768..34815  wall    495.88 ms =    516.3 tok/s | linears   106.84  attn global   329.57  attn local    43.17  Q norm(+RoPE) g   0.17 l   0.63  K norm(+RoPE)+KV write g   0.11 l   0.34  RMSNorm   4.46  f16 prep   5.82  SiLU   2.57  embed  0.11  head+argmax   0.69  host/launch/sync   1.40 | 68, 1410 MHz, 22437 MiB -> 75, 1395 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 15 s for <= 68 C)
+prefill  512-row chunks at 32768..34815  wall    979.53 ms =    522.7 tok/s | linears   210.78  attn global   661.29  attn local    82.60  Q norm(+RoPE) g   0.26 l   0.99  K norm(+RoPE)+KV write g   0.11 l   0.36  RMSNorm   5.96  f16 prep   9.99  SiLU   4.90  embed  0.19  head+argmax   0.70  host/launch/sync   1.40 | 68, 1410 MHz, 22437 MiB -> 75, 1395 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 15 s for <= 68 C)
+prefill 1024-row chunks at 32768..34815  wall   1863.70 ms =    549.4 tok/s | linears   416.41  attn global  1237.20  attn local   162.68  Q norm(+RoPE) g   0.45 l   1.72  K norm(+RoPE)+KV write g   0.14 l   0.44  RMSNorm  13.28  f16 prep  18.80  SiLU   9.65  embed  0.35  head+argmax   0.69  host/launch/sync   1.88 | 68, 1410 MHz, 22437 MiB -> 75, 1365 MHz, 22437 MiB | THROTTLED
+  (GPU 68, 1410 MHz, 22437 MiB after waiting 15 s for <= 68 C)
+prefill 2048-row chunks at 32768..34815  wall   3783.17 ms =    541.3 tok/s | linears   821.07  attn global  2412.72  attn local   461.17  Q norm(+RoPE) g   0.80 l   3.21  K norm(+RoPE)+KV write g   0.19 l   0.60  RMSNorm  24.41  f16 prep  36.39  SiLU  19.34  embed  0.65  head+argmax   0.70  host/launch/sync   1.93 | 68, 1410 MHz, 22437 MiB -> 75, 1380 MHz, 22437 MiB | THROTTLED
+GPU at the end: 74, 1395 MHz, 22437 MiB
+EXIT 0
+VRAM peak (memory.used, whole GPU): 22437 MiB
+end 2026-12-24T21:45:19+09:00 gpu 71, 1410 MHz, 427 MiB

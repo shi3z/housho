@@ -1,0 +1,11 @@
+== async_idle: env HOUSHO_STATE_SEATS=32 build/vcm3_engine_check /home/shi3z/models/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf --agents 64 --capture 0 --rounds 6 --tool-wait-ms 300 --idle-evict 1 --out results/native_cuda/vcm3_engine_run2/async_idle.agents (gpu before: 83,1410MHz,427MiB)
+agents 64, all at once, state seats 32 (0: one state per sequence), state 58.6 MiB, sequences 64
+  gpu memory CUDA0.compute 0.49 GiB
+  gpu memory CUDA0.context 8.69 GiB
+  gpu memory CUDA0.model 60.09 GiB
+VCM3ENGINE_STEPS {"agents":64,"seats":32,"steps":655,"busy_s":95.49,"decoding_per_step_mean":28.72,"decoding_per_decode_step_mean":29.17,"decoding_per_step_max":32,"prompt_rows_per_step_mean":45.3,"step_ms_mean":145.79}
+VCM3ENGINE_RESULT {"agents":64,"wave":0,"seats":32,"idle_evict":1,"tool_wait_ms":300,"wall_s":96.54,"generated":19198,"tok_s":198.87,"prompt_submitted":29329,"prompt_evaluated":29649,"re_evaluated":320,"errors":0,"first_token_wait_max_s":22.39,"state_evictions":396,"state_reloads":339,"state_gib_to_host":22.65,"state_gib_to_gpu":19.39,"state_sync_waits":0,"state_sync_wait_s":0.000,"kv_gib_to_host":0.00,"kv_gib_to_gpu":0.00,"parks":352,"rotations":0,"rotated_out":0,"seat_state_evictions":0,"idle_state_evictions":199,"seats_blocking":0,"park_wait_s":2700.6,"park_wait_max_s":15.97}
+VCM3ENGINE_TRANSFER {"xfer_s":0.0000,"xfer_batches":0,"compute_stall_s":0.0000,"compute_stalls":0,"host_wait_s":0.0000,"host_waits":0,"bytes_to_host":0,"bytes_to_gpu":0,"state_bytes_to_host":24320507904,"state_bytes_to_gpu":20819828736,"state_evictions":396,"state_reloads":339,"state_sync_waits":0,"state_sync_wait_s":0.0000,"pages_to_disk":0,"pages_from_disk":0,"bytes_to_disk":0,"bytes_from_disk":0,"disk_write_s":0.0000,"disk_read_s":0.0000,"disk_pages_in_use":0,"host_copies_dropped":0,"host_pages_in_use":0}
+VCM3ENGINE_SCHED {"relocations":38}
+RUN OK
+gpu after: 83,1410MHz,427MiB

@@ -26,8 +26,11 @@
 // unfinished session when the server receives SIGTERM or SIGINT. A harness that times out, is killed, or never
 // asks for the result therefore loses nothing; if the server itself is killed (SIGKILL, crash), the last periodic
 // record is what remains, at most one period old. A value that is not known is null in the record, never 0.
+#include "housho/chat_format.h"
 #include "housho/agent.h"
 #include "housho/engine.h"
+#include "housho/default_model.h"
+#include "housho/native/gguf.h"
 #include "housho/telemetry.h"
 
 #include <httplib.h>
@@ -85,6 +88,8 @@ struct Session {
     AgentResult result;
     RuntimeMetrics metrics;
     json trace = json::array();
+    std::mutex events_mu;                                          // events only (agent threads append; never held together with mu by them)
+    json events = json::array();                                  // stalls, progress, compactions (RuntimeConfig::on_event); not part of the trace
     double exec_s = 0;
     long exec_calls = 0;
     Clock::time_point t_created = Clock::now(), t_start = Clock::now(), t_end = Clock::now();
@@ -132,6 +137,8 @@ std::string cut_utf8(const std::string & s, size_t n) {
 // Text that may hold arbitrary bytes (command output) as valid UTF-8 for JSON.
 std::string clean(const std::string & s) { return json(s).dump(-1, ' ', false, json::error_handler_t::replace); }
 
+#include "serve_chat.inc"
+
 json result_json(Server & S, Session & s) {
     // while the session runs: the runtime's live counters (the agent's own result arrives at the end)
     const bool live = s.state == "running" && s.rt;
@@ -144,7 +151,7 @@ json result_json(Server & S, Session & s) {
         {"lead_prompt_tokens", r.prompt_tokens}, {"lead_cached_tokens", r.cached_tokens}, {"worker_prefill_tokens", m.worker_prefill},
         {"fork_inherited_tokens", m.fork_inherited_tokens}, {"forks", m.forks}, {"spawns", m.spawns}, {"tasks", m.tasks}, {"tasks_done", m.tasks_done},
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
-        {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
+        {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"stall_appends", r.stall_appends}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
         {"btf_forks", r.btf_forks}, {"btf_skipped_no_budget", r.btf_skipped_no_budget}, {"btf_skipped_no_plan", r.btf_skipped_no_plan}, {"btf_branches", r.btf_branches},
         {"btf_rungs", r.btf_rungs}, {"btf_eliminated", r.btf_eliminated}, {"btf_adopt_solved", r.btf_adopt_solved}, {"btf_adopt_partial", r.btf_adopt_partial},
@@ -153,12 +160,12 @@ json result_json(Server & S, Session & s) {
         {"btf_evals", btf_evals_json(r)}, {"btf_branch_log", btf_branches_json(r)},
         {"btf_skipped_live_state", r.btf_skipped_live_state}, {"btf_skipped_no_room", r.btf_skipped_no_room}, {"btf_skipped_no_isolation", r.btf_skipped_no_isolation}, {"btf_hard_stops", r.btf_hard_stops},
         {"btf_isolated_branches", r.btf_isolated_branches}, {"fork_skipped_live_state", r.fork_skipped_live_state}, {"fork_skipped_no_isolation", r.fork_skipped_no_isolation},
-        {"btf_eval_generated", r.btf_eval_generated}, {"btf_eval_prefill", r.btf_eval_prefill}, {"btf_plan_prefill", r.btf_plan_prefill}, {"btf_knowledge_facts", r.btf_knowledge_facts}, {"btf_knowledge_refuted", r.btf_knowledge_refuted},
+        {"btf_eval_generated", r.btf_eval_generated}, {"btf_eval_prefill", r.btf_eval_prefill}, {"btf_eval_s", r.btf_eval_s}, {"btf_eval_checkpoints", r.btf_eval_checkpoints}, {"btf_eval_changed", r.btf_eval_changed}, {"btf_plan_prefill", r.btf_plan_prefill}, {"btf_knowledge_facts", r.btf_knowledge_facts}, {"btf_knowledge_refuted", r.btf_knowledge_refuted},
         {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
         {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_long_turns", r.think_long_turns}, {"think_raises", r.think_raises}, {"probes", r.probes}, {"probes_unreadable", r.probes_unreadable}, {"probe_closes_ready", r.probe_closes_ready}, {"probe_closes_regress", r.probe_closes_regress}, {"probe_closes_stale", r.probe_closes_stale}, {"probe_kept", r.probe_kept}, {"probe_tokens", r.probe_tokens}, {"probe_continues", r.probe_continues}, {"probe_raises", r.probe_raises}, {"probe_skipped", r.probe_skipped}, {"probe_fork_s", r.probe_fork_s}, {"probe_gen_s", r.probe_gen_s}, {"probe_prompt_tokens", r.probe_prompt_tokens}, {"think_tier_turns", std::vector<int>(r.think_tier_turns, r.think_tier_turns + 5)}, {"air_hints", r.air_hints}, {"air_long", r.air_long}, {"air_forks", r.air_forks}, {"air_fork_no_room", r.air_fork_no_room}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
         {"answer_extends", r.answer_extends}, {"errors", [&] { json a = json::array(); for (const auto & e : r.errors) a.push_back(json::parse(clean(e))); return a; }()}, {"branch_plans", r.branch_plans}, {"branch_state_adopted", r.branch_state_adopted},
         {"branch_prompt", r.branch_prompt}, {"pf_initial", r.pf_initial}, {"pf_tool", r.pf_tool}, {"pf_mem", r.pf_mem}, {"pf_strip", r.pf_strip}, {"pf_fork", r.pf_fork}, {"pf_other", r.pf_other},
-        {"compact_reused", r.compact_reused}, {"think_stripped", r.think_stripped}, {"think_strips", r.think_strips}, {"compact_evaluated", r.compact_evaluated}, {"reread_chars", r.reread_chars}, {"think_tokens", r.think_tokens}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
+        {"visible_tokens", r.visible_tokens}, {"call_tokens", r.call_tokens}, {"compact_reused", r.compact_reused}, {"think_stripped", r.think_stripped}, {"think_strips", r.think_strips}, {"compact_evaluated", r.compact_evaluated}, {"compact_evaluated_stall", r.compact_evaluated_stall}, {"compactions_stall", r.compactions_stall}, {"reread_chars", r.reread_chars}, {"think_tokens", r.think_tokens}, {"branches_restarted", r.branches_restarted}, {"branch_generated", r.branch_generated},
         {"branch_inherited", r.branch_inherited}, {"branch_s", r.branch_s}, {"branch_adopted", r.branch_adopted}, {"context_budget", r.context_budget}, {"mem_calls", r.mem_calls}, {"cutoffs", r.cutoffs},
         {"repeat_calls", m.repeat_calls}, {"llm_s", r.llm_s}, {"exec_s", s.exec_s}, {"exec_calls", s.exec_calls}, {"lead_wait_s", m.lead_wait_s},
         {"tok_code", m.tok_code}, {"tok_plan", m.tok_plan}, {"tok_tool", m.tok_tool}, {"tok_coord", m.tok_coord}, {"tok_mem", m.tok_mem},
@@ -267,7 +274,10 @@ json build_ledger(Server & S, Session & s, const std::string & end) {
                              {"compact_reused", c.compact_reused - c.fold_compact_reused}, {"compactions", c.compactions}, {"think_strips", c.think_strips},
                              {"probes", c.probes}, {"probe_tokens", c.probe_tokens}, {"probe_prompt_tokens", c.probe_prompt_tokens}, {"probe_fork_s", c.probe_fork_s},
                              {"probe_gen_s", c.probe_gen_s}, {"thought_forks", c.thought_forks}, {"branches", c.branches}, {"cutoffs", c.cutoffs},
-                             {"lesson_tokens", c.lesson_tokens}, {"llm_s", c.llm_s}, {"think_closes", c.think_closes}};
+                             {"lesson_tokens", c.lesson_tokens}, {"llm_s", c.llm_s}, {"think_closes", c.think_closes},
+                             // from the parsed stream of every turn (chat format): text for the user and tool calls; with a format
+                             // without a think block (Muse Glimmer) thinking_tokens is the parsed reasoning and the three are exact
+                             {"visible_tokens_parsed", c.visible_tokens}, {"tool_call_tokens_parsed", c.call_tokens}};
         }
         branches.push_back(b);
     }
@@ -342,6 +352,7 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         // or contexts are already set aside for memory (unless nothing else is running)
         for (;;) {
             if (s.cancelled || S.stop) break;
+            while (S.used + s.places > S.capacity && chat_evict_idle(S)) {}     // idle chat sessions give their places up
             if (S.used + s.places <= S.capacity) {
                 if (S.used == 0) break;
                 lk.unlock();
@@ -413,17 +424,36 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         if (::write(fd, line, (size_t) std::min<int>(n, (int) sizeof line - 1)) < 0) {}
         ::close(fd);
     };
+    // Measurement only, the same way: stalls, progress and compactions, <data>/ledger/<session>.events.jsonl and
+    // "events" of session.json. Kept apart from "trace", whose entries are commands (t, dur_s, command).
+    const std::string events_path = S.data_dir + "/ledger/" + s.id + ".events.jsonl";
+    rc.on_event = [&s, events_path](AgentId agent, int turn, const char * event, const std::string & members) {
+        char head[200];
+        snprintf(head, sizeof head, "{\"unix_ms\":%lld,\"t\":%.3f,\"agent\":%d,\"turn\":%d,\"event\":\"%s\"",
+                 (long long) unix_ms(), std::chrono::duration<double>(Clock::now() - s.t_start).count(), (int) agent, turn, event);
+        const std::string line = std::string(head) + (members.empty() ? "" : ",") + members + "}\n";
+        std::lock_guard<std::mutex> lk(s.events_mu);
+        json j = json::parse(line, nullptr, false);
+        if (!j.is_discarded()) s.events.push_back(std::move(j));
+        const int fd = ::open(events_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (fd < 0) return;
+        if (::write(fd, line.data(), line.size()) < 0) {}
+        ::close(fd);
+    };
     AgentConfig ac;
     const int agents = o.value("agents", 1);             // 1: single agent; N > 1: up to N-1 workers; 0: the runtime decides
     ac.can_spawn = agents != 1;
     ac.max_workers = agents > 1 ? agents - 1 : 0;
-    ac.context_budget = o.value("context_budget", 12000);
+    // Context budget: the session's value, else the model family's default (housho/default_model.h: the old model
+    // 12,000 as before; Muse Glimmer 48,000 when a sequence has 65,536 positions or more).
+    ac.context_budget = o.value("context_budget", default_context_budget(S.eng->chat().family(), S.eng->n_ctx_seq()));
     ac.keep_recent = o.value("keep_recent", ac.context_budget > 0 ? ac.context_budget / 4 : 3000);
     ac.context_budget_max = o.value("context_budget_max", 0);
     ac.file_pages = o.value("file_pages", false);
     ac.working_memory = o.value("working_memory", false);
     ac.file_prefetch = o.value("file_prefetch", false);
     ac.stall_turns = o.value("stall_turns", 0);
+    ac.stall_append = o.value("stall_append", false);
     ac.thought_branches = o.value("thought_branches", 0);
     ac.branch_share_state = o.value("branch_share_state", true);
     ac.verifier_search = o.value("verifier_search", false);
@@ -483,8 +513,16 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.strip_thinking = o.value("strip_thinking", false);
     ac.think_budget_max = o.value("think_budget_max", 16000);
     ac.answer_budget_max = o.value("answer_budget_max", 12000);
-    ac.temperature = o.value("temperature", 0.0f);
-    ac.reasoning = o.value("reasoning", std::string("low"));
+    // Sampling: the session's values, else the model family's default (the old model: greedy, as before; Muse Glimmer:
+    // its file's temperature 1.0, top_p 0.95, top_k 64). "seed" makes the turns' seeds independent of the agent's number.
+    ac.temperature = o.value("temperature", -1.0f);
+    ac.top_p = o.value("top_p", -1.0f);
+    ac.top_k = o.value("top_k", -1);
+    ac.seed = o.value("seed", (uint64_t) 0);
+    // Reasoning. Old model: "off" or anything else (a think block). Muse Glimmer: low | medium | high | xhigh, the
+    // template's Reasoning strength. Default: the old model keeps "low" as before; Muse Glimmer uses the template's own
+    // default, xhigh (the model card recommends high or xhigh for coding and agentic work).
+    ac.reasoning = o.value("reasoning", std::string(std::string(S.eng->chat().family()) == "chatml" ? "low" : "xhigh"));
     ac.tool_output_chars = o.value("tool_output_chars", 6000);
     ac.role = o.value("role", std::string());
     std::string status;
@@ -547,6 +585,10 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         persist_ledger(S, s, "", true);                           // while the runtime still exists
         s.cv.notify_all();
         json rec = {{"id", s.id}, {"options", s.options}, {"result", result_json(S, s)}, {"trace", s.trace}};
+        {
+            std::lock_guard<std::mutex> lke(s.events_mu);
+            rec["events"] = s.events;
+        }
         rec["options"].erase("instruction");
         std::ofstream(S.data_dir + "/" + s.id + "/session.json") << rec.dump(1);
     }
@@ -668,7 +710,7 @@ int main(int argc, char ** argv) {
     EngineConfig ec;
     ec.kv_unified = false;
     ec.quiet = true;
-    int seqs = 16, ctx_per_seq = 32768, port = 8088, snapshots = 4;
+    int seqs = 16, ctx_per_seq = 0, port = 8088, snapshots = 4;     // ctx_per_seq 0: the model family's default (below)
     std::string host = "127.0.0.1", data_dir = "serve-data";
     double ledger_period = 2.0;
     SchedConfig sc;
@@ -682,15 +724,38 @@ int main(int argc, char ** argv) {
         else if (is("--data")) data_dir = argv[++i];
         else if (is("--prefill-chunk")) sc.prefill_chunk = atoi(argv[++i]);
         else if (is("--target-step-ms")) sc.target_step_ms = (float) atof(argv[++i]);   // decode first: bound on a step while contexts generate
+        else if (is("--rotate-quantum")) sc.rotate_quantum_s = (float) atof(argv[++i]);   // seconds; 0 (default): no rotation (see SchedConfig)
+        else if (is("--rotate-quantum-tokens")) sc.rotate_quantum_tokens = atoi(argv[++i]);
+        else if (is("--rotate-max-wait")) sc.rotate_max_wait_s = (float) atof(argv[++i]);
         else if (is("--prefill-policy")) sc.prefill_policy = atoi(argv[++i]);     // 0 equal shares, 1 shortest remaining first
         else if (is("--snapshots")) snapshots = atoi(argv[++i]);
         else if (is("--ledger-period")) ledger_period = atof(argv[++i]);     // seconds between ledger records of running sessions
         else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
+    // No --model: the default model (housho/default_model.h: $HOUSHO_MODEL, else Muse Glimmer 1.5 30B in ~/models/muse/gguf).
+    // Any other model, the earlier Qwen hybrid included, is selected by naming its file.
     if (ec.model_path.empty()) {
-        std::fprintf(stderr, "usage: %s --model <gguf> [--seqs N] [--ctx-per-seq N] [--host H] [--port P] [--data DIR]\n", argv[0]);
-        return 2;
+        ec.model_path = default_model_path();
+        if (!std::filesystem::exists(ec.model_path)) {
+            std::fprintf(stderr, "housho-serve: no --model given and the default model is not at %s\n"
+                                 "usage: %s [--model <gguf>] [--seqs N] [--ctx-per-seq N] [--host H] [--port P] [--data DIR]\n"
+                                 "       default model: Muse Glimmer 1.5 30B (%s); HOUSHO_MODEL=<gguf> or --model <gguf> selects another file\n",
+                         ec.model_path.c_str(), argv[0], default_model_file());
+            return 2;
+        }
+        std::fprintf(stderr, "housho-serve: no --model given, loading %s\n", ec.model_path.c_str());
+    }
+    if (ctx_per_seq <= 0) {
+        // per model family: read the architecture from the file before the engine is sized
+        std::string arch;
+        try {
+            arch = native::Gguf(ec.model_path).str("general.architecture");
+        } catch (const std::exception & e) {
+            std::fprintf(stderr, "housho-serve: %s: %s\n", ec.model_path.c_str(), e.what());
+            return 2;
+        }
+        ctx_per_seq = default_ctx_per_seq(arch);
     }
     ec.n_seq_max = seqs;
     ec.n_ctx = seqs * ctx_per_seq;
@@ -835,6 +900,7 @@ int main(int argc, char ** argv) {
     });
     http.Delete(R"(/v1/sessions/([a-z0-9]+))", [&](const httplib::Request & req, httplib::Response & res) {
         auto s = find(req.matches[1]);
+        if (!s && chat_close(S, req.matches[1])) { res.set_content("{}", "application/json"); return; }     // a chat session of that name
         if (!s) return bad(res, 404, "no such session");
         {
             std::lock_guard<std::mutex> lk(s->mu);
@@ -980,21 +1046,127 @@ int main(int argc, char ** argv) {
             used = S.used;
             n = (int) S.sessions.size();
         }
-        res.set_content(json({{"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
+        json out = json({{"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
                               {"places", S.capacity}, {"decode_tokens", st.decode_tokens}, {"prefill_tokens", st.prefill_tokens},
                               {"cached_tokens", st.cached_tokens}, {"forks", st.forks}, {"memory", json::parse(eng.memory_report(), nullptr, false)}, {"busy_s", st.busy_s}, {"steps", st.steps}, {"decode_steps", st.decode_steps}, {"decode_step_s", st.decode_step_s},
                               {"cells_unique", st.cells_unique}, {"kv_free_positions", st.kv_free}, {"kv_total_positions", S.kv_total}, {"mem_waits", st.mem_waits},
                               {"mem_waiting", st.mem_waiting}, {"mem_defers", st.mem_defers}, {"mem_deferred", st.mem_deferred}, {"batch_time_s", st.batch_time_s}, {"snapshot_hits", st.snapshot_hits}, {"live_contexts", st.live_contexts}, {"cells_logical", st.cells_logical}, {"energy_j", S.energy_j.load()},
                               {"gpu_temp_c", g.temperature_c}, {"gpu_power_w", g.power_mw / 1000.0}, {"gpu_util", g.util_percent},
                               {"gpu_mem_used", g.used}, {"gpu_process_used", g.process_used}, {"gpu_peak_process_used", gpu.peak_process_used()},
-                              {"gpu_throttle", throttle_reason_names(g.throttle_reasons)}, {"sm_clock_mhz", g.sm_clock_mhz}, {"engine_memory", mem}}).dump(),
-                        "application/json");
+                              {"gpu_throttle", throttle_reason_names(g.throttle_reasons)}, {"sm_clock_mhz", g.sm_clock_mhz}, {"engine_memory", mem}});
+        // Time split (Stats, scheduler.h): direct counters for a non-overlapping split of the wall time. Step kinds, host
+        // times and idle are measured; the *_row_share_s keys are an attribution of step time by rows, not a measurement.
+        out.update(json({
+            {"prefill_rows", st.prefill_rows}, {"pure_decode_steps", st.pure_decode_steps}, {"pure_decode_step_s", st.pure_decode_step_s},
+            {"mixed_steps", st.mixed_steps}, {"mixed_step_s", st.mixed_step_s}, {"mixed_decode_rows", st.mixed_decode_rows},
+            {"prefill_only_steps", st.prefill_only_steps}, {"prefill_only_step_s", st.prefill_only_step_s},
+            {"prefill_again_rows", st.prefill_again_rows}, {"prefill_again_row_share_s", st.prefill_again_row_share_s},
+            {"prefill_new_row_share_s", st.prefill_new_row_share_s}, {"decode_row_share_s", st.decode_row_share_s},
+            {"decode_rows_hist_buckets", json::array({"0", "1", "2-4", "5-8", "9-16", "17-32", "33+"})},
+            {"decode_rows_hist_steps", std::vector<uint64_t>(st.rows_hist_steps, st.rows_hist_steps + Stats::kRowBuckets)},
+            {"decode_rows_hist_s", std::vector<double>(st.rows_hist_s, st.rows_hist_s + Stats::kRowBuckets)},
+            {"step_plan_s", st.step_plan_s}, {"rotate_s", st.rotate_s}, {"defrag_s", st.defrag_s}, {"relocation_s", st.relocation_s},
+            {"post_step_s", st.post_step_s}, {"snapshot_copy_s", st.snapshot_copy_s}, {"cmd_s", st.cmd_s},
+            {"idle_s", st.idle_s}, {"idle_no_job_s", st.idle_no_job_s}, {"idle_blocked_s", st.idle_blocked_s},
+            {"idle_blocked_seat_s", st.idle_blocked_seat_s}, {"idle_blocked_kv_s", st.idle_blocked_kv_s}, {"idle_blocked_other_s", st.idle_blocked_other_s},
+            {"idle_waits", st.idle_waits}, {"park_wait_s", st.park_wait_s}, {"park_wait_max_s", st.park_wait_max_s}, {"parks", st.parks}}));
+        {   // waits per job: log-scale histograms; counts[0] is below edges[0], counts[i] is [edges[i-1], edges[i]), the last is edges.back() and more
+            out["wait_hist_edges_s"] = std::vector<double>(WaitHist::edges(), WaitHist::edges() + WaitHist::kBuckets - 1);
+            auto hist = [&](const char * name, const WaitHist & h) {
+                const std::string k = name;
+                out[k + "_hist"] = std::vector<uint64_t>(h.n, h.n + WaitHist::kBuckets);
+                out[k + "_count"] = h.count;
+                out[k + "_sum_s"] = h.sum_s;
+                out[k + "_max_s"] = h.max_s;
+            };
+            hist("queue_wait", st.queue_wait);       // submit -> first batch that carried the job
+            hist("park_wait", st.park_wait);         // one stay without a seat (recorded when the seat is given)
+            hist("ttft", st.ttft);                   // submit -> first generated token
+        }
+        {   // Waits on transfers, from the engine's own timers (no synchronisation is added for them); they lie inside busy_s.
+            //   kv_xfer_wait_s    KV pages: the calling thread blocked until a GPU page came free (host_wait_s) plus the
+            //                     compute stream waiting for a copy to the GPU that a step needed (compute_stall_s)
+            //   state_xfer_wait_s recurrent states: only counted with HOUSHO_STATE_XFER_SYNC=1 (state_sync_wait_s). In the
+            //                     default asynchronous mode the compute stream waits on a GPU event and no clock sees it.
+            const json x = json::parse(eng.transfer_report(), nullptr, false);
+            if (x.is_object() && !x.empty()) {
+                out["transfer"] = x;
+                out["kv_xfer_wait_s"] = x.value("host_wait_s", 0.0) + x.value("compute_stall_s", 0.0);
+                out["state_xfer_wait_s"] = x.value("state_sync_wait_s", 0.0);
+                out["xfer_stream_s"] = x.value("xfer_s", 0.0);       // time the transfer stream spent copying (overlaps computation)
+            }
+        }
+        // model family and what follows from it
+        out["architecture"] = eng.architecture();
+        out["chat_format"] = eng.chat().family();
+        out["default_sampling"] = {{"temperature", eng.default_sampling().temperature}, {"top_p", eng.default_sampling().top_p}, {"top_k", eng.default_sampling().top_k}};
+        out["default_context_budget"] = default_context_budget(eng.chat().family(), eng.n_ctx_seq());   // agent sessions that name none
+        out["default_reasoning"] = std::string(eng.chat().family()) == "chatml" ? "low" : "xhigh";
+        out["state_seats"] = eng.state_seats();                  // 0: no recurrent state is moved between GPU and host
+        out["seat_state_evictions"] = st.seat_state_evictions;
+        out["idle_state_evictions"] = st.idle_state_evictions;
+        out["snapshot_misses"] = st.snapshot_misses;
+        out["prefix_waits"] = st.prefix_waits;
+        out["prefix_wait_hits"] = st.prefix_wait_hits;
+        out["prefix_wait_takeovers"] = st.prefix_wait_takeovers;
+        {
+            static const char * const tn[] = {"running", "ready", "blocked", "dormant", "finished"};
+            json now = json::object(), tr = json::object();
+            for (int i = 0; i < 4; ++i) now[tn[i]] = st.tier_now[i];
+            now["finished"] = st.tier_finished;
+            for (int a = 0; a < 5; ++a)
+                for (int b = 0; b < 5; ++b)
+                    if (st.tier_transitions[a][b]) tr[std::string(tn[a]) + "_to_" + tn[b]] = st.tier_transitions[a][b];
+            out["agent_tiers"] = {{"now", now}, {"transitions", tr}, {"evictions_dormant", st.tier_evictions_dormant}, {"evictions_blocked", st.tier_evictions_blocked},
+                                  {"evictions_forced", st.tier_evictions_forced}, {"kept_soon", st.tier_kept_soon}, {"kept_fresh", st.tier_kept_fresh}, {"restores", st.tier_restores},
+                                  {"restores_within_5s", st.tier_restores_soon}, {"mem_wait_max_s", st.tier_mem_wait_max_s}};
+        }
+        out["prefix_wait_timeouts"] = st.prefix_wait_timeouts;
+        out["prefix_wait_unshared"] = st.prefix_wait_unshared;
+        out["prefix_wait_park_failed"] = st.prefix_wait_park_failed;
+        out["prefix_wait_s"] = st.prefix_wait_s;
+        out["prefix_wait_max_s"] = st.prefix_wait_max_s;
+        out["prefix_wait_mean_s"] = st.prefix_wait_ended ? st.prefix_wait_s / (double) st.prefix_wait_ended : 0.0;
+        out["snapshot_evictions"] = st.snapshot_evictions;
+        out["sampled_from_candidates"] = st.sampled_candidates;  // sampled tokens whose candidates were computed on the GPU
+        out["sampled_from_full_row"] = st.sampled_full_row;      // ... and those for which the whole row of logits was read back
+        out["chat"] = chat_stats();
+        {   // Parts of the host and host/GPU boundary time (counters only; flat keys, so differences of two reads work).
+            //   time_parts_json (Stats, scheduler.h): post_step_s = post_account_s + post_history_s + token_choice_s +
+            //     token_deliver_s + post_rest_s; token_deliver_s = deliver_logits_s + capture_s + deliver_sample_s +
+            //     callback_s + finish_s + token_process_s; step_plan_s = rotate_s + defrag_s + plan_rest_s.
+            //   io_report (engine.h): engine_enqueue_s, engine_readback_s, the kv/state waits and the graph times are
+            //     SUBSETS of busy_s; candidates_readback_s and logits_readback_s are inside post_step_s (inside
+            //     choice_candidates_s, and choice_logits_s + deliver_logits_s).
+            for (const std::string & rep : {time_parts_json(st), eng.io_report()}) {
+                const json x = json::parse(rep, nullptr, false);
+                if (x.is_object()) out.update(x);
+            }
+        }
+        res.set_content(out.dump(), "application/json");
+    });
+    http.Post("/v1/chat/cancel", [&](const httplib::Request & req, httplib::Response & res) {
+        const json o = json::parse(req.body, nullptr, false);
+        if (o.is_discarded() || !o.contains("session_id") || !o["session_id"].is_string()) return bad(res, 400, "body must be JSON with session_id");
+        if (!chat_cancel(S, o["session_id"].get<std::string>())) return bad(res, 404, "no generation is running in that chat session");
+        res.set_content("{}", "application/json");
+    });
+    http.Delete(R"(/v1/chat/sessions/([A-Za-z0-9_.:-]+))", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!chat_close(S, req.matches[1])) return bad(res, 404, "no such chat session");
+        res.set_content("{}", "application/json");
+    });
+    // a chat session closed the way the reference client does it (ids of agent sessions match the route above this one)
+    http.Delete(R"(/v1/sessions/([A-Za-z0-9_.:-]+))", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!chat_close(S, req.matches[1])) return bad(res, 404, "no such session");
+        res.set_content("{}", "application/json");
     });
     http.Get("/v1/models", [&](const httplib::Request &, httplib::Response & res) {
         res.set_content(json({{"object", "list"}, {"data", json::array({{{"id", "housho"}, {"object", "model"}}})}}).dump(), "application/json");
     });
     // Plain chat completion: ChatML rendering of the messages, one context per request. No tools, no streaming.
     http.Post("/v1/chat/completions", [&](const httplib::Request & req, httplib::Response & res) {
+        // another family than the old model's: its own endpoint (serve_chat.inc); what follows is the old model's, unchanged
+        if (std::string(eng.chat().family()) != "chatml") return chat_completion(S, req, res);
         json o = json::parse(req.body, nullptr, false);
         if (o.is_discarded() || !o.contains("messages")) return bad(res, 400, "body must be JSON with messages");
         if (o.value("stream", false)) return bad(res, 400, "streaming is not supported");
@@ -1063,7 +1235,8 @@ static json btf_evals_json(const AgentResult & r) {
         a.push_back({{"fork", e.fork}, {"rung", e.rung}, {"branch", e.branch}, {"generated", e.generated}, {"checks", e.checks}, {"checks_passed", e.checks_passed},
                      {"last_check_exit", e.last_check_exit}, {"changes", e.changes}, {"files_seen", e.files_seen}, {"same_error", e.same_error}, {"score", e.score}, {"rule_score", e.rule_score}, {"decision", e.decision},
                      {"method", e.method}, {"status", e.status}, {"evidence", e.evidence}, {"remaining", e.remaining}, {"facts", e.facts}, {"refuted", e.refuted}, {"more", e.more},
-                     {"eval_generated", e.eval_generated}, {"eval_prefill", e.eval_prefill}, {"text", json::parse(clean(e.text))}});
+                     {"eval_generated", e.eval_generated}, {"eval_prefill", e.eval_prefill}, {"eval_queue_s", e.eval_queue_s}, {"eval_first_token_s", e.eval_first_token_s}, {"eval_decode_s", e.eval_decode_s},
+                     {"kept", e.kept}, {"rule_kept", e.rule_kept}, {"text", json::parse(clean(e.text))}});
     return a;
 }
 static json btf_branches_json(const AgentResult & r) {

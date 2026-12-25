@@ -1,0 +1,179 @@
+start 2026-12-24T14:44:38+09:00 gpu 44, 1410 MHz, 427 MiB
+fe0484afe91605711957871e59e99bccc619d7c01c1b53507537a0bbe4334a6c  /tmp/claude-1000/s/361883821474/scratchpad/muse2/bin/muse_cuda_check.v1
+GPU before load: 44, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 3.5 s; layers 52 of 52; page pool 700 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 44, 1410 MHz, 18815 MiB
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        2.222 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.220 GiB
+
+==== tf: teacher forcing, 1,024-row chunks
+short: 34 tokens in 0.44 s (logits of every position read back); pages used 1 = 100232 B per position held, 95.588 MiB per 1,000 positions
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.003878 (pos 26) mean 0.0006657
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.005052  mean |d| 0.0006281  argmax 13884 / 13884
+  GPU vs CPU reference MuseRef (float32 K/V)               positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.003869 (pos 26) mean 0.0006655
+  GPU vs CPU reference MuseRef (float32 K/V)               all 202048 logits of the last position: max |d| 0.005053  mean |d| 0.0006282  argmax 13884 / 13884
+  GPU vs CPU reference MuseRef (float16 K/V)               positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.002501 (pos 33) mean 0.0002975
+  GPU vs CPU reference MuseRef (float16 K/V)               all 202048 logits of the last position: max |d| 0.002810  mean |d| 0.0003210  argmax 13884 / 13884
+  residual after each layer, last position, GPU against reference B: layer  max |d|  |d| / |ref| (RMS)
+    L0  window  5.837e-04  9.540e-05
+    L1  window  1.515e-03  2.149e-04
+    L2  window  1.540e-03  2.622e-04
+    L3  full    1.290e-03  2.480e-04
+    L4  window  1.396e-03  2.811e-04
+    L5  window  1.403e-03  2.996e-04
+    L6  window  1.794e-03  2.829e-04
+    L7  full    1.391e-03  2.504e-04
+    L8  window  1.514e-03  2.387e-04
+    L9  window  2.030e-03  2.453e-04
+    L10 window  2.231e-03  2.550e-04
+    L11 full    2.025e-03  2.394e-04
+    L12 window  2.021e-03  2.359e-04
+    L13 window  2.752e-03  2.508e-04
+    L14 window  3.323e-03  2.504e-04
+    L15 full    3.860e-03  2.423e-04
+    L16 window  2.812e-03  2.444e-04
+    L17 window  3.349e-03  2.432e-04
+    L18 window  4.196e-03  2.701e-04
+    L19 full    3.614e-03  2.824e-04
+    L20 window  3.526e-03  2.761e-04
+    L21 window  6.302e-03  3.000e-04
+    L22 window  8.533e-03  3.231e-04
+    L23 full    5.440e-03  3.286e-04
+    L24 window  6.382e-03  3.587e-04
+    L25 window  1.502e-02  3.975e-04
+    L26 window  1.096e-02  3.792e-04
+    L27 full    8.356e-03  3.864e-04
+    L28 window  1.496e-02  4.154e-04
+    L29 window  1.514e-02  4.194e-04
+    L30 window  1.713e-02  4.334e-04
+    L31 full    2.982e-02  4.589e-04
+    L32 window  1.629e-02  4.352e-04
+    L33 window  1.846e-02  4.346e-04
+    L34 window  7.191e-03  3.992e-04
+    L35 full    7.851e-03  3.462e-04
+    L36 window  6.298e-03  3.238e-04
+    L37 window  5.646e-03  2.894e-04
+    L38 window  5.441e-03  2.689e-04
+    L39 full    7.328e-03  2.619e-04
+    L40 window  6.353e-03  2.424e-04
+    L41 window  5.943e-03  2.349e-04
+    L42 window  6.067e-03  2.234e-04
+    L43 full    5.377e-03  2.117e-04
+    L44 window  4.742e-03  2.271e-04
+    L45 window  4.941e-03  2.261e-04
+    L46 window  5.803e-03  2.475e-04
+    L47 full    5.871e-03  2.535e-04
+    L48 window  6.532e-03  2.631e-04
+    L49 window  6.040e-03  2.479e-04
+    L50 window  7.690e-03  2.634e-04
+    L51 full    2.373e-02  2.495e-04
+chat957: 957 tokens in 14.65 s (logits of every position read back); pages used 15 = 53415 B per position held, 50.940 MiB per 1,000 positions
+  GPU vs reference B (float32, independent)                positions   957  top-1 100.0000 %  top-5 set  99.6865 %  |dlogit| over shared top-20: max 0.198955 (pos 426) mean 0.0028583
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.042126  mean |d| 0.0025298  argmax 328 / 328
+  GPU vs CPU reference MuseRef (float32 K/V)               positions   957  top-1 100.0000 %  top-5 set  99.6865 %  |dlogit| over shared top-20: max 0.198863 (pos 426) mean 0.0028567
+  GPU vs CPU reference MuseRef (float32 K/V)               all 202048 logits of the last position: max |d| 0.042104  mean |d| 0.0025270  argmax 328 / 328
+  (CPU reference MuseRef (float16 K/V): /tmp/claude-1000/s/361883821474/scratchpad/muse2/chat957.cpu_kvf16.json not there)
+  residual after each layer, last position, GPU against reference B: layer  max |d|  |d| / |ref| (RMS)
+    L0  window  1.384e-03  1.356e-04
+    L1  window  1.462e-03  1.909e-04
+    L2  window  2.130e-03  2.588e-04
+    L3  full    2.128e-03  2.422e-04
+    L4  window  2.477e-03  2.798e-04
+    L5  window  2.338e-03  2.799e-04
+    L6  window  2.435e-03  2.790e-04
+    L7  full    2.366e-03  2.628e-04
+    L8  window  4.002e-03  2.606e-04
+    L9  window  4.663e-03  2.520e-04
+    L10 window  4.547e-03  2.658e-04
+    L11 full    3.681e-03  2.590e-04
+    L12 window  2.801e-03  2.673e-04
+    L13 window  2.997e-03  2.620e-04
+    L14 window  2.823e-03  2.606e-04
+    L15 full    3.582e-03  2.529e-04
+    L16 window  3.792e-03  2.355e-04
+    L17 window  3.769e-03  2.327e-04
+    L18 window  5.051e-03  2.384e-04
+    L19 full    3.901e-03  2.309e-04
+    L20 window  4.480e-03  2.406e-04
+    L21 window  5.960e-03  3.474e-04
+    L22 window  6.168e-03  3.570e-04
+    L23 full    5.658e-03  3.520e-04
+    L24 window  6.752e-03  3.609e-04
+    L25 window  1.125e-02  3.575e-04
+    L26 window  1.146e-02  3.498e-04
+    L27 full    1.374e-02  3.924e-04
+    L28 window  1.838e-02  4.521e-04
+    L29 window  1.858e-02  4.896e-04
+    L30 window  1.956e-02  4.761e-04
+    L31 full    2.094e-02  4.587e-04
+    L32 window  2.004e-02  4.740e-04
+    L33 window  2.202e-02  4.449e-04
+    L34 window  1.958e-02  4.572e-04
+    L35 full    1.921e-02  4.760e-04
+    L36 window  1.549e-02  4.746e-04
+    L37 window  1.163e-02  4.880e-04
+    L38 window  1.111e-02  4.940e-04
+    L39 full    2.145e-02  4.856e-04
+    L40 window  1.385e-02  5.209e-04
+    L41 window  1.099e-02  5.386e-04
+    L42 window  9.178e-03  5.819e-04
+    L43 full    8.372e-03  5.716e-04
+    L44 window  8.448e-03  6.586e-04
+    L45 window  9.491e-03  6.563e-04
+    L46 window  1.259e-02  6.507e-04
+    L47 full    1.210e-02  6.040e-04
+    L48 window  1.201e-02  5.723e-04
+    L49 window  1.166e-02  5.294e-04
+    L50 window  1.402e-02  5.220e-04
+    L51 full    5.503e-02  1.205e-03
+long2675: 2675 tokens in 48.95 s (logits of every position read back); pages used 42 = 53507 B per position held, 51.028 MiB per 1,000 positions
+  GPU vs reference B (float32, independent)                positions  2675  top-1  99.9626 %  top-5 set  99.2150 %  |dlogit| over shared top-20: max 0.835672 (pos 1882) mean 0.0047321
+    argmax differs at (position, reference top1 - top2): (1420, 0.0809)
+    positions 0 .. window-1                                positions  2048  top-1  99.9512 %  top-5 set  99.2676 %  |dlogit| over shared top-20: max 0.835672 (pos 1882) mean 0.0042998
+    argmax differs at (position, reference top1 - top2): (1420, 0.0809)
+    positions beyond the window                            positions   627  top-1 100.0000 %  top-5 set  99.0431 %  |dlogit| over shared top-20: max 0.612428 (pos 2420) mean 0.0061439
+  GPU vs reference B (float32, independent)                all 202048 logits of the last position: max |d| 0.051810  mean |d| 0.0035998  argmax 328 / 328
+  (CPU reference MuseRef (float32 K/V): /tmp/claude-1000/s/361883821474/scratchpad/muse2/long2675.cpu.json not there)
+  (CPU reference MuseRef (float16 K/V): /tmp/claude-1000/s/361883821474/scratchpad/muse2/long2675.cpu_kvf16.json not there)
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        2.222 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.220 GiB
+GPU: 66, 1410 MHz, 18817 MiB
+
+==== chunk: other chunkings against the 1,024-row run
+short, token by token from position 0 (42.21 ms per step)             34 /    34 positions bit-identical (all 202048 logits)
+chat957, 64-row chunks (11.96 s)                                     957 /   957 positions bit-identical (all 202048 logits)
+chat957, 333-row chunks (12.12 s)                                    957 /   957 positions bit-identical (all 202048 logits)
+chat957, token by token from position 0 (53.66 ms per step)          957 /   957 positions bit-identical (all 202048 logits)
+long2675, 64-row chunks (46.35 s)                                   2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, 333-row chunks (47.37 s)                                  2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, token by token from position 2375 (100.1 ms per step)      300 /   300 positions bit-identical (all 202048 logits)
+CHUNK INVARIANCE: bit-identical in every case
+
+==== batch: several sequences in one step against each alone
+short as a run of <= 5 beside two other sequences                     34 /    34 positions bit-identical (all 202048 logits)
+chat957 as a run of <= 100 beside two other sequences                957 /   957 positions bit-identical (all 202048 logits)
+long2675 as a run of <= 300 beside two other sequences              2675 /  2675 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 4   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 5   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 6   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 7   200 /   200 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 8    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 9    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 10    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 11    34 /    34 positions bit-identical (all 202048 logits)
+BATCH INVARIANCE: bit-identical in every case
+
+MUSE_CUDA_CHECK DONE (no invariance failure)
+EXIT 0
+CORE OK (top-1 of the first prompt 100.0000 %)
+end 2026-12-24T14:51:22+09:00 gpu 83, 1410 MHz, 427 MiB

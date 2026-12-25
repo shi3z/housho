@@ -169,3 +169,33 @@ and `scripts/explore_vs_think.py` from the stored trial records.
 5. Token-budgeted runs.
 6. After all of the above and only if its preconditions hold: the separately registered fork comparison
    ([btf-experiment-protocol.md](btf-experiment-protocol.md)).
+
+## Second runs and the 20,000-token arm (2026-12-21/22, measured)
+
+Same eight pilot tasks, same binary (`build-ledger`), one more run per condition (`_r2`), and
+four conditions with every task stopped at 20,000 generated tokens (`_tok20k`, scored at that
+point). Tasks solved out of 8; in brackets the share of GPU samples that were thermally limited.
+
+| condition | run 1 | run 2 | generated (run 1 / run 2) | re-prefill share |
+|---|---|---|---|---|
+| D (baseline, three runs) | 1 (51 %) | 3 (73 %), 2 (61 %) | 210,271 / 226,378 / 216,777 | 0.57 to 0.59 |
+| T512 | 4 (63 %) | 5 (52 %) | 189,310 / 178,387 | 0.54 to 0.56 |
+| DYN | 3 (52 %) | 1 (49 %) | 204,730 / 204,482 | 0.54 to 0.55 |
+| T8192 | 2 (51 %) | 2 (50 %) | 206,378 / 198,848 | 0.55 to 0.61 |
+| T16384 | 4 (54 %) | 2 (49 %) | 213,119 / 210,334 | 0.53 to 0.55 |
+| AIR | 1 (91 %) | 1 (97 %) | 365,445 / 390,903 | 0.51 to 0.53 |
+| AIRI | 1 (94 %) | 2 (89 %) | 319,197 / 304,829 | 0.36 to 0.37 |
+
+| 20,000-token arm | solved | generated | run with verifier |
+|---|---|---|---|
+| T3000 | 1 | 145,754 | 1,672 s |
+| T512 | 4 | 124,754 | 2,372 s |
+| AIR | 1 | 164,322 | 1,651 s |
+| AIRI | 0 | 183,055 | 1,778 s |
+
+Reading: the baseline alone ranges from 1 to 3 solved over three runs, so a difference of two
+tasks between conditions is inside what one condition does by itself. T512 is the only
+condition above the baseline's range in both of its runs (4 and 5) and in the token arm (4);
+with two runs and eight tasks that is an observation to be repeated, not a ranking. No
+condition shows a gain from a larger thinking budget. The adaptive conditions generate 1.5 to
+1.8 times the baseline's tokens without solving more.

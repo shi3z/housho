@@ -174,3 +174,118 @@ histories that part within the first few commands ([token-ledger.md](token-ledge
 and their order are unchanged. Two further runs of the baseline on `build-ledger` are appended after the queue to
 measure the spread between runs of one condition; differences between conditions smaller than that spread will be
 reported as not distinguishable.
+
+## Fixed short budgets around T512 (registered 2026-12-23, before any of these runs)
+
+Reason: T512 solved 4 and 5 of 8 in its two equal-time runs and 4 of 8 in the 20,000-token arm,
+against 1 to 3 for the baseline D (= T3000) over three runs. Whether this is a property of a
+short fixed budget or one draw is tested by repetition and by its neighbours.
+
+Conditions: T128, T256, T512, T1024, T2048 and the baseline D (T3000). Same eight pilot tasks,
+same binary (`build-ledger`), same harness, official verifier for scoring only.
+
+Step 1, equal generated tokens: every task stops at 20,000 generated tokens and is scored at
+that point. Two runs per condition (`_tok20k`, `_tok20k_r2`); the existing `_tok20k` runs of
+T512 and T3000 are run 1 of those two conditions.
+
+Step 2, equal time: only conditions whose two token-arm runs both solve at least as many tasks
+as the better of the two baseline runs go on; each gets two equal-time runs beside the existing
+ones. If none qualifies, step 2 consists of one more T512 and one more D run.
+
+Reported per condition and task: solved (per run and of all runs), generated tokens, re-prefill
+share, own checks, tool calls, time until the task ended, thermally limited share of the run.
+Derived: solved per GPU-hour, per million generated tokens, per kWh (from the 1 Hz power log).
+No ranking is stated from fewer than two runs per condition; missing values stay missing.
+
+### Dynamic budget starting from T512 (registered 2026-12-23, before its runs)
+
+No new mechanism: the existing action-guided mode AG512 (`think_action`) is the candidate.
+Ordinary turns have 512 tokens of deliberation, exactly as T512; 4,096 only on the first turn
+(planning) and when there is a concrete sign that the work is stuck: no file change and no new
+test outcome for three turns, or two failed test runs in a row. Known difference besides the
+budget: the sentence with which the runtime closes a deliberation differs between AG512 and
+T512; a difference in results cannot be attributed to the budget rule alone.
+
+Test: AG512 beside T512 in the 20,000-token arm, two runs each (the same runs as above for
+T512). It goes on to the equal-time step under the same rule as the fixed budgets. Recorded in
+addition: turns that received the long budget, and thinking tokens per turn.
+
+## Re-prefill: a long budget with a small rebuild (registered 2026-12-23, before any run)
+
+Finding from the saved runs (`scripts/reprefill_breakdown.py`, ledger counters of the lead agents): in the 20,000-token
+arm 48-57 % of all prompt tokens are evaluated again, and all of them at compactions at the context limit (budget
+12,000, at most 24,000). Positional pages evicted and restored: 0. Forks: 0. Thinking stripped: 0. Tool results are new
+tokens, nothing is rebuilt after a tool call. The common prefix of the context before and after a compaction is the
+system prompt, 2,152 tokens in every session, and it is reused every time (a snapshot at its end); after it the rebuilt
+text differs from the first token on, so no further positional rows or recurrent state can be reused: both depend on
+every token before them. Per compaction 2,800-8,800 tokens are evaluated (mean about 5,000) and a compaction comes
+every 3,600-5,300 generated tokens. The earlier long-budget run (60,000, rebuild to half) still re-evaluated 40 %:
+its rebuilds were 30,000 tokens each.
+
+Hypothesis: what matters is the distance between compactions relative to the size of a rebuild. A budget of 48,000
+with a rebuild to a quarter (12,000) and the stable prefix leaves room for 36,000 new tokens; a session of the
+20,000-token arm produces about 35,000 (generated plus tool results), so most sessions would compact once or not at all.
+
+Test, with the evaluation binary unchanged (session options only): condition T512 with
+`context_budget 48000, context_budget_max 48000, compact_target 0.25, stable_prefix true`, tag `_tok20k_rp48`, two runs,
+beside the two T512 runs of the 20,000-token arm. The 8 pilot tasks are tuning tasks. Reported: re-prefill share,
+compactions, tokens evaluated per compaction, total tok/s, solved per GPU-hour and per kWh, step time (longer contexts
+make a step slower), thermal state. Expected if the hypothesis holds: re-prefill share under 20 %. It is not adopted on
+the share alone: solved tasks per GPU-hour must not be lower than T512's in both runs. No change to the agent or the
+engine is made for this test; a rebuild size in tokens (instead of a share of the budget) is the next step only if the
+test supports the hypothesis.
+
+## Validation of the short budgets on unused tasks (rule registered 2026-12-23, before the second runs)
+
+First runs of the 20,000-token arm (one run each, 8 pilot tasks, tuning data): T128 4, T256 3, T512 4, T1024 1,
+T2048 1, T3000 1 solved. One run each decides nothing.
+
+"Reproduced" is defined now: over the two runs of a condition (16 task-runs), T128 and T512 each have at least 3 more
+solved task-runs than each of T1024, T2048 and T3000. If only one of the two short budgets meets this, it alone goes on.
+
+If reproduced: the short budgets that met the rule and the baseline T3000 run on tasks that no run has used so far,
+`ladder:0-16` (the first 16 of the 32 ladder tasks of `benchmarks/experience/training_set.json`; that part was set
+aside on 2026-12-20 for the evaluation of runtime conditions and was not used to choose any budget), same options as
+the 20,000-token arm, 8 tasks at a time, official verifier unchanged. One run of each condition first (paired by task),
+then a second run of each. Nothing is tuned on these tasks: no condition is added, changed or dropped after looking at
+them, and a result there is reported as it is. The remaining 16 ladder tasks stay unused.
+
+T32 and T64: considered only if both T128 and T512 met the rule, and then on the pilot tasks (tuning), not on the
+ladder tasks.
+
+Reported per condition and run (`scripts/short_budget_table.py`): solved per GPU-hour, per million generated tokens and
+per kWh, solved per task, session time of the solved tasks, thinking tokens, tool calls, check commands (a pattern
+count over the agent's own shell commands), prompt tokens evaluated again, share of the run under thermal limit. A
+reward the harness did not record is "missing", neither solved nor failed. Note for reading the arm: several sessions
+end at the task's official time limit before they have generated 20,000 tokens, so the arm is not purely equal-token.
+
+### Deviation during the second sweep (2026-12-23)
+
+Between about 16:30 and 17:05 a CPU-only job unrelated to the sweep (the reference check of another model's port)
+ran on the same machine and, in at least five runs, held about 47 GB of anonymous memory for up to two and a half
+minutes beside the 62 GB model mapping (125 GB RAM). The GPU was not used by it. The runs `T1024_tok20k_r2`
+(16:26 to 17:00) and possibly the start of `T3000_tok20k_r2` overlap it. Whether it slowed them is not known; their
+throughput is to be compared with the first runs before they are used, and the overlap is reported with them.
+
+### Result of the two runs (2026-12-23): the short-budget advantage is not reproduced
+
+Solved task-runs of 16 (two runs of the eight pilot tasks, 20,000 generated tokens per task):
+
+| Condition | Run 1 | Run 2 | Total | Solved per GPU-hour, run 1 / run 2 |
+|---|---|---|---|---|
+| T128 | 4 | 1 | 5 | 6.47 / 1.28 |
+| T256 | 3 | 2 | 5 | 5.00 / 3.74 |
+| T512 | 4 | 2 | 6 | 6.07 / 3.82 |
+| T1024 | 1 | 4 | 5 | 1.74 / 7.25 |
+| T2048 | 1 | 1 | 2 | 1.85 / 1.88 |
+| T3000 | 1 | 1 | 2 | 2.15 / 2.00 |
+| AG512 | 4 | 1 | 5 | 8.08 / 2.29 |
+
+The registered rule asked for T128 and T512 each to have at least three more solved task-runs than each of T1024,
+T2048 and T3000. Against T2048 and T3000 both have (5 and 6 against 2), against T1024 neither has (5 and 6 against
+5). **The rule is not met**: no condition goes on to the unused tasks and T32 / T64 are not examined. The same
+condition differs by up to three solved tasks between its two runs (T128, T1024, AG512), which is as large as the
+differences between conditions. Not registered beforehand, so an observation only: the budgets up to 1,024 solved
+21 of 64 task-runs, the budgets of 2,048 and 3,000 solved 4 of 32. `T1024` run 2 overlaps the host-memory
+disturbance described above; its throughput (65.5 tok/s) is within the range of the other runs (46.6 to 87.2).
+Full table: `docs/figures/short_budget_runs12.txt`.

@@ -1,0 +1,6 @@
+seats,states_gib,pool_gib_graphs0,positions_graphs0,pool_gib_graphs1,positions_graphs1,seated_contexts_that_fit_12k,seated_contexts_that_fit_24k,seated_contexts_that_fit_40k
+16,0.916,13.83,3021482,12.93,2823509,286,129,74
+24,1.373,13.37,2921472,12.47,2723498,276,124,71
+32,1.831,12.92,2821461,12.01,2623488,266,120,69
+48,2.747,12.0,2621440,11.09,2423466,246,110,64
+64,3.663,11.08,2421418,10.18,2223445,225,101,58

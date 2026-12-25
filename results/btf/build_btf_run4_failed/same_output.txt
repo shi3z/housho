@@ -1,0 +1,6 @@
+SAME prompt 1: 117 tokens on A, 117 on B
+SAME prompt 2: 162 tokens on A, 162 on B
+SAME prompt 3: 315 tokens on A, 315 on B
+SAME prompt 4: 129 tokens on A, 129 on B
+SAME prompt 5: 690 tokens on A, 690 on B
+ALL IDENTICAL

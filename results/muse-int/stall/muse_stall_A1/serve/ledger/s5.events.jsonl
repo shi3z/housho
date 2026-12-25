@@ -1,0 +1,17 @@
+{"unix_ms":1798126329666,"t":315.204,"agent":1,"turn":4,"event":"progress","kind":"test_outcome","turns_since_progress":3}
+{"unix_ms":1798126399508,"t":385.046,"agent":1,"turn":5,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798126578362,"t":563.899,"agent":1,"turn":6,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798126675849,"t":661.387,"agent":1,"turn":11,"event":"progress","kind":"test_outcome","turns_since_progress":5}
+{"unix_ms":1798126778019,"t":763.556,"agent":1,"turn":12,"event":"progress","kind":"file_change","turns_since_progress":1}
+{"unix_ms":1798126790314,"t":775.852,"agent":1,"turn":13,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798126858010,"t":843.547,"agent":1,"turn":15,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798126903180,"t":888.717,"agent":1,"turn":17,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798126928986,"t":914.523,"agent":1,"turn":19,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798126965855,"t":951.392,"agent":1,"turn":21,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798126999505,"t":985.042,"agent":1,"turn":23,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798127018293,"t":1003.831,"agent":1,"turn":25,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798127058317,"t":1043.854,"agent":1,"turn":27,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798127077410,"t":1062.947,"agent":1,"turn":29,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798127129854,"t":1115.391,"agent":1,"turn":31,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798127171531,"t":1157.068,"agent":1,"turn":33,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798127214039,"t":1199.576,"agent":1,"turn":36,"event":"end","context_len_max":20397,"turns_since_progress":3}

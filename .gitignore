@@ -17,3 +17,16 @@ results/official_benchmarks/**/serve/*/memory/
 build-next/
 build-native2/
 build-native3/
+
+# Harbor verifier output is never committed
+results/**/verifier/
+
+# Benchmark trial output and session traces are never committed (scripts/check_tracked_results.sh)
+results/**/harbor/*__*/
+results/**/agent/housho_session.json
+results/**/test-stdout.txt
+results/**/ctrf.json
+results/muse-int/**/serve/s*/session.json
+results/muse-int/**/memory/segments.log
+results/coop/**/serve/s*/session.json
+results/coop/**/memory/segments.log

@@ -1,0 +1,33 @@
+start 2026-12-25T03:50:48+09:00 gpu 83, 1410 MHz, 427 MiB
+193ef9e0ce99e13df0c6916cb646b05fcdd6096a86311a0c65c62df7d62e79cc  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v6
+Mem:             125           5          20           0         101         120
+=== a_ref: HOUSHO_NATIVE_KV_GIB=20
+exit 0 2026-12-25T03:53:56+09:00 gpu 83, 1410 MHz, 427 MiB
+turns 120/120 errors 0 wall_s 185.3 generated_tok_s 64.75 prompt_tok_s 805.95 hash d80c95f37ce1512b 
+muse-glimmer: KV ring on: global pool 2990 pages x 13 planes, local pool 1580 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+muse kv check, at the end: {"ring":true,"window":2048,"check_steps":453,"global":{"layers":13,"page_bytes":851968,"pages_total":2990,"pages_free":2854,"pages_pending":0,"gpu_pages_in_use":136,"gpu_bytes_in_use":115867648,"pages_referenced":136,"pages_shared":0
+tier {'kv_tiered': False, 'evictions': 0, 'auto_evictions': 0, 'restores': 0, 'pages_to_host': 0, 'pages_to_gpu': 0, 'bytes_to_host': 0, 'bytes_to_gpu': 0}
+global {'evictions': 0, 'restores': 0, 'auto_evictions': 0, 'bytes_to_host': 0, 'bytes_to_gpu': 0, 'xfer_s': 0.0, 'stall_s': 0.0, 'host_wait_s': 0.0, 'check_read_pages_max_per_row_layer': 63}
+local {'evictions': 0, 'restores': 0, 'auto_evictions': 0, 'bytes_to_host': 0, 'bytes_to_gpu': 0, 'xfer_s': 0.0, 'stall_s': 0.0, 'host_wait_s': 0.0, 'check_read_pages_max_per_row_layer': 33}
+sched {'mem_waits': 0, 'rotated_out': 0, 'rotated_in': None, 'idle_blocked_s': 0.0}
+=== b_host: HOUSHO_NATIVE_KV_GIB=3 HOUSHO_KV_HOST_GIB=6
+exit 0 2026-12-25T03:57:13+09:00 gpu 83, 1410 MHz, 427 MiB
+turns 120/120 errors 0 wall_s 194.3 generated_tok_s 61.75 prompt_tok_s 768.61 hash d80c95f37ce1512b 
+muse-glimmer: KV ring on: global pool 1413 pages x 13 planes, local pool 789 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 2826 / 1578
+muse kv check, at the end: {"ring":true,"window":2048,"check_steps":703,"global":{"layers":13,"page_bytes":851968,"pages_total":1413,"pages_free":12,"pages_pending":1401,"gpu_pages_in_use":0,"gpu_bytes_in_use":0,"pages_referenced":136,"pages_shared":0,"pages_p
+tier {'kv_tiered': True, 'evictions': 222, 'auto_evictions': 222, 'restores': 156, 'pages_to_host': 4465, 'pages_to_gpu': 7254, 'bytes_to_host': 7106265088, 'bytes_to_gpu': 10566107136}
+global {'evictions': 110, 'restores': 78, 'auto_evictions': 110, 'bytes_to_host': 2152923136, 'bytes_to_gpu': 3987210240, 'xfer_s': 0.974446, 'stall_s': 0.172578, 'host_wait_s': 0.199334, 'check_read_pages_max_per_row_layer': 63}
+local {'evictions': 112, 'restores': 78, 'auto_evictions': 112, 'bytes_to_host': 4953341952, 'bytes_to_gpu': 6578896896, 'xfer_s': 1.63518, 'stall_s': 0.272949, 'host_wait_s': 0.503109, 'check_read_pages_max_per_row_layer': 33}
+sched {'mem_waits': 0, 'rotated_out': 0, 'rotated_in': None, 'idle_blocked_s': 0.0}
+=== c_host_rotate: HOUSHO_NATIVE_KV_GIB=3 HOUSHO_KV_HOST_GIB=6
+exit 0 2026-12-25T04:00:35+09:00 gpu 83, 1410 MHz, 427 MiB
+turns 120/120 errors 0 wall_s 198.8 generated_tok_s 60.35 prompt_tok_s 751.20 hash d80c95f37ce1512b 
+muse-glimmer: KV ring on: global pool 1413 pages x 13 planes, local pool 789 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 2826 / 1578
+muse kv check, at the end: {"ring":true,"window":2048,"check_steps":802,"global":{"layers":13,"page_bytes":851968,"pages_total":1413,"pages_free":19,"pages_pending":1394,"gpu_pages_in_use":0,"gpu_bytes_in_use":0,"pages_referenced":136,"pages_shared":0,"pages_p
+tier {'kv_tiered': True, 'evictions': 377, 'auto_evictions': 169, 'restores': 365, 'pages_to_host': 4560, 'pages_to_gpu': 16821, 'bytes_to_host': 7146307584, 'bytes_to_gpu': 24556273664}
+global {'evictions': 189, 'restores': 183, 'auto_evictions': 85, 'bytes_to_host': 2254307328, 'bytes_to_gpu': 9218293760, 'xfer_s': 1.060179, 'stall_s': 0.323958, 'host_wait_s': 0.203332, 'check_read_pages_max_per_row_layer': 63}
+local {'evictions': 188, 'restores': 182, 'auto_evictions': 84, 'bytes_to_host': 4892000256, 'bytes_to_gpu': 15337979904, 'xfer_s': 1.944492, 'stall_s': 0.42919, 'host_wait_s': 0.423182, 'check_read_pages_max_per_row_layer': 33}
+sched {'mem_waits': 0, 'rotated_out': 104, 'rotated_in': None, 'idle_blocked_s': 0.0}
+RING_HOST_SCHED OK
+Mem:             125           5          20           0         101         120
+end 2026-12-25T04:00:35+09:00 gpu 83, 1410 MHz, 427 MiB

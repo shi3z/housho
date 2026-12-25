@@ -1,0 +1,66 @@
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         32        lin      today  129.2    349 1.000  28.2   24   30   31   32    134      0  13.77  0.00   58.8    157    377   35.5     64     80    1274    1308
+             wall 1316 s, rotations 692, seats_blocking 536, seat-empty 1631 seat-s, park wait max 57 s, step 219 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         32        lin today_idle  127.0    339 0.976  28.6   25   31   31   32    165      0  17.15  0.00   58.9    167    364   28.9     61     95    1254    1288
+             wall 1324 s, rotations 929, seats_blocking 297, seat-empty 1327 seat-s, park wait max 62 s, step 221 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         48        lin      today  133.9    359 0.981  39.7   24   44   47   48    126      0  12.73  0.00   27.8     80    157   20.3     82    147    1230    1261
+             wall 1288 s, rotations 617, seats_blocking 514, seat-empty 1593 seat-s, park wait max 35 s, step 291 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         48        lin today_idle  134.2    357 0.976  40.7   22   46   47   48    153      0  15.48  0.00   27.7     86    166   17.2     91    154    1228    1256
+             wall 1287 s, rotations 787, seats_blocking 256, seat-empty 1310 seat-s, park wait max 33 s, step 297 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         48       pess      today  121.8    338 0.970  38.2   16   44   47   48    119      0  12.68  0.00   31.4     89    173   20.9     93    148    1261    1299
+             wall 1344 s, rotations 584, seats_blocking 506, seat-empty 1590 seat-s, park wait max 36 s, step 305 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         48       pess today_idle  125.5    343 0.990  39.5   19   45   47   48    147      0  15.55  0.00   29.5     91    165   18.2    100    151    1269    1303
+             wall 1319 s, rotations 776, seats_blocking 249, seat-empty 1341 seat-s, park wait max 33 s, step 313 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         64        lin      today  140.1    371 0.983  51.0   22   58   64   64      0      0   0.00  0.00    0.4      1      1    5.0     96    156    1228    1260
+             wall 1282 s, rotations 0, seats_blocking 0, seat-empty 0 seat-s, park wait max 0 s, step 359 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         64        lin today_idle  140.1    371 0.983  51.0   22   58   64   64      0      0   0.00  0.00    0.4      1      1    5.0     96    156    1228    1260
+             wall 1282 s, rotations 0, seats_blocking 0, seat-empty 0 seat-s, park wait max 0 s, step 359 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         64       pess      today  118.9    328 0.954  45.1    4   56   64   64      0      0   0.00  0.00    0.4      1      1    5.7    102    159    1224    1306
+             wall 1334 s, rotations 0, seats_blocking 0, seat-empty 0 seat-s, park wait max 0 s, step 363 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                   64         64       pess today_idle  118.9    328 0.954  45.1    4   56   64   64      0      0   0.00  0.00    0.4      1      1    5.7    102    159    1224    1306
+             wall 1334 s, rotations 0, seats_blocking 0, seat-empty 0 seat-s, park wait max 0 s, step 363 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  128         32        lin      today  132.6    323 1.000  23.9    8   29   31   32    170      0  15.43  0.00  181.5    432    623   94.3    144    165    1295    1399
+             wall 1450 s, rotations 939, seats_blocking 545, seat-empty 1735 seat-s, park wait max 153 s, step 181 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  128         32        lin today_idle  132.3    327 1.000  24.7    8   30   31   32    185      0  16.77  0.00  172.8    469    584   84.0    134    163    1303    1405
+             wall 1457 s, rotations 991, seats_blocking 306, seat-empty 1453 seat-s, park wait max 149 s, step 187 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  128         48        lin      today  139.1    345 1.000  32.5    8   43   47   48    149      0  13.25  0.00  148.2    347    452   78.5    156    294    1277    1364
+             wall 1411 s, rotations 744, seats_blocking 528, seat-empty 1685 seat-s, park wait max 146 s, step 235 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  128         48        lin today_idle  140.0    344 1.000  33.0    8   44   47   48    178      0  15.70  0.00  142.8    358    439   67.9    165    311    1280    1368
+             wall 1415 s, rotations 894, seats_blocking 268, seat-empty 1447 seat-s, park wait max 140 s, step 236 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  128         48       pess      today  126.9    317 0.978  30.9    8   42   47   48    151      0  13.82  0.00  153.6    361    479   84.2    171    320    1306    1421
+             wall 1500 s, rotations 779, seats_blocking 522, seat-empty 1718 seat-s, park wait max 147 s, step 239 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  128         48       pess today_idle  131.6    324 1.000  33.2    8   45   47   48    171      0  15.66  0.00  150.7    384    486   73.4    185    301    1320    1402
+             wall 1448 s, rotations 852, seats_blocking 270, seat-empty 1491 seat-s, park wait max 132 s, step 253 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  256         32        lin      today  100.9    397 1.000  27.4   21   29   31   32    219      0  23.38  0.00  439.9    850   1258  218.7    396    580    1484    1581
+             wall 1626 s, rotations 1384, seats_blocking 519, seat-empty 1977 seat-s, park wait max 293 s, step 272 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  256         32        lin today_idle  101.5    399 1.000  28.4   26   30   31   32    213      0  22.80  0.00  421.2    825   1209  195.6    315    339    1468    1567
+             wall 1608 s, rotations 1199, seats_blocking 342, seat-empty 1734 seat-s, park wait max 332 s, step 281 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  256         48        lin      today  105.2    415 1.000  39.5   31   43   47   48    182      0  19.43  0.00  400.4    769   1067  203.1    363    567    1425    1509
+             wall 1553 s, rotations 1068, seats_blocking 496, seat-empty 1884 seat-s, park wait max 315 s, step 377 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  256         48        lin today_idle  105.8    414 1.000  39.3   26   44   47   48    195      0  20.47  0.00  390.0    803   1076  199.0    353    647    1438    1536
+             wall 1576 s, rotations 1024, seats_blocking 305, seat-empty 1753 seat-s, park wait max 336 s, step 373 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  256         48       pess      today  102.2    395 1.000  39.4   25   43   47   48    183      0  19.29  0.00  420.3    794   1096  216.0    376    582    1482    1578
+             wall 1620 s, rotations 1078, seats_blocking 498, seat-empty 1950 seat-s, park wait max 304 s, step 388 ms
+SIMULATED      agents      seats         hi     policy  tok/s ptok/s  busy   dec  p10  p50  p90  max  stGiB  kvGiB  sw/kt idle%   sw50   sw95  swmax   tt50   tt95  ttmax  done50  done95
+                  256         48       pess today_idle  100.6    397 1.000  39.3   28   44   47   48    202      0  21.46  0.00  407.2    817   1136  202.3    358    648    1492    1590
+             wall 1632 s, rotations 1065, seats_blocking 323, seat-empty 1822 seat-s, park wait max 329 s, step 392 ms

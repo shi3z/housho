@@ -1,0 +1,31 @@
+muse_kv_ring_check --mode ctx --layers 4; GPU before: 73, 1410 MHz, 427 MiB (temperature, clock, memory used)
+ctx: ring off, 4 layers, to 4096 positions; loaded in 0.3 s
+  compute workspace                               0.282 GiB
+  positional pages (K, V float16) + tables        0.457 GiB
+  weights: attention matrices (Q4_K)              0.179 GiB
+  weights: feed-forward matrices (Q4_K)           0.836 GiB
+  weights: norm gains (float32)                   0.000 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                   2.458 GiB
+    2048 positions: last chunk 1.49 s, 1-row step 9.5 ms; the sequence holds 32 global + 0 local pages = 109051904 B (53248 B per position); GPU 78, 1395 MHz, 3395 MiB
+  usage: ring off; global pool 144 pages of 3407872 B (free 80, pending 0, referenced 64); local pool 0 pages of 0 B (free 0, pending 0, referenced 0); trim: 0 references dropped, 0 pages freed, 0 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 218103808
+  state at 4096 positions written to /tmp/claude-1000/s/361883821474/scratchpad/kvring/state/ctx_state_ring0.bin
+  ring off: 12 entries, rows with NaN/Inf 0, 7 s
+muse-glimmer: KV ring on: global pool 162 pages x 13 planes, local pool 84 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+ctx: ring ON, 4 layers, to 4096 positions; loaded in 0.2 s
+  compute workspace                               0.282 GiB
+  positional pages, full layers (K, V float16) + tables    0.129 GiB
+  positional pages, sliding layers: window pool (K, V float16) + tables    0.200 GiB
+  weights: attention matrices (Q4_K)              0.179 GiB
+  weights: feed-forward matrices (Q4_K)           0.836 GiB
+  weights: norm gains (float32)                   0.000 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                   2.329 GiB
+    2048 positions: last chunk 1.50 s, 1-row step 9.6 ms; the sequence holds 32 global + 32 local pages = 109051904 B (53248 B per position); GPU 79, 1395 MHz, 3267 MiB
+  usage: ring on; global pool 162 pages of 851968 B (free 98, pending 0, referenced 64); local pool 84 pages of 2555904 B (free 52, pending 0, referenced 32); trim: 32 references dropped, 32 pages freed, 16 of them allocated again (0 to another sequence); copies on write 0 + 0; GPU bytes in use 136314880
+  state at 4096 positions written to /tmp/claude-1000/s/361883821474/scratchpad/kvring/state/ctx_state_ring1.bin
+  ring ON: 12 entries, rows with NaN/Inf 0, 6 s
+CTX layers=4 tag=t4A: ring off 12 entries, ring on 12 entries, 12 in both (last: c4096): logits hashes equal 12 / 12, greedy tokens equal 12 / 12
+GPU after: 79, 1395 MHz, 851 MiB
+
+MUSE_KV_RING_CHECK ctx ok

@@ -1,0 +1,8 @@
+tag vcm2-64agents-verified
+source 8e2517e4925f14671de912afffd4dac1317d6c83
+e0883832168912508a9a7d503567dcc89b40c8b1cbc7c8532c4ee7f06014c978  build/bench_vcm_matrix
+fbeb52ea74aa509a882804f88fa66726da283c43e966f7c5817e0e44f7dee4a2  build/vcm_disk_check
+c01dc911d8166d6292e1d80918871033726dc33b535c2199e2d19b8e76fac72e  build/native_kv_stress
+69cefdb79b2274c8a533b3052a47c9131ad897706fd58e5e06c1bff061737585  build/native_kv_tier_check
+env HOUSHO_NATIVE_KV_GIB=12 HOUSHO_KV_HOST_GIB=<need-12+2, max 80> HOUSHO_KV_DISK_GIB=<rest+4> HOUSHO_NATIVE_BATCH=1024 HOUSHO_MOE_GROUP=16
+note: binaries were built before the tagged commit's script-only changes (scripts/vcm_matrix.sh MAX_AGENTS); engine sources unchanged since a3dc1a8

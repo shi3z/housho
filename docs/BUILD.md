@@ -1,4 +1,8 @@
-# Building HOUSHO
+# Building HOUSHO with the llama.cpp-based backend (historical)
+
+This page describes the first backend, which linked llama.cpp and ran the earlier model (Qwen3.8 Flash Next). The
+native engine and the default model (Muse Glimmer 1.5 30B since 2026-12-25) need none of it: see the Build section
+of the [README](../README.md).
 
 ## Requirements
 

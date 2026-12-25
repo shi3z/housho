@@ -1,0 +1,21 @@
+start 2026-12-24T14:52:53+09:00 gpu 82, 1410 MHz, 427 MiB
+fe0484afe91605711957871e59e99bccc619d7c01c1b53507537a0bbe4334a6c  /tmp/claude-1000/s/361883821474/scratchpad/muse2/bin/muse_cuda_check.v1
+GPU before load: 82, 1410 MHz, 427 MiB (temperature, clock, memory used)
+loaded in 3.5 s; layers 52 of 52; page pool 700 pages of 3407872 B (53248 B per position), indexer width 0; host tier off
+GPU after load: 82, 1410 MHz, 18815 MiB
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        2.222 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  17.220 GiB
+
+==== p16k: 17 chunks of 1,024 rows, then 1-row steps on top (the whole model)
+GPU before: 82, 1410 MHz, 18815 MiB
+  chunk at positions 0..1023: 18.34 s
+  chunk at positions 1024..2047: 25.27 s
+  chunk at positions 16384..17407: 37.32 s
+1-row steps at context 17408: 190.1 ms per step; logits finite: yes
+EXIT 124
+end 2026-12-24T15:07:23+09:00 gpu 83, 1410 MHz, 427 MiB

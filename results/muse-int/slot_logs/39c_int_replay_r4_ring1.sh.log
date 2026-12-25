@@ -1,0 +1,40 @@
+start 2026-12-25T00:07:57+09:00 gpu 77, 1410 MHz, 427 MiB
+34ff0517d3fece42c58fb1029a510e488c8800b1225815aa3d2fe0b6114c67cb  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/trace_replay.v3
+after cooling: 2026-12-25T00:09:17+09:00 gpu 68, 1410 MHz, 427 MiB
+trace_replay exit 0 2026-12-25T00:25:15+09:00 gpu 83, 1410 MHz, 427 MiB
+muse-glimmer: KV ring on: global pool 58482 pages x 13 planes, local pool 3892 pages x 39 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+trace_replay: load_default_p32, 108 sessions (4 copies), system prefix 2152, seqs 114, n_batch 1024, state seats 0, prefill_chunk 1024, tool scale 1
+     60 s: 108 sessions running, 4 turns done, 3403 generated, 84 C, 1035 MHz
+    120 s: 108 sessions running, 31 turns done, 9190 generated, 84 C, 810 MHz
+    180 s: 108 sessions running, 61 turns done, 15523 generated, 84 C, 855 MHz
+    240 s: 108 sessions running, 130 turns done, 25882 generated, 84 C, 975 MHz
+    300 s: 108 sessions running, 172 turns done, 33688 generated, 84 C, 870 MHz
+    360 s: 108 sessions running, 201 turns done, 37132 generated, 84 C, 855 MHz
+    420 s: 108 sessions running, 217 turns done, 41340 generated, 84 C, 900 MHz
+    480 s: 108 sessions running, 226 turns done, 47018 generated, 84 C, 840 MHz
+    540 s: 108 sessions running, 262 turns done, 57136 generated, 84 C, 975 MHz
+    600 s: 108 sessions running, 336 turns done, 73628 generated, 84 C, 990 MHz
+    660 s: 108 sessions running, 405 turns done, 89182 generated, 84 C, 780 MHz
+    720 s: 108 sessions running, 463 turns done, 116047 generated, 84 C, 1035 MHz
+    780 s: 108 sessions running, 487 turns done, 133389 generated, 84 C, 960 MHz
+    840 s: 108 sessions running, 529 turns done, 145842 generated, 84 C, 975 MHz
+    900 s: 37 sessions running, 603 turns done, 166915 generated, 84 C, 1095 MHz
+RESULT policy fixed sessions 108 turns 637/3016 errors 0 wall_s 955.1 generated_tok_s 187.14 prompt_tok_s 565.15 total_tok_s 752.29 gpu_busy_share 0.998 mean_decode_rows 85.26 ms_per_step 297.2 steps 3209 pure_decode/mixed/prefill_only 2478/712/19 ttft_s p50 5.01 p95 91.66 p99 133.05 tpot_ms p50 501.8 p95 1017.8 p99 1130.7 itl_ms p50 174.7 p95 1318.1 p99 1447.7 max 1519 completion_s p50 878 max 954 hash 905174ad96d33519 temp_c 68->83 max 85 clock_mhz 1410->1410 min 750 throttled 1.000
+0
+39c_int_replay_r4_ring1: 108 sessions (replicate 4), turns 637 of 3016 in the trace (time limit 840 s), errors 0, compactions 0
+  wall 955 s; generated 178738 = 187.1 tok/s wall (187.4 while busy); prompt rows evaluated 539776 = 565.2 tok/s wall; prompt rows per generated token 3.02; GPU busy share 0.998
+  steps 3209, 297.2 ms per step; decoding rows per step, time-weighted 85.26
+  decoding rows histogram (rows: steps, share of step time): 0: 19, 1.1 %; 1: 11, 0.2 %; 2-4: 756, 2.8 %; 5-8: 83, 0.6 %; 9-16: 66, 0.7 %; 17-32: 303, 3.0 %; 33+: 1971, 91.6 %
+  step kinds (share of busy time): pure decode 25.3 % (2478 steps), mixed 73.5 % (712), prefill only 1.1 % (19)
+  row shares of busy time: decode rows 324 s, new prompt rows 629 s, rebuild prompt rows 0 s
+  wall split: busy 954 s, plan 0.3 s, post-step 0.6 s, idle no job 1 s, idle blocked 0.0 s (kv 0.0); mem_waits 0
+  ttft_s: p50 5.01 p95 91.66 p99 133.05 max 151.8 s (n 637)
+  tpot_ms: p50 501.84 p95 1017.85 p99 1130.70 max 1205.1 ms (n 637)
+  itl_ms: p50 174.71 p95 1318.10 p99 1447.68 max 1518.7 ms (n 178101)
+  GPU: 68 -> 83 C (max 85), clock 1410 -> 1410 MHz (min 750), throttled fraction 1.000, process memory 71770 MiB
+  engine memory: {"auto_evictions": 0, "bytes_to_gpu": 0, "bytes_to_host": 0, "evictions": 0, "host_pages_in_use": 0, "host_pinned_bytes": 0, "kv_pools": {"global": {"page_bytes": 851968, "pages_free": 58380, "pages_pending": 0, "pages_referenced": 102, "pages_total": 58482}, "local": {"page_bytes": 2555904, "pages_free": 3793, "pages_pending": 0, "pages_referenced": 99, "pages_total": 3892, "trim_pages_freed": 7615, "trim_pages_reused": 7378, "trim_pages_reused_by_other": 6623}, "ring": true, "window": 2048}, "
+all 3209 steps: t = 8.17 + 1.989 * D + 1.0619 * P ms  (R2 0.956, rmse 86.9 ms)
+pure decode steps (2478): t = 32.79 + 1.420 * D ms  (R2 0.971, rmse 9.7 ms)
+time by step kind: pure decode 25.3 % (2478 steps), mixed 73.5 % (712 steps), prefill only 1.1 % (19 steps)
+decoding rows per step, time-weighted mean 85.26 (per step 55.50); histogram (rows: steps, time share): 0: 19, 1.1 %; 1: 11, 0.2 %; 2-4: 756, 2.8 %; 5-8: 83, 0.6 %; 9-16: 66, 0.7 %; 17-32: 303, 3.0 %; 33-64: 336, 4.1 %; 65-128: 1635, 87.5 %
+end 2026-12-25T00:25:15+09:00 gpu 83, 1410 MHz, 427 MiB

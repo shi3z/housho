@@ -1,0 +1,7 @@
+start 2026-12-24T17:21:43+09:00 gpu 78, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== stress_w2048_s3: --layers 4 --mode stress --ring 1 --ops 260 --seed 3
+EXIT stress_w2048_s3 0 2026-12-24T17:25:57+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 9465 MiB
+STRESS ring=1 window=2048 layers=4 seed=3: 260 operations, 51371 rows, 47 checkpoints (clean recomputations), 1079 positions verified, 0 different, 0 rows with NaN/Inf; 261 invariant checks; pages leaked: no; 252 s
+MUSE_KV_RING_CHECK stress ok
+end 2026-12-24T17:25:57+09:00 gpu 83, 1410 MHz, 427 MiB

@@ -1,4 +1,5 @@
 #include "housho/engine.h"
+#include "housho/chat_format.h"
 
 #include "llama.h"
 #include "llama-ext.h"
@@ -52,9 +53,22 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     }
 
     batch_ = new Batch{llama_batch_init(cfg.n_batch, 0, 1), cfg.n_batch};
+
+    // model family: chat format by general.architecture (this backend only loads the old model: ChatML), sampling
+    // defaults as the runtime always had them
+    char arch[128] = "";
+    if (llama_model_meta_val_str(model_, "general.architecture", arch, sizeof(arch)) > 0) arch_ = arch;
+    ChatVocab v;
+    v.piece = [this](Token t, bool special) { return piece(t, special); };
+    v.id_of = [this](const std::string & text) {
+        const std::vector<Token> t = tokenize(text, false, true);
+        return t.size() == 1 ? t[0] : (Token) -1;
+    };
+    chat_ = make_chat_format(arch_, std::move(v)).release();
 }
 
 Engine::~Engine() {
+    delete chat_;
     if (batch_) {
         llama_batch_free(batch_->b);
         delete batch_;
@@ -111,6 +125,14 @@ const float * Engine::logits(int i) const { return llama_get_logits_ith(ctx_, i)
 Token Engine::argmax(int) const { return -1; }
 int64_t Engine::kv_free_positions() const { return (int64_t) 1 << 40; }
 void Engine::prefetch(int) {}
+bool Engine::prefetch_if_free(int) { return true; }
+void Engine::evict(int) {}
+int Engine::state_seats() const { return 0; }
+int Engine::state_free() const { return 0; }
+void Engine::evict_state(int) {}
+void Engine::privatize(int) {}
+std::string Engine::transfer_report() const { return "{}"; }
+std::string Engine::io_report() const { return "{}"; }
 bool Engine::kv_tiered() const { return false; }
 Engine::SeqTier Engine::seq_tier(int) const { return {}; }
 void Engine::tier_unit_bytes(size_t * a, size_t * b) const { *a = 0; *b = 0; }

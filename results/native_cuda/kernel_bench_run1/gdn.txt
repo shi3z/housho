@@ -1,0 +1,15 @@
+GDN heads 48 key groups 16 state 128^2 float16, 36 layers, 1.50 MiB per sequence and layer, 54.0 MiB per sequence
+GDNCHECK variant 0 "run (engine): column copied to thread-local memory" state_values 905969664 differ_from_variant0 0 output_values 196608 differ 0 max_abs_output_diff 0 state_changed_by_steps 1
+GDNCHECK variant 1 "direct: state read twice from global memory, no local copy" state_values 905969664 differ_from_variant0 0 output_values 196608 differ 0 max_abs_output_diff 0 state_changed_by_steps 1
+GDN variant 0 sequences  1 us_per_launch     16.0 ms_per_step_36_layers   0.576 min_ms   0.575 max_ms   0.580 state_bytes_moved_mib_per_launch    3.0 gib_s  183.0 us_per_sequence   16.0
+GDN variant 1 sequences  1 us_per_launch     29.2 ms_per_step_36_layers   1.050 min_ms   1.044 max_ms   1.051 state_bytes_moved_mib_per_launch    4.5 gib_s  150.7 us_per_sequence   29.2
+GDN variant 0 sequences  2 us_per_launch     17.0 ms_per_step_36_layers   0.610 min_ms   0.608 max_ms   0.613 state_bytes_moved_mib_per_launch    6.0 gib_s  345.7 us_per_sequence    8.5
+GDN variant 1 sequences  2 us_per_launch     29.6 ms_per_step_36_layers   1.067 min_ms   1.064 max_ms   1.071 state_bytes_moved_mib_per_launch    9.0 gib_s  296.5 us_per_sequence   14.8
+GDN variant 0 sequences  4 us_per_launch     36.9 ms_per_step_36_layers   1.329 min_ms   1.319 max_ms   1.339 state_bytes_moved_mib_per_launch   12.0 gib_s  317.4 us_per_sequence    9.2
+GDN variant 1 sequences  4 us_per_launch     32.8 ms_per_step_36_layers   1.180 min_ms   1.176 max_ms   1.187 state_bytes_moved_mib_per_launch   18.0 gib_s  536.3 us_per_sequence    8.2
+GDN variant 0 sequences  8 us_per_launch     85.9 ms_per_step_36_layers   3.093 min_ms   3.086 max_ms   3.110 state_bytes_moved_mib_per_launch   24.0 gib_s  272.8 us_per_sequence   10.7
+GDN variant 1 sequences  8 us_per_launch     56.6 ms_per_step_36_layers   2.036 min_ms   2.028 max_ms   2.049 state_bytes_moved_mib_per_launch   36.0 gib_s  621.5 us_per_sequence    7.1
+GDN variant 0 sequences 16 us_per_launch    200.2 ms_per_step_36_layers   7.206 min_ms   7.191 max_ms   7.235 state_bytes_moved_mib_per_launch   48.0 gib_s  234.2 us_per_sequence   12.5
+GDN variant 1 sequences 16 us_per_launch    158.3 ms_per_step_36_layers   5.700 min_ms   5.678 max_ms   5.726 state_bytes_moved_mib_per_launch   72.0 gib_s  444.1 us_per_sequence    9.9
+GDN variant 0 sequences 32 us_per_launch    387.2 ms_per_step_36_layers  13.939 min_ms  13.923 max_ms  13.958 state_bytes_moved_mib_per_launch   96.0 gib_s  242.1 us_per_sequence   12.1
+GDN variant 1 sequences 32 us_per_launch    307.5 ms_per_step_36_layers  11.068 min_ms  11.031 max_ms  11.128 state_bytes_moved_mib_per_launch  144.0 gib_s  457.4 us_per_sequence    9.6

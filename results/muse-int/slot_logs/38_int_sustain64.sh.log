@@ -1,0 +1,34 @@
+start 2026-12-24T22:08:03+09:00 gpu 70, 1410 MHz, 427 MiB
+75cb4c6f7e7858829a8af859cefbd0c5196ddbb82b44164cfd5f212fc3a9d706  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/muse_grid.v3
+muse_grid: mode sustain, sequences are distinct; products tc (Tensor Cores, float16 activations), attention fast (a page of K/V in shared memory per block of query heads; the ref arithmetic), norms separate
+K/V: 53248 B per position and distinct sequence; page pool 9452 pages = 30.00 GiB
+KV ring: off (one pool, every position of every layer kept)
+GPU before load: 68, 1410 MHz, 427 MiB (temperature C, SM clock, memory used)
+loaded in 1.9 s; GPU after load: 68, 1410 MHz, 46733 MiB
+  compute workspace                               1.505 GiB
+  positional pages (K, V float16) + tables       29.999 GiB
+  weights: attention matrices (Q4_K)              2.192 GiB
+  weights: feed-forward matrices (Q4_K)          10.258 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  44.664 GiB
+attention score workspace 0.000 GiB
+  (base sequence 0 -> 2048 positions in 1.2 s = 1680 tok/s, unprofiled; GPU 72, 1350 MHz, 47013 MiB)
+  (GPU 68, 1410 MHz, 47013 MiB after waiting 5 s for <= 68 C)
+sustained decode: 64 distinct sequences from context 2048, no pause, 360 s; one line per 30 s
+t   0- 30 s, ctx  2460, 64 seqs          wall     73.10 ms =    875.5 tok/s | linears    40.62  attn global     5.71  attn local    15.70  Q norm(+RoPE) g   0.11 l   0.35  K norm(+RoPE)+KV write g   0.10 l   0.32  RMSNorm   3.83  f16 prep   2.42  SiLU   0.81  embed  0.04  head+argmax   1.74  host/launch/sync   1.36 | 68, 1410 MHz, 47013 MiB -> 83, 1350 MHz, 47013 MiB | THROTTLED
+t  30- 60 s, ctx  2810, 64 seqs          wall     85.80 ms =    746.0 tok/s | linears    47.35  attn global     7.72  attn local    18.26  Q norm(+RoPE) g   0.12 l   0.41  K norm(+RoPE)+KV write g   0.11 l   0.36  RMSNorm   4.30  f16 prep   2.80  SiLU   0.93  embed  0.05  head+argmax   1.99  host/launch/sync   1.38 | 83, 1350 MHz, 47013 MiB -> 83, 1095 MHz, 47013 MiB | THROTTLED
+t  60- 90 s, ctx  3124, 64 seqs          wall     95.70 ms =    668.8 tok/s | linears    52.47  attn global     9.52  attn local    20.19  Q norm(+RoPE) g   0.14 l   0.45  K norm(+RoPE)+KV write g   0.12 l   0.39  RMSNorm   4.65  f16 prep   3.10  SiLU   1.01  embed  0.05  head+argmax   2.20  host/launch/sync   1.41 | 83, 1095 MHz, 47013 MiB -> 84, 1200 MHz, 47013 MiB | THROTTLED
+t  90-120 s, ctx  3427, 64 seqs          wall     99.20 ms =    645.1 tok/s | linears    53.86  attn global    10.81  attn local    20.78  Q norm(+RoPE) g   0.14 l   0.46  K norm(+RoPE)+KV write g   0.13 l   0.40  RMSNorm   4.74  f16 prep   3.15  SiLU   1.03  embed  0.05  head+argmax   2.26  host/launch/sync   1.40 | 84, 1200 MHz, 47013 MiB -> 84, 915 MHz, 47013 MiB | THROTTLED
+t 120-150 s, ctx  3723, 64 seqs          wall    101.38 ms =    631.3 tok/s | linears    54.52  attn global    11.88  attn local    21.03  Q norm(+RoPE) g   0.14 l   0.46  K norm(+RoPE)+KV write g   0.13 l   0.41  RMSNorm   4.81  f16 prep   3.21  SiLU   1.05  embed  0.05  head+argmax   2.29  host/launch/sync   1.40 | 84, 915 MHz, 47013 MiB -> 83, 1080 MHz, 47013 MiB | THROTTLED
+t 150-180 s, ctx  4025, 64 seqs          wall     99.46 ms =    643.5 tok/s | linears    52.93  attn global    12.45  attn local    20.38  Q norm(+RoPE) g   0.14 l   0.45  K norm(+RoPE)+KV write g   0.12 l   0.40  RMSNorm   4.70  f16 prep   3.13  SiLU   1.02  embed  0.05  head+argmax   2.23  host/launch/sync   1.44 | 83, 1080 MHz, 47013 MiB -> 84, 1035 MHz, 47013 MiB | THROTTLED
+t 180-210 s, ctx  4314, 64 seqs          wall    103.95 ms =    615.7 tok/s | linears    55.21  attn global    13.31  attn local    21.29  Q norm(+RoPE) g   0.14 l   0.47  K norm(+RoPE)+KV write g   0.13 l   0.41  RMSNorm   4.86  f16 prep   3.26  SiLU   1.06  embed  0.05  head+argmax   2.32  host/launch/sync   1.43 | 84, 1035 MHz, 47013 MiB -> 84, 1095 MHz, 47013 MiB | THROTTLED
+t 210-241 s, ctx  4599, 64 seqs          wall    105.61 ms =    606.0 tok/s | linears    55.58  attn global    14.33  attn local    21.46  Q norm(+RoPE) g   0.14 l   0.47  K norm(+RoPE)+KV write g   0.13 l   0.41  RMSNorm   4.88  f16 prep   3.28  SiLU   1.06  embed  0.05  head+argmax   2.34  host/launch/sync   1.46 | 84, 1095 MHz, 47013 MiB -> 84, 1035 MHz, 47013 MiB | THROTTLED
+t 241-271 s, ctx  4891, 64 seqs          wall    102.94 ms =    621.7 tok/s | linears    53.76  attn global    14.66  attn local    20.72  Q norm(+RoPE) g   0.14 l   0.46  K norm(+RoPE)+KV write g   0.13 l   0.40  RMSNorm   4.76  f16 prep   3.19  SiLU   1.04  embed  0.05  head+argmax   2.26  host/launch/sync   1.37 | 84, 1035 MHz, 47013 MiB -> 84, 1035 MHz, 47013 MiB | THROTTLED
+t 271-301 s, ctx  5174, 64 seqs          wall    106.17 ms =    602.8 tok/s | linears    55.06  attn global    15.89  attn local    21.26  Q norm(+RoPE) g   0.14 l   0.47  K norm(+RoPE)+KV write g   0.13 l   0.41  RMSNorm   4.83  f16 prep   3.22  SiLU   1.05  embed  0.05  head+argmax   2.32  host/launch/sync   1.36 | 84, 1035 MHz, 47013 MiB -> 84, 1020 MHz, 47013 MiB | THROTTLED
+t 301-331 s, ctx  5452, 64 seqs          wall    108.16 ms =    591.7 tok/s | linears    55.63  attn global    16.90  attn local    21.50  Q norm(+RoPE) g   0.14 l   0.47  K norm(+RoPE)+KV write g   0.13 l   0.41  RMSNorm   4.88  f16 prep   3.26  SiLU   1.06  embed  0.05  head+argmax   2.35  host/launch/sync   1.38 | 84, 1020 MHz, 47013 MiB -> 84, 1050 MHz, 47013 MiB | THROTTLED
+SUSTAINED 64 sequences: 3672 steps in 360.1 s = 652.6 tok/s overall; context 2048 -> 5721; windows at full clock 0 (mean 0.0 tok/s), throttled 11 (mean 658.9 tok/s); GPU end 84, 1005 MHz, 47013 MiB
+GPU at the end: 83, 1185 MHz, 47013 MiB
+EXIT 0
+VRAM peak (memory.used, whole GPU): 47013 MiB
+end 2026-12-24T22:14:22+09:00 gpu 83, 1410 MHz, 427 MiB

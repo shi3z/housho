@@ -1,0 +1,194 @@
+== logits against reference B (exact pass), 2675 positions; shared top-20 metric
+kvi16                              mean 0.00056  max 0.1130 @1882  top-1 2675/2675  flips: -
+    [0, window)                    mean 0.00049  max 0.1130 @1882  top-1 2048/2048  flips: -
+    [window, T)                    mean 0.00079  max 0.0730 @2259  top-1 627/627  flips: -
+kvi16b                             mean 0.00067  max 0.1468 @2078  top-1 2675/2675  flips: -
+    [0, window)                    mean 0.00060  max 0.0877 @964  top-1 2048/2048  flips: -
+    [window, T)                    mean 0.00089  max 0.1468 @2078  top-1 627/627  flips: -
+kvi16c                             mean 0.00076  max 0.0625 @2078  top-1 2675/2675  flips: -
+    [0, window)                    mean 0.00071  max 0.0597 @1856  top-1 2048/2048  flips: -
+    [window, T)                    mean 0.00091  max 0.0625 @2078  top-1 627/627  flips: -
+ki16                               mean 0.00050  max 0.0714 @2078  top-1 2675/2675  flips: -
+    [0, window)                    mean 0.00045  max 0.0527 @1882  top-1 2048/2048  flips: -
+    [window, T)                    mean 0.00065  max 0.0714 @2078  top-1 627/627  flips: -
+vi16                               mean 0.00028  max 0.0378 @1882  top-1 2675/2675  flips: -
+    [0, window)                    mean 0.00026  max 0.0378 @1882  top-1 2048/2048  flips: -
+    [window, T)                    mean 0.00037  max 0.0267 @2441  top-1 627/627  flips: -
+kv16t                              mean 0.00501  max 0.7476 @2441  top-1 2673/2675  flips: 1102(m=0.0017) 2410(m=0.0070)
+    [0, window)                    mean 0.00456  max 0.5360 @1946  top-1 2047/2048  flips: 1102(m=0.0017)
+    [window, T)                    mean 0.00648  max 0.7476 @2441  top-1 626/627  flips: 2410(m=0.0070)
+
+== distribution over positions of the per-position max |dlogit| (shared top-20)
+kvi16        p50 0.0007 p90 0.0027 p99 0.0136 p99.9 0.0621 max 0.1130  n>0.5: 0  n>0.2: 0  n>0.05: 5  worst positions [1882, 2259, 2441, 1828, 2420, 1648]
+kvi16b       p50 0.0009 p90 0.0036 p99 0.0160 p99.9 0.0697 max 0.1468  n>0.5: 0  n>0.2: 0  n>0.05: 5  worst positions [2078, 964, 2065, 1176, 1856, 2630]
+kvi16c       p50 0.0010 p90 0.0037 p99 0.0215 p99.9 0.0511 max 0.0625  n>0.5: 0  n>0.2: 0  n>0.05: 4  worst positions [2078, 1856, 1882, 2065, 2259, 1420]
+ki16         p50 0.0006 p90 0.0025 p99 0.0131 p99.9 0.0440 max 0.0714  n>0.5: 0  n>0.2: 0  n>0.05: 3  worst positions [2078, 2065, 1882, 2630, 2441, 426]
+vi16         p50 0.0004 p90 0.0014 p99 0.0074 p99.9 0.0211 max 0.0378  n>0.5: 0  n>0.2: 0  n>0.05: 0  worst positions [1882, 2441, 2243, 1842, 1878, 1648]
+kv16t        p50 0.0062 p90 0.0262 p99 0.1410 p99.9 0.5165 max 0.7476  n>0.5: 4  n>0.2: 18  n>0.05: 105  worst positions [2441, 2259, 1946, 964, 1828, 2054]
+correlation of log(per-position max |d|) of kvi16 with: reference entropy 0.079, top logit -0.246, top-1/top-2 margin 0.052, log final hidden error 0.911
+   log-log correlation of the per-position max of kvi16 and kvi16b: 0.753
+   log-log correlation of the per-position max of kvi16 and kvi16c: 0.769
+   log-log correlation of the per-position max of kvi16 and ki16: 0.810
+   log-log correlation of the per-position max of kvi16 and vi16: 0.805
+   log-log correlation of the per-position max of kvi16 and kv16t: 0.793
+   reference entropy quartile 0-25% (entropy 0.00..0.07 nats): kvi16 per-position max: mean 0.0012 max 0.0241
+   reference entropy quartile 25-50% (entropy 0.07..0.52 nats): kvi16 per-position max: mean 0.0018 max 0.1130
+   reference entropy quartile 50-75% (entropy 0.52..1.59 nats): kvi16 per-position max: mean 0.0014 max 0.0301
+   reference entropy quartile 75-100% (entropy 1.59..9.40 nats): kvi16 per-position max: mean 0.0016 max 0.0575
+
+== residual stream: relative L2 error against reference B per position; RMS over the positions of a range (and max)
+-- kvi16: layer kind | after attention: all | [0,W) | [W,T) || after feed-forward: all | [0,W) | [W,T)
+   L0  local  | 1.23e-05 (4.6e-05) | 1.23e-05 (3.2e-05) | 1.20e-05 (4.6e-05) || 1.23e-05 (4.4e-05) | 1.23e-05 (3.5e-05) | 1.22e-05 (4.4e-05)
+   L4  local  | 2.58e-05 (8.6e-05) | 2.63e-05 (8.6e-05) | 2.38e-05 (4.2e-05) || 2.47e-05 (8.5e-05) | 2.52e-05 (8.5e-05) | 2.28e-05 (4.7e-05)
+   L8  local  | 2.94e-05 (8.3e-05) | 2.99e-05 (8.3e-05) | 2.73e-05 (5.3e-05) || 2.73e-05 (8.6e-05) | 2.79e-05 (8.6e-05) | 2.53e-05 (4.9e-05)
+   L12 local  | 3.26e-05 (1.1e-04) | 3.31e-05 (1.1e-04) | 3.11e-05 (5.4e-05) || 3.20e-05 (1.1e-04) | 3.24e-05 (1.1e-04) | 3.05e-05 (5.9e-05)
+   L16 local  | 3.11e-05 (2.5e-04) | 3.16e-05 (2.5e-04) | 2.93e-05 (8.8e-05) || 3.07e-05 (3.5e-04) | 3.13e-05 (3.5e-04) | 2.84e-05 (9.2e-05)
+   L20 local  | 6.42e-05 (2.5e-03) | 6.95e-05 (2.5e-03) | 4.25e-05 (2.1e-04) || 6.62e-05 (2.4e-03) | 7.12e-05 (2.4e-03) | 4.65e-05 (2.7e-04)
+   L24 local  | 1.07e-04 (2.5e-03) | 1.12e-04 (2.5e-03) | 9.14e-05 (6.1e-04) || 1.12e-04 (2.6e-03) | 1.16e-04 (2.6e-03) | 9.51e-05 (6.6e-04)
+   L28 local  | 2.19e-04 (6.1e-03) | 2.21e-04 (6.1e-03) | 2.13e-04 (2.7e-03) || 2.41e-04 (6.4e-03) | 2.40e-04 (6.4e-03) | 2.42e-04 (3.2e-03)
+   L32 local  | 3.87e-04 (1.2e-02) | 3.72e-04 (1.2e-02) | 4.34e-04 (6.5e-03) || 4.01e-04 (1.3e-02) | 3.81e-04 (1.3e-02) | 4.61e-04 (6.8e-03)
+   L36 local  | 4.98e-04 (1.3e-02) | 4.47e-04 (1.3e-02) | 6.39e-04 (6.2e-03) || 5.17e-04 (1.4e-02) | 4.63e-04 (1.4e-02) | 6.64e-04 (6.9e-03)
+   L40 local  | 6.62e-04 (1.4e-02) | 5.24e-04 (1.4e-02) | 9.87e-04 (1.2e-02) || 6.98e-04 (1.5e-02) | 5.51e-04 (1.5e-02) | 1.04e-03 (1.3e-02)
+   L44 local  | 8.46e-04 (1.8e-02) | 6.24e-04 (1.5e-02) | 1.34e-03 (1.8e-02) || 8.76e-04 (1.9e-02) | 6.42e-04 (1.5e-02) | 1.39e-03 (1.9e-02)
+   L48 local  | 9.92e-04 (2.3e-02) | 6.57e-04 (1.4e-02) | 1.67e-03 (2.3e-02) || 9.78e-04 (2.2e-02) | 6.57e-04 (1.4e-02) | 1.64e-03 (2.2e-02)
+   L50 local  | 8.86e-04 (2.0e-02) | 6.11e-04 (1.3e-02) | 1.46e-03 (2.0e-02) || 8.99e-04 (2.0e-02) | 6.26e-04 (1.4e-02) | 1.47e-03 (2.0e-02)
+   L51 global | 8.24e-04 (1.8e-02) | 5.78e-04 (1.3e-02) | 1.34e-03 (1.8e-02) || 5.84e-04 (1.4e-02) | 4.05e-04 (9.2e-03) | 9.59e-04 (1.4e-02)
+   final residual: RMS 5.84e-04, median 7.36e-05, p90 3.34e-04, p99 1.90e-03, max 1.41e-02 at position 2441; last position 1.11e-04; positions above 3e-3: 13 of 2675
+   median over positions after feed-forward, every 4th layer: L3:1.9e-05 L7:2.4e-05 L11:2.8e-05 L15:2.9e-05 L19:2.9e-05 L23:3.2e-05 L27:3.8e-05 L31:4.3e-05 L35:4.5e-05 L39:5.3e-05 L43:6.4e-05 L47:7.2e-05 L51:7.4e-05
+-- kvi16b: layer kind | after attention: all | [0,W) | [W,T) || after feed-forward: all | [0,W) | [W,T)
+   L0  local  | 1.36e-05 (3.5e-05) | 1.38e-05 (3.3e-05) | 1.30e-05 (3.5e-05) || 1.37e-05 (5.0e-05) | 1.38e-05 (4.0e-05) | 1.31e-05 (5.0e-05)
+   L4  local  | 2.78e-05 (7.8e-05) | 2.83e-05 (7.8e-05) | 2.63e-05 (6.0e-05) || 2.66e-05 (7.5e-05) | 2.71e-05 (7.5e-05) | 2.52e-05 (5.6e-05)
+   L8  local  | 3.26e-05 (9.9e-05) | 3.32e-05 (9.9e-05) | 3.05e-05 (5.1e-05) || 3.04e-05 (1.0e-04) | 3.10e-05 (1.0e-04) | 2.82e-05 (5.0e-05)
+   L12 local  | 3.65e-05 (9.2e-05) | 3.69e-05 (9.2e-05) | 3.52e-05 (6.7e-05) || 3.58e-05 (9.1e-05) | 3.61e-05 (9.1e-05) | 3.46e-05 (7.4e-05)
+   L16 local  | 3.41e-05 (1.0e-04) | 3.45e-05 (1.0e-04) | 3.28e-05 (7.0e-05) || 3.30e-05 (1.5e-04) | 3.33e-05 (1.5e-04) | 3.18e-05 (6.8e-05)
+   L20 local  | 4.92e-05 (7.1e-04) | 5.03e-05 (7.1e-04) | 4.53e-05 (1.9e-04) || 5.39e-05 (8.2e-04) | 5.53e-05 (8.2e-04) | 4.91e-05 (2.5e-04)
+   L24 local  | 9.69e-05 (1.3e-03) | 9.61e-05 (1.3e-03) | 9.96e-05 (1.1e-03) || 1.02e-04 (1.5e-03) | 1.00e-04 (1.5e-03) | 1.07e-04 (1.3e-03)
+   L28 local  | 2.13e-04 (5.5e-03) | 1.66e-04 (2.3e-03) | 3.22e-04 (5.5e-03) || 2.42e-04 (6.4e-03) | 1.84e-04 (2.6e-03) | 3.74e-04 (6.4e-03)
+   L32 local  | 4.33e-04 (1.5e-02) | 2.53e-04 (3.4e-03) | 7.70e-04 (1.5e-02) || 4.57e-04 (1.5e-02) | 2.69e-04 (3.7e-03) | 8.09e-04 (1.5e-02)
+   L36 local  | 6.15e-04 (1.6e-02) | 4.11e-04 (8.0e-03) | 1.03e-03 (1.6e-02) || 6.19e-04 (1.5e-02) | 4.38e-04 (9.2e-03) | 1.00e-03 (1.5e-02)
+   L40 local  | 9.06e-04 (2.1e-02) | 7.94e-04 (2.1e-02) | 1.20e-03 (1.8e-02) || 9.54e-04 (2.0e-02) | 8.32e-04 (2.0e-02) | 1.27e-03 (1.9e-02)
+   L44 local  | 1.15e-03 (2.5e-02) | 1.01e-03 (2.5e-02) | 1.54e-03 (2.3e-02) || 1.22e-03 (3.0e-02) | 1.07e-03 (3.0e-02) | 1.59e-03 (2.4e-02)
+   L48 local  | 1.31e-03 (3.0e-02) | 1.17e-03 (3.0e-02) | 1.70e-03 (2.6e-02) || 1.32e-03 (3.2e-02) | 1.18e-03 (3.2e-02) | 1.69e-03 (2.6e-02)
+   L50 local  | 1.26e-03 (3.6e-02) | 1.17e-03 (3.6e-02) | 1.52e-03 (2.3e-02) || 1.27e-03 (3.7e-02) | 1.19e-03 (3.7e-02) | 1.52e-03 (2.4e-02)
+   L51 global | 1.15e-03 (3.2e-02) | 1.06e-03 (3.2e-02) | 1.38e-03 (2.1e-02) || 7.65e-04 (1.9e-02) | 6.95e-04 (1.9e-02) | 9.60e-04 (1.4e-02)
+   final residual: RMS 7.65e-04, median 1.00e-04, p90 3.93e-04, p99 2.28e-03, max 1.90e-02 at position 1176; last position 1.84e-04; positions above 3e-3: 18 of 2675
+   median over positions after feed-forward, every 4th layer: L3:2.1e-05 L7:2.6e-05 L11:3.2e-05 L15:3.2e-05 L19:3.2e-05 L23:3.5e-05 L27:4.1e-05 L31:4.6e-05 L35:4.9e-05 L39:5.9e-05 L43:7.3e-05 L47:8.6e-05 L51:1.0e-04
+-- kvi16c: layer kind | after attention: all | [0,W) | [W,T) || after feed-forward: all | [0,W) | [W,T)
+   L0  local  | 1.54e-05 (4.3e-05) | 1.57e-05 (4.3e-05) | 1.45e-05 (2.9e-05) || 1.56e-05 (6.7e-05) | 1.59e-05 (6.7e-05) | 1.45e-05 (3.4e-05)
+   L4  local  | 3.15e-05 (7.4e-05) | 3.21e-05 (7.4e-05) | 2.97e-05 (7.0e-05) || 3.03e-05 (7.0e-05) | 3.08e-05 (7.0e-05) | 2.84e-05 (5.8e-05)
+   L8  local  | 3.68e-05 (1.2e-04) | 3.75e-05 (1.2e-04) | 3.47e-05 (6.8e-05) || 3.43e-05 (1.3e-04) | 3.49e-05 (1.3e-04) | 3.22e-05 (6.6e-05)
+   L12 local  | 4.08e-05 (2.3e-04) | 4.14e-05 (2.3e-04) | 3.92e-05 (7.2e-05) || 4.01e-05 (2.3e-04) | 4.05e-05 (2.3e-04) | 3.84e-05 (7.4e-05)
+   L16 local  | 3.79e-05 (1.7e-04) | 3.85e-05 (1.7e-04) | 3.62e-05 (5.9e-05) || 3.67e-05 (1.6e-04) | 3.72e-05 (1.6e-04) | 3.50e-05 (6.2e-05)
+   L20 local  | 5.74e-05 (9.7e-04) | 5.89e-05 (9.7e-04) | 5.20e-05 (2.9e-04) || 6.22e-05 (9.5e-04) | 6.36e-05 (9.5e-04) | 5.72e-05 (4.0e-04)
+   L24 local  | 1.12e-04 (2.3e-03) | 1.14e-04 (2.3e-03) | 1.04e-04 (7.8e-04) || 1.19e-04 (2.5e-03) | 1.22e-04 (2.5e-03) | 1.08e-04 (8.3e-04)
+   L28 local  | 2.21e-04 (4.0e-03) | 2.13e-04 (4.0e-03) | 2.46e-04 (3.5e-03) || 2.45e-04 (4.4e-03) | 2.34e-04 (4.4e-03) | 2.78e-04 (4.0e-03)
+   L32 local  | 3.81e-04 (9.1e-03) | 3.22e-04 (6.4e-03) | 5.29e-04 (9.1e-03) || 3.97e-04 (8.9e-03) | 3.34e-04 (6.6e-03) | 5.53e-04 (8.9e-03)
+   L36 local  | 5.43e-04 (1.2e-02) | 4.75e-04 (1.2e-02) | 7.23e-04 (9.0e-03) || 5.77e-04 (1.5e-02) | 5.28e-04 (1.5e-02) | 7.15e-04 (8.3e-03)
+   L40 local  | 9.76e-04 (3.7e-02) | 9.96e-04 (3.7e-02) | 9.07e-04 (1.1e-02) || 9.86e-04 (3.6e-02) | 9.97e-04 (3.6e-02) | 9.49e-04 (1.1e-02)
+   L44 local  | 1.05e-03 (3.1e-02) | 1.01e-03 (3.1e-02) | 1.15e-03 (1.2e-02) || 1.04e-03 (2.9e-02) | 9.92e-04 (2.9e-02) | 1.17e-03 (1.3e-02)
+   L48 local  | 1.04e-03 (2.2e-02) | 9.50e-04 (2.2e-02) | 1.30e-03 (1.4e-02) || 1.04e-03 (2.2e-02) | 9.44e-04 (2.2e-02) | 1.29e-03 (1.4e-02)
+   L50 local  | 9.48e-04 (2.0e-02) | 8.75e-04 (2.0e-02) | 1.15e-03 (1.2e-02) || 9.54e-04 (1.9e-02) | 8.81e-04 (1.9e-02) | 1.16e-03 (1.3e-02)
+   L51 global | 8.75e-04 (1.8e-02) | 8.11e-04 (1.8e-02) | 1.06e-03 (1.1e-02) || 6.27e-04 (1.4e-02) | 5.88e-04 (1.4e-02) | 7.39e-04 (7.8e-03)
+   final residual: RMS 6.27e-04, median 1.05e-04, p90 4.20e-04, p99 2.31e-03, max 1.36e-02 at position 1856; last position 1.12e-04; positions above 3e-3: 21 of 2675
+   median over positions after feed-forward, every 4th layer: L3:2.4e-05 L7:3.0e-05 L11:3.5e-05 L15:3.6e-05 L19:3.6e-05 L23:4.1e-05 L27:4.9e-05 L31:5.6e-05 L35:6.0e-05 L39:7.1e-05 L43:8.9e-05 L47:1.0e-04 L51:1.1e-04
+-- ki16: layer kind | after attention: all | [0,W) | [W,T) || after feed-forward: all | [0,W) | [W,T)
+   L0  local  | 8.67e-06 (4.4e-05) | 8.70e-06 (3.1e-05) | 8.59e-06 (4.4e-05) || 9.08e-06 (4.3e-05) | 9.06e-06 (3.5e-05) | 9.17e-06 (4.3e-05)
+   L4  local  | 1.91e-05 (6.5e-05) | 1.95e-05 (6.5e-05) | 1.78e-05 (4.0e-05) || 1.85e-05 (6.2e-05) | 1.89e-05 (6.2e-05) | 1.72e-05 (4.0e-05)
+   L8  local  | 2.13e-05 (5.6e-05) | 2.16e-05 (5.6e-05) | 2.04e-05 (4.5e-05) || 2.00e-05 (5.4e-05) | 2.02e-05 (5.4e-05) | 1.90e-05 (4.2e-05)
+   L12 local  | 2.36e-05 (8.8e-05) | 2.38e-05 (8.8e-05) | 2.28e-05 (4.9e-05) || 2.35e-05 (9.8e-05) | 2.37e-05 (9.8e-05) | 2.27e-05 (5.2e-05)
+   L16 local  | 2.26e-05 (1.1e-04) | 2.28e-05 (1.1e-04) | 2.17e-05 (5.6e-05) || 2.23e-05 (1.4e-04) | 2.26e-05 (1.4e-04) | 2.13e-05 (6.0e-05)
+   L20 local  | 3.94e-05 (8.4e-04) | 4.09e-05 (8.4e-04) | 3.38e-05 (2.0e-04) || 4.45e-05 (9.9e-04) | 4.63e-05 (9.9e-04) | 3.77e-05 (2.6e-04)
+   L24 local  | 7.89e-05 (1.3e-03) | 8.11e-05 (1.3e-03) | 7.10e-05 (6.3e-04) || 8.19e-05 (1.3e-03) | 8.40e-05 (1.3e-03) | 7.46e-05 (6.9e-04)
+   L28 local  | 1.77e-04 (3.8e-03) | 1.57e-04 (3.3e-03) | 2.29e-04 (3.8e-03) || 1.97e-04 (4.4e-03) | 1.72e-04 (3.4e-03) | 2.61e-04 (4.4e-03)
+   L32 local  | 3.29e-04 (1.0e-02) | 2.47e-04 (6.4e-03) | 5.10e-04 (1.0e-02) || 3.41e-04 (1.0e-02) | 2.58e-04 (6.6e-03) | 5.29e-04 (1.0e-02)
+   L36 local  | 4.39e-04 (1.0e-02) | 3.41e-04 (6.8e-03) | 6.67e-04 (1.0e-02) || 4.40e-04 (9.4e-03) | 3.50e-04 (7.1e-03) | 6.52e-04 (9.4e-03)
+   L40 local  | 5.38e-04 (1.1e-02) | 4.24e-04 (7.4e-03) | 8.04e-04 (1.1e-02) || 5.74e-04 (1.2e-02) | 4.59e-04 (8.8e-03) | 8.47e-04 (1.2e-02)
+   L44 local  | 6.93e-04 (1.4e-02) | 5.53e-04 (1.1e-02) | 1.03e-03 (1.4e-02) || 7.23e-04 (1.5e-02) | 5.78e-04 (1.1e-02) | 1.07e-03 (1.5e-02)
+   L48 local  | 7.64e-04 (1.7e-02) | 5.92e-04 (8.7e-03) | 1.16e-03 (1.7e-02) || 7.57e-04 (1.6e-02) | 5.88e-04 (7.9e-03) | 1.15e-03 (1.6e-02)
+   L50 local  | 6.85e-04 (1.5e-02) | 5.40e-04 (6.9e-03) | 1.03e-03 (1.5e-02) || 6.91e-04 (1.4e-02) | 5.48e-04 (7.2e-03) | 1.03e-03 (1.4e-02)
+   L51 global | 6.33e-04 (1.3e-02) | 5.05e-04 (6.7e-03) | 9.38e-04 (1.3e-02) || 4.48e-04 (9.2e-03) | 3.60e-04 (5.1e-03) | 6.59e-04 (9.2e-03)
+   final residual: RMS 4.48e-04, median 6.52e-05, p90 3.04e-04, p99 1.65e-03, max 9.23e-03 at position 2065; last position 2.10e-04; positions above 3e-3: 15 of 2675
+   median over positions after feed-forward, every 4th layer: L3:1.5e-05 L7:1.8e-05 L11:2.1e-05 L15:2.0e-05 L19:2.2e-05 L23:2.5e-05 L27:3.0e-05 L31:3.6e-05 L35:3.9e-05 L39:4.4e-05 L43:5.4e-05 L47:6.0e-05 L51:6.5e-05
+-- vi16: layer kind | after attention: all | [0,W) | [W,T) || after feed-forward: all | [0,W) | [W,T)
+   L0  local  | 8.65e-06 (2.1e-05) | 8.72e-06 (2.1e-05) | 8.42e-06 (1.7e-05) || 8.31e-06 (2.1e-05) | 8.39e-06 (2.1e-05) | 8.06e-06 (1.6e-05)
+   L4  local  | 1.72e-05 (4.4e-05) | 1.75e-05 (4.4e-05) | 1.62e-05 (3.2e-05) || 1.63e-05 (4.3e-05) | 1.66e-05 (4.3e-05) | 1.52e-05 (3.0e-05)
+   L8  local  | 2.04e-05 (4.3e-05) | 2.08e-05 (4.3e-05) | 1.89e-05 (3.0e-05) || 1.88e-05 (4.2e-05) | 1.92e-05 (4.2e-05) | 1.73e-05 (2.7e-05)
+   L12 local  | 2.28e-05 (4.2e-05) | 2.31e-05 (4.2e-05) | 2.18e-05 (3.8e-05) || 2.21e-05 (4.1e-05) | 2.24e-05 (4.1e-05) | 2.11e-05 (4.1e-05)
+   L16 local  | 2.09e-05 (7.2e-05) | 2.12e-05 (7.2e-05) | 1.99e-05 (4.7e-05) || 2.00e-05 (9.5e-05) | 2.03e-05 (9.5e-05) | 1.90e-05 (5.1e-05)
+   L20 local  | 2.76e-05 (5.3e-04) | 2.84e-05 (5.3e-04) | 2.49e-05 (7.9e-05) || 2.88e-05 (5.2e-04) | 2.96e-05 (5.2e-04) | 2.62e-05 (9.8e-05)
+   L24 local  | 4.96e-05 (9.0e-04) | 5.04e-05 (9.0e-04) | 4.67e-05 (3.1e-04) || 5.11e-05 (9.5e-04) | 5.20e-05 (9.5e-04) | 4.82e-05 (3.3e-04)
+   L28 local  | 9.12e-05 (2.3e-03) | 8.93e-05 (2.3e-03) | 9.70e-05 (9.6e-04) || 9.94e-05 (2.5e-03) | 9.66e-05 (2.5e-03) | 1.08e-04 (9.6e-04)
+   L32 local  | 1.66e-04 (4.7e-03) | 1.53e-04 (4.7e-03) | 2.00e-04 (2.4e-03) || 1.74e-04 (4.8e-03) | 1.61e-04 (4.8e-03) | 2.10e-04 (2.4e-03)
+   L36 local  | 2.37e-04 (4.8e-03) | 2.18e-04 (4.8e-03) | 2.90e-04 (2.9e-03) || 2.47e-04 (5.0e-03) | 2.28e-04 (5.0e-03) | 2.98e-04 (2.9e-03)
+   L40 local  | 3.00e-04 (4.7e-03) | 2.73e-04 (4.7e-03) | 3.77e-04 (3.6e-03) || 3.16e-04 (4.9e-03) | 2.88e-04 (4.9e-03) | 3.94e-04 (3.8e-03)
+   L44 local  | 3.74e-04 (5.2e-03) | 3.36e-04 (5.2e-03) | 4.75e-04 (5.1e-03) || 3.85e-04 (5.8e-03) | 3.48e-04 (5.8e-03) | 4.86e-04 (5.5e-03)
+   L48 local  | 4.19e-04 (8.4e-03) | 3.62e-04 (5.6e-03) | 5.66e-04 (8.4e-03) || 4.14e-04 (7.8e-03) | 3.63e-04 (5.5e-03) | 5.48e-04 (7.8e-03)
+   L50 local  | 3.81e-04 (7.1e-03) | 3.39e-04 (5.5e-03) | 4.94e-04 (7.1e-03) || 3.86e-04 (7.1e-03) | 3.44e-04 (5.6e-03) | 4.98e-04 (7.1e-03)
+   L51 global | 3.54e-04 (6.5e-03) | 3.16e-04 (4.9e-03) | 4.57e-04 (6.5e-03) || 2.54e-04 (5.2e-03) | 2.24e-04 (3.8e-03) | 3.33e-04 (5.2e-03)
+   final residual: RMS 2.54e-04, median 4.46e-05, p90 1.68e-04, p99 8.79e-04, max 5.17e-03 at position 2441; last position 4.89e-05; positions above 3e-3: 3 of 2675
+   median over positions after feed-forward, every 4th layer: L3:1.2e-05 L7:1.6e-05 L11:1.9e-05 L15:2.0e-05 L19:1.9e-05 L23:2.1e-05 L27:2.3e-05 L31:2.3e-05 L35:2.5e-05 L39:3.0e-05 L43:3.8e-05 L47:4.4e-05 L51:4.5e-05
+-- kv16t: layer kind | after attention: all | [0,W) | [W,T) || after feed-forward: all | [0,W) | [W,T)
+   L0  local  | 8.68e-05 (2.8e-04) | 8.69e-05 (2.6e-04) | 8.63e-05 (2.8e-04) || 9.21e-05 (3.2e-04) | 9.20e-05 (2.8e-04) | 9.26e-05 (3.2e-04)
+   L4  local  | 2.21e-04 (7.8e-04) | 2.22e-04 (7.8e-04) | 2.16e-04 (4.4e-04) || 2.13e-04 (7.7e-04) | 2.15e-04 (7.7e-04) | 2.08e-04 (4.4e-04)
+   L8  local  | 2.40e-04 (6.8e-04) | 2.42e-04 (6.8e-04) | 2.34e-04 (5.2e-04) || 2.26e-04 (6.7e-04) | 2.28e-04 (6.7e-04) | 2.19e-04 (5.0e-04)
+   L12 local  | 2.59e-04 (6.4e-04) | 2.60e-04 (6.4e-04) | 2.56e-04 (5.7e-04) || 2.57e-04 (6.5e-04) | 2.58e-04 (6.5e-04) | 2.54e-04 (6.3e-04)
+   L16 local  | 2.46e-04 (2.3e-03) | 2.48e-04 (2.3e-03) | 2.38e-04 (5.3e-04) || 2.47e-04 (3.6e-03) | 2.51e-04 (3.6e-03) | 2.33e-04 (5.7e-04)
+   L20 local  | 6.87e-04 (3.0e-02) | 7.60e-04 (3.0e-02) | 3.52e-04 (1.6e-03) || 7.00e-04 (3.0e-02) | 7.71e-04 (3.0e-02) | 3.90e-04 (2.4e-03)
+   L24 local  | 9.87e-04 (3.3e-02) | 1.04e-03 (3.3e-02) | 7.97e-04 (5.3e-03) || 1.02e-03 (3.4e-02) | 1.07e-03 (3.4e-02) | 8.31e-04 (5.2e-03)
+   L28 local  | 1.69e-03 (4.0e-02) | 1.60e-03 (4.0e-02) | 1.98e-03 (2.9e-02) || 1.86e-03 (4.3e-02) | 1.74e-03 (4.3e-02) | 2.23e-03 (3.4e-02)
+   L32 local  | 2.73e-03 (6.4e-02) | 2.23e-03 (4.3e-02) | 3.94e-03 (6.4e-02) || 2.85e-03 (6.6e-02) | 2.32e-03 (4.4e-02) | 4.15e-03 (6.6e-02)
+   L36 local  | 4.06e-03 (6.9e-02) | 3.29e-03 (6.9e-02) | 5.92e-03 (6.6e-02) || 4.22e-03 (7.2e-02) | 3.42e-03 (7.2e-02) | 6.15e-03 (6.5e-02)
+   L40 local  | 6.30e-03 (1.5e-01) | 5.51e-03 (1.5e-01) | 8.38e-03 (1.1e-01) || 6.61e-03 (1.5e-01) | 5.81e-03 (1.5e-01) | 8.75e-03 (1.2e-01)
+   L44 local  | 8.24e-03 (1.9e-01) | 7.15e-03 (1.9e-01) | 1.11e-02 (1.6e-01) || 8.83e-03 (2.1e-01) | 7.79e-03 (2.1e-01) | 1.16e-02 (1.8e-01)
+   L48 local  | 1.02e-02 (2.4e-01) | 8.64e-03 (2.0e-01) | 1.43e-02 (2.4e-01) || 1.02e-02 (2.2e-01) | 8.67e-03 (2.0e-01) | 1.39e-02 (2.2e-01)
+   L50 local  | 9.37e-03 (1.9e-01) | 8.14e-03 (1.7e-01) | 1.26e-02 (1.9e-01) || 9.53e-03 (1.9e-01) | 8.32e-03 (1.8e-01) | 1.27e-02 (1.9e-01)
+   L51 global | 8.66e-03 (1.7e-01) | 7.54e-03 (1.6e-01) | 1.16e-02 (1.7e-01) || 6.05e-03 (1.4e-01) | 5.21e-03 (1.1e-01) | 8.23e-03 (1.4e-01)
+   final residual: RMS 6.05e-03, median 6.73e-04, p90 3.02e-03, p99 1.79e-02, max 1.39e-01 at position 2441; last position 7.01e-04; positions above 3e-3: 269 of 2675
+   median over positions after feed-forward, every 4th layer: L3:1.7e-04 L7:2.0e-04 L11:2.3e-04 L15:2.2e-04 L19:2.3e-04 L23:2.3e-04 L27:2.7e-04 L31:3.1e-04 L35:3.2e-04 L39:3.9e-04 L43:4.9e-04 L47:5.8e-04 L51:6.7e-04
+
+== the positions of the largest errors and of the argmax differences
+position 0 (token 200000): reference top-5 15:19.256, 40:17.453, 198:16.396, 442:16.054, 629:16.038; margin 1.8028; entropy 2.126 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:8.5e-06(0.8x) L7:5.2e-06(0.2x) L15:5.0e-06(0.2x) L23:6.2e-06(0.2x) L31:9.4e-06(0.2x) L39:5.4e-06(0.1x) L47:1.0e-05(0.1x) L51:1.8e-05(0.2x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0377 (layer 44; median over positions there 0.0543); feed-forward output min 0.00818; final residual RMS 15.7 (median 7.85)
+position 1102 (token 618): reference top-5 262:17.413, 198:17.411, 290:14.963, 315:11.794, 1492:11.345; margin 0.0017; entropy 0.902 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:8.4e-06(0.7x) L7:2.1e-05(0.9x) L15:3.5e-05(1.2x) L23:3.2e-05(1.0x) L31:8.4e-05(1.9x) L39:6.8e-05(1.3x) L47:1.1e-04(1.5x) L51:1.2e-04(1.6x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.021 (layer 51; median over positions there 0.0252); feed-forward output min 0.0782; final residual RMS 8.33 (median 7.85)
+position 1420 (token 392): reference top-5 57248:10.794, 48816:10.713, 81469:10.053, 125870:8.935, 32491:8.831; margin 0.0809; entropy 3.276 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.3e-05(1.1x) L7:2.3e-05(1.0x) L15:2.8e-05(1.0x) L23:3.3e-05(1.0x) L31:5.3e-05(1.2x) L39:8.1e-05(1.5x) L47:4.2e-04(5.8x) L51:5.1e-04(7.0x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0294 (layer 51; median over positions there 0.0252); feed-forward output min 0.0651; final residual RMS 5.65 (median 7.85)
+position 1856 (token 2483): reference top-5 3066:15.983, 1719:13.462, 641:9.766, 2036:9.763, 7983:8.948; margin 2.5214; entropy 0.381 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:9.5e-06(0.8x) L7:2.3e-05(1.0x) L15:2.8e-05(1.0x) L23:1.4e-04(4.2x) L31:6.5e-04(14.9x) L39:4.3e-03(80.4x) L47:2.7e-03(36.8x) L51:1.6e-03(21.6x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0257 (layer 51; median over positions there 0.0252); feed-forward output min 0.0601; final residual RMS 8.01 (median 7.85)
+position 1882 (token 198): reference top-5 950:13.610, 521:8.031, 322:7.983, 370:7.800, 1643:6.700; margin 5.5790; entropy 0.135 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.5e-05(1.4x) L7:4.8e-05(2.0x) L15:4.0e-05(1.4x) L23:2.1e-03(66.0x) L31:1.2e-02(279.9x) L39:1.4e-02(269.5x) L47:1.4e-02(194.0x) L51:9.2e-03(125.3x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0245 (layer 48; median over positions there 0.042); feed-forward output min 0.0552; final residual RMS 7.64 (median 7.85)
+position 1883 (token 950): reference top-5 111975:8.859, 1453:8.712, 19125:8.684, 7445:7.444, 5225:7.286; margin 0.1479; entropy 5.013 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.1e-05(1.0x) L7:3.3e-05(1.4x) L15:3.3e-05(1.1x) L23:2.7e-04(8.4x) L31:6.8e-04(15.6x) L39:7.7e-04(14.4x) L47:6.3e-04(8.7x) L51:6.9e-04(9.4x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0248 (layer 51; median over positions there 0.0252); feed-forward output min 0.0562; final residual RMS 8.31 (median 7.85)
+position 1914 (token 368): reference top-5 521:16.454, 950:13.808, 1736:10.282, 322:10.171, 3978:9.078; margin 2.6458; entropy 0.291 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.7e-05(1.5x) L7:2.7e-05(1.1x) L15:3.1e-05(1.1x) L23:4.2e-05(1.3x) L31:2.7e-04(6.3x) L39:5.0e-03(94.6x) L47:5.3e-03(73.2x) L51:3.0e-03(41.3x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0206 (layer 51; median over positions there 0.0252); feed-forward output min 0.0567; final residual RMS 7.7 (median 7.85)
+position 2047 (token 9526): reference top-5 1574:16.618, 26:16.197, 335:13.391, 4077:13.053, 310:12.625; margin 0.4205; entropy 0.973 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:9.0e-06(0.8x) L7:2.2e-05(0.9x) L15:3.1e-05(1.1x) L23:3.2e-05(1.0x) L31:4.3e-05(1.0x) L39:6.5e-05(1.2x) L47:1.2e-04(1.7x) L51:1.4e-04(1.9x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0208 (layer 51; median over positions there 0.0252); feed-forward output min 0.0711; final residual RMS 8.4 (median 7.85)
+position 2048 (token 26): reference top-5 1972:14.160, 3696:12.305, 2483:11.132, 5236:9.562, 589:9.534; margin 1.8543; entropy 0.973 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.0e-05(0.9x) L7:2.4e-05(1.0x) L15:3.4e-05(1.2x) L23:3.3e-05(1.0x) L31:3.9e-05(0.9x) L39:4.8e-05(0.9x) L47:8.2e-05(1.1x) L51:9.8e-05(1.3x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0216 (layer 51; median over positions there 0.0252); feed-forward output min 0.0782; final residual RMS 7.49 (median 7.85)
+position 2049 (token 589): reference top-5 16699:11.835, 4195:9.268, 5778:9.073, 198:8.387, 83188:8.128; margin 2.5666; entropy 1.227 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.0e-05(0.9x) L7:1.8e-05(0.8x) L15:2.9e-05(1.0x) L23:2.8e-05(0.9x) L31:5.5e-05(1.3x) L39:4.8e-05(0.9x) L47:7.2e-05(1.0x) L51:8.6e-05(1.2x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0278 (layer 51; median over positions there 0.0252); feed-forward output min 0.0755; final residual RMS 6.42 (median 7.85)
+position 2410 (token 537): reference top-5 39003:13.436, 5778:13.429, 198:13.121, 143784:10.027, 59115:9.242; margin 0.0070; entropy 1.576 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.6e-05(1.4x) L7:2.4e-05(1.0x) L15:3.3e-05(1.1x) L23:2.4e-04(7.6x) L31:3.5e-04(8.0x) L39:3.2e-04(6.0x) L47:2.4e-04(3.2x) L51:1.5e-04(2.1x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0329 (layer 51; median over positions there 0.0252); feed-forward output min 0.0602; final residual RMS 7.55 (median 7.85)
+position 2420 (token 24): reference top-5 72639:11.664, 22050:10.503, 146848:8.100, 74146:7.964, 19511:7.845; margin 1.1614; entropy 1.627 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.1e-05(1.0x) L7:2.5e-05(1.1x) L15:3.3e-05(1.2x) L23:8.2e-05(2.6x) L31:6.4e-04(14.8x) L39:9.1e-03(171.2x) L47:2.1e-02(295.1x) L51:1.1e-02(146.1x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0279 (layer 51; median over positions there 0.0252); feed-forward output min 0.0575; final residual RMS 7.27 (median 7.85)
+position 2441 (token 8848): reference top-5 194961:11.679, 365:5.837, 1250:4.979, 813:4.571, 1043:4.028; margin 5.8419; entropy 0.259 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:6.6e-06(0.6x) L7:1.9e-05(0.8x) L15:2.3e-05(0.8x) L23:1.7e-04(5.2x) L31:1.6e-03(37.3x) L39:7.4e-03(139.4x) L47:2.4e-02(333.1x) L51:1.4e-02(190.9x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0274 (layer 51; median over positions there 0.0252); feed-forward output min 0.0564; final residual RMS 8.02 (median 7.85)
+position 2674 (token 140680): reference top-5 328:18.622, 200008:6.342, 140680:5.724, 1013:4.980, 200007:4.223; margin 12.2800; entropy 0.000 nats
+   kv16 residual error at this position by layer (x median of all positions): L0:1.0e-05(0.9x) L7:3.0e-05(1.2x) L15:2.9e-05(1.0x) L23:3.9e-05(1.2x) L31:4.0e-05(0.9x) L39:3.9e-05(0.7x) L47:5.1e-05(0.7x) L51:1.1e-04(1.5x)
+   exact pass at this position: RMS of the attention-branch output before its norm, min over layers 0.0221 (layer 51; median over positions there 0.0252); feed-forward output min 0.0655; final residual RMS 8.4 (median 7.85)
+
+== float16 cast of K and V (exact pass, CPU): layer kind K>65504 K_subnormal K_zero maxK V>65504 V_subnormal V_zero maxV n_elements
+all layers: K overflow 0 subnormal 2979 to zero 1 max |K| 9.068; V overflow 0 subnormal 2939 to zero 0 max |V| 33.94; elements 35609600 each

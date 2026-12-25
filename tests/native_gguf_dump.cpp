@@ -2,6 +2,7 @@
 // file uses, a decoded slice of one tensor as text. scripts/check_dequant.py decodes the
 // same slices with the gguf Python package and compares.
 //   native_gguf_dump model.gguf [elements-per-slice]
+#include "housho/native/muse.h"
 #include "housho/native/qwen38.h"
 
 #include <cstdio>
@@ -14,7 +15,8 @@ int main(int argc, char ** argv) {
     if (argc < 2) return 2;
     const uint64_t n = argc > 2 ? strtoull(argv[2], nullptr, 10) : 4096;
     Gguf g(argv[1]);
-    fprintf(stderr, "%s\n", QwenConfig::from(g).describe().c_str());
+    if (g.str("general.architecture") == "muse-glimmer") fprintf(stderr, "%s\n", MuseConfig::from(g).describe().c_str());
+    else fprintf(stderr, "%s\n", QwenConfig::from(g).describe().c_str());
     size_t total = 0;
     for (auto & [t, b] : g.bytes_by_type()) {
         fprintf(stderr, "  %-7s %8.3f GiB%s\n", gtype_name(t), b / 1073741824.0, can_dequantize(t) ? "" : "  (no decoder)");

@@ -71,6 +71,8 @@ struct AgentConfig {
     bool  working_memory = false;        // the runtime keeps a structured record (files with versions, changes, test
                                          // results, failed attempts) and renders it into every rebuilt context
     bool  file_prefetch  = false;        // which files stay in view is predicted from the access history, not recency
+    bool  stall_append   = false;        // a stall (see stall_turns) appends its notice to the context instead of rebuilding it;
+                                         // the context is rebuilt only when it passes the budget (docs/compaction-without-rebuild.md)
     int   stall_turns    = 0;            // > 0: after this many turns without a file change or a new test outcome the
                                          // context is rebuilt from the runtime's state with a notice (0: off)
     // Thought fork. When the agent is about to change a file for the first time in a request, the runtime drops
@@ -81,6 +83,22 @@ struct AgentConfig {
     bool  experience_tools = false;      // exp_search / exp_read over the runtime's experience store
     bool  experience_lesson = false;     // after the last request: one short turn in which the model states what it
                                          // learned (kept in the result; its tokens are counted separately)
+    // ---- Thinking controls and the model family. The options below were made for a model whose reasoning is a
+    // <think> block the runtime can count and close (ChatFormat::has_think_block()). With a format that has none
+    // (Muse Glimmer: reasoning is messages addressed to `self`, its amount set by the template's Reasoning strength):
+    //   reasoning             low | medium | high | xhigh -> Reasoning strength 8 | 32 | 256 | 512 in the system turn;
+    //                         "off" has no equivalent in the template and is rendered as low
+    //   think_budget, think_adaptive, think_budget_max, answer_budget_max, think_dynamic, think_loop_detect,
+    //   think_raise, think_answer_reserve, think_probe*, think_action_long, btf_think_budget
+    //                         no effect: the runtime never counts, closes or probes the reasoning inside a turn; a turn
+    //                         is bounded by max_tokens alone
+    //   think_action          its paragraph of the system prompt (work in small checkable steps) stays; its budgets do not apply
+    //   adaptive_runtime      its escalation steps other than thinking tiers stay (experience archive, thought fork)
+    //   strip_thinking        no effect: reasoning messages stay in the context as generated
+    //   branch_temperature    no effect: every branch is sampled with the model's own settings (seeds differ)
+    //   the runtime's own short questions (fork plans, evaluations, reports, the lesson), which the old model answers
+    //   with an empty think block: the reply is started as a message to the user (generation_prompt_direct())
+    // Counters: think_tokens is the parsed reasoning of each turn; think_closes, think_strips and probes stay 0.
     int   think_budget = 0;              // > 0: a turn's thinking is ended by the runtime after this many tokens. The
                                          // closing of the think block is appended to the context (not generated), and
                                          // the same turn goes on to its action with the thinking so far intact. Without
@@ -184,7 +202,14 @@ struct AgentConfig {
                                          // read the same unchanged files again (thrashing); 0 = fixed budget
     int   max_turns      = 80;           // per request; a safety stop, the real limits are the runtime's budgets
     int   max_tokens     = 3000;         // per turn
-    float temperature    = 0.0f;
+    // Sampling of the agent's turns. Negative temperature, top_p <= 0 or top_k <= 0: the model family's default
+    // (Engine::default_sampling: the old model greedy with top_p 1 and top_k 64, as always; Muse Glimmer the values of
+    // its file, 1.0 / 0.95 / 64). temperature 0 is greedy for any model.
+    float temperature    = -1.0f;
+    float top_p          = -1.0f;
+    int   top_k          = -1;
+    uint64_t seed        = 0;            // 0: the turn's seed is derived from the agent's number and the turn (as before);
+                                         // otherwise seed + turn, so that a run can be repeated whatever number the agent got
     std::string reasoning = "low";       // "off", "low", "medium", "xhigh" (the model's reasoning effort)
     bool  memory_tools   = true;         // mem_* tools and archive hints
     bool  engramer       = false;        // address prediction from access history
@@ -221,6 +246,10 @@ struct AgentResult {
     std::vector<long> exp_reads;                                 // experience records this agent opened, in order
     int think_checkpoints = 0, think_extends = 0, think_loops = 0, answer_extends = 0;
     long think_tokens = 0;
+    // From the parsed stream of every turn (ParsedTurn): text for the user and tool calls. Muse Glimmer: exact, with
+    // think_tokens (its reasoning messages) they add up to the generated tokens. Old model: think_tokens is counted
+    // only while a thinking budget is on (as before), and these two split the rest of a turn by characters.
+    long visible_tokens = 0, call_tokens = 0;
     long think_discarded = 0;                                    // of think_tokens: in turns that were then discarded whole (also in tok_discard)
     double tok_answer = 0;                                       // of tok_plan: prose outside the thinking block, in turns that were kept
     long reread_chars = 0;                                       // tool output of reads that brought back unchanged content
@@ -246,13 +275,18 @@ struct AgentResult {
     long fold_pf_tool = 0, fold_pf_mem = 0, fold_pf_strip = 0, fold_pf_fork = 0, fold_pf_other = 0, fold_compact_evaluated = 0, fold_compact_reused = 0;
     int branch_plans = 0;                                        // forks whose branches got distinct lines of attack
     int branch_state_adopted = 0;                                // forks after which the agent continued in a branch's context
+    // of compact_evaluated and compactions: those triggered by the stall verdict (the rest: by the context budget)
+    long compact_evaluated_stall = 0, compactions_stall = 0;
     long compact_reused = 0, compact_evaluated = 0;              // prompt tokens served from a snapshot / evaluated at compactions
     int branches_pruned = 0, branches_restarted = 0;             // verifier search: ended for lack of progress, started in their place
     // budgeted thought fork
     struct BtfEval { int fork = 0, rung = 0, branch = 0; long generated = 0; int checks = 0, checks_passed = 0, last_check_exit = -1, changes = 0, files_seen = 0, same_error = 0;
                      double score = 0, rule_score = 0; std::string decision;
                      // semantic evaluation (empty / -1 when the rule was used or the evaluation could not be read)
-                     std::string method = "rule", status, evidence, remaining, text; int facts = -1, refuted = -1, more = -1; long eval_generated = 0, eval_prefill = 0; };
+                     std::string method = "rule", status, evidence, remaining, text; int facts = -1, refuted = -1, more = -1; long eval_generated = 0, eval_prefill = 0;
+                     // measured only, never used for a decision: submit -> first token (queue + prompt evaluation), first token -> end, and
+                     // what the fixed rule alone would have done with this branch at this checkpoint (-1: not a checkpoint decision)
+                     double eval_first_token_s = 0, eval_decode_s = 0, eval_queue_s = 0; int kept = -1, rule_kept = -1; };
     struct BtfBranch { int fork = 0, branch = 0, sandbox = 0; std::string hypothesis, check, status, verdict, report; long generated = 0, prompt_evaluated = 0, inherited = 0; int rungs = 0;
                        std::string outcome;
                        // structured findings, kept separately whether or not the branch was adopted
@@ -264,6 +298,8 @@ struct AgentResult {
     int btf_skipped_no_room = 0;
     int btf_skipped_live_state = 0, btf_skipped_no_isolation = 0, btf_hard_stops = 0, btf_isolated_branches = 0;
     int fork_skipped_live_state = 0, fork_skipped_no_isolation = 0;   // thought fork with branch_isolate
+    int btf_eval_checkpoints = 0, btf_eval_changed = 0;   // checkpoints decided with at least one read evaluation; of which the set kept differs from the fixed rule's
+    double btf_eval_s = 0;               // wall time of the evaluations (queue, prompt evaluation, generation)
     long btf_eval_generated = 0, btf_eval_prefill = 0, btf_plan_prefill = 0;   // prompt tokens of plans and evaluations: counted, not charged to the bound
     int btf_knowledge_facts = 0, btf_knowledge_refuted = 0;
     int btf_adopt_solved = 0, btf_adopt_partial = 0, btf_findings_only = 0;
@@ -276,6 +312,7 @@ struct AgentResult {
     double branch_s = 0;                 // wall time spent in branch exploration (agent waiting)
     int branch_adopted = -1;             // index of the branch adopted by the last fork
     int stalls = 0;                      // rebuilds after a stretch without progress
+    int stall_appends = 0;               // stalls answered by an appended notice (stall_append), no rebuild
     long avoided_read_chars = 0;         // text of file pages that were used without a read_file call
     double page_build_s = 0;             // time spent building file pages and the working memory at compactions
     long generated_tokens = 0, prompt_tokens = 0, cached_tokens = 0;
@@ -341,6 +378,9 @@ struct RuntimeConfig {
     // its tool calls run. (agent, its turn number, tokens generated in the turn, of which thinking, prompt tokens
     // of the turn, of which served by a snapshot, why the generation stopped)
     std::function<void(AgentId, int, long, long, long, long, const char *)> on_turn;
+    // Measurement only: stalls, progress and compactions as they happen, on the agent's thread. (agent, its turn
+    // number, event name, further members of the event as a JSON fragment `"key":value,...`). Nothing reads it back.
+    std::function<void(AgentId, int, const char *, const std::string &)> on_event;
 };
 
 // ---- agent control block ----------------------------------------------------------------------------------------
@@ -545,7 +585,9 @@ private:
     std::atomic<int> live_stall_{0};
     std::atomic<int> live_same_error_{0};         // turns since the last progress, readable by the runtime's threads                  // a thought fork was made for the current request
     void touch_file(const std::string & rel, bool whole_read, bool wrote, Addr a_res);
-    void note_progress();
+    void note_progress(const char * kind = nullptr);            // kind: what the progress was (logged); nullptr: a reset, not progress
+    void emit_event(const char * event, const std::string & members);   // measurement only (RuntimeConfig::on_event)
+    int ev_len_ = 0, ev_len_max_ = 0;                            // measurement only: context length last seen at a turn boundary, and its largest value
     std::string working_memory(std::string * pages, long room_chars);
     int interval_ = 0, reads_interval_ = 0, rereads_interval_ = 0;
     std::set<std::string> locks_;

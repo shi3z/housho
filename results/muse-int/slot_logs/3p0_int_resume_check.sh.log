@@ -1,0 +1,23 @@
+start 2026-12-25T03:47:27+09:00 gpu 79, 1410 MHz, 427 MiB
+d8215dc195549795e3998e74734bd0e5f5300caafb4574f97a2e32122c5f2381  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/sched_resume_check.v6
+=== ring 0
+muse kv check, at the end: {"ring":false,"window":2048,"check_steps":2521,"global":{"layers":52,"page_bytes":3407872,"pages_total":1170,"pages_free":1170,"pages_pending":0,"gpu_pages_in_use":0,"gpu_bytes_in_use":0,"pages_referenced":0,"pages_shared":0,"pages_private":0,"references":0,"bytes_saved_by_sharing":0,"copies_on_write":33,"evictions":0,"restores":0,"auto_evictions":0,"pages_to_host":0,"pa
+reference: 1900 prompt + 400 generated tokens, alone
+[PASS] A token limit, then resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; stopped at length 2033
+[PASS] B callback stop, then resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; stopped after 133 tokens at length 2033
+[PASS] C cancel while decoding, then resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; cancelled after 134 tokens at length 2034, reason 6
+[PASS] D cancel during the prompt, then the rest: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; cancelled with 0 tokens generated, length 1900 (prompt 1900)
+[PASS] E pause while decoding, resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; paused near token 134
+SCHED_RESUME_CHECK OK
+exit 0 2026-12-25T03:49:03+09:00 gpu 84, 1410 MHz, 427 MiB
+=== ring 1
+muse kv check, at the end: {"ring":true,"window":2048,"check_steps":2578,"global":{"layers":13,"page_bytes":851968,"pages_total":1170,"pages_free":1170,"pages_pending":0,"gpu_pages_in_use":0,"gpu_bytes_in_use":0,"pages_referenced":0,"pages_shared":0,"pages_private":0,"references":0,"bytes_saved_by_sharing":0,"copies_on_write":7,"evictions":0,"restores":0,"auto_evictions":0,"pages_to_host":0,"pages
+reference: 1900 prompt + 400 generated tokens, alone
+[PASS] A token limit, then resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; stopped at length 2033
+[PASS] B callback stop, then resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; stopped after 133 tokens at length 2033
+[PASS] C cancel while decoding, then resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; cancelled after 134 tokens at length 2034, reason 6
+[PASS] D cancel during the prompt, then the rest: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; cancelled with 0 tokens generated, length 1900 (prompt 1900)
+[PASS] E pause while decoding, resume: history 2300 tokens, equal to prompt + reference up to 2300 of 2300; paused near token 134
+SCHED_RESUME_CHECK OK
+exit 0 2026-12-25T03:50:48+09:00 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-25T03:50:48+09:00 gpu 83, 1410 MHz, 427 MiB

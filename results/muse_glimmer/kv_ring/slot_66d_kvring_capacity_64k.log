@@ -1,0 +1,11 @@
+start 2026-12-24T17:44:48+09:00 gpu 82, 1410 MHz, 427 MiB
+d08ba751b8dbc5cbf796420bf54d7561c2d92c2262039454f5209df6ebdae085  /tmp/claude-1000/s/361883821474/scratchpad/kvring/bin/ring_check.v3
+=== cap_65536_ring0: --layers 4 --mode cap --ctx 65536 --ring 0
+EXIT cap_65536_ring0 0 2026-12-24T17:49:08+09:00 gpu 84, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65981 MiB
+CAP ring=0 ctx=65536: 18 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 3489660928 B per sequence (50.781 MiB per 1,000 positions); GPU bytes in use at the end 66112716800; arithmetic: non-ring 3489660928 B, ring 954204160 B per sequence
+MUSE_KV_RING_CHECK cap ok
+=== cap_65536_ring1: --layers 4 --mode cap --ctx 65536 --ring 1
+EXIT cap_65536_ring1 0 2026-12-24T17:53:32+09:00 gpu 83, 1410 MHz, 427 MiB; VRAM peak (memory.used, whole GPU) 65987 MiB
+CAP ring=1 ctx=65536: 67 sequences with private pages fit in a pool of 61.57 GiB (19400 pages of 52 planes); measured 954204160 B per sequence (13.885 MiB per 1,000 positions); GPU bytes in use at the end 64750419968; arithmetic: non-ring 3489660928 B, ring 954204160 B per sequence
+MUSE_KV_RING_CHECK cap ok
+end 2026-12-24T17:53:32+09:00 gpu 83, 1410 MHz, 427 MiB

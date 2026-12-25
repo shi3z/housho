@@ -8,6 +8,7 @@ namespace housho::native {
 namespace {
 
 #include "unicode_tables.inc"
+#include "unicode_tables_o200k.inc"
 
 template <size_t N> bool in_table(const uint32_t (&t)[N][2], uint32_t cp) {
     size_t lo = 0, hi = N;
@@ -23,6 +24,13 @@ bool is_m(uint32_t c) { return in_table(kUniM, c); }
 bool is_n(uint32_t c) { return in_table(kUniN, c); }
 bool is_ws(uint32_t c) { return in_table(kUniWs, c); }
 bool is_nl(uint32_t c) { return c == '\r' || c == '\n'; }
+// Classes of the o200k-style pattern (inkling2), from tables of their own: the reference tokenizer of that model
+// classifies by a newer Unicode version than the tables above (see scripts/gen_unicode_tables_o200k.py).
+bool o_l(uint32_t c) { return in_table(kO2kL, c); }
+bool o_n(uint32_t c) { return in_table(kO2kN, c); }
+bool o_ws(uint32_t c) { return in_table(kO2kWs, c); }
+bool is_upperish(uint32_t c) { return in_table(kO2kUpper, c); }   // [\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]
+bool is_lowerish(uint32_t c) { return in_table(kO2kLower, c); }   // [\p{Ll}\p{Lm}\p{Lo}\p{M}]
 
 // One code point of UTF-8 at p; invalid bytes are returned as single units above the
 // Unicode range so that they fall into the "other" class and stay one byte long.
@@ -142,10 +150,113 @@ std::vector<std::string_view> Tokenizer::split(std::string_view s) {
     return out;
 }
 
+// The split pattern of the `inkling2` pre-tokenizer (o200k style; the model's tokenizer.json, behaviour "Isolated"):
+//   1  [^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?
+//   2  [^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?
+//   3  \p{N}{1,3}
+//   4   ?[^\s\p{L}\p{N}]+[\r\n/]*
+//   5  \s*[\r\n]+
+//   6  \s+(?!\S)
+//   7  \s+
+// At each position the first alternative that matches, each greedy with backtracking as in the regex.
+std::vector<std::string_view> Tokenizer::split_o200k(std::string_view s) {
+    std::vector<uint32_t> cp;
+    std::vector<size_t> at;
+    for (size_t p = 0; p < s.size();) {
+        size_t len;
+        cp.push_back(next_cp(s, p, len));
+        at.push_back(p);
+        p += len;
+    }
+    at.push_back(s.size());
+    const size_t n = cp.size();
+    auto lower = [&](size_t i) -> uint32_t { return i < n ? (cp[i] >= 'A' && cp[i] <= 'Z' ? cp[i] + 32 : cp[i]) : 0; };
+    // (?i:'s|'t|'re|'ve|'m|'ll|'d)? at j: the end of the suffix, or j
+    auto suffix = [&](size_t j) -> size_t {
+        if (j >= n || cp[j] != '\'') return j;
+        const uint32_t a = lower(j + 1), b = lower(j + 2);
+        // alternatives in the order of the pattern; (?i) with Unicode case folding: U+017F (long s) also matches s
+        if (a == 's' || a == 0x17f || a == 't') return j + 2;
+        if ((a == 'r' && b == 'e') || (a == 'v' && b == 'e')) return j + 3;
+        if (a == 'm') return j + 2;
+        if (a == 'l' && b == 'l') return j + 3;
+        if (a == 'd') return j + 2;
+        return j;
+    };
+    auto run = [&](size_t j, bool (*cls)(uint32_t)) {
+        while (j < n && cls(cp[j])) ++j;
+        return j;
+    };
+    std::vector<std::string_view> out;
+    size_t i = 0;
+    while (i < n) {
+        size_t e = 0; // end of the match, 0: none yet
+        const bool can_prefix = !is_nl(cp[i]) && !o_l(cp[i]) && !o_n(cp[i]);
+        // 1. prefix? upperish* lowerish+ suffix?   (the optional prefix is tried first, then the pattern without it)
+        for (int with = can_prefix ? 1 : 0; with >= 0 && !e; --with) {
+            const size_t j0 = i + (size_t) with;
+            const size_t a_end = run(j0, is_upperish);
+            // upperish* gives characters back one at a time until lowerish+ matches behind it
+            for (size_t a = a_end;; --a) {
+                const size_t b_end = run(a, is_lowerish);
+                if (b_end > a) {
+                    e = suffix(b_end);
+                    break;
+                }
+                if (a == j0) break;
+            }
+        }
+        // 2. prefix? upperish+ lowerish* suffix?
+        for (int with = can_prefix ? 1 : 0; with >= 0 && !e; --with) {
+            const size_t j0 = i + (size_t) with;
+            const size_t a_end = run(j0, is_upperish);
+            if (a_end > j0) e = suffix(run(a_end, is_lowerish));
+        }
+        // 3. \p{N}{1,3}
+        if (!e && o_n(cp[i])) {
+            size_t j = i + 1;
+            while (j < n && j < i + 3 && o_n(cp[j])) ++j;
+            e = j;
+        }
+        // 4.  ?[^\s\p{L}\p{N}]+[\r\n/]*
+        if (!e) {
+            auto other = [&](size_t j) { return j < n && !o_ws(cp[j]) && !o_l(cp[j]) && !o_n(cp[j]); };
+            size_t j = i;
+            if (cp[i] == ' ' && other(i + 1)) j = i + 1;
+            if (other(j)) {
+                while (other(j)) ++j;
+                while (j < n && (is_nl(cp[j]) || cp[j] == '/')) ++j;
+                e = j;
+            }
+        }
+        if (!e && o_ws(cp[i])) {
+            size_t j = i;
+            while (j < n && o_ws(cp[j])) ++j;
+            // 5. \s*[\r\n]+ : up to the last line break of the whitespace run
+            size_t k = j;
+            while (k > i && !is_nl(cp[k - 1])) --k;
+            if (k > i) e = k;
+            // 6. \s+(?!\S) : the run when the text ends there, else all but its last character
+            else if (j == n) e = j;
+            else if (j - i >= 2) e = j - 1;
+            // 7. \s+
+            else e = j;
+        }
+        if (!e) e = i + 1; // not reachable: every character is in one of the classes
+        out.push_back(s.substr(at[i], at[e] - at[i]));
+        i = e;
+    }
+    return out;
+}
+
 Tokenizer::Tokenizer(const Gguf & g) {
     const auto & md = g.metadata();
-    if (g.str("tokenizer.ggml.model") != "gpt2" || g.str("tokenizer.ggml.pre") != "qwen35")
-        throw std::runtime_error("tokenizer: only the byte-level BPE with the qwen35 pre-tokenizer is implemented");
+    const std::string pre = g.str("tokenizer.ggml.pre");
+    if (g.str("tokenizer.ggml.model") != "gpt2" || (pre != "qwen35" && pre != "inkling2"))
+        throw std::runtime_error("tokenizer: only the byte-level BPE with the qwen35 or the inkling2 pre-tokenizer is implemented");
+    // inkling2 (Muse Glimmer): o200k-style split pattern, and a piece that is a token is emitted without running
+    // the merges ("ignore_merges" of the model's tokenizer.json). qwen35: as before.
+    o200k_ = ignore_merges_ = pre == "inkling2";
     text_ = std::get<std::vector<std::string>>(md.at("tokenizer.ggml.tokens"));
     const auto & merges = std::get<std::vector<std::string>>(md.at("tokenizer.ggml.merges"));
     std::vector<int64_t> types;
@@ -155,8 +266,9 @@ Tokenizer::Tokenizer(const Gguf & g) {
     if (types.size() != text_.size()) throw std::runtime_error("tokenizer: token types do not match the vocabulary");
     eos_ = (int32_t) g.u64("tokenizer.ggml.eos_token_id", (uint64_t) -1);
     bos_ = (int32_t) g.u64("tokenizer.ggml.bos_token_id", (uint64_t) -1);
-    if (g.has("tokenizer.ggml.add_bos_token") && std::get<bool>(md.at("tokenizer.ggml.add_bos_token")))
-        throw std::runtime_error("tokenizer: a vocabulary that adds a BOS token is not implemented");
+    add_bos_ = g.has("tokenizer.ggml.add_bos_token") && std::get<bool>(md.at("tokenizer.ggml.add_bos_token"));
+    if (add_bos_ && !o200k_) throw std::runtime_error("tokenizer: a vocabulary that adds a BOS token is not implemented for this pre-tokenizer");
+    if (add_bos_ && bos_ < 0) throw std::runtime_error("tokenizer: add_bos_token without a BOS token id");
     const ByteAlphabet & ab = alphabet();
     type_.resize(text_.size());
     bytes_.resize(text_.size());
@@ -201,6 +313,13 @@ void Tokenizer::bpe(std::string_view piece, std::vector<int32_t> & out) const {
     std::vector<std::string> sym;
     sym.reserve(piece.size());
     for (unsigned char b : piece) sym.push_back(ab.utf8[b]);
+    if (ignore_merges_) {
+        // the whole piece is a token: taken as it is, whatever the merges would give
+        std::string whole;
+        for (const std::string & c : sym) whole += c;
+        auto it = id_.find(whole);
+        if (it != id_.end() && type_[it->second] == 1) sym.assign(1, whole);
+    }
     // merge the adjacent pair of lowest rank, leftmost first, until none is left
     std::string k;
     while (sym.size() > 1) {
@@ -245,7 +364,7 @@ void Tokenizer::bpe(std::string_view piece, std::vector<int32_t> & out) const {
     if (cache_.size() < (1u << 20)) cache_.emplace(key, std::move(ids));
 }
 
-std::vector<int32_t> Tokenizer::encode(std::string_view text, bool parse_special) const {
+std::vector<int32_t> Tokenizer::encode(std::string_view text, bool parse_special, bool sequence_start) const {
     // split the text at special tokens, the longest tokens first
     struct Frag {
         std::string_view text;
@@ -276,12 +395,13 @@ std::vector<int32_t> Tokenizer::encode(std::string_view text, bool parse_special
         frags.swap(next);
     }
     std::vector<int32_t> out;
+    if (sequence_start && add_bos_) out.push_back(bos_);
     for (const Frag & f : frags) {
         if (f.id >= 0) {
             out.push_back(f.id);
             continue;
         }
-        for (std::string_view piece : split(f.text)) bpe(piece, out);
+        for (std::string_view piece : o200k_ ? split_o200k(f.text) : split(f.text)) bpe(piece, out);
     }
     return out;
 }

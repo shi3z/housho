@@ -1,0 +1,19 @@
+start 2026-12-24T16:38:54+09:00 gpu 83, 1410 MHz, 427 MiB
+b2cd29c196d7a1850147bebf30d7965bb6b54b3d84cc630163cde00a4d74a50b  /tmp/claude-1000/s/361883821474/scratchpad/musediag/bin/muse_diag_dump.v1
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 1.9 s
+  compute workspace                               1.106 GiB
+  positional pages (K, V float16) + tables        0.279 GiB
+  weights: attention matrices (Q4_K)              2.321 GiB
+  weights: feed-forward matrices (Q4_K)          10.862 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  15.278 GiB
+  1024 / 2675 positions, 22.4 s
+  2048 / 2675 positions, 48.0 s
+  2675 / 2675 positions, 63.3 s
+float16 cast of the float32 K rows, all layers: 35609600 elements, 0 beyond 65,504, 2952 subnormal, 0 to zero, 0 not finite, largest |K| 9.06808
+float16 cast of the float32 V rows, all layers: 35609600 elements, 0 beyond 65,504, 2917 subnormal, 1 to zero, 0 not finite, largest |V| 33.8999
+PREFILL vs DECODE: positions 1300 .. 2674 one token per step (92.6 ms per step) against the 1024-row chunks: 1375 / 1375 bit-identical (all 202048 logits)
+MUSE_DIAG_DUMP DONE
+EXIT 0
+end 2026-12-24T16:42:31+09:00 gpu 83, 1410 MHz, 427 MiB

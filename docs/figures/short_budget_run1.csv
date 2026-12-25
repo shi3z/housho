@@ -1,0 +1,8 @@
+condition,run,solved,missing,tasks,generated,thinking,tool_calls,check_commands,re_prefill_tokens,re_prefill_share,wall_s,total_tok_s,solved_per_gpu_hour,solved_per_M_generated,solved_per_kwh,thermally_limited_share,mean_session_s_of_solved
+T128,pilot_think_T128_tok20k,4,0,8,127645,45294,516,15,220208,0.483,2224,57.4,6.47,31.34,37.70,0.882,1816
+T256,pilot_think_T256_tok20k,3,0,8,132799,63306,460,14,256673,0.572,2160,61.5,5.00,22.59,27.57,0.842,1567
+T512,pilot_think_T512_tok20k,4,0,8,124754,70452,378,1,193793,0.514,2372,52.6,6.07,32.06,36.56,0.790,1813
+T1024,pilot_think_T1024_tok20k,1,0,8,141297,96578,358,2,199811,0.546,2065,68.4,1.74,7.08,10.46,0.980,1759
+T2048,pilot_think_T2048_tok20k,1,0,8,144963,110138,287,1,169296,0.536,1948,74.4,1.85,6.90,11.16,0.913,1650
+T3000,pilot_think_T3000_tok20k,1,0,8,145754,109724,281,3,170796,0.562,1672,87.2,2.15,6.86,11.30,0.901,1201
+AG512,pilot_think_AG512_tok20k,4,0,8,136926,98584,295,4,165304,0.576,1782,76.9,8.08,29.21,45.25,0.891,1300
