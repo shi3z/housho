@@ -113,3 +113,21 @@ Deterministic CPU reproduction (`build/prefix_wait_test_mock <gguf> --n 16`, thr
 | whole list | FAILED (6 checks) | ALL PASS |
 
 GPU regression of this build: slot `3zzbf2a` (result below when it has run).
+
+## Real agents, single flight on against off: pair design (registered 2026-12-26 08:40, before the on-runs)
+
+DEVELOPMENT measurements, not official scores. 16 agents, the 8 pilot tasks x 2, official sampling, context budget
+48,000, server binary `bin_serve13` for every run (it has the fixed 60 s bound, not the progress bound), the same
+launcher command, options and hard wall limit (3,240 s) as `muse_sf_p16_off` (run 2026-12-25, 6 / 16 solved, 10
+agent time-outs). The launcher has no seed option: the sampler seeds are whatever the server draws, so "same seed"
+is NOT controlled and run-to-run variation is part of every difference. Three pairs planned, order off1 (done),
+on1, on2, off2, off3, on3 (slots `3zzbf1z3`, `3zzbf2c`, `3zzbf2d`, `3zzbf3a`, `3zzbf3b`); the number actually run
+is stated with the result.
+
+Reported per run and per arm (mean and range): solved, agent time-outs, completion time of the trials, share of
+prompt rows evaluated again, generated tokens, solved per GPU-hour, wait of a request for its first pass. Two
+comparisons, kept apart: (W) equal wall-clock budget = the runs as they are; (T) equal generated-token budget =
+trials finished by the time the run had generated the smaller of the two arms' totals (arithmetic from the
+30 s statistics samples and the trial end times). Time-outs get a breakdown of where the wall time went
+(`scripts/time_budget.py`). Speed and solved counts are separate axes: a difference in solved tasks between small
+samples is not read as a difference in reasoning ability, and no difference is not evidence of equality.
