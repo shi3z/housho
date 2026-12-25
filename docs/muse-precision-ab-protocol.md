@@ -48,3 +48,42 @@ more wall-clock timeouts: timeouts are reported separately so that "failed by ti
 numerics". The result is a DEVELOPMENT measurement, not an official score and not a verdict on the default.
 
 Generator (writes the four slot scripts, does not queue them): `scripts/gpu_slot/int/gen_precision_ab.sh`.
+
+## Amendment 1 (2026-12-25 14:05, on the owner's direction, before any run; the text above is kept as registered)
+
+Where this amendment and the text above differ, the amendment holds.
+
+1. **It is a PILOT.** It prepares a decision, it does not make one. The default is not changed by it. The final
+   decision waits for accuracy, performance, invariance and task success together.
+2. **Arms are a list**, so that a third configuration can be added later under the same conditions: A = default,
+   B = fix (float32-grade), C = reserved for the configuration being developed on `muse-prec` (>= 90 % of the fast
+   arm's speed and capacity, accuracy near the fix arm). Any arm added later runs the same tasks, seeds, budgets and
+   limits, with its binary hash and environment recorded here first; its runs are interleaved with a fresh run of
+   arm A on the same seeds if the binary or the host conditions have changed since.
+3. **Seeds.** Official sampling (1.0 / 0.95 / 64) with three session seeds, recorded: 1101, 2202, 3303 (session
+   option `seed`). One run of 8 tasks per arm and seed: 24 trials per arm. Order by seed: A B, B A, A B (a third arm
+   is appended in rotated position). This replaces "A B B A, 2 runs per arm".
+4. **Two comparisons, reported in separate tables, never merged:**
+   - **(2) Equal wall-clock budget per task**: all trials, the official time limit of each task; a time-out is a
+     failure. This is what a user of one GPU experiences; a slower arm pays for its step time here.
+   - **(1) Equal generated-token budget per task**: the same `token_budget` (20,000 generated tokens) in every arm.
+     Each trial is classified by how it ended: finished by the agent, token budget reached, wall-clock time-out.
+     Reported: solved among the trials NOT ended by the wall clock, the number censored by the wall clock per arm,
+     and solved within <= 5,000 / 10,000 / 20,000 generated tokens. Under the official time limits a slower arm
+     has more censored trials, so this table is conditional and says so. A cleaner version (the same scaled time
+     limit in all arms so that only the token budget binds) would change an official limit: it is NOT done unless
+     the owner approves it explicitly, and would then be labelled as a non-official limit in every table.
+5. **Reading the result.** A small sample that shows no difference is NOT evidence that the arms are equally
+   capable. This sentence is printed with every result table of this pilot. 24 trials per arm can only show a very
+   large difference; anything else is "not distinguishable at this sample size".
+6. **No access to hidden tests**: verifier files are not opened, neither by the agents nor for the analysis; only
+   the reward and the run's own accounting are read.
+7. **Compatibility every precision arm must keep** (checked under the arm's environment before its first agent run,
+   results recorded here): single flight (`prefix_wait_test` GPU cases: prefix evaluated once, replies equal to the
+   switch-off run), ring K/V (`muse_kv_ring_check`, strict page table), prefix sharing and snapshots (reuse equals
+   uncached evaluation), copy on write and fork (fork-of-fork cell: replies equal to uncached), host tier (evict /
+   restore round trip equal). An arm that fails one of them does not enter the A/B.
+8. Scheduling: these runs alternate with the precision lane's short diagnostics; each run is its own slot script
+   from <= 68 C.
+
+Generator updated accordingly (`gen_precision_ab.sh <bin> <kv A> <kv B> '<fix env>'` writes six scripts, queues none).
