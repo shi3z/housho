@@ -1,0 +1,23 @@
+start 2026-12-25T19:57:48+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 126.11 W, 427 MiB
+00d4e9f642235dfdf7964c1db918f29fc97d1d5c2639431c9b988ad5a33c077e  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_attn_forkgrid.p15
+==== SUSTAIN j3_28_a: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 | before: 83, 1410 MHz, 0x0000000000000000, 123.43 W, 427 MiB
+SUSTAIN t=0-30 ctx=2457 n=32             wall     73.60 ms =    434.8 tok/s | linears    44.01  attn global     4.54  attn local    12.49  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0
+SUSTAIN t=30-60 ctx=2835 n=32            wall     79.41 ms =    403.0 tok/s | linears    46.92  attn global     5.41  attn local    13.96  Q norm(+RoPE) g   0.12 l   0.38  K norm(+RoPE)+KV write g   0
+SUSTAINED 32 sequences: 1163 steps in 90.1 s = 413.2 tok/s overall; context -> 3212; GPU end 84, 1245 MHz, 33079 MiB
+EXIT sus_j3_28_a 0 | after: 83, 1410 MHz, 0x0000000000000000, 128.89 W, 427 MiB
+==== SUSTAIN default_a: HOUSHO_MUSE_ATTN=fast | before: 83, 1410 MHz, 0x0000000000000000, 128.89 W, 427 MiB
+SUSTAIN t=0-30 ctx=2489 n=32             wall     68.26 ms =    468.8 tok/s | linears    39.31  attn global     4.95  attn local    13.46  Q norm(+RoPE) g   0.11 l   0.35  K norm(+RoPE)+KV write g   0
+SUSTAIN t=30-60 ctx=2909 n=32            wall     71.51 ms =    447.5 tok/s | linears    41.20  attn global     5.88  attn local    13.59  Q norm(+RoPE) g   0.11 l   0.37  K norm(+RoPE)+KV write g   0
+SUSTAINED 32 sequences: 1274 steps in 90.0 s = 453.0 tok/s overall; context -> 3323; GPU end 84, 1140 MHz, 28749 MiB
+EXIT sus_default_a 0 | after: 83, 1410 MHz, 0x0000000000000000, 126.26 W, 427 MiB
+==== SUSTAIN j3_28_b: HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_TC_SPLIT=all@0-27,head HOUSHO_MUSE_KV_LO8=0-27 | before: 83, 1410 MHz, 0x0000000000000000, 126.26 W, 427 MiB
+SUSTAIN t=0-30 ctx=2437 n=32             wall     77.37 ms =    413.6 tok/s | linears    46.42  attn global     4.77  attn local    13.10  Q norm(+RoPE) g   0.11 l   0.38  K norm(+RoPE)+KV write g   0
+SUSTAIN t=30-60 ctx=2809 n=32            wall     80.67 ms =    396.7 tok/s | linears    47.68  attn global     5.49  attn local    14.28  Q norm(+RoPE) g   0.12 l   0.39  K norm(+RoPE)+KV write g   0
+SUSTAINED 32 sequences: 1132 steps in 90.1 s = 402.2 tok/s overall; context -> 3181; GPU end 84, 1110 MHz, 33079 MiB
+EXIT sus_j3_28_b 0 | after: 83, 1410 MHz, 0x0000000000000000, 124.88 W, 427 MiB
+==== SUSTAIN default_b: HOUSHO_MUSE_ATTN=fast | before: 83, 1410 MHz, 0x0000000000000000, 124.88 W, 427 MiB
+SUSTAIN t=0-30 ctx=2486 n=32             wall     68.76 ms =    465.4 tok/s | linears    39.62  attn global     4.99  attn local    13.61  Q norm(+RoPE) g   0.11 l   0.36  K norm(+RoPE)+KV write g   0
+SUSTAIN t=30-60 ctx=2898 n=32            wall     72.93 ms =    438.8 tok/s | linears    42.05  attn global     6.02  attn local    13.92  Q norm(+RoPE) g   0.11 l   0.38  K norm(+RoPE)+KV write g   0
+SUSTAINED 32 sequences: 1255 steps in 90.0 s = 446.0 tok/s overall; context -> 3304; GPU end 83, 1230 MHz, 28749 MiB
+EXIT sus_default_b 0 | after: 83, 1410 MHz, 0x0000000000000000, 128.42 W, 427 MiB
+end 2026-12-25T20:04:28+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 128.42 W, 427 MiB

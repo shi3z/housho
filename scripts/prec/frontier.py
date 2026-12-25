@@ -6,7 +6,7 @@
 configs.json: {"prompts": [...], "configs": [{"name", "label", "group", "runs": {prompt: "NAME" (metrics run name)},
   "tag": metrics2 tag that holds the run, "dec": "<speed log name>" or null, "pre": "<speed log name>" or null,
   "lo_local": n, "lo_global": n, "lo8_local": n, "lo8_global": n, "recent_global": 0|1, "i16": 0|1, "f32": 0|1,
-  "ring": 0|1, "emulated": 0|1,
+  "extra_planes": [global, sliding] (overrides the counts, for formats that were not built), "ring": 0|1, "emulated": 0|1,
   "base_dec", "base_pre": the default's logs of the same GPU slot (speed ratios are never taken across slots)}]}
   Speed log names are paths below one of the speed log dirs, without ".log".
   group: "default", "high" (existing high-precision arms) or "third" (candidates).
@@ -38,6 +38,8 @@ def kv(c):
     plane = (2 * KVD * (2 if c.get("f32") else 1) + idx) * 2        # bytes of one position of one plane (K + V + scales)
     xg = c.get("lo_global", 0) + (c.get("lo8_global", 0) + 1) // 2
     xl = c.get("lo_local", 0) + (c.get("lo8_local", 0) + 1) // 2
+    if "extra_planes" in c:     # a packed format that was not built: [global, sliding] planes beside the default's
+        xg, xl = c["extra_planes"]
     g, l = N_GLOBAL + (0 if c.get("recent_global") else xg), N_LOCAL + xl + (xg if c.get("recent_global") else 0)
     per_pos = (N_GLOBAL + N_LOCAL + xg + xl) * plane
     fit = []
@@ -161,30 +163,41 @@ NAME = {"default": "default (fast arm)", "high": "high-precision arms", "third":
 INK, MUTED = "#191919", "#666666"
 
 
-def scatter(fname, xkey, xlabel, ykey, ylabel, title, limit=None, xgoal=None):
+DXY = {c["name"]: tuple(c["dxy"]) for c in C["configs"] if "dxy" in c}       # label offsets where two points sit together
+
+
+def scatter(fname, xkey, xlabel, ykey, ylabel, title, limit=None, xgoal=None, ylog=True, ygoal=None, passfail=False):
     pts = [(r, xkey(r), ykey(r)) for r in rows]
     pts = [(r, x, y) for r, x, y in pts if x is not None and y is not None]
     if len(pts) < 2:
         return
     fig, ax = plt.subplots(figsize=(8.6, 5.6), dpi=150)
     for g in ("default", "high", "third"):
-        sel = [(x, y) for r, x, y in pts if r["group"] == g]
-        if sel:
-            ax.scatter([x for x, _ in sel], [y for _, y in sel], s=64, c=COL[g], marker=MARK[g], edgecolors="white", linewidths=1.2, label=NAME[g], zorder=3)
+        for ok in (True, False):
+            # passfail: a configuration that fails a fixed limit on any prompt is drawn hollow
+            sel = [(x, y) for r, x, y in pts if r["group"] == g and (not passfail or (r["agg"].get("limits") == "pass") == ok)]
+            if not sel or (not passfail and not ok):
+                continue
+            ax.scatter([x for x, _ in sel], [y for _, y in sel], s=64, c=COL[g] if ok else "white", marker=MARK[g], edgecolors="white" if ok else COL[g],
+                       linewidths=1.2 if ok else 1.6, label=NAME[g] + ((": passes every limit" if ok else ": fails a limit") if passfail else ""), zorder=3)
     for r, x, y in pts:
-        ax.annotate(r["name"], (x, y), textcoords="offset points", xytext=(7, 5), fontsize=8, color=INK)
-    ax.set_yscale("log")
+        ax.annotate(r["name"], (x, y), textcoords="offset points", xytext=DXY.get(r["name"], (7, 5)), fontsize=8, color=INK)
+    if ylog:
+        ax.set_yscale("log")
     if limit:
         ax.axhline(limit[0], color=MUTED, lw=1, ls="--", zorder=1)
         ax.annotate(limit[1], (ax.get_xlim()[0], limit[0]), textcoords="offset points", xytext=(4, 4), fontsize=8, color=MUTED)
     if xgoal:
         ax.axvline(xgoal[0], color=MUTED, lw=1, ls=":", zorder=1)
         ax.annotate(xgoal[1], (xgoal[0], ax.get_ylim()[1]), textcoords="offset points", xytext=(4, -12), fontsize=8, color=MUTED)
+    if ygoal:
+        ax.axhline(ygoal[0], color=MUTED, lw=1, ls=":", zorder=1)
+        ax.annotate(ygoal[1], (ax.get_xlim()[0], ygoal[0]), textcoords="offset points", xytext=(4, 4), fontsize=8, color=MUTED)
     ax.set_xlabel(xlabel, color=INK), ax.set_ylabel(ylabel, color=INK)
     ax.set_title(title, loc="left", fontsize=11, color=INK)
     ax.grid(True, which="major", color="#e6e6e6", lw=0.8, zorder=0)
-    for s in ("top", "right"):
-        ax.spines[s].set_visible(False)
+    for sp_ in ("top", "right"):
+        ax.spines[sp_].set_visible(False)
     ax.legend(frameon=False, fontsize=8, loc="best")
     fig.tight_layout()
     fig.savefig(os.path.join(out, fname))
@@ -208,4 +221,7 @@ scatter("frontier_prefill_max.png", pre, "prompt speed (1,024-row chunk), % of t
         "Prompt speed x accuracy; " + note, (0.5, "limit 0.5"), (90, "goal: 90 %"))
 scatter("frontier_capacity_max.png", cap, "capacity, % of the default (worst of 8K / 32K / 64K sequences in the pool)", mx, "max |dlogit| (lower is better)",
         "Memory x accuracy; " + note, (0.5, "limit 0.5"), (90, "goal: 90 %"))
+scatter("frontier_speed_capacity.png", sp, "speed, % of the default (worst of decode 1 / 8 / 32 / 64 rows and the 1,024-row chunk)", cap,
+        "capacity, % of the default (worst of 8K / 32K / 64K)", "Speed x memory; filled: passes every accuracy limit on all prompts measured",
+        None, (90, "goal: 90 % speed"), ylog=False, ygoal=(90, "goal: 90 % capacity"), passfail=True)
 print("figures written to", out)

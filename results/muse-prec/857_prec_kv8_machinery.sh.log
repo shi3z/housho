@@ -1,0 +1,69 @@
+start 2026-12-25T19:36:23+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+93da07a39c7836f8a1d487228af19718b842061bd70bdef0f77689b31e413efe  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_cuda_check.p15
+1b92f304545e12e6460f39ab13f8853c0c0fa63c77448a2ecdfe7b8dabd7dc0c  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/trace_replay.p15
+e6d31b05e5b46281ce00721f189555cf3b793c3c23405e3204961e65f9ecad69  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p15
+MUSE_DIAG_DUMP DONE
+EXIT D_p15 0
+BITS EQUAL: default, this binary vs the muse-spa default dump
+MUSE_DIAG_DUMP DONE
+EXIT j3_28_p15 0
+BITS EQUAL: j3_28, this binary vs binary p12 (slot 855)
+PREFILL vs DECODE: positions 2049 .. 2674 one token per step (30.2 ms per step) against the 1024-row chunks: 626 / 626 bit-identical (all 202048 logits)
+MUSE_DIAG_DUMP DONE
+EXIT j3_28_tbt 0
+BITS EQUAL: j3_28: second process, same arm
+muse-glimmer: HOUSHO_MUSE_TC_SPLIT=all@0-27,head: split activations for the chosen Tensor-Core products (precision study, default off)
+muse-glimmer: HOUSHO_MUSE_KV_LO8=0-27: K/V of 28 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+muse-glimmer: KV ring on: global pool 1991 pages x 17 planes, local pool 261 pages x 50 planes (window 2048, at most 33 local pages per sequence between steps); host pages 364 / 47
+  GPU vs reference B (float32, independent)                positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.007229 (pos 31) mean 0.0009193
+  GPU vs CPU reference MuseRef (float32 K/V)               positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.007225 (pos 31) mean 0.0009199
+  GPU vs CPU reference MuseRef (float16 K/V)               positions    34  top-1 100.0000 %  top-5 set 100.0000 %  |dlogit| over shared top-20: max 0.005836 (pos 31) mean 0.0010305
+  GPU vs reference B (float32, independent)                positions   957  top-1 100.0000 %  top-5 set  99.2685 %  |dlogit| over shared top-20: max 0.022362 (pos 725) mean 0.0017053
+  GPU vs CPU reference MuseRef (float32 K/V)               positions   957  top-1 100.0000 %  top-5 set  99.2685 %  |dlogit| over shared top-20: max 0.022340 (pos 725) mean 0.0017043
+  GPU vs CPU reference MuseRef (float16 K/V)               positions   957  top-1 100.0000 %  top-5 set  99.3730 %  |dlogit| over shared top-20: max 0.178673 (pos 426) mean 0.0032714
+  GPU vs reference B (float32, independent)                positions  2675  top-1  99.9626 %  top-5 set  99.6262 %  |dlogit| over shared top-20: max 0.029021 (pos 977) mean 0.0017851
+    positions 0 .. window-1                                positions  2048  top-1  99.9512 %  top-5 set  99.5605 %  |dlogit| over shared top-20: max 0.029021 (pos 977) mean 0.0017895
+    positions beyond the window                            positions   627  top-1 100.0000 %  top-5 set  99.8405 %  |dlogit| over shared top-20: max 0.022978 (pos 2078) mean 0.0017706
+  GPU vs CPU reference MuseRef (float32 K/V)               positions  2675  top-1  99.9626 %  top-5 set  99.6262 %  |dlogit| over shared top-20: max 0.029980 (pos 977) mean 0.0017786
+    positions 0 .. window-1                                positions  2048  top-1  99.9512 %  top-5 set  99.5605 %  |dlogit| over shared top-20: max 0.029980 (pos 977) mean 0.0017836
+    positions beyond the window                            positions   627  top-1 100.0000 %  top-5 set  99.8405 %  |dlogit| over shared top-20: max 0.017278 (pos 2078) mean 0.0017623
+  GPU vs CPU reference MuseRef (float16 K/V)               positions  2675  top-1  99.9252 %  top-5 set  99.1028 %  |dlogit| over shared top-20: max 1.460442 (pos 2420) mean 0.0054328
+    positions 0 .. window-1                                positions  2048  top-1  99.9512 %  top-5 set  99.0723 %  |dlogit| over shared top-20: max 0.694194 (pos 1882) mean 0.0050983
+    positions beyond the window                            positions   627  top-1  99.8405 %  top-5 set  99.2026 %  |dlogit| over shared top-20: max 1.460442 (pos 2420) mean 0.0065257
+short, token by token from position 0 (24.97 ms per step)             34 /    34 positions bit-identical (all 202048 logits)
+chat957, 64-row chunks (1.549 s)                                     957 /   957 positions bit-identical (all 202048 logits)
+chat957, 333-row chunks (1.327 s)                                    957 /   957 positions bit-identical (all 202048 logits)
+chat957, token by token from position 0 (29.43 ms per step)          957 /   957 positions bit-identical (all 202048 logits)
+long2675, 64-row chunks (6.392 s)                                   2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, 333-row chunks (5.022 s)                                  2675 /  2675 positions bit-identical (all 202048 logits)
+long2675, token by token from position 2375 (31.54 ms per step)      300 /   300 positions bit-identical (all 202048 logits)
+CHUNK INVARIANCE: bit-identical in every case
+short as a run of <= 5 beside two other sequences                     34 /    34 positions bit-identical (all 202048 logits)
+chat957 as a run of <= 100 beside two other sequences                957 /   957 positions bit-identical (all 202048 logits)
+long2675 as a run of <= 300 beside two other sequences              2675 /  2675 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 4   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 5   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 6   200 /   200 positions bit-identical (all 202048 logits)
+chat957 token by token, one of 8 (then 4) sequences per step, slot 7   200 /   200 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 8    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 9    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 10    34 /    34 positions bit-identical (all 202048 logits)
+short token by token, one of 8 (then 4) sequences per step, slot 11    34 /    34 positions bit-identical (all 202048 logits)
+BATCH INVARIANCE: bit-identical in every case
+==== fork: the fork continues with the same tokens (copy on write of the shared last page), then eviction and return
+fork, 16 steps: 16 with logits bit-identical to the original's; copies on write so far 1
+after eviction, 16 more steps on the fork: 16 bit-identical; pages copied back 32, restores 2
+EXIT core 0 2026-12-25T19:38:38+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+trace_replay ring 1: exit 0 2026-12-25T19:41:17+09:00 gpu 84, 1410 MHz, 0x0000000000000000, 427 MiB; peak memory.used 23111 MiB (pool budget 24 GiB)
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/j3_28/replay_ring1.txt:RESULT policy fixed sessions 4 turns 24/24 errors 0 wall_s 155.8 generated_tok_s 43.45 prompt_tok_s 158.28 total_tok_s 201.73 gpu_busy_share 0.999 mean_decode_rows 1.95 ms_per_step 44.4 steps 3503 pure_decode/mixed/prefill_only 3464/28/11 ttft_s p50 1.33 p95 11.97 p99 11.97 tpot_ms p50 42.9 p95 85.1 p99 1
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/j3_28/replay_ring1.err:muse-glimmer: HOUSHO_MUSE_KV_LO8=0-27: K/V of 28 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/j3_28/replay_ring1.err:muse-glimmer: KV ring on: global pool 5130 pages x 17 planes, local pool 356 pages x 50 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+trace_replay ring 0: exit 0 2026-12-25T19:44:00+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB; peak memory.used 38141 MiB (pool budget 24 GiB)
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/j3_28/replay_ring0.txt:RESULT policy fixed sessions 4 turns 24/24 errors 0 wall_s 161.1 generated_tok_s 42.03 prompt_tok_s 153.12 total_tok_s 195.15 gpu_busy_share 0.998 mean_decode_rows 1.93 ms_per_step 45.9 steps 3503 pure_decode/mixed/prefill_only 3464/28/11 ttft_s p50 1.33 p95 13.73 p99 13.73 tpot_ms p50 43.3 p95 88.7 p99 1
+/home/shi3z/git/housho-ext/muse-study/ref/prec/arm/j3_28/replay_ring0.err:muse-glimmer: HOUSHO_MUSE_KV_LO8=0-27: K/V of 28 layers as float16 + int8 residual with a float16 scale per position and head (Tensor-Core attention in these layers; default off)
+  session a1: turns 6, generated 1214, prompt 4123: ring off vs on IDENTICAL
+  session a2: turns 6, generated 1273, prompt 8123: ring off vs on IDENTICAL
+  session a3: turns 6, generated 793, prompt 7263: ring off vs on IDENTICAL
+  session a4: turns 6, generated 3490, prompt 5132: ring off vs on IDENTICAL
+ARM_SCHED_REPLAY OK: 4 sessions, 24 turns, whole-run hash 590ecc9b35355bc5 / 590ecc9b35355bc5
+end 2026-12-25T19:44:00+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB

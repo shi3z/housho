@@ -1,0 +1,208 @@
+== D [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.01545 max 2.4589 @1090   top-1 99.935 %  flips [(1747, 0.001), (3046, 0.0183)]
+  ref-top-20 |d|: mean 0.01656 rms 0.07438 p99 0.1551 p99.9 0.9333 max 6.3530 @1090
+  positions with a ref-top-20 |d| > 0.05: 579, > 0.5: 25; candidates with reference probability >= 0.001 only: mean 0.01240 max 2.3049 @3077, positions > 0.05: 345, > 0.5: 17
+  hidden (final residual) relative L2: all positions together 1.90e-02; per position median 3.00e-03 p99 4.99e-02 max 6.19e-01 @1090, positions > 3e-3: 1548
+  worst positions (pos, |d|, ref rank, ref margin): 1090 6.353 r3 7.76; 3077 3.675 r10 8.90; 1217 2.245 r15 5.63; 2148 1.480 r12 6.50; 2319 1.353 r4 6.43; 1603 1.290 r4 6.48; 2511 1.288 r5 6.46; 1230 1.141 r14 4.73
+  rank inversions by reference gap: [0.0,0.01) 1078/3568; [0.01,0.05) 884/11137; [0.05,0.2) 258/21405; [0.2,1.0) 33/17468; [1.0,None) 0/5303
+  kl    mean 1.284e-04 p99 1.469e-03 p99.9 1.771e-02 max 7.602e-02 @2477
+  js    mean 3.144e-05 p99 3.586e-04 p99.9 5.122e-03 max 1.854e-02 @2477
+  tv    mean 1.629e-03 p99 1.876e-02 p99.9 6.940e-02 max 1.718e-01 @2477
+  s_js  mean 1.588e-04 p99 3.517e-03 p99.9 1.462e-02 max 2.614e-02 @2477
+  s_tv  mean 1.549e-03 p99 1.986e-02 p99.9 7.072e-02 max 1.741e-01 @2477
+  top-k set equal 75.93 %; mass of candidates in one set only: ref 7.38e-05 mean / 7.91e-03 max, run 7.30e-05 / 6.10e-03
+  top-p set equal 94.97 %; sampling mass of reference-only candidates: mean 2.05e-04 max 4.43e-02
+  sampled token equal: sorted order 98.773 %, id order 99.266 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00020 mean 0.000011
+== split_all_tc32 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00007 max 0.0332 @1090   top-1 100.000 %  flips []
+  ref-top-20 |d|: mean 0.00007 rms 0.00042 p99 0.0008 p99.9 0.0046 max 0.0332 @1090
+  positions with a ref-top-20 |d| > 0.05: 0, > 0.5: 0; candidates with reference probability >= 0.001 only: mean 0.00006 max 0.0222 @2477, positions > 0.05: 0, > 0.5: 0
+  hidden (final residual) relative L2: all positions together 1.21e-04; per position median 7.85e-06 p99 2.18e-04 max 3.10e-03 @1090, positions > 3e-3: 1
+  worst positions (pos, |d|, ref rank, ref margin): 1090 0.033 r20 7.76; 2477 0.022 r1 0.40; 1481 0.022 r4 4.70; 3077 0.019 r8 8.90; 1603 0.012 r16 6.48; 1263 0.008 r10 4.30; 1109 0.006 r12 5.90; 1230 0.005 r14 4.73
+  rank inversions by reference gap: [0.0,0.01) 18/3568; [0.01,0.05) 2/11137; [0.05,0.2) 0/21405; [0.2,1.0) 0/17468; [1.0,None) 0/5303
+  kl    mean 3.417e-08 p99 4.856e-08 p99.9 6.580e-07 max 9.647e-05 @2477
+  js    mean 8.543e-09 p99 1.214e-08 p99.9 1.645e-07 max 2.412e-05 @2477
+  tv    mean 9.178e-06 p99 1.089e-04 p99.9 4.631e-04 max 6.267e-03 @2477
+  s_js  mean 2.992e-07 p99 8.965e-09 p99.9 1.307e-07 max 9.258e-04 @2477
+  s_tv  mean 8.326e-06 p99 1.035e-04 p99.9 4.440e-04 max 7.616e-03 @2477
+  top-k set equal 99.65 %; mass of candidates in one set only: ref 5.89e-07 mean / 6.06e-04 max, run 5.89e-07 / 6.06e-04
+  top-p set equal 99.97 %; sampling mass of reference-only candidates: mean 8.40e-07 max 2.60e-03
+  sampled token equal: sorted order 99.992 %, id order 99.989 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_lo16 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00469 max 2.7541 @1090   top-1 100.000 %  flips []
+  ref-top-20 |d|: mean 0.00483 rms 0.02943 p99 0.0481 p99.9 0.2366 max 2.7541 @1090
+  positions with a ref-top-20 |d| > 0.05: 115, > 0.5: 4; candidates with reference probability >= 0.001 only: mean 0.00401 max 1.7331 @1603, positions > 0.05: 81, > 0.5: 3
+  hidden (final residual) relative L2: all positions together 9.90e-03; per position median 6.87e-04 p99 1.36e-02 max 3.34e-01 @1090, positions > 3e-3: 272
+  worst positions (pos, |d|, ref rank, ref margin): 1090 2.754 r12 7.76; 1603 1.763 r16 6.48; 3077 1.580 r16 8.90; 1481 0.914 r4 4.70; 1064 0.489 r7 1.68; 1109 0.386 r12 5.90; 1264 0.332 r12 4.41; 1205 0.331 r11 2.19
+  rank inversions by reference gap: [0.0,0.01) 596/3568; [0.01,0.05) 167/11137; [0.05,0.2) 60/21405; [0.2,1.0) 9/17468; [1.0,None) 0/5303
+  kl    mean 1.520e-05 p99 2.205e-04 p99.9 1.208e-03 max 1.431e-02 @1064
+  js    mean 3.764e-06 p99 5.424e-05 p99.9 3.255e-04 max 3.504e-03 @1064
+  tv    mean 5.274e-04 p99 6.611e-03 p99.9 1.665e-02 max 6.237e-02 @1064
+  s_js  mean 5.051e-05 p99 1.964e-03 p99.9 4.485e-03 max 1.282e-02 @1064
+  s_tv  mean 5.141e-04 p99 7.141e-03 p99.9 2.092e-02 max 5.612e-02 @1064
+  top-k set equal 90.77 %; mass of candidates in one set only: ref 3.02e-05 mean / 9.27e-03 max, run 2.99e-05 / 8.15e-03
+  top-p set equal 97.64 %; sampling mass of reference-only candidates: mean 6.04e-05 max 1.96e-02
+  sampled token equal: sorted order 99.433 %, id order 99.693 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_lo20 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00254 max 1.6787 @3077   top-1 99.903 %  flips [(1372, 0.021), (1747, 0.001), (1771, 0.0005)]
+  ref-top-20 |d|: mean 0.00280 rms 0.02707 p99 0.0162 p99.9 0.1141 max 2.6373 @3077
+  positions with a ref-top-20 |d| > 0.05: 23, > 0.5: 3; candidates with reference probability >= 0.001 only: mean 0.00202 max 1.5633 @3077, positions > 0.05: 13, > 0.5: 1
+  hidden (final residual) relative L2: all positions together 8.32e-03; per position median 4.77e-04 p99 4.53e-03 max 4.02e-01 @3077, positions > 3e-3: 64
+  worst positions (pos, |d|, ref rank, ref margin): 3077 2.637 r15 8.90; 1603 0.937 r4 6.48; 3078 0.672 r2 8.08; 1230 0.394 r14 4.73; 1090 0.196 r20 7.76; 1481 0.135 r4 4.70; 1072 0.129 r17 9.01; 2448 0.108 r10 3.07
+  rank inversions by reference gap: [0.0,0.01) 418/3568; [0.01,0.05) 51/11137; [0.05,0.2) 18/21405; [0.2,1.0) 4/17468; [1.0,None) 0/5303
+  kl    mean 2.909e-06 p99 2.913e-05 p99.9 3.034e-04 max 2.795e-03 @3077
+  js    mean 7.839e-07 p99 7.280e-06 p99.9 7.685e-05 max 8.870e-04 @3077
+  tv    mean 2.765e-04 p99 3.057e-03 p99.9 6.772e-03 max 7.572e-03 @1413
+  s_js  mean 2.206e-05 p99 8.030e-04 p99.9 3.634e-03 max 4.242e-03 @1264
+  s_tv  mean 2.715e-04 p99 3.651e-03 p99.9 7.646e-03 max 1.219e-02 @1264
+  top-k set equal 94.51 %; mass of candidates in one set only: ref 1.09e-05 mean / 2.17e-03 max, run 1.10e-05 / 2.18e-03
+  top-p set equal 98.77 %; sampling mass of reference-only candidates: mean 2.89e-05 max 9.27e-03
+  sampled token equal: sorted order 99.676 %, id order 99.846 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_lo24 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00182 max 0.6401 @3077   top-1 99.968 %  flips [(1771, 0.0005)]
+  ref-top-20 |d|: mean 0.00184 rms 0.00660 p99 0.0098 p99.9 0.0392 max 0.6401 @3077
+  positions with a ref-top-20 |d| > 0.05: 11, > 0.5: 1; candidates with reference probability >= 0.001 only: mean 0.00154 max 0.2894 @3077, positions > 0.05: 7, > 0.5: 0
+  hidden (final residual) relative L2: all positions together 2.05e-03; per position median 4.37e-04 p99 2.54e-03 max 9.75e-02 @3077, positions > 3e-3: 26
+  worst positions (pos, |d|, ref rank, ref margin): 3077 0.640 r6 8.90; 1230 0.095 r14 4.73; 2477 0.070 r1 0.40; 1603 0.066 r16 6.48; 3090 0.065 r11 7.50; 3078 0.062 r2 8.08; 336 0.057 r8 3.65; 2069 0.056 r1 4.52
+  rank inversions by reference gap: [0.0,0.01) 323/3568; [0.01,0.05) 19/11137; [0.05,0.2) 5/21405; [0.2,1.0) 1/17468; [1.0,None) 0/5303
+  kl    mean 9.321e-07 p99 6.468e-06 p99.9 8.776e-05 max 9.796e-04 @2477
+  js    mean 2.335e-07 p99 1.618e-06 p99.9 2.216e-05 max 2.449e-04 @2477
+  tv    mean 2.161e-04 p99 1.482e-03 p99.9 3.595e-03 max 2.000e-02 @2477
+  s_js  mean 1.891e-05 p99 7.967e-06 p99.9 2.882e-03 max 1.066e-02 @1149
+  s_tv  mean 2.174e-04 p99 2.314e-03 p99.9 8.956e-03 max 2.098e-02 @2477
+  top-k set equal 95.35 %; mass of candidates in one set only: ref 9.17e-06 mean / 2.17e-03 max, run 9.17e-06 / 2.17e-03
+  top-p set equal 99.06 %; sampling mass of reference-only candidates: mean 3.26e-05 max 1.54e-02
+  sampled token equal: sorted order 99.768 %, id order 99.868 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_lo28 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00154 max 0.1188 @3077   top-1 100.000 %  flips []
+  ref-top-20 |d|: mean 0.00154 rms 0.00241 p99 0.0073 p99.9 0.0163 max 0.1188 @3077
+  positions with a ref-top-20 |d| > 0.05: 1, > 0.5: 0; candidates with reference probability >= 0.001 only: mean 0.00133 max 0.0494 @3077, positions > 0.05: 0, > 0.5: 0
+  hidden (final residual) relative L2: all positions together 6.40e-04; per position median 4.16e-04 p99 1.52e-03 max 1.62e-02 @3077, positions > 3e-3: 7
+  worst positions (pos, |d|, ref rank, ref margin): 3077 0.119 r6 8.90; 1896 0.039 r2 9.24; 1090 0.038 r20 7.76; 336 0.030 r6 3.65; 2285 0.023 r1 5.07; 1481 0.023 r4 4.70; 2069 0.022 r1 4.52; 1042 0.021 r4 4.17
+  rank inversions by reference gap: [0.0,0.01) 303/3568; [0.01,0.05) 6/11137; [0.05,0.2) 1/21405; [0.2,1.0) 0/17468; [1.0,None) 0/5303
+  kl    mean 3.607e-07 p99 3.958e-06 p99.9 1.626e-05 max 6.755e-05 @2477
+  js    mean 9.019e-08 p99 9.894e-07 p99.9 4.068e-06 max 1.689e-05 @2477
+  tv    mean 1.847e-04 p99 1.142e-03 p99.9 2.532e-03 max 5.152e-03 @2477
+  s_js  mean 1.194e-05 p99 1.858e-06 p99.9 2.085e-03 max 7.391e-03 @1499
+  s_tv  mean 1.825e-04 p99 1.605e-03 p99.9 3.811e-03 max 2.116e-02 @1499
+  top-k set equal 95.87 %; mass of candidates in one set only: ref 8.25e-06 mean / 2.76e-03 max, run 8.25e-06 / 2.76e-03
+  top-p set equal 99.32 %; sampling mass of reference-only candidates: mean 1.39e-05 max 4.38e-03
+  sampled token equal: sorted order 99.785 %, id order 99.888 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_lo32 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00138 max 0.0329 @1090   top-1 99.968 %  flips [(1771, 0.0005)]
+  ref-top-20 |d|: mean 0.00138 rms 0.00191 p99 0.0061 p99.9 0.0105 max 0.0329 @1090
+  positions with a ref-top-20 |d| > 0.05: 0, > 0.5: 0; candidates with reference probability >= 0.001 only: mean 0.00120 max 0.0238 @1481, positions > 0.05: 0, > 0.5: 0
+  hidden (final residual) relative L2: all positions together 4.73e-04; per position median 3.92e-04 p99 1.03e-03 max 3.55e-03 @575, positions > 3e-3: 2
+  worst positions (pos, |d|, ref rank, ref margin): 1090 0.033 r20 7.76; 1481 0.024 r4 4.70; 575 0.017 r12 8.17; 1114 0.014 r1 2.06; 861 0.014 r15 9.53; 641 0.014 r12 2.79; 1896 0.014 r12 9.24; 2822 0.013 r6 1.00
+  rank inversions by reference gap: [0.0,0.01) 268/3568; [0.01,0.05) 1/11137; [0.05,0.2) 0/21405; [0.2,1.0) 0/17468; [1.0,None) 0/5303
+  kl    mean 2.761e-07 p99 2.763e-06 p99.9 1.181e-05 max 3.209e-05 @2477
+  js    mean 6.902e-08 p99 6.907e-07 p99.9 2.952e-06 max 8.022e-06 @2477
+  tv    mean 1.686e-04 p99 9.609e-04 p99.9 2.231e-03 max 3.714e-03 @2477
+  s_js  mean 1.593e-05 p99 1.541e-06 p99.9 2.768e-03 max 1.066e-02 @1149
+  s_tv  mean 1.714e-04 p99 1.434e-03 p99.9 5.961e-03 max 1.563e-02 @1149
+  top-k set equal 96.61 %; mass of candidates in one set only: ref 7.77e-06 mean / 2.17e-03 max, run 7.77e-06 / 2.17e-03
+  top-p set equal 99.29 %; sampling mass of reference-only candidates: mean 2.60e-05 max 1.54e-02
+  sampled token equal: sorted order 99.824 %, id order 99.891 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00000 mean 0.000002
+== d_i16_all [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00235 max 3.2826 @1090   top-1 99.968 %  flips [(1747, 0.001)]
+  ref-top-20 |d|: mean 0.00252 rms 0.02841 p99 0.0277 p99.9 0.1838 max 3.2826 @1090
+  positions with a ref-top-20 |d| > 0.05: 58, > 0.5: 5; candidates with reference probability >= 0.001 only: mean 0.00191 max 1.1979 @1090, positions > 0.05: 45, > 0.5: 2
+  hidden (final residual) relative L2: all positions together 9.28e-03; per position median 2.15e-04 p99 8.15e-03 max 4.34e-01 @1090, positions > 3e-3: 146
+  worst positions (pos, |d|, ref rank, ref margin): 1090 3.283 r12 7.76; 3077 1.548 r16 8.90; 1481 0.941 r4 4.70; 1264 0.529 r12 4.41; 1109 0.503 r12 5.90; 1205 0.459 r11 2.19; 1479 0.328 r20 1.58; 2078 0.277 r6 0.80
+  rank inversions by reference gap: [0.0,0.01) 291/3568; [0.01,0.05) 90/11137; [0.05,0.2) 37/21405; [0.2,1.0) 6/17468; [1.0,None) 0/5303
+  kl    mean 6.763e-06 p99 1.286e-04 p99.9 1.281e-03 max 3.415e-03 @2477
+  js    mean 1.664e-06 p99 3.134e-05 p99.9 2.557e-04 max 8.533e-04 @2477
+  tv    mean 2.494e-04 p99 3.880e-03 p99.9 1.353e-02 max 3.742e-02 @2477
+  s_js  mean 3.131e-05 p99 1.321e-03 p99.9 5.189e-03 max 7.137e-03 @1115
+  s_tv  mean 2.556e-04 p99 4.438e-03 p99.9 1.719e-02 max 4.049e-02 @2477
+  top-k set equal 95.06 %; mass of candidates in one set only: ref 1.24e-05 mean / 2.76e-03 max, run 1.24e-05 / 2.77e-03
+  top-p set equal 98.71 %; sampling mass of reference-only candidates: mean 4.61e-05 max 1.52e-02
+  sampled token equal: sorted order 99.683 %, id order 99.848 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_i16_sp24 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00324 max 3.2846 @1090   top-1 99.935 %  flips [(927, 0.0046), (1747, 0.001)]
+  ref-top-20 |d|: mean 0.00341 rms 0.02871 p99 0.0300 p99.9 0.1840 max 3.2846 @1090
+  positions with a ref-top-20 |d| > 0.05: 62, > 0.5: 5; candidates with reference probability >= 0.001 only: mean 0.00271 max 1.1938 @1090, positions > 0.05: 48, > 0.5: 2
+  hidden (final residual) relative L2: all positions together 9.37e-03; per position median 5.02e-04 p99 8.45e-03 max 4.37e-01 @1090, positions > 3e-3: 163
+  worst positions (pos, |d|, ref rank, ref margin): 1090 3.285 r12 7.76; 3077 1.563 r16 8.90; 1481 0.942 r4 4.70; 1264 0.535 r12 4.41; 1109 0.504 r12 5.90; 1205 0.461 r11 2.19; 1479 0.329 r20 1.58; 1268 0.280 r7 0.66
+  rank inversions by reference gap: [0.0,0.01) 451/3568; [0.01,0.05) 104/11137; [0.05,0.2) 39/21405; [0.2,1.0) 6/17468; [1.0,None) 0/5303
+  kl    mean 7.712e-06 p99 1.233e-04 p99.9 1.316e-03 max 4.579e-03 @2477
+  js    mean 1.901e-06 p99 3.086e-05 p99.9 2.986e-04 max 1.144e-03 @2477
+  tv    mean 3.546e-04 p99 4.061e-03 p99.9 1.324e-02 max 4.337e-02 @2477
+  s_js  mean 3.247e-05 p99 1.624e-03 p99.9 4.673e-03 max 7.135e-03 @1115
+  s_tv  mean 3.463e-04 p99 4.600e-03 p99.9 1.709e-02 max 4.511e-02 @2477
+  top-k set equal 93.06 %; mass of candidates in one set only: ref 1.78e-05 mean / 2.76e-03 max, run 1.77e-05 / 2.77e-03
+  top-p set equal 98.55 %; sampling mass of reference-only candidates: mean 4.70e-05 max 1.52e-02
+  sampled token equal: sorted order 99.599 %, id order 99.777 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_i16_sp32 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00302 max 3.2839 @1090   top-1 99.968 %  flips [(1747, 0.001)]
+  ref-top-20 |d|: mean 0.00318 rms 0.02846 p99 0.0284 p99.9 0.1823 max 3.2839 @1090
+  positions with a ref-top-20 |d| > 0.05: 57, > 0.5: 5; candidates with reference probability >= 0.001 only: mean 0.00249 max 1.1988 @1090, positions > 0.05: 44, > 0.5: 2
+  hidden (final residual) relative L2: all positions together 9.29e-03; per position median 4.63e-04 p99 8.15e-03 max 4.34e-01 @1090, positions > 3e-3: 149
+  worst positions (pos, |d|, ref rank, ref margin): 1090 3.284 r12 7.76; 3077 1.551 r16 8.90; 1481 0.940 r4 4.70; 1264 0.530 r12 4.41; 1109 0.504 r12 5.90; 1205 0.456 r11 2.19; 1479 0.325 r20 1.58; 2078 0.276 r6 0.80
+  rank inversions by reference gap: [0.0,0.01) 396/3568; [0.01,0.05) 93/11137; [0.05,0.2) 37/21405; [0.2,1.0) 6/17468; [1.0,None) 0/5303
+  kl    mean 7.050e-06 p99 1.297e-04 p99.9 1.279e-03 max 3.726e-03 @2477
+  js    mean 1.736e-06 p99 3.164e-05 p99.9 2.514e-04 max 9.308e-04 @2477
+  tv    mean 3.228e-04 p99 3.933e-03 p99.9 1.366e-02 max 3.904e-02 @2477
+  s_js  mean 3.565e-05 p99 1.632e-03 p99.9 4.716e-03 max 6.015e-03 @1264
+  s_tv  mean 3.302e-04 p99 5.177e-03 p99.9 1.716e-02 max 4.210e-02 @2477
+  top-k set equal 93.55 %; mass of candidates in one set only: ref 1.82e-05 mean / 2.76e-03 max, run 1.82e-05 / 2.76e-03
+  top-p set equal 98.39 %; sampling mass of reference-only candidates: mean 5.03e-05 max 1.52e-02
+  sampled token equal: sorted order 99.606 %, id order 99.796 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_mix24 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00166 max 0.8342 @3077   top-1 99.935 %  flips [(166, 0.0011), (1771, 0.0005)]
+  ref-top-20 |d|: mean 0.00169 rms 0.00866 p99 0.0086 p99.9 0.0563 max 0.8363 @3077
+  positions with a ref-top-20 |d| > 0.05: 7, > 0.5: 1; candidates with reference probability >= 0.001 only: mean 0.00138 max 0.3170 @3077, positions > 0.05: 4, > 0.5: 0
+  hidden (final residual) relative L2: all positions together 2.89e-03; per position median 3.84e-04 p99 2.41e-03 max 1.28e-01 @3077, positions > 3e-3: 24
+  worst positions (pos, |d|, ref rank, ref margin): 3077 0.836 r16 8.90; 1603 0.446 r16 6.48; 3090 0.098 r11 7.50; 2448 0.090 r10 3.07; 3078 0.085 r11 8.08; 1090 0.056 r20 7.76; 336 0.054 r6 3.65; 1604 0.043 r20 1.16
+  rank inversions by reference gap: [0.0,0.01) 276/3568; [0.01,0.05) 14/11137; [0.05,0.2) 7/21405; [0.2,1.0) 3/17468; [1.0,None) 0/5303
+  kl    mean 6.226e-07 p99 5.829e-06 p99.9 7.827e-05 max 2.212e-04 @2448
+  js    mean 1.569e-07 p99 1.457e-06 p99.9 1.987e-05 max 5.594e-05 @2448
+  tv    mean 1.839e-04 p99 1.228e-03 p99.9 3.952e-03 max 8.337e-03 @2477
+  s_js  mean 8.889e-06 p99 1.666e-06 p99.9 2.484e-03 max 3.292e-03 @1605
+  s_tv  mean 1.714e-04 p99 1.544e-03 p99.9 5.255e-03 max 9.600e-03 @2477
+  top-k set equal 95.87 %; mass of candidates in one set only: ref 7.02e-06 mean / 2.16e-03 max, run 7.03e-06 / 2.16e-03
+  top-p set equal 99.45 %; sampling mass of reference-only candidates: mean 1.45e-05 max 4.73e-03
+  sampled token equal: sorted order 99.758 %, id order 99.883 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_mix32 [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00147 max 0.8729 @3077   top-1 99.968 %  flips [(1771, 0.0005)]
+  ref-top-20 |d|: mean 0.00150 rms 0.00913 p99 0.0065 p99.9 0.0556 max 0.8832 @3077
+  positions with a ref-top-20 |d| > 0.05: 5, > 0.5: 2; candidates with reference probability >= 0.001 only: mean 0.00118 max 0.3475 @3077, positions > 0.05: 4, > 0.5: 0
+  hidden (final residual) relative L2: all positions together 3.18e-03; per position median 3.56e-04 p99 1.58e-03 max 1.41e-01 @3077, positions > 3e-3: 13
+  worst positions (pos, |d|, ref rank, ref margin): 3077 0.883 r16 8.90; 1603 0.527 r16 6.48; 3090 0.107 r11 7.50; 3078 0.090 r11 8.08; 1604 0.054 r20 1.16; 2477 0.043 r1 0.40; 1090 0.040 r20 7.76; 1263 0.033 r10 4.30
+  rank inversions by reference gap: [0.0,0.01) 241/3568; [0.01,0.05) 9/11137; [0.05,0.2) 7/21405; [0.2,1.0) 3/17468; [1.0,None) 0/5303
+  kl    mean 4.974e-07 p99 4.458e-06 p99.9 3.617e-05 max 3.533e-04 @2477
+  js    mean 1.260e-07 p99 1.114e-06 p99.9 9.044e-06 max 8.833e-05 @2477
+  tv    mean 1.535e-04 p99 1.131e-03 p99.9 2.987e-03 max 1.204e-02 @2477
+  s_js  mean 8.680e-06 p99 1.086e-06 p99.9 2.170e-03 max 3.302e-03 @1605
+  s_tv  mean 1.431e-04 p99 1.196e-03 p99.9 3.829e-03 max 1.315e-02 @2477
+  top-k set equal 96.68 %; mass of candidates in one set only: ref 4.77e-06 mean / 2.16e-03 max, run 4.77e-06 / 2.16e-03
+  top-p set equal 99.55 %; sampling mass of reference-only candidates: mean 1.36e-05 max 4.73e-03
+  sampled token equal: sorted order 99.845 %, id order 99.913 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00001 mean 0.000002
+== d_i16_only [all: 0..3098]
+  limit metric (ids in both top-20): mean 0.00762 max 3.0921 @1603   top-1 99.871 %  flips [(537, 0.0355), (1372, 0.021), (1747, 0.001), (3046, 0.0183)]
+  ref-top-20 |d|: mean 0.00853 rms 0.05755 p99 0.0889 p99.9 0.5520 max 5.7829 @1090
+  positions with a ref-top-20 |d| > 0.05: 237, > 0.5: 12; candidates with reference probability >= 0.001 only: mean 0.00673 max 3.0921 @1603, positions > 0.05: 148, > 0.5: 6
+  hidden (final residual) relative L2: all positions together 1.79e-02; per position median 1.08e-03 p99 2.70e-02 max 6.11e-01 @1090, positions > 3e-3: 531
+  worst positions (pos, |d|, ref rank, ref margin): 1090 5.783 r3 7.76; 3077 3.568 r19 8.90; 1603 3.092 r2 6.48; 2477 1.338 r11 0.40; 1262 1.295 r2 3.77; 1481 1.084 r4 4.70; 1486 0.796 r4 7.00; 1230 0.661 r14 4.73
+  rank inversions by reference gap: [0.0,0.01) 728/3568; [0.01,0.05) 383/11137; [0.05,0.2) 133/21405; [0.2,1.0) 15/17468; [1.0,None) 0/5303
+  kl    mean 1.257e-04 p99 7.777e-04 p99.9 9.565e-03 max 2.430e-01 @2477
+  js    mean 2.975e-05 p99 1.849e-04 p99.9 2.584e-03 max 5.564e-02 @2477
+  tv    mean 9.718e-04 p99 1.348e-02 p99.9 3.945e-02 max 2.916e-01 @2477
+  s_js  mean 1.083e-04 p99 2.402e-03 p99.9 7.431e-03 max 6.895e-02 @2477
+  s_tv  mean 9.356e-04 p99 1.442e-02 p99.9 3.571e-02 max 2.915e-01 @2477
+  top-k set equal 85.93 %; mass of candidates in one set only: ref 5.24e-05 mean / 1.72e-02 max, run 5.06e-05 / 1.06e-02
+  top-p set equal 96.45 %; sampling mass of reference-only candidates: mean 1.22e-04 max 5.44e-02
+  sampled token equal: sorted order 99.100 %, id order 99.488 %
+  head_check (this script's head on the run's residual vs the GPU's own top-20 logits): max 0.00018 mean 0.000010

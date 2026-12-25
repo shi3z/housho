@@ -169,7 +169,11 @@
    "dec": "speed6/dec_lo32",
    "pre": "speed6/pre_lo32",
    "base_dec": "speed6/dec_default_b",
-   "base_pre": "speed6/pre_default_b"
+   "base_pre": "speed6/pre_default_b",
+   "dxy": [
+    8,
+    -12
+   ]
   },
   {
    "name": "mix24",
@@ -253,7 +257,11 @@
    "dec": "speed5/dec_i16_sp24",
    "pre": "speed5/pre_i16_sp24",
    "base_dec": "speed5/dec_default_b",
-   "base_pre": "speed5/pre_default_b"
+   "base_pre": "speed5/pre_default_b",
+   "dxy": [
+    7,
+    -12
+   ]
   },
   {
    "name": "i16_sp32",
@@ -269,7 +277,11 @@
    },
    "tag": "cand",
    "ring": 1,
-   "i16": 1
+   "i16": 1,
+   "dxy": [
+    -46,
+    5
+   ]
   },
   {
    "name": "i16_only",
@@ -289,7 +301,11 @@
    "dec": "speed5/dec_i16_only",
    "pre": "speed5/pre_i16_only",
    "base_dec": "speed5/dec_default_b",
-   "base_pre": "speed5/pre_default_b"
+   "base_pre": "speed5/pre_default_b",
+   "dxy": [
+    7,
+    -12
+   ]
   },
   {
    "name": "lo8_24",
@@ -331,7 +347,11 @@
    "base_dec": "speed7/dec_default_b",
    "base_pre": "speed7/pre_default_b",
    "lo_local": 21,
-   "lo_global": 7
+   "lo_global": 7,
+   "dxy": [
+    7,
+    -12
+   ]
   },
   {
    "name": "lo8_all",
@@ -390,7 +410,11 @@
    "tag": "kv8",
    "ring": 1,
    "lo8_local": 24,
-   "lo8_global": 8
+   "lo8_global": 8,
+   "dxy": [
+    7,
+    -12
+   ]
   },
   {
    "name": "j3_28",
@@ -411,11 +435,15 @@
    "base_dec": "speed8/dec_default_b",
    "base_pre": "speed8/pre_default_b",
    "lo8_local": 21,
-   "lo8_global": 7
+   "lo8_global": 7,
+   "dxy": [
+    -34,
+    7
+   ]
   },
   {
    "name": "j3r_28",
-   "label": "split products + float16+int8 K/V in layers 0..27, global residuals for the last 2,048 positions (ring-stored)",
+   "label": "split products + float16+int8 K/V in layers 0..27, global residuals for the last 2,048 positions (study switch; capacity if stored in the ring)",
    "group": "third",
    "runs": {
     "gen615": "j3_28",
@@ -427,17 +455,13 @@
    },
    "tag": "kv8",
    "ring": 1,
-   "dec": "speed9/dec_j3r_28",
-   "pre": "speed9/pre_j3r_28",
-   "base_dec": "speed9/dec_default_b",
-   "base_pre": "speed9/pre_default_b",
    "lo8_local": 21,
    "lo8_global": 7,
    "recent_global": 1
   },
   {
    "name": "c3r_28",
-   "label": "int8 low-term products + float16+int8 K/V in layers 0..27, global residuals for the last 2,048 positions (ring-stored)",
+   "label": "int8 low-term products + float16+int8 K/V in layers 0..27, global residuals for the last 2,048 positions (study switch; capacity if stored in the ring)",
    "group": "third",
    "runs": {
     "gen615": "c3_28",
@@ -449,13 +473,34 @@
    },
    "tag": "kv8",
    "ring": 1,
-   "dec": "speed9/dec_c3r_28",
-   "pre": "speed9/pre_c3r_28",
-   "base_dec": "speed9/dec_default_b",
-   "base_pre": "speed9/pre_default_b",
    "lo8_local": 21,
    "lo8_global": 7,
-   "recent_global": 1
+   "recent_global": 1,
+   "dxy": [
+    7,
+    -12
+   ]
+  },
+  {
+   "name": "kb_66",
+   "label": "split products + float16 + 6-bit residual K/V in layers 0..27 (study switch; capacity if packed)",
+   "group": "third",
+   "runs": {
+    "gen615": "kb_6666",
+    "code1500": "kb_6666",
+    "long2675": "kb_6666",
+    "ja3100": "kb_6666",
+    "agent4200": "kb_6666",
+    "doc8700": "kb_6666"
+   },
+   "tag": "kvb",
+   "ring": 1,
+   "lo8_local": 21,
+   "lo8_global": 7,
+   "extra_planes": [
+    3,
+    8
+   ]
   }
  ]
 }
