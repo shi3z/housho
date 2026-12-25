@@ -1,0 +1,41 @@
+start 2026-12-25T14:38:25+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+5318d4f0c20a598cad6a27989497787ae68ab2278eb8ca3137da514720d7e627  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p4
+==== RUN long2675/D_p4:  
+  1024 / 2675 positions, 1.2 s
+  2048 / 2675 positions, 2.3 s
+  2675 / 2675 positions, 3.0 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/D_p4 0
+BITS EQUAL: default, new binary vs the muse-spa default dump (all logits of all positions)
+==== RUN long2675/lo_all_serial: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_FORM=serial HOUSHO_MUSE_KV_VERBOSE=1 --dump --layers 51
+muse-glimmer: KV ring on: global pool 88 pages x 26 planes, local pool 84 pages x 78 planes (window 2048, at most 33 local pages per sequence between steps); host pages 0 / 0
+  1024 / 2675 positions, 1.9 s
+  2048 / 2675 positions, 3.8 s
+  2675 / 2675 positions, 5.0 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/lo_all_serial 0
+BITS EQUAL: two float16 planes (ring on) vs float32 rows, both with split activations
+==== RUN long2675/lo_all: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_LO=all 
+muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+  1024 / 2675 positions, 1.9 s
+  2048 / 2675 positions, 3.7 s
+  2675 / 2675 positions, 5.1 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/lo_all 0
+BITS EQUAL: automatic form vs serial form
+==== RUN long2675/lo_all_ring0: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_RING=0 
+muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+  1024 / 2675 positions, 1.7 s
+  2048 / 2675 positions, 3.9 s
+  2675 / 2675 positions, 5.2 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/lo_all_ring0 0
+BITS EQUAL: ring off vs ring on
+==== RUN long2675/lo_0-39: HOUSHO_MUSE_TC_SPLIT=all@0-39,head HOUSHO_MUSE_KV_LO=0-39 --dump --layers 51
+muse-glimmer: HOUSHO_MUSE_KV_LO=0-39: K/V of 40 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+  1024 / 2675 positions, 1.8 s
+  2048 / 2675 positions, 3.6 s
+  2675 / 2675 positions, 4.7 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/lo_0-39 0
+end 2026-12-25T14:39:10+09:00 gpu 81, 1410 MHz, 0x0000000000000000, 427 MiB

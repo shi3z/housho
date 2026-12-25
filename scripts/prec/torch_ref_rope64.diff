@@ -1,0 +1,20 @@
+86,88c86,96
+<     inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float32) / HD))
+<     ang = pos.float()[:, None] * inv[None, :]
+<     cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
+---
+>     if "rope64" in MODE:
+>         # angle, sine and cosine in float64, rounded to float32 once (what the CUDA engine does). Without the option
+>         # pos * inv_freq is a float32 product: an angle error that grows with the position (measured on 3K..4K-token
+>         # prompts against a float64 pass: hidden error 1e-3 instead of 1e-4; docs/muse-precision-study.md).
+>         inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float64) / HD))
+>         ang = pos.double()[:, None] * inv[None, :]
+>         cos, sin = ang.cos().float()[:, None, :], ang.sin().float()[:, None, :]
+>     else:
+>         inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float32) / HD))
+>         ang = pos.float()[:, None] * inv[None, :]
+>         cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
+98c106
+<     MODE.update(m for m in (sys.argv[7].split(",") if len(sys.argv) > 7 else []) if m in ("q8k", "kvf16"))
+---
+>     MODE.update(m for m in (sys.argv[7].split(",") if len(sys.argv) > 7 else []) if m in ("q8k", "kvf16", "rope64"))

@@ -44,6 +44,8 @@ __device__ __forceinline__ float kv_load(const __half * p) { return __half2float
 __device__ __forceinline__ float kv_load(const float * p) { return *p; }
 __device__ __forceinline__ void kv_store(__half * p, float v) { *p = __float2half_rn(v); }
 __device__ __forceinline__ void kv_store(float * p, float v) { *p = v; }
+// The low term of a value stored as two float16 terms: x - float16(x) (exact in float32), rounded to float16 by kv_store.
+__device__ __forceinline__ float kv_lo(float x) { return __fsub_rn(x, __half2float(__float2half_rn(x))); }
 
 // The sum of the per-thread values in s[0 .. n) (n a power of two), pairs added in a fixed tree. Result in s[0].
 __device__ __forceinline__ void tree_sum(double * s, int n) {
@@ -111,7 +113,7 @@ __global__ void k_rms2(const float * b, int n, float eps1, const float * gain1, 
 // copy the V values of the head (v) to the V row as float16. (KT = float: the diagnostic float32 pool.)
 template <typename KT>
 __global__ void k_qk_prep(float * x, int n_units, int hd, float eps, const float * gain, const double * inv_freq, const int * pos, const int * slots, KT * kdst,
-                          KT * vdst, const float * v, const int * table, int max_pages, int n_attn, int page_len, int kv_width, int layer) {
+                          KT * vdst, const float * v, const int * table, int max_pages, int n_attn, int page_len, int kv_width, int layer, int layer_lo = -1, int lo_terms = 3) {
     __shared__ double part[64];
     const int t = blockIdx.y, u = blockIdx.x, i = threadIdx.x;
     float * xh = x + ((size_t) t * n_units + u) * hd;
@@ -137,6 +139,14 @@ __global__ void k_qk_prep(float * x, int n_units, int hd, float eps, const float
     kv_store(kdst + at + 2 * i, ya), kv_store(kdst + at + 2 * i + 1, yb);
     const float * vh = v + ((size_t) t * n_units + u) * hd;
     kv_store(vdst + at + 2 * i, vh[2 * i]), kv_store(vdst + at + 2 * i + 1, vh[2 * i + 1]);
+    if (layer_lo >= 0) {
+        // HOUSHO_MUSE_KV_LO: the low terms, in the plane layer_lo of the same page and row
+        const size_t al = ((((size_t) page * n_attn + layer_lo) * page_len) + p % page_len) * kv_width + (size_t) u * hd;
+        // lo_terms (HOUSHO_MUSE_KV_LO_TERMS, study only): bit 0 = K, bit 1 = V; the other low term is stored as 0
+        const bool lk = lo_terms & 1, lv = lo_terms & 2;
+        kv_store(kdst + al + 2 * i, lk ? kv_lo(ya) : 0.0f), kv_store(kdst + al + 2 * i + 1, lk ? kv_lo(yb) : 0.0f);
+        kv_store(vdst + al + 2 * i, lv ? kv_lo(vh[2 * i]) : 0.0f), kv_store(vdst + al + 2 * i + 1, lv ? kv_lo(vh[2 * i + 1]) : 0.0f);
+    }
 }
 
 template <typename KT> struct AttnArgs {
@@ -277,14 +287,42 @@ __global__ void k_axpy(float * y, const float * x, float a, size_t n) {
 
 // The one place that chooses the kernel of a product: y[t] = W x[t]; in = the prepared form of x (tc family).
 // lo != null: also the low part of the split representation (precision study).
-void prep(const MuseWs & s, const float * x, int T, TcIn & in, int cols, int stat, TcIn * lo = nullptr) {
+// HOUSHO_MUSE_TC_SPLIT_FORM=joined (default: two): the low parts of a split product are T more "tokens" of the same
+// launch (rows T .. 2T of the prepared input), so the matrix is read and its codes are converted once for both terms.
+// The kernels' result per (row, token) does not depend on the tiling or on the other tokens of the launch, so the
+// bits are those of the two launches.
+bool split_joined() {
+    static const bool j = [] {
+        const char * e = getenv("HOUSHO_MUSE_TC_SPLIT_FORM");
+        const std::string v = e ? e : "two";
+        if (v != "two" && v != "joined") throw std::runtime_error("HOUSHO_MUSE_TC_SPLIT_FORM: two or joined");
+        return v == "joined";
+    }();
+    return j;
+}
+// y[i] = lo[i] * a + hi[i] (as k_axpy on the two launches)
+__global__ void k_join(float * y, const float * hi, const float * lo, float a, size_t n) {
+    const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) y[i] = __fmaf_rn(a, lo[i], hi[i]);
+}
+void prep(const MuseWs & s, const float * x, int T, TcIn & in, int cols, int stat, TcIn * lo = nullptr, bool joined = false) {
     if (s.gemm != kMuseGemmTc) return;
     if (tc_stats_on()) g_tc_stats[stat] = std::max(g_tc_stats[stat], q4k_tc_max_abs(x, (size_t) T * cols));
     q4k_tc_prep(x, T, in);
-    if (lo) q4k_tc_prep_lo(x, in, T, *lo);
+    if (lo && joined) {
+        TcIn v = in;        // rows T .. 2T of the same buffers
+        v.xh = (__half *) in.xh + (size_t) T * cols, v.s0 = in.s0 + (size_t) T * (cols / 256), v.max_tokens = in.max_tokens - T;
+        q4k_tc_prep_lo(x, in, T, v);
+    } else if (lo) q4k_tc_prep_lo(x, in, T, *lo);
 }
-void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in, int T, float * y, const TcIn * lo = nullptr, float * y2 = nullptr) {
+void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in, int T, float * y, const TcIn * lo = nullptr, float * y2 = nullptr, bool joined = false) {
     if (s.gemm == kMuseGemmTc) {
+        if (lo && joined) {
+            q4k_tc_matmul(m, in, 2 * T, y2);
+            const size_t n = (size_t) T * m.rows;
+            k_join<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(y, y2, y2 + n, 1.0f / kTcSplitScale, n);
+            return;
+        }
         q4k_tc_matmul(m, in, T, y);
         if (lo) {
             q4k_tc_matmul(m, *lo, T, y2);
@@ -466,12 +504,13 @@ MuseWs muse_workspace(const MuseConfig & c, int max_tokens) {
     if (s.gemm == kMuseGemmTc) {
         if (c.n_embd % 16 || c.q_dim() % 16 || c.kv_dim() % 16 || c.n_ff % 16 || c.n_vocab % 16 || c.q_dim() % 256)
             throw std::runtime_error("muse-glimmer: matrix shapes not supported by the Tensor-Core kernels");
-        s.tc_d = q4k_tc_in_alloc(max_tokens, c.n_embd), s.tc_q = q4k_tc_in_alloc(max_tokens, c.q_dim()), s.tc_ff = q4k_tc_in_alloc(max_tokens, c.n_ff);
+        const int mt = muse_tc_split_any() && split_joined() ? 2 * max_tokens : max_tokens;
+        s.tc_d = q4k_tc_in_alloc(mt, c.n_embd), s.tc_q = q4k_tc_in_alloc(mt, c.q_dim()), s.tc_ff = q4k_tc_in_alloc(mt, c.n_ff);
         s.bytes += s.tc_d.bytes + s.tc_q.bytes + s.tc_ff.bytes;
         if (muse_tc_split_any()) {
             s.tc_d_lo = q4k_tc_in_alloc(max_tokens, c.n_embd), s.tc_q_lo = q4k_tc_in_alloc(max_tokens, c.q_dim()), s.tc_ff_lo = q4k_tc_in_alloc(max_tokens, c.n_ff);
             s.bytes += s.tc_d_lo.bytes + s.tc_q_lo.bytes + s.tc_ff_lo.bytes;
-            s.y2 = dalloc<float>(T * c.n_ff, s.bytes);
+            s.y2 = dalloc<float>((split_joined() ? 2 : 1) * T * c.n_ff, s.bytes);
         }
     }
     return s;
@@ -495,18 +534,33 @@ namespace {
 // The attention part between the projections and the output matrix, for a pool of float16 rows (KT = __half, the
 // engine) or of float32 rows (KT = float, diagnosis: reference attention kernel only).
 template <typename KT>
-void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, int plane, bool fast) {
+void attention(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, int T, int plane, bool fast, int plane_lo = -1) {
     const int hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv, kvd = c.kv_dim();
     const double * inv_freq = w.sliding ? s.inv_freq : nullptr;
+    static const int lo_terms = [] {
+        const char * e = getenv("HOUSHO_MUSE_KV_LO_TERMS");
+        const std::string t = e ? e : "kv";
+        if (t != "k" && t != "v" && t != "kv") throw std::runtime_error("HOUSHO_MUSE_KV_LO_TERMS: k, v or kv");
+        if (t != "kv") fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_LO_TERMS=%s (STUDY ONLY: the other low term is stored as zero)\n", t.c_str());
+        return t == "k" ? 1 : t == "v" ? 2 : 3;
+    }();
     k_qk_prep<KT><<<dim3(H, T), hd / 2, 0, hs()>>>(s.q, H, hd, c.eps, w.q_norm, inv_freq, d_pos, d_slots, nullptr, nullptr, nullptr, kv.table, kv.max_pages_per_seq, kv.n_attn, kv.page_len,
                                                    kvd, plane);
     muse_prof_mark(w.sliding ? kProfQPrepLocal : kProfQkPrep);
     k_qk_prep<KT><<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.k, Hkv, hd, c.eps, w.k_norm, inv_freq, d_pos, d_slots, (KT *) kv.k, (KT *) kv.v, s.v, kv.table, kv.max_pages_per_seq,
-                                                     kv.n_attn, kv.page_len, kvd, plane);
+                                                     kv.n_attn, kv.page_len, kvd, plane, plane_lo, lo_terms);
     muse_prof_mark(w.sliding ? kProfKPrepLocal : kProfKPrep);
     const int window = w.sliding ? c.sliding_window : 0;
     const float scale = (float) (1.0 / std::sqrt((double) hd));
-    if (fast) {
+    if (plane_lo >= 0) {
+        // HOUSHO_MUSE_KV_LO: the Tensor-Core kernel with the two float16 terms of every K / V value
+        MuseAttnArgs F;
+        F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
+        F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = plane, F.layer_lo = plane_lo;
+        F.n_head = H, F.hd = hd, F.per_kv = H / Hkv, F.window = window, F.scale = scale;
+        static const bool serial = [] { const char * e = getenv("HOUSHO_MUSE_KV_LO_FORM"); return e && std::string(e) == "serial"; }();
+        muse_attn_tc(F, s.q, s.gate, s.att, T, serial ? -1 : muse_attn_step_max_pos());
+    } else if (fast) {
         MuseAttnArgs F;
         F.K = kv.k, F.V = kv.v, F.table = kv.table, F.slots = d_slots, F.pos = d_pos;
         F.max_pages = kv.max_pages_per_seq, F.n_attn = kv.n_attn, F.page_len = kv.page_len, F.kv_width = kvd, F.layer = plane;
@@ -600,12 +654,14 @@ void diag_count(const std::vector<float> & x, MuseDiagCount & n) {
 } // namespace
 
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T, const MuseLayerW * next,
-                        MuseDiag * diag, int plane) {
+                        MuseDiag * diag, int plane, int plane_lo) {
     const int d = c.n_embd, hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv;
     if (plane < 0) plane = w.index;
+    const bool jn = split_joined();
     if (T > s.max_tokens) throw std::logic_error("muse layer: more tokens than the workspace holds");
     const bool kv_f32 = kv.kv_width == 2 * c.kv_dim();     // diagnosis: a row of float32 values in twice the bytes
-    if ((kv.kv_width != c.kv_dim() && !kv_f32) || plane >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
+    if ((kv.kv_width != c.kv_dim() && !kv_f32) || plane >= kv.n_attn || plane_lo >= kv.n_attn || (plane_lo >= 0 && kv_f32))
+        throw std::logic_error("muse layer: page pool of another shape");
     const bool dmp = diag && diag->dump && (diag->layers.empty() || diag_on(diag->layers, w.index));
     std::vector<int> lsel;
     if (diag && diag_on(diag->lin_layers, w.index)) {
@@ -630,14 +686,14 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     const int li = w.index;
     auto sp = [&](int cls, TcIn & lo) -> TcIn * { return muse_tc_split(cls, li) ? &lo : nullptr; };
     const bool sp_h1 = muse_tc_split(kSplitQ, li) || muse_tc_split(kSplitK, li) || muse_tc_split(kSplitV, li) || muse_tc_split(kSplitGate, li);
-    prep(s, s.h, T, s.tc_d, d, 0, sp_h1 ? &s.tc_d_lo : nullptr);
+    prep(s, s.h, T, s.tc_d, d, 0, sp_h1 ? &s.tc_d_lo : nullptr, jn);
     muse_prof_mark(kProfPrep);
-    matmul(s, w.q, s.h, s.tc_d, T, s.q, sp(kSplitQ, s.tc_d_lo), s.y2);
+    matmul(s, w.q, s.h, s.tc_d, T, s.q, sp(kSplitQ, s.tc_d_lo), s.y2, jn);
     muse_prof_mark(kProfQ);
-    matmul(s, w.k, s.h, s.tc_d, T, s.k, sp(kSplitK, s.tc_d_lo), s.y2);
-    matmul(s, w.v, s.h, s.tc_d, T, s.v, sp(kSplitV, s.tc_d_lo), s.y2);
+    matmul(s, w.k, s.h, s.tc_d, T, s.k, sp(kSplitK, s.tc_d_lo), s.y2, jn);
+    matmul(s, w.v, s.h, s.tc_d, T, s.v, sp(kSplitV, s.tc_d_lo), s.y2, jn);
     muse_prof_mark(kProfKV);
-    matmul(s, w.gate, s.h, s.tc_d, T, s.gate, sp(kSplitGate, s.tc_d_lo), s.y2);
+    matmul(s, w.gate, s.h, s.tc_d, T, s.gate, sp(kSplitGate, s.tc_d_lo), s.y2, jn);
     muse_prof_mark(kProfGate);
     if (!lsel.empty()) {
         lin_input(*diag, w.index, "h1", s.h, d, lsel);
@@ -660,11 +716,11 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         // the reference kernel (the fast kernels read float16 rows); diagnosis of the tensor-core kernel: its float32-row form
         attention<float>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() == kMuseAttnTc);
     } else {
-        attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef);
+        attention<__half>(w, c, s, kv, d_slots, d_pos, T, plane, muse_attn_mode() != kMuseAttnRef, plane_lo);
     }
-    prep(s, s.att, T, s.tc_q, c.q_dim(), 1, sp(kSplitO, s.tc_q_lo));
+    prep(s, s.att, T, s.tc_q, c.q_dim(), 1, sp(kSplitO, s.tc_q_lo), jn);
     muse_prof_mark(kProfPrep);
-    matmul(s, w.o, s.att, s.tc_q, T, s.br, sp(kSplitO, s.tc_q_lo), s.y2);
+    matmul(s, w.o, s.att, s.tc_q, T, s.br, sp(kSplitO, s.tc_q_lo), s.y2, jn);
     muse_prof_mark(kProfO);
     if (!lsel.empty()) lin_input(*diag, w.index, "att", s.att, c.q_dim(), lsel), lin_output(*diag, w.index, "o", w.o, s.br, lsel);
     // ---- feed-forward
@@ -674,11 +730,11 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         diag_rows(*diag, w.index, "xa", d_x, T, d, true);
     }
     muse_prof_mark(kProfNorm);
-    prep(s, s.h, T, s.tc_d, d, 2, muse_tc_split(kSplitFGate, li) || muse_tc_split(kSplitFUp, li) ? &s.tc_d_lo : nullptr);
+    prep(s, s.h, T, s.tc_d, d, 2, muse_tc_split(kSplitFGate, li) || muse_tc_split(kSplitFUp, li) ? &s.tc_d_lo : nullptr, jn);
     muse_prof_mark(kProfPrep);
-    matmul(s, w.ffn_gate, s.h, s.tc_d, T, s.fg, sp(kSplitFGate, s.tc_d_lo), s.y2);
+    matmul(s, w.ffn_gate, s.h, s.tc_d, T, s.fg, sp(kSplitFGate, s.tc_d_lo), s.y2, jn);
     muse_prof_mark(kProfFfnGate);
-    matmul(s, w.ffn_up, s.h, s.tc_d, T, s.fu, sp(kSplitFUp, s.tc_d_lo), s.y2);
+    matmul(s, w.ffn_up, s.h, s.tc_d, T, s.fu, sp(kSplitFUp, s.tc_d_lo), s.y2, jn);
     muse_prof_mark(kProfFfnUp);
     if (!lsel.empty()) {
         lin_input(*diag, w.index, "h2", s.h, d, lsel);
@@ -687,9 +743,9 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     const size_t n = (size_t) T * c.n_ff;
     k_silu_mul<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(s.fg, s.fu, n);
     muse_prof_mark(kProfSilu);
-    prep(s, s.fg, T, s.tc_ff, c.n_ff, 3, sp(kSplitFDown, s.tc_ff_lo));
+    prep(s, s.fg, T, s.tc_ff, c.n_ff, 3, sp(kSplitFDown, s.tc_ff_lo), jn);
     muse_prof_mark(kProfPrep);
-    matmul(s, w.ffn_down, s.fg, s.tc_ff, T, s.br, sp(kSplitFDown, s.tc_ff_lo), s.y2);
+    matmul(s, w.ffn_down, s.fg, s.tc_ff, T, s.br, sp(kSplitFDown, s.tc_ff_lo), s.y2, jn);
     muse_prof_mark(kProfFfnDown);
     if (!lsel.empty()) lin_input(*diag, w.index, "ff", s.fg, c.n_ff, lsel), lin_output(*diag, w.index, "ffn_down", w.ffn_down, s.br, lsel);
     if (next && norm_fused() && !diag) {

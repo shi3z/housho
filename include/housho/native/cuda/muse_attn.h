@@ -31,6 +31,9 @@ struct MuseAttnArgs {
     int n_head = 0, hd = 0, per_kv = 0;         // query heads, values per head, query heads per K/V head
     int window = 0;                             // > 0: attend iff 0 <= pos - s < window; 0: every s <= pos
     float scale = 0;                            // 1 / sqrt(hd)
+    // >= 0 (HOUSHO_MUSE_KV_LO, default off; muse_attn_tc only): the plane of the same pool that holds the low
+    // float16 term of this layer's K / V rows (value = hi + lo, lo = float16(x - hi)): both terms enter the products.
+    int layer_lo = -1;
 };
 
 // HOUSHO_MUSE_ATTN, read once per process: fast (default; the ref arithmetic, bit-identical to ref), ref or flash
@@ -62,6 +65,7 @@ struct MuseAttnPlan {
 void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, const MuseAttnPlan & plan = MuseAttnPlan());
 // The largest position of the rows of the step being computed (MuseGpu::decode calls this before the layers).
 void muse_attn_step(int max_pos);
+int muse_attn_step_max_pos();       // as given to muse_attn_step (-1: unknown)
 // HOUSHO_MUSE_ATTN_WS_MB=auto: the score workspace is sized for `rows` rows attending over `positions` positions
 // (the model calls this once with its decode width and context limit). Without "auto" this has no effect.
 void muse_attn_ws_auto(int rows, int n_head, long positions);

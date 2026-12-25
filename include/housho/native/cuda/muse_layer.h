@@ -152,7 +152,10 @@ void muse_embed_norm(const MuseConfig & c, const float * d_emb, int T, float * d
 // layer). With two pools (cuda/muse_model.h) the caller passes the pool of the layer's kind and the layer's plane in it;
 // the arithmetic does not depend on where the rows are stored.
 void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, const KvPoolDev & kv, const int * d_slots, const int * d_pos, float * d_x, int T,
-                        const MuseLayerW * next = nullptr, MuseDiag * diag = nullptr, int plane = -1);
+                        const MuseLayerW * next = nullptr, MuseDiag * diag = nullptr, int plane = -1, int plane_lo = -1);
+// plane_lo >= 0 (HOUSHO_MUSE_KV_LO, default off; cuda/muse_model.h): the layer's K / V rows are stored as two float16
+// terms, hi in `plane` and lo = float16(x - hi) in `plane_lo` of the same pool, and the layer's attention is the
+// Tensor-Core kernel with both terms in its products (muse_attn_tc; same bits as its float32-row form).
 // Debug: how many page-table entries the T tokens would read are not a page of the pool (-1: a page the sequence does
 // not hold, e.g. trimmed). window > 0: token at position p reads the pages of positions max(0, p - window + 1) .. p;
 // 0: 0 .. p. Synchronizes the compute stream. 0 is the only acceptable result.

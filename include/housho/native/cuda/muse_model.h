@@ -153,6 +153,12 @@ class MuseGpu final : public GpuModel {
     KvManager * kvl_ = nullptr;         // ring: the planes of the sliding layers, a window pool
     void * xfer_ = nullptr, * xfer_l_ = nullptr;    // transfer streams of the host tier, one per pool
     std::vector<int> plane_;            // per layer: its plane in its pool
+    // HOUSHO_MUSE_KV_LO=<layers> (default off; "all", "0-39", "0-15+20-39"): the K / V rows of these layers are kept
+    // as two float16 terms (hi + lo, about 22 significand bits) in two planes of the layer's pool, and their attention
+    // is the Tensor-Core kernel with both terms. The pools, page tables, forks, trims, eviction and the ring work on
+    // pages and are unchanged; a page has more planes, so the same byte budget (kv_pages) holds fewer positions.
+    std::vector<int> plane_lo_;         // per layer: the plane of its low terms (-1: none)
+    int n_lo_local_ = 0, n_lo_global_ = 0;
     bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK
     long chk_steps_ = 0, chk_read_[2] = {0, 0}, chk_held_[2] = {0, 0};
     // HOUSHO_MUSE_STEP_STATS=1: host time of the launches and of the wait for the GPU per step, by kind of step, row

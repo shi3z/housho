@@ -506,6 +506,7 @@ bool ensure_ws() {
 const int (* muse_attn_shapes())[2] { return kShapes; }
 size_t muse_attn_ws_bytes() { return g_ws.S ? g_ws.floats * 4 + g_ws.floats / PL * 4 : 0; }
 void muse_attn_step(int max_pos) { g_step_max_pos = max_pos; }
+int muse_attn_step_max_pos() { return g_step_max_pos; }
 
 int muse_attn_mode() {
     static const int m = [] {

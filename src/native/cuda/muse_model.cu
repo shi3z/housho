@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -82,6 +83,36 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     const bool ring_env = ring_s && *ring_s ? atoi(ring_s) != 0 : o.kv_disk_pages <= 0;
     if (!(ring_s && *ring_s) && o.kv_disk_pages > 0) fprintf(stderr, "muse-glimmer: disk tier configured: one K/V pool (the ring has no disk tier)\n");
     for (int l = 0; l < c_.n_layer; ++l) (c_.sliding[(size_t) l] ? n_local : n_global)++;
+    // HOUSHO_MUSE_KV_LO (default off): layers whose K / V rows get a second float16 plane (see muse_model.h)
+    plane_lo_.assign((size_t) c_.n_layer, -1);
+    std::vector<char> lo_on((size_t) c_.n_layer, 0);
+    if (const char * e = getenv("HOUSHO_MUSE_KV_LO")) {
+        const std::string spec = e;
+        if (!spec.empty() && spec != "0") {
+            if (spec == "all") lo_on.assign((size_t) c_.n_layer, 1);
+            else {
+                std::stringstream ss(spec);
+                std::string part;
+                while (std::getline(ss, part, '+')) {
+                    if (part.empty() || part.find_first_not_of("0123456789-") != std::string::npos) throw std::runtime_error("HOUSHO_MUSE_KV_LO: layers as a-b+c-d or all");
+                    const size_t dash = part.find('-');
+                    const int a = atoi(part.c_str()), b = dash == std::string::npos ? a : atoi(part.c_str() + dash + 1);
+                    for (int l = std::max(0, a); l <= b && l < c_.n_layer; ++l) lo_on[(size_t) l] = 1;
+                }
+            }
+            for (int l = 0; l < c_.n_layer; ++l)
+                if (lo_on[(size_t) l]) (c_.sliding[(size_t) l] ? n_lo_local_ : n_lo_global_)++;
+            fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_LO=%s: K/V of %d layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)\n", e,
+                    n_lo_local_ + n_lo_global_);
+        }
+    }
+    const int n_lo = n_lo_local_ + n_lo_global_;
+    // HOUSHO_MUSE_KV_LO_BUDGET=positions (tests): kv_pages / kv_host_pages count pages of the larger size, so the pools
+    // hold the positions they hold without the low terms (more bytes). Default: the byte budget is kept (fewer positions).
+    const bool lo_keep = n_lo > 0 && getenv("HOUSHO_MUSE_KV_LO_BUDGET") && std::string(getenv("HOUSHO_MUSE_KV_LO_BUDGET")) == "positions";
+    const double lo_scale = lo_keep ? (double) (c_.n_layer + n_lo) / c_.n_layer : 1.0;
+    const int n_layers_kind_local = n_local, n_layers_kind_global = n_global;
+    if (n_lo > 0 && getenv("HOUSHO_MUSE_KV_F32") && atoi(getenv("HOUSHO_MUSE_KV_F32"))) throw std::runtime_error("HOUSHO_MUSE_KV_LO and HOUSHO_MUSE_KV_F32 exclude each other");
     // Diagnosis only (default off): float32 K/V rows, as a pool of rows twice as wide (see muse_layer_forward); single pool only.
     kv_f32_ = getenv("HOUSHO_MUSE_KV_F32") && atoi(getenv("HOUSHO_MUSE_KV_F32"));
     if (kv_f32_) fprintf(stderr, "muse-glimmer: HOUSHO_MUSE_KV_F32=1: float32 K/V rows (DIAGNOSIS ONLY, twice the page size, reference attention kernel%s)\n", ring_env ? "; HOUSHO_MUSE_KV_RING ignored" : "");
@@ -101,11 +132,21 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
     const int page_len = 64;
     if (!ring) {
         xfer_ = stream();
-        kv_ = new KvManager(c_.n_layer, c_.kv_dim() * (kv_f32_ ? 2 : 1), idx_width_, o.kv_pages, n_slots_, o.max_positions, page_len, o.kv_host_pages, xfer_);
+        // with low-term planes a page is larger: the page counts shrink so that the byte budget is the one asked for
+        const int planes = c_.n_layer + n_lo;
+        const int kv_pages = n_lo && !lo_keep ? std::max(1, (int) ((long) o.kv_pages * c_.n_layer / planes)) : o.kv_pages;
+        const int host_pages = n_lo && !lo_keep ? (int) ((long) o.kv_host_pages * c_.n_layer / planes) : o.kv_host_pages;
+        for (int l = 0, a = c_.n_layer; l < c_.n_layer; ++l)
+            if (lo_on[(size_t) l]) plane_lo_[(size_t) l] = a++;
+        kv_ = new KvManager(planes, c_.kv_dim() * (kv_f32_ ? 2 : 1), idx_width_, kv_pages, n_slots_, o.max_positions, page_len, host_pages, xfer_);
         if (o.kv_disk_pages > 0 && o.kv_host_pages > 0) kv_->enable_disk(o.kv_disk_path.c_str(), o.kv_disk_pages);
     } else {
         // per layer: plane in the pool of its kind
         for (int l = 0, a = 0, b = 0; l < c_.n_layer; ++l) plane_[(size_t) l] = c_.sliding[(size_t) l] ? a++ : b++;
+        for (int l = 0, a = n_layers_kind_local, b = n_layers_kind_global; l < c_.n_layer; ++l)
+            if (lo_on[(size_t) l]) plane_lo_[(size_t) l] = c_.sliding[(size_t) l] ? a++ : b++;
+        // from here on n_local / n_global count the PLANES of the two pools (the byte budget below is in plane-pages)
+        n_local += n_lo_local_, n_global += n_lo_global_;
         // The budget, in plane-pages (a page of the single pool is n_layer of them): split so that the number of
         // sequences of `ref` positions is largest. Between steps a sequence holds at most lps = ceil((window - 1) / 64) + 1
         // local pages and ceil(ref / page_len) global pages; a step adds at most ceil(max_tokens / 64) pages plus one per
@@ -117,7 +158,7 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         const long ref = env_int("HOUSHO_MUSE_KV_REF_CTX") > 0 ? env_int("HOUSHO_MUSE_KV_REF_CTX") : o.max_positions;
         const double gps = (double) ((ref + page_len - 1) / page_len);
         auto split = [&](long pages, long * local, long * global) {
-            const double budget = (double) pages * c_.n_layer;
+            const double budget = (double) pages * c_.n_layer * lo_scale;
             const double n_seq = std::max(0.0, budget - (double) headroom * n_local) / ((double) n_local * lps + (double) n_global * gps);
             long L = std::min((long) (n_seq * lps), (long) n_slots_ * lps) + headroom;
             L = std::max(1L, std::min(L, (long) ((budget - n_global) / n_local)));
@@ -132,8 +173,8 @@ MuseGpu::MuseGpu(const Gguf & g, const EngineOptions & o) : g_(g), c_(MuseConfig
         if (o.kv_host_pages > 0) {
             // the host and file tiers in the proportion of the device pools
             const double fl = (double) L * n_local / ((double) L * n_local + (double) G * n_global);
-            hL = std::max(1L, (long) ((double) o.kv_host_pages * c_.n_layer * fl / n_local));
-            hG = std::max(1L, (long) ((double) o.kv_host_pages * c_.n_layer * (1 - fl) / n_global));
+            hL = std::max(1L, (long) ((double) o.kv_host_pages * c_.n_layer * lo_scale * fl / n_local));
+            hG = std::max(1L, (long) ((double) o.kv_host_pages * c_.n_layer * lo_scale * (1 - fl) / n_global));
             if (env_int("HOUSHO_MUSE_KV_LOCAL_HOST_PAGES") > 0) hL = env_int("HOUSHO_MUSE_KV_LOCAL_HOST_PAGES");
             if (env_int("HOUSHO_MUSE_KV_GLOBAL_HOST_PAGES") > 0) hG = env_int("HOUSHO_MUSE_KV_GLOBAL_HOST_PAGES");
             if (o.kv_disk_pages > 0) {
@@ -285,7 +326,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     ws_.h_ready = false;
     for (size_t l = 0; l < layers_.size(); ++l) {
         muse_layer_forward(layers_[l], c_, ws_, kvl_ && layers_[l].sliding ? kvl_->dev() : kv_->dev(), d_slots_, d_pos_, d_x_, T, l + 1 < layers_.size() ? &layers_[l + 1] : nullptr, diag_,
-                           plane_[(size_t) layers_[l].index]);
+                           plane_[(size_t) layers_[l].index], plane_lo_[(size_t) layers_[l].index]);
         if (trace_) {
             (*trace_)[l].resize((size_t) d);
             ck(cudaMemcpy((*trace_)[l].data(), d_x_ + (size_t) (T - 1) * d, (size_t) d * 4, cudaMemcpyDeviceToHost), "trace");
@@ -562,7 +603,7 @@ std::string MuseGpu::kv_pools_json() const {
     const MuseKvUsage u = kv_usage();
     int n_local = 0;
     for (size_t l = 0; l < layers_.size(); ++l) n_local += layers_[l].sliding ? 1 : 0;
-    const int planes[2] = {kvl_ ? (int) layers_.size() - n_local : (int) layers_.size(), kvl_ ? n_local : 0};
+    const int planes[2] = {(kvl_ ? (int) layers_.size() - n_local + n_lo_global_ : (int) layers_.size() + n_lo_local_ + n_lo_global_), kvl_ ? n_local + n_lo_local_ : 0};
     std::string s = "{\"ring\":" + std::string(kvl_ ? "true" : "false") + ",\"window\":" + std::to_string(u.window) + ",\"check_steps\":" + std::to_string(u.check_steps);
     const char * name[2] = {"global", "local"};
     for (int i = 0; i < (kvl_ ? 2 : 1); ++i) {

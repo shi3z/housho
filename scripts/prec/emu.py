@@ -21,6 +21,10 @@ chosen places. CPU only. With no switch the arithmetic is that of torch_ref.py (
                  final.f32 is that result rounded to float32
   --rope64 1     float32 pass with the RoPE angle, sine and cosine computed in float64 (as the engine does; the
                  reference computes pos * inv_freq in float32, an angle error that grows with the position)
+  --rope MODE    float32 pass with another RoPE: ang64 (= --rope64 1) or full64 (angle AND rotation in float64 on
+                 the float32 inputs, result rounded to float32: what the engine's k_qk_prep does)
+  --kbits/--vbits N  significand bits of the K / V rounding of --k16 / --v16 (default: --bits; 8 = bfloat16,
+                 11 = float16, 22 = two float16 terms)
   --sel          positions whose residual is saved after both branches of every layer (sel_xa.f32, sel_xf.f32:
                  [n_layer][n_sel][6656])
   --layers-all   1: the residual after every layer at every position (L<k>.xf.f32, 71 MB per layer at 2,675 tokens)
@@ -39,7 +43,7 @@ import torch
 
 args = sys.argv[1:]
 path, ids_path, out_dir, tools_dir = args[:4]
-opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0", "--rope64": "0"}
+opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0", "--rope64": "0", "--rope": "", "--kbits": "", "--vbits": ""}
 for i, a in enumerate(args):
     if a in opt:
         opt[a] = args[i + 1]
@@ -85,7 +89,12 @@ KEEP = int(opt["--keep"])
 BITS = int(opt["--bits"])
 
 
-def rnd(x):
+KBITS, VBITS = int(opt["--kbits"] or BITS), int(opt["--vbits"] or BITS)
+if opt["--rope"] == "ang64":
+    opt["--rope64"] = "1"
+
+
+def rnd(x, BITS=BITS):
     """round to float16, or to BITS significand bits (round to nearest even)"""
     if BITS == 11:
         return x.half().float()
@@ -130,6 +139,15 @@ def main():
             cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
             x1, x2 = x[..., 0::2], x[..., 1::2]
             return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).flatten(-2)
+    elif opt["--rope"] == "full64":
+        f32, dq = R.f32, R.dequant_q4k
+
+        def rope(x, p):
+            inv = 1.0 / (R.ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float64) / HD))
+            ang = p.double()[:, None] * inv[None, :]
+            cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
+            x1, x2 = x[..., 0::2].double(), x[..., 1::2].double()
+            return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).flatten(-2).float()
     elif opt["--rope64"] == "1":
         f32, dq = R.f32, R.dequant_q4k
 
@@ -169,9 +187,9 @@ def main():
         if is_swa:
             q, k = rope(q, pos), rope(k, pos)
         if il in K16:
-            k = rnd(k)
+            k = rnd(k, KBITS)
         if il in V16:
-            v = rnd(v)
+            v = rnd(v, VBITS)
         a = torch.empty((T, N_HEAD, HD))
         BQ = 2048 if T > 4096 else T                      # query rows per block (memory); reference B: one block
         for kvh in range(N_KV):
@@ -205,7 +223,7 @@ def main():
     if sel:
         sel_xa.tofile(os.path.join(out_dir, "sel_xa.f32"))
         sel_xf.tofile(os.path.join(out_dir, "sel_xf.f32"))
-    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "rope64": opt["--rope64"] == "1", "head16": 0 in ACT["head"], "ids": ids_path,
+    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "rope64": opt["--rope64"] == "1", "rope": opt["--rope"], "kbits": KBITS, "vbits": VBITS, "head16": 0 in ACT["head"], "ids": ids_path,
                "seconds": time.time() - t0}, open(os.path.join(out_dir, "meta.json"), "w"))
     print(f"total {time.time() - t0:.0f}s")
 
