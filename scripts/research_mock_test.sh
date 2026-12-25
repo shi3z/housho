@@ -23,6 +23,13 @@ echo "--- follow-up after an insufficient report, and a plan made by the lead it
 HOUSHO_RESEARCH_MOCK_FAIL=q01 "$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/fu" --delay 0.02 --deadline 120 --cells share_dedup:4 | cut -c1-200 || RC=1
 "$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/mp" --delay 0.02 --deadline 120 --plan model --cells share_dedup:4 | cut -c1-200 || RC=1
 python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/fu/*.json "$O"/mp/*.json || RC=1
+echo "--- hierarchical prefix sharing: goal -> area nodes -> workers (PROTOCOL.md addendum 1); life cycle on the bare scheduler"
+"$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/hier" --delay 0.02 --deadline 120 --stable --lifecheck \
+  --cells share_dedup:8:0:2,flat_area:8:0:2,hier:8:0:2,uncached_area:8:0:2,hier:16:0:8,flat_area:16:0:8 | grep -E "LIFECHECK|RESEARCH" | cut -c1-420 || RC=1
+"$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/hmp" --delay 0.02 --deadline 120 --plan model --cells hier:8:0:2 | cut -c1-200 || RC=1
+HOUSHO_RESEARCH_MOCK_FAIL=q01 "$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/hfu" --delay 0.02 --deadline 120 --cells hier:8:0:2 | cut -c1-200 || RC=1
+python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/hier/*_N*.json "$O"/hmp/*_N*.json "$O"/hfu/*_N*.json || RC=1
+python3 -B "$W/benchmarks/research/identity.py" --ref "$O/hier/uncached_area_N8_A2_r0.json" "$O/hier/flat_area_N8_A2_r0.json" "$O/hier/hier_N8_A2_r0.json" || RC=1
 python3 -I - "$O" <<'PY' || RC=1
 import glob, json, sys
 o = sys.argv[1]
@@ -41,6 +48,27 @@ check(d4["server_requests"] < s4["server_requests"] and d4["web"]["cache_hits"] 
 check(all(x["canary_requests"] == 0 for x in c.values()), "no canary page was requested in any cell")
 check(all(x["max_agents_waiting_io"] >= 1 for x in c.values()), "agents were seen waiting on the network (WAIT_IO)")
 check(c["seq_N4_r0"]["max_agents_running"] <= 1 + 1, "sequential arm: one research agent at a time")
+# ---- hierarchical prefix sharing
+h = {json.load(open(f))["cell"]: json.load(open(f)) for f in glob.glob(o + "/hier/*_N*.json")}
+life = json.load(open(o + "/hier/lifecheck.json"))
+check(life["failed"] == 0, "life cycle of a three-level fork on the bare scheduler: %d checks, the leaves outlive root and nodes and reply as the uncached evaluation (K/V positions: %s)" % (len(life["steps"]), "checked" if life["kv_checked"] else "GPU only"))
+u, f8, h8, s8, h16, f16 = h["uncached_area_N8_A2_r0"], h["flat_area_N8_A2_r0"], h["hier_N8_A2_r0"], h["share_dedup_N8_A2_r0"], h["hier_N16_A8_r0"], h["flat_area_N16_A8_r0"]
+check(h8["area_nodes"] == 2 and h8["area_leaves"] == 8 and h16["area_nodes"] == 8 and h16["area_leaves"] == 16, "hierarchical: one node per area, every worker is a fork of its area's node")
+check(f8["area_nodes"] == 0 and u["area_nodes"] == 0 and s8["area_nodes"] == 0 and all(not w["area_inherited"] for w in f8["workers"]), "switch off: no node is built (flat and uncached arms), the existing flat arm has no area at all")
+check(all(abs(x["logical_prompt_tokens"] - u["logical_prompt_tokens"]) <= 0.005 * u["logical_prompt_tokens"] for x in (f8, h8)),
+      "flat, hierarchical and uncached workers hold the same context (%d, %d, %d logical prompt tokens)" % (f8["logical_prompt_tokens"], h8["logical_prompt_tokens"], u["logical_prompt_tokens"]))
+for hh, ff in ((h8, f8), (h16, f16)):
+    n, a = hh["N"], hh["areas"]
+    want = (n // a - 1) * hh["area_node_tokens"]                 # every area's message once instead of once per worker
+    got = ff["prompt_rows_evaluated"] - hh["prompt_rows_evaluated"]
+    check(abs(got - want) <= 0.02 * want + 64, "N=%d, %d areas: the hierarchy evaluates %d prompt rows fewer than flat sharing (arithmetic: (N/A - 1) x area messages = %d)" % (n, a, got, want))
+check(h8["prompt_rows_evaluated"] < f8["prompt_rows_evaluated"] < u["prompt_rows_evaluated"], "prompt rows: hierarchical %d < flat %d < uncached %d" % (h8["prompt_rows_evaluated"], f8["prompt_rows_evaluated"], u["prompt_rows_evaluated"]))
+check(h8["server_requests"] == f8["server_requests"] and h8["canary_requests"] == 0, "area documents are fetched through the session cache: the same HTTP requests in the flat and the hierarchical arm (%d)" % h8["server_requests"])
+mp = json.load(open(glob.glob(o + "/hmp/*_N*.json")[0]))
+check(mp["area_nodes"] == 2 and mp["area_leaves"] == 8 and mp["tasks_done"] == 8, "a lead that plans itself opens the areas (area) and forks into them: %d nodes, %d leaves" % (mp["area_nodes"], mp["area_leaves"]))
+hf = json.load(open(glob.glob(o + "/hfu/*_N*.json")[0]))
+rt_ = [w for w in hf["workers"] if w["key"] == "q01-retry"]
+check(hf["followups"] == 1 and rt_ and rt_[0]["state"] == "done" and rt_[0]["area"] == "d0" and not rt_[0]["area_inherited"], "a follow-up after its area's node has ended evaluates the area's documents itself and completes")
 log = [json.loads(l) for l in open(o + "/access.jsonl")]
 agents = {l["ua"] for l in log if not l["path"].startswith("/__")}
 check(all(l["cookie"] == "" and l["auth"] == "" for l in log), "no Cookie and no Authorization header in %d logged requests" % len(log))

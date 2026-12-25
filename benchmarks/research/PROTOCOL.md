@@ -102,3 +102,86 @@ A seeded list of public pages, at most one request per host at a time, >= 2 s be
 obeyed, no cookies, no authentication, a User-Agent without personal data. Whether a keyless search can be used
 within the sites' robots rules is tested at run time; when it cannot, the seeded list is used and that is said.
 Reported: what was fetched, what was refused and why, the evidence recorded. No accuracy number is claimed for it.
+
+## Addendum 1 (registered 2026-12-26 01:30 JST, before any GPU run of it): hierarchical prefix sharing
+
+Question: does a third level of shared context (goal -> research area -> worker), expressed with the EXISTING fork
+of a fork (`Scheduler::create(parent)`, page tables, copy on write; no new manager), reduce the rows the GPU
+evaluates and the completion time of a research session, against the flat sharing measured above?
+
+**Corpus change.** Eight pages are added (`/districts/<d>.html` on the handbook hosts, 134 pages in all): the
+operating notes of the 8 districts (8 neighbouring stations each, two districts per region). They are authored for
+this addendum by a generator of their own; every earlier page is byte-identical and the questions and their hashes
+are unchanged (checked with `diff -r` of the two dumps). The notes name the four gauge models in use in the district
+and never which station uses which: the station page stays the only source of a station's primary gauge. The site
+search of the corpus now also indexes these pages.
+
+**Areas.** A research area = a district. Its common documents = the district's notes, the catalogue pages of the
+four models in use there and, where the accuracy is only in a datasheet, that PDF (6 URLs for an odd or even
+district alike; about 3,000 tokens as one message; the measured length is reported per cell as `area_node_tokens`).
+The length of the notes is a parameter of the workload chosen by the author, not a property of real research: the
+row saving of the hierarchy is proportional to it (arithmetic below), and the completion times hold for this size.
+
+**Cells.** `arm:N:rep:A`: N workers in A areas; the questions are the first N/A stations of the first A districts,
+the same in every arm (NOT the first N questions of section 1, so these cells are never put in one table with
+section 6.1 of the report). Main conditions: N = 8 (A = 2), 16 (A = 4), 32 (A = 4), 64 (A = 8).
+
+**Arms** (all with the session web cache; plan given, as in section 1; the lead's context = system turn, goal and the
+three background pages = the root, evaluated once in the first three arms):
+
+| arm | area documents | worker |
+|---|---|---|
+| `share_dedup` (existing flat arm, code path unchanged) | none: a worker finds and fetches what it needs itself, after its history has diverged | fork of the lead |
+| `flat_area` (flat, identical tokens) | every worker evaluates its area's message itself, before its brief | fork of the lead |
+| `hier` (`AgentConfig::research_hier`, default off) | one node per area: a fork of the lead evaluates the area's message ONCE; the node is released as soon as its leaves are forked | fork of the area node |
+| `uncached_area` (identity reference only) | as `flat_area` | independent start: evaluates root, area message and brief itself |
+
+`flat_area`, `hier` and `uncached_area` give every worker the same token sequence up to its first generated token
+(same system turn: the declarations `area` / `fork(area)` exist only for a lead that plans areas itself). K/V is
+shared only by inheritance through a fork: same tokens, same positions, same preceding context, same model settings.
+A document two workers fetch after their histories diverged is evaluated by each (its HTTP request and text are
+shared, its K/V is not). `share_dedup` is a DIFFERENT prompt (no area message): its comparison with `hier` is a
+comparison of two ways to run the research, including what the extra documents do to the workers' turns; the
+comparison that isolates the K/V arrangement is `flat_area` against `hier`.
+
+**Expected rows (arithmetic, before the run).** rows(`flat_area`) - rows(`hier`) = (N/A - 1) x (sum of the area
+messages) = about (N - A) x 3,000: 18 K (N=8), 36 K (N=16), 84 K (N=32), 168 K (N=64). Against `share_dedup` the
+hierarchy ADDS A x 3,000 rows of documents and may remove the workers' own catalogue fetch (a tool result of some
+hundred tokens and one turn each); which of the two is faster is not predicted (hypothesis: within the run-to-run
+range at N <= 16).
+
+**Repetitions.** Main conditions x arms `share_dedup`, `flat_area`, `hier`: 3 repetitions (rep 0, 1, 2: seeds as in
+section 1). Every cell is its OWN process (model loaded anew), started only at <= 68 C (bounded wait; the start
+temperature is printed). Arm order rotated: rep 0 `share_dedup`, `flat_area`, `hier`; rep 1 `flat_area`, `hier`,
+`share_dedup`; rep 2 `hier`, `share_dedup`, `flat_area`. During each process `nvidia-smi` is sampled every 2 s
+(temperature, SM clock, power, utilisation, throttle reasons); reported per cell for the samples at >= 50 %
+utilisation. Official sampling (1.0 / 0.95 / 64). Reported per condition and arm: mean and min-max of the three.
+Single runs (below) are labelled provisional.
+
+**Single-run cells (provisional).** Area count at N = 16: A = 2 and A = 8 for `flat_area` and `hier`. A plan made by
+the lead itself (`--plan model`, arm `hier`, N = 8, A = 2: the lead calls `area` and `fork(area)`).
+
+**Metrics added.** `area_nodes`, `area_leaves`, `area_node_tokens` (prompt tokens the runtime submitted for the
+nodes, once per area; they are in `prompt_tokens_submitted` and not a second time in `logical_prompt_tokens`),
+`area_load_s` (fetching the documents), `area_prefill_s` (evaluating the nodes), `cells_unique_peak` /
+`cells_logical_peak` (K/V cells held / what independent caches would hold), `kv_positions_used_end` (after every
+agent ended). Generated tok/s stays generated tokens only. Quality: the rule of section 4, unchanged; a citation of
+a catalogue page is correct whether the worker fetched the page or read it in its area's message (same content hash;
+`evidence_add` still requires the quote verbatim in the cached page). Injection: stations 2 and 5 are in district 1.
+
+**Correctness checks** (`scripts/gpu_slot/research/gen_hier_slot.sh`, slot `720`):
+1. Life cycle on the bare scheduler (`research_bench --lifecheck`, with `HOUSHO_MUSE_KV_CHECK=1` = every page-table
+   entry a step reads must be a page its sequence holds, and `HOUSHO_KV_POISON=1`): root, 2 area nodes, 8 leaves; a
+   fork takes no positions; root and nodes are released BEFORE any leaf runs; greedy replies of the leaves equal
+   contexts that evaluated everything themselves; when the leaves of one area end, its node's positions return to the
+   pool and the other area continues identically; at the end nothing is held.
+2. Identity of the research cells: `--greedy --stable` (temperature 0; fetched pages shown without fetch time and
+   cache state), N = 8, A = 2, arms `uncached_area`, `flat_area`, `hier`, own process each, the same two checks on.
+   `identity.py`: a worker's model output (replies and tool calls) must equal the uncached arm's as long as what it
+   was shown is equal; the comparison of a worker ends at the first differing tool result (evidence ids are given
+   in the order workers happen to finish). A difference in model output after equal input is a violation. The
+   number of model outputs compared is reported; it is NOT the whole session.
+Greedy is used for these checks only.
+
+**Reading the result.** A time gain says where prompt tokens were computed, not that the research is better.
+If every arm answers every question (the ceiling of section 6.1), the arms cannot be ranked on quality.

@@ -60,6 +60,8 @@ struct WebConfig {
     std::string credential_scope = "anonymous";   // part of every cache key; the prototype has no other scope
     std::string tmp_dir;                  // for PDF extraction; "": $TMPDIR or /tmp
     int    text_max_chars = 40000;        // extracted text kept per page
+    bool   stable_text = false;           // identity checks only: a fetched page is shown without its fetch time and cache state,
+                                          // so that two runs over the same content give an agent the same tokens
 };
 
 struct Link { std::string text, url; };

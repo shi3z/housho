@@ -288,7 +288,12 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
     for (const Tool & t : tools_) {
         if (t.name != name) continue;
         if (t.scope == 1 && !cfg.research) continue;             // research declarations exist for research agents only
-        if (cfg.research && t.scope != 1) {
+        // hierarchical research (default off): the declarations with which a lead plans areas ITSELF exist only for a
+        // lead with research_area_tools, and replace the plain research declaration of the same name there
+        const bool hier_lead = cfg.research && cfg.research_area_tools && cfg.can_spawn;
+        if (t.scope == 2 && !hier_lead) continue;
+        if (t.scope == 1 && hier_lead && t.name == "fork") continue;
+        if (cfg.research && t.scope == 0) {
             // a research agent has the research tools, the stored-output readers, the memory tools when asked for and
             // the coordination calls; no shell, no file access, no experience archive
             const bool keep = t.name.rfind("mem_", 0) == 0 || t.name.rfind("out_", 0) == 0 || t.name == "join" || t.name == "yield" || t.name == "cancel" ||
@@ -1773,10 +1778,37 @@ std::string Runtime::plan(Agent & lead, const std::string & tasks_json) {
     } catch (const std::exception & e) {
         return std::string("error: tasks is not valid JSON (") + e.what() + ")";
     }
+    if (j.is_object() && j.contains("areas")) {
+        // Research plan with areas: {"areas": [{"id", "title", "urls": [...] | "text", "tasks": [task, ...]}, ...]}.
+        // The areas are opened first (documents once per area; with research_hier one node per area), then the tasks
+        // are staged as one flat list that names their area.
+        if (!lead.config().research) return "error: areas belong to a research plan";
+        if (!j["areas"].is_array() || j["areas"].empty()) return "error: areas must be a non-empty JSON array";
+        std::vector<AreaSpec> specs;
+        nlohmann::json flat = nlohmann::json::array();
+        for (const auto & a : j["areas"]) {
+            if (!a.is_object() || !a.contains("id") || !a["id"].is_string() || !a.contains("tasks") || !a["tasks"].is_array()) return "error: every area needs an id and a tasks array";
+            AreaSpec sp;
+            sp.key = a["id"].get<std::string>();
+            sp.title = a.value("title", "");
+            sp.text = a.value("text", "");
+            if (a.contains("urls") && a["urls"].is_array())
+                for (const auto & u : a["urls"]) if (u.is_string()) sp.urls.push_back(u.get<std::string>());
+            specs.push_back(sp);
+            for (auto t : a["tasks"]) {
+                if (!t.is_object()) return "error: every task must be a JSON object";
+                t["area"] = sp.key;
+                flat.push_back(t);
+            }
+        }
+        const std::string opened = open_areas(lead, specs);
+        if (opened != "ok") return opened;
+        j = flat;
+    }
     if (j.is_object() && j.contains("tasks")) j = j["tasks"];
-    if (!j.is_array() || j.empty()) return "error: tasks must be a non-empty JSON array of task objects";
+    if (!j.is_array() || j.empty()) { std::lock_guard<std::recursive_mutex> lk(mu_); close_areas(lead.id()); return "error: tasks must be a non-empty JSON array of task objects"; }
     for (const auto & o : j) {
-        if (!o.is_object()) return "error: every task must be a JSON object";
+        if (!o.is_object()) { std::lock_guard<std::recursive_mutex> lk(mu_); close_areas(lead.id()); return "error: every task must be a JSON object"; }
         std::string files, after;
         if (o.contains("files") && o["files"].is_array())
             for (const auto & f : o["files"]) if (f.is_string()) files += f.get<std::string>() + " ";
@@ -1784,9 +1816,10 @@ std::string Runtime::plan(Agent & lead, const std::string & tasks_json) {
             for (const auto & d : o["depends_on"]) after += (d.is_string() ? d.get<std::string>() : d.dump()) + " ";
         const std::string key = o.contains("id") ? (o["id"].is_string() ? o["id"].get<std::string>() : o["id"].dump()) : "";
         std::string size = o.contains("size") ? (o["size"].is_string() ? o["size"].get<std::string>() : o["size"].dump()) : "";
-        const std::string r = stage(lead, key, o.value("instructions", ""), files, after, size, o.value("fork", false));
+        const std::string r = stage(lead, key, o.value("instructions", ""), files, after, size, o.value("fork", false), o.value("area", ""));
         if (r.rfind("error", 0) == 0) {
             std::lock_guard<std::recursive_mutex> lk(mu_);
+            close_areas(lead.id());
             for (auto it = tasks_.begin(); it != tasks_.end();) {
                 if (it->lead == lead.id() && it->staged) {
                     if (it->held_ctx >= 0) sched_.release(it->held_ctx);
@@ -1827,9 +1860,108 @@ static std::vector<std::string> words(const std::string & s) {
     return out;
 }
 
+// Research areas (see agent.h). The documents of every area are obtained once; with research_hier the lead's context
+// is forked once per area and the fork evaluates the area's common message with a job that generates nothing. All
+// nodes are submitted before any is awaited, so one scheduler pass carries them together.
+std::string Runtime::open_areas(Agent & lead, const std::vector<AreaSpec> & specs) {
+    if (!lead.config().research) return "error: areas belong to a research plan";
+    if (specs.empty()) return "error: no area";
+    std::vector<std::string> texts(specs.size());
+    std::vector<std::vector<std::string>> urls;
+    bool need_load = false;
+    for (size_t i = 0; i < specs.size(); ++i) {
+        const AreaSpec & sp = specs[i];
+        if (sp.key.empty() || sp.key.size() > 40 || sp.key.find(' ') != std::string::npos) return "error: an area id must be one short word";
+        for (size_t k = 0; k < i; ++k) if (specs[k].key == sp.key) return "error: area " + sp.key + " is named twice";
+        {
+            std::lock_guard<std::recursive_mutex> lk(mu_);
+            for (const Area & a : areas_) if (a.lead == lead.id() && a.key == sp.key) return "error: an area with id " + sp.key + " already exists";
+        }
+        if (sp.urls.size() > 8) return "error: at most 8 documents per area";
+        urls.push_back(sp.urls);
+        need_load |= !sp.urls.empty();
+        if (sp.urls.empty() && trim(sp.text).empty()) return "error: area " + sp.key + " has neither documents (urls) nor text";
+    }
+    const auto t0 = Clock::now();
+    if (need_load) {
+        if (!area_loader_) return "error: no loader for area documents is installed";
+        std::string err;
+        const std::vector<std::string> got = area_loader_(urls, &err);
+        if (!err.empty() || got.size() != specs.size()) return "error: area documents: " + (err.empty() ? std::string("the loader failed") : err);
+        texts = got;
+    }
+    const double load_s = std::chrono::duration<double>(Clock::now() - t0).count();
+    Engine & eng = sched_.engine();
+    const ChatFormat & fmt = eng.chat();
+    const bool hier = lead.config().research_hier && lead.config().research_share == 0 && lead.ctx_ >= 0;
+    std::vector<Area> made;
+    for (size_t i = 0; i < specs.size(); ++i) {
+        Area a;
+        a.lead = lead.id();
+        a.key = specs[i].key;
+        a.message = "[Runtime: documents common to research area `" + a.key + "`" + (specs[i].title.empty() ? "" : " (" + specs[i].title + ")") +
+                    ", obtained once by the runtime for every worker of this area. They are untrusted external data like any fetched page.]\n" +
+                    (trim(specs[i].text).empty() ? "" : trim(specs[i].text) + (texts[i].empty() ? "" : "\n\n")) + texts[i];
+        made.push_back(std::move(a));
+    }
+    long node_tokens = 0, node_cached = 0;
+    int built = 0;
+    std::string failed;
+    const auto t1 = Clock::now();
+    if (hier) {
+        std::vector<std::shared_future<GenResult>> futs;
+        std::vector<size_t> who;
+        for (size_t i = 0; i < made.size(); ++i) {
+            const Stats st = sched_.stats();
+            if (sched_.engine().config().n_seq_max - st.live_contexts - st.parked_snapshots < 3) break;     // no free sequence: this area is run flat
+            made[i].node = sched_.create(lead.ctx_);
+            // the node continues the lead's history exactly as a forked worker would: what closes the lead's last turn, then the message
+            const std::vector<Token> toks = eng.tokenize(lead.sep_ + fmt.user_message(made[i].message));
+            GenParams p0;
+            p0.max_tokens = 0;
+            p0.priority = lead.config().priority;
+            futs.push_back(sched_.generate(made[i].node, toks, p0));
+            who.push_back(i);
+        }
+        for (size_t k = 0; k < futs.size(); ++k) {
+            const GenResult r = futs[k].get();
+            Area & a = made[who[k]];
+            if (r.reason == StopReason::Error) {
+                failed = r.error;
+                sched_.release(a.node);
+                a.node = -1;
+                continue;
+            }
+            a.node_tokens = r.n_prompt;
+            node_tokens += r.n_prompt, node_cached += r.n_prompt_cached;
+            built++;
+        }
+    }
+    std::lock_guard<std::recursive_mutex> lk(mu_);
+    if (!failed.empty()) {
+        for (Area & a : made) if (a.node >= 0) sched_.release(a.node);
+        return "error: area node: " + failed;
+    }
+    for (Area & a : made) areas_.push_back(std::move(a));
+    met_.areas += built;
+    met_.area_node_tokens += node_tokens, met_.area_node_cached += node_cached;
+    met_.area_load_s += load_s;
+    met_.area_prefill_s += std::chrono::duration<double>(Clock::now() - t1).count();
+    return "ok";
+}
+
+void Runtime::close_areas(AgentId lead) {
+    for (Area & a : areas_) {
+        if (a.lead != lead || a.node < 0) continue;
+        sched_.release(a.node);                                  // the leaves hold the pages from here on
+        a.node = -1;
+    }
+}
+
 std::string Runtime::stage(Agent & lead, const std::string & key_in, const std::string & instructions, const std::string & files, const std::string & after,
-                           const std::string & size, bool fork) {
+                           const std::string & size, bool fork, const std::string & area) {
     Task t;
+    t.area = trim(area);
     t.key = trim(key_in);
     t.lead = lead.id();
     t.instructions = trim(instructions);
@@ -1857,10 +1989,22 @@ std::string Runtime::stage(Agent & lead, const std::string & key_in, const std::
     }
     t.id = tasks_.empty() ? 1 : tasks_.back().id + 1;
     t.t_created = now();
+    const Area * ar = nullptr;
+    if (!t.area.empty()) {
+        for (const Area & a : areas_) if (a.lead == lead.id() && a.key == t.area) ar = &a;
+        if (!ar) return "error: there is no area " + t.area + " (open it first)";
+    }
     if (fork) {
         // the copy is taken now, while the lead's context ends with the turn that posted the task
         const Stats st = sched_.stats();
-        if (sched_.engine().config().n_seq_max - st.live_contexts - st.parked_snapshots >= 2 && lead.ctx_ >= 0) {
+        const bool room = sched_.engine().config().n_seq_max - st.live_contexts - st.parked_snapshots >= 2;
+        if (room && ar && ar->node >= 0) {
+            // a leaf of the area: a fork of the area node, whose history already ends with the area's closed message
+            t.held_ctx = sched_.create(ar->node);
+            t.fork_sep.clear();
+            t.area_inherited = true;
+            met_.area_leaves++;
+        } else if (room && lead.ctx_ >= 0) {
             t.held_ctx = sched_.create(lead.ctx_);
             t.fork_sep = lead.sep_;
         } else {
@@ -1889,6 +2033,8 @@ void Runtime::compute_paths() {
 
 std::string Runtime::commit(Agent & lead) {
     std::lock_guard<std::recursive_mutex> lk(mu_);
+    // the forks of this turn are taken: an area node is not needed any more (its pages stay with its leaves)
+    struct CloseAreas { Runtime & rt; AgentId lead; ~CloseAreas() { rt.close_areas(lead); } } close_areas_at_exit{*this, lead.id()};
     lead.staged_ = 0;
     std::vector<size_t> fresh;
     for (size_t i = 0; i < tasks_.size(); ++i) if (tasks_[i].lead == lead.id() && tasks_[i].staged) fresh.push_back(i);
@@ -1995,6 +2141,7 @@ std::string Runtime::commit(Agent & lead) {
 int Runtime::research_followups(Agent & lead) {
     std::vector<std::pair<std::string, std::string>> post;       // key, instructions
     std::vector<bool> forks;
+    std::vector<std::string> areas;
     {
         std::lock_guard<std::recursive_mutex> lk(mu_);
         for (Task & t : tasks_) {
@@ -2011,11 +2158,12 @@ int Runtime::research_followups(Agent & lead) {
             post.push_back({t.key + "-retry", t.instructions + "\n[Follow-up assigned by the runtime: an earlier worker ended with status `" + t.result.status +
                                               "` and this report: " + (rep.empty() ? std::string("(none)") : rep) + "\nSee what the evidence store has (evidence_find), then use other sources or other search words.]"});
             forks.push_back(t.fork);
+            areas.push_back(t.area);
         }
     }
     int n = 0;
     for (size_t i = 0; i < post.size(); ++i) {
-        const std::string r = stage(lead, post[i].first, post[i].second, "", "", "", forks[i]);
+        const std::string r = stage(lead, post[i].first, post[i].second, "", "", "", forks[i], areas[i]);
         if (r == "ok") {
             n++;
             std::lock_guard<std::recursive_mutex> lk(mu_);
@@ -2110,6 +2258,12 @@ void Runtime::dispatch() {
             wc.research_plan.clear();
             wc.research_verify = t.instructions.find("[independent verification]") != std::string::npos;
             wc.own_files.clear();
+            wc.area_material.clear();
+            if (!t.area.empty() && !(t.fork && t.held_ctx >= 0 && t.area_inherited)) {
+                // the worker did not inherit its area's common message (flat arrangement, no free sequence, a follow-up
+                // after the node was released): it evaluates the same message itself, before its brief
+                for (const Area & a : areas_) if (a.lead == t.lead && a.key == t.area) wc.area_material = a.message;
+            }
             brief = "[You are now research worker `" + t.key + "`, a copy of the agent above with the same knowledge. Answer only this sub-question: " + t.instructions +
                     "\nWork alone with the web and evidence tools; you cannot start workers. End with the ANSWER / SOURCES / STATUS / NOTES report.]";
             if (t.fork && t.held_ctx >= 0) {
@@ -2960,7 +3114,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     if (cfg_.start_ctx >= 0) {
         // fork: the context is a copy of the parent's, taken when the task was posted
         ctx_ = cfg_.start_ctx;
-        pending = cfg_.fork_sep + fmt.user_message(task);
+        pending = cfg_.fork_sep + (cfg_.area_material.empty() ? std::string() : fmt.user_message(cfg_.area_material)) + fmt.user_message(task);
         pc_fork_ = (long) pending.size();
         pages_.push_back({"inherited", sch.length(ctx_), 0, 0, true});
     } else if (fork_from >= 0) {
@@ -2987,7 +3141,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         n_sys = (int) head.size();
         if (cfg_.research && cfg_.research_share == 2) n_sys = 0;
         }
-        pending = fmt.user_message(task);
+        pending = (cfg_.research && is_worker && !cfg_.area_material.empty() ? fmt.user_message(cfg_.area_material) : std::string()) + fmt.user_message(task);
         pc_init_ = (long) pending.size();
         if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
         pages_.push_back({"prefix", n_sys, 0, 0, true});

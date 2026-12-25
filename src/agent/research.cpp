@@ -1083,12 +1083,13 @@ static std::string percent_encode(const std::string & s) {
     return o;
 }
 
-static std::string show_page(const Page & p, const std::string & how, bool with_links) {
+static std::string show_page(const Page & p, const std::string & how, bool with_links, bool stable = false) {
     if (!p.error.empty()) return "error: " + p.url + ": " + p.error + ". Do not retry this URL and do not look for a way around the refusal; use another source or report it as unavailable.";
     std::string s = "url: " + p.url + "\n";
     if (!p.final_url.empty() && p.final_url != p.url) s += "redirected to: " + p.final_url + "\n";
-    s += "status: " + std::to_string(p.status) + " | type: " + (p.pdf ? "pdf (text extracted)" : p.content_type) + " | fetched: " + p.fetched_at + " | sha256: " + p.sha256.substr(0, 16) +
-         " | " + std::to_string(p.text.size()) + " chars" + (p.tokens.empty() ? "" : ", " + std::to_string(p.tokens.size()) + " tokens") + " | cache: " + how + "\n";
+    // stable: nothing that differs between two runs over the same content (no fetch time, no cache state)
+    s += "status: " + std::to_string(p.status) + " | type: " + (p.pdf ? "pdf (text extracted)" : p.content_type) + (stable ? "" : " | fetched: " + p.fetched_at) + " | sha256: " + p.sha256.substr(0, 16) +
+         " | " + std::to_string(p.text.size()) + " chars" + (p.tokens.empty() ? "" : ", " + std::to_string(p.tokens.size()) + " tokens") + (stable ? "" : " | cache: " + how) + "\n";
     if (!p.alias_of.empty()) s += "note: byte-identical to the content already fetched from " + p.alias_of + " (same content hash): it is the same document, not an independent source\n";
     std::string body = (p.title.empty() ? "" : "title: " + p.title + "\n\n") + p.text;
     if (with_links && !p.links.empty()) {
@@ -1122,6 +1123,26 @@ AgentConfig agent_config(bool lead) {
 void install(Runtime & rt, Context & ctx) {
     Context * C = &ctx;
     auto tool = [&rt](Tool t) { t.scope = 1; rt.add_tool(std::move(t)); };
+
+    // Documents common to a research area (Runtime::open_areas): fetched through the same client as every page (the
+    // same target checks, robots.txt, rate limits, cache and single flight), all at once, and quoted as external data.
+    rt.set_area_loader([C](const std::vector<std::vector<std::string>> & urls, std::string * error) {
+        std::vector<std::vector<std::shared_future<WebClient::PagePtr>>> futs(urls.size());
+        for (size_t a = 0; a < urls.size(); ++a)
+            for (const std::string & u : urls[a]) futs[a].push_back(C->web.fetch_async(u, 0));
+        std::vector<std::string> out(urls.size());
+        for (size_t a = 0; a < urls.size(); ++a) {
+            for (size_t i = 0; i < futs[a].size(); ++i) {
+                const WebClient::PagePtr p = futs[a][i].get();
+                if (!p->error.empty()) {
+                    if (error && error->empty()) *error = urls[a][i] + ": " + p->error;
+                    continue;
+                }
+                out[a] += (out[a].empty() ? "" : "\n\n") + show_page(*p, "", true, true);    // the same text in every run: an area's message is a shared prefix
+            }
+        }
+        return out;
+    });
 
     tool({"web_search", "Search for public web pages. Returns result titles and URLs as untrusted external data; fetch a result with web_fetch before relying on it.",
           {{"query", "string", "Search words"}},
@@ -1175,7 +1196,7 @@ void install(Runtime & rt, Context & ctx) {
               for (size_t i = 0; i < urls.size(); ++i) {
                   const WebClient::PagePtr p = futs[i].get();    // the agent's thread waits here: no job in the scheduler, no place in the batch
                   bad += !p->error.empty();
-                  out += (i ? "\n\n" : "") + show_page(*p, how[i], true);
+                  out += (i ? "\n\n" : "") + show_page(*p, how[i], true, C->web.config().stable_text);
               }
               {
                   std::lock_guard<std::mutex> lk(C->mu);
@@ -1285,8 +1306,38 @@ void install(Runtime & rt, Context & ctx) {
                     return "error: task " + t.key + " already covers this (" + std::string(to_string(t.state)) + "). Assign a different question, or pass verify=true if you want a deliberate independent verification.";
             }
         }
-        return rt.stage(ag, arg(a, "id"), verify ? what + "\n[independent verification]" : what, "", arg(a, "after"), arg(a, "size"), fork);
+        return rt.stage(ag, arg(a, "id"), verify ? what + "\n[independent verification]" : what, "", arg(a, "after"), arg(a, "size"), fork, trim(arg(a, "area")));
     };
+    // Hierarchical research planned by the lead itself (AgentConfig::research_area_tools; declared to such a lead only, scope 2): areas and forks into them.
+    Tool area{"area", "Open a research area: a group of sub-questions that need the same pages. The runtime fetches the pages once and every worker you fork into the area "
+                      "(fork with `area`) starts with them in its context, so they are read once and not once per worker. Open an area and post its forks in the same reply. "
+                      "Use it when two or more sub-questions need the same pages; material every worker needs belongs in your own context instead.",
+              {{"id", "string", "Short name of the area, one word"}, {"title", "string", "What the area is about, a few words", false},
+               {"url", "string", "The pages the area's workers all need: one URL, or up to 4 separated by blanks"}},
+              [&rt](const ToolArgs & a, Agent & ag) -> std::string {
+                  Runtime::AreaSpec sp;
+                  sp.key = trim(arg(a, "id"));
+                  sp.title = squeeze_ws(arg(a, "title"));
+                  std::string cur;
+                  for (char ch : arg(a, "url") + " ") {
+                      if (isspace((unsigned char) ch) || ch == ',') { if (!cur.empty()) sp.urls.push_back(cur); cur.clear(); }
+                      else cur += ch;
+                  }
+                  if (sp.urls.empty()) return "error: no URL";
+                  if (sp.urls.size() > 4) return "error: at most 4 URLs per area";
+                  const std::string r = rt.open_areas(ag, {sp});
+                  return r == "ok" ? "ok: area " + sp.key + " is open (" + std::to_string(sp.urls.size()) + (sp.urls.size() == 1 ? " page" : " pages") + "); fork its workers in this reply" : r;
+              }};
+    area.scope = 2;
+    rt.add_tool(std::move(area));
+    Tool hfork{"fork", "Start a research worker that is a copy of you: it knows the goal and everything in your context, so `do` only names its sub-question. With `area` the worker "
+                       "also starts with the pages of that area. Returns at once; its findings are delivered to you when it finishes. Post all sub-questions of a plan in one reply.",
+               {{"id", "string", "Short name of the sub-question, one word"}, {"do", "string", "The sub-question this worker answers, with the sources or hypothesis to start from"},
+                {"area", "string", "Id of an area opened in this reply, whose pages the worker needs", false},
+                {"verify", "string", "true: deliberately re-check a topic another worker covers, using independent sources", false}},
+               [post](const ToolArgs & a, Agent & ag) { return post(a, ag, true); }};
+    hfork.scope = 2;
+    rt.add_tool(std::move(hfork));
     tool({"fork", "Start a research worker that is a copy of you: it knows the goal and everything in your context, so `do` only names its sub-question. Returns at once; "
                   "its findings are delivered to you when it finishes. Post all sub-questions of a plan in one reply.",
           {{"id", "string", "Short name of the sub-question, one word"}, {"do", "string", "The sub-question this worker answers, with the sources or hypothesis to start from"},

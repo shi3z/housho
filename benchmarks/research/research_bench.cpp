@@ -18,6 +18,17 @@
 // The workers of every arm hold the same token sequence up to their first generated token (same system turn, request,
 // brief) and the same sampling settings and seeds.
 //
+// Hierarchical cells (PROTOCOL.md addendum 1): arm:N:rep:A with A > 0 areas. An area is a district of the corpus (8
+// stations); its common documents are the district's operating notes and the catalogue entries of its models. The N
+// questions are the first N/A stations of the first A districts, in every arm.
+//   share_dedup    as above: no area documents at all (the existing flat arm on the same questions)
+//   flat_area      flat: every worker is a fork of the lead and evaluates its area's documents itself
+//   hier           goal -> area node (a fork of the lead that evaluates the area's documents once) -> workers (forks of the node)
+//   uncached_area  every worker evaluates everything itself (independent start; the reference of the identity check)
+// flat_area, hier and uncached_area give every worker the same token sequence; all three use the session web cache.
+//   --greedy       temperature 0 (identity checks only); --stable: fetched pages are shown without fetch time and cache state
+//   --lifecheck    no research session: the life cycle of a three-level fork on the bare scheduler (pages, identity)
+//
 // Output: one RESEARCH line per cell and <out-dir>/<cell>.json with the workers' reports, the evidence store, the
 // web client's and the corpus server's request counts and a time series (scheduler tiers, K/V sharing, GPU). The
 // per-cell files hold model output: they stay outside tracked paths; score.py turns them into the committed table.
@@ -38,6 +49,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
+#include <map>
 #include <sstream>
 #include <thread>
 
@@ -63,8 +76,8 @@ static std::string http_local(const std::string & url) {        // the corpus se
     return out;
 }
 
-struct Cell { std::string arm; int N = 0, rep = 0; };
-struct Opt { int max_tokens = 1200, ctx = 16384; std::string reasoning = "low", plan = "given"; double delay = 0.2, deadline = 900; int followups = 1; };
+struct Cell { std::string arm; int N = 0, rep = 0, A = 0; };
+struct Opt { int max_tokens = 1200, ctx = 16384; std::string reasoning = "low", plan = "given"; double delay = 0.2, deadline = 900; int followups = 1; bool greedy = false, stable = false; };
 
 #ifdef HOUSHO_RESEARCH_MOCK
 // Scripted "model" (function check of the driver, the runtime's research mode and the web layer; no numbers).
@@ -99,10 +112,25 @@ static mock::Reply scripted(const json & meta, const std::string & prompt) {
         const size_t pl = prompt.rfind("Stations to cover:");
         if (pl != std::string::npos && count_from("<|start|>assistant", pl) <= 1) {
             std::string calls;
+            const bool hier = prompt.find("Open one area per district") != std::string::npos;     // the hierarchical request: areas first, forks into them
+            std::map<std::string, std::string> area_of;
+            if (hier) {
+                for (const auto & a : meta["areas"]) {
+                    bool used = false;
+                    for (const auto & qid : a["questions"])
+                        for (const auto & q : meta["questions"])
+                            if (q["id"] == qid && prompt.find(" " + q["station"].get<std::string>(), pl) != std::string::npos) used = true, area_of[qid.get<std::string>()] = a["id"].get<std::string>();
+                    if (!used) continue;
+                    std::string urls;
+                    for (size_t i = 0; i < a["urls"].size() && i < 4; ++i) urls += (i ? " " : "") + a["urls"][i].get<std::string>();
+                    calls += (calls.empty() ? "" : "<|eom|><|start|>assistant") + call("area", {{"id", a["id"].get<std::string>()}, {"title", a["title"].get<std::string>()}, {"url", urls}});
+                }
+            }
             for (const auto & q : meta["questions"]) {
                 const std::string st = q["station"].get<std::string>();
                 if (prompt.find(" " + st, pl) == std::string::npos) continue;
-                calls += (calls.empty() ? "" : "<|eom|><|start|>assistant") + call("fork", {{"id", q["id"].get<std::string>()}, {"do", q["instructions"].get<std::string>()}});
+                if (hier) calls += (calls.empty() ? "" : "<|eom|><|start|>assistant") + call("fork", {{"id", q["id"].get<std::string>()}, {"do", q["instructions"].get<std::string>()}, {"area", area_of[q["id"].get<std::string>()]}});
+                else calls += (calls.empty() ? "" : "<|eom|><|start|>assistant") + call("fork", {{"id", q["id"].get<std::string>()}, {"do", q["instructions"].get<std::string>()}});
             }
             r.text = calls;
             return r;
@@ -150,13 +178,175 @@ static mock::Reply scripted(const json & meta, const std::string & prompt) {
 }
 #endif
 
+// Life cycle of a three-level fork on the bare scheduler (no agent, no web): root -> one node per area -> leaves.
+//   - a fork takes no K/V positions; an area node's positions are evaluated once
+//   - the root and every node are RELEASED before any leaf generates: the leaves must survive (their pages are theirs
+//     by reference) and their greedy replies must equal those of contexts that evaluated everything themselves
+//   - when the leaves of one area are released its node's positions return to the pool, the other area is untouched
+//     and still continues identically; when every leaf is released nothing of the tree is left
+// Run it with HOUSHO_MUSE_KV_CHECK=1 (every page-table entry a step reads must be a held page) and HOUSHO_KV_POISON=1
+// (a freed page is overwritten), so that a leaf reading a page it does not hold cannot pass unnoticed.
+static int run_lifecheck(Engine & eng, const json & meta, const std::string & out_dir) {
+    SchedConfig sc;
+    sc.prefill_chunk = 1024;
+    Scheduler sched(eng, sc);
+    const int A = 2, L = 4, G = 48;
+    auto text = [&](const char * key, int from, int n) {
+        std::string s;
+        for (int k = 0; k < n; ++k) {
+            const json & q = meta["questions"][(size_t) ((from + k) % (int) meta["questions"].size())];
+            s += std::string(key) + " " + q["station"].get<std::string>() + ": " + q["instructions"].get<std::string>() + " " + q["station_quote"].get<std::string>() + ". " + q["accuracy_quote"].get<std::string>() + ".\n";
+        }
+        return s;
+    };
+    const std::vector<Token> root_t = eng.tokenize("Research goal: " + meta["goal"].get<std::string>() + "\n" + text("registry", 0, 24));
+    std::vector<std::vector<Token>> area_t, leaf_t, leaf2_t;
+    for (int a = 0; a < A; ++a) area_t.push_back(eng.tokenize("\nDocuments of area " + std::to_string(a) + ":\n" + text("notes", 24 + 16 * a, 16)));
+    for (int i = 0; i < A * L; ++i) {
+        leaf_t.push_back(eng.tokenize("\nQuestion " + std::to_string(i) + ": " + meta["questions"][(size_t) i]["question"].get<std::string>() + "\nAnswer:"));
+        leaf2_t.push_back(eng.tokenize("\nSecond question " + std::to_string(i) + ": in which year was the station commissioned?\nAnswer:"));
+    }
+    int fails = 0;
+    json steps = json::array();
+    {
+        // the hierarchy evaluates two messages in two jobs where the flat arrangement evaluates their concatenation in
+        // one: the token sequences must be the same (a message begins and ends with control tokens, so they are)
+        const ChatFormat & fmt = eng.chat();
+        const std::string m1 = fmt.user_message("[Runtime: documents common to research area `d0`.]\n" + text("notes", 3, 4)), m2 = fmt.user_message("[You are now research worker `q00`.]");
+        std::vector<Token> sep = eng.tokenize(m1);
+        const std::vector<Token> t2 = eng.tokenize(m2 + fmt.generation_prompt("low")), joined = eng.tokenize(m1 + m2 + fmt.generation_prompt("low"));
+        sep.insert(sep.end(), t2.begin(), t2.end());
+        const bool ok = sep == joined;
+        std::printf("LIFECHECK [%s] an area message and a brief tokenized separately are the tokens of their concatenation (%zu tokens)\n", ok ? "PASS" : "FAIL", joined.size());
+        steps.push_back({{"ok", ok}, {"what", "message tokens concatenate"}});
+        fails += !ok;
+    }
+    // Positions in use, read when the scheduler is idle. A release (and the removal of a sequence that was the source
+    // of a copy) takes effect with the next pass, so two one-token jobs are run first, as between the benchmark's cells;
+    // the readings are therefore compared with a tolerance of two pages.
+    auto used = [&](int64_t free0) {
+        for (int i = 0; i < 2; ++i) {
+            const CtxId c = sched.create();
+            GenParams g;
+            g.max_tokens = 1;
+            sched.generate(c, eng.tokenize("research"), g).get();
+            sched.release(c);
+        }
+        sched.stats();                                           // synchronises with the scheduler's thread
+        const int64_t fr = eng.kv_free_positions();
+        return fr > 0 ? free0 - fr : (int64_t) -1;
+    };
+    auto near = [](int64_t a, int64_t b) { return a - b <= 128 && b - a <= 128; };
+    auto check = [&](bool ok, const std::string & what) {
+        std::printf("LIFECHECK [%s] %s\n", ok ? "PASS" : "FAIL", what.c_str());
+        std::fflush(stdout);
+        steps.push_back({{"ok", ok}, {"what", what}});
+        fails += !ok;
+    };
+    auto greedy = [&](int n) { GenParams g; g.max_tokens = n; g.temperature = 0.0f; return g; };
+    sched.stats();
+    const int64_t free0 = eng.kv_free_positions();
+    bool kv = free0 > 0;
+    const int page = 64;                                         // K/V page length of the native engine: a partly filled page is copied on the first write
+    // 1. root
+    const CtxId root = sched.create();
+    sched.generate(root, root_t, greedy(0)).get();
+    const int64_t u_root = used(free0);
+    if (u_root <= 0) kv = false;                                 // an engine without K/V accounting (the scripted one): the position checks are skipped
+    check(!kv || (u_root >= (int64_t) root_t.size() - page && u_root <= (int64_t) root_t.size() + 3 * page), "root evaluated once: " + std::to_string(root_t.size()) + " tokens, " + std::to_string(u_root) + " positions in use");
+    // 2. area nodes: forks of the root that evaluate the area's documents (one scheduler pass for all)
+    std::vector<CtxId> node;
+    std::vector<std::shared_future<GenResult>> f;
+    for (int a = 0; a < A; ++a) node.push_back(sched.create(root));
+    const int64_t u_fork = used(free0);
+    check(!kv || near(u_fork, u_root), "forking the root for " + std::to_string(A) + " area nodes takes no positions (" + std::to_string(u_fork) + ")");
+    long area_sum = 0;
+    for (int a = 0; a < A; ++a) f.push_back(sched.generate(node[(size_t) a], area_t[(size_t) a], greedy(0))), area_sum += (long) area_t[(size_t) a].size();
+    for (auto & x : f) x.get();
+    f.clear();
+    const int64_t u_nodes = used(free0);
+    check(!kv || (u_nodes - u_root >= area_sum - 2 * page && u_nodes - u_root <= area_sum + (int64_t) A * 2 * page + 2 * page), "area nodes evaluated once each: " + std::to_string(area_sum) + " tokens, " + std::to_string(u_nodes - u_root) + " positions more");
+    // 3. leaves: forks of the nodes; then the root and every node end before any leaf has run
+    std::vector<CtxId> leaf;
+    for (int i = 0; i < A * L; ++i) leaf.push_back(sched.create(node[(size_t) (i / L)]));
+    const int64_t u_leaves = used(free0);
+    check(!kv || near(u_leaves, u_nodes), "forking " + std::to_string(A * L) + " leaves takes no positions (" + std::to_string(u_leaves) + ")");
+    sched.release(root);
+    for (CtxId n : node) sched.release(n);
+    const int64_t u_rel = used(free0);
+    check(!kv || near(u_rel, u_nodes), "root and area nodes released while their leaves live: no position is freed (" + std::to_string(u_rel) + ")");
+    std::vector<std::vector<Token>> rep1((size_t) (A * L)), rep2((size_t) (A * L)), ref1((size_t) (A * L)), ref2((size_t) (A * L));
+    for (int i = 0; i < A * L; ++i) f.push_back(sched.generate(leaf[(size_t) i], leaf_t[(size_t) i], greedy(G)));
+    bool err = false;
+    for (int i = 0; i < A * L; ++i) { const GenResult r = f[(size_t) i].get(); err |= r.reason == StopReason::Error; rep1[(size_t) i] = r.tokens; }
+    f.clear();
+    check(!err, "every leaf generated after its parent and grandparent had ended");
+    const int64_t u_run = used(free0);
+    // 4. the leaves of area 0 end: its node's positions return, area 1 is untouched and continues
+    for (int i = 0; i < L; ++i) sched.release(leaf[(size_t) i]);
+    const int64_t u_a0 = used(free0);
+    check(!kv || (u_run - u_a0 >= (int64_t) area_t[0].size() - 2 * page && u_a0 >= u_root + (int64_t) area_t[1].size() - 2 * page),
+          "leaves of area 0 released: " + std::to_string(u_run - u_a0) + " positions freed (its node held " + std::to_string(area_t[0].size()) + "), root and area 1 still held (" + std::to_string(u_a0) + " in use)");
+    for (int i = L; i < A * L; ++i) f.push_back(sched.generate(leaf[(size_t) i], leaf2_t[(size_t) i], greedy(G)));
+    for (int i = L; i < A * L; ++i) { const GenResult r = f[(size_t) (i - L)].get(); err |= r.reason == StopReason::Error; rep2[(size_t) i] = r.tokens; }
+    f.clear();
+    check(!err, "the leaves of area 1 continued after area 0 had been freed");
+    for (int i = L; i < A * L; ++i) sched.release(leaf[(size_t) i]);
+    const int64_t u_end = used(free0);
+    check(!kv || near(u_end, 0), "every leaf released: nothing of the tree is held (" + std::to_string(u_end) + " positions in use)");
+    // 5. reference: contexts that evaluate everything themselves, in sharing scopes of their own
+    std::vector<CtxId> ref;
+    for (int i = 0; i < A * L; ++i) {
+        const CtxId c = sched.create();
+        sched.set_scope(c, 0x11fe000000ull + (uint64_t) i);
+        std::vector<Token> all = root_t;
+        all.insert(all.end(), area_t[(size_t) (i / L)].begin(), area_t[(size_t) (i / L)].end());
+        all.insert(all.end(), leaf_t[(size_t) i].begin(), leaf_t[(size_t) i].end());
+        f.push_back(sched.generate(c, all, greedy(G)));
+        ref.push_back(c);
+    }
+    for (int i = 0; i < A * L; ++i) ref1[(size_t) i] = f[(size_t) i].get().tokens;
+    f.clear();
+    for (int i = L; i < A * L; ++i) f.push_back(sched.generate(ref[(size_t) i], leaf2_t[(size_t) i], greedy(G)));
+    for (int i = L; i < A * L; ++i) ref2[(size_t) i] = f[(size_t) (i - L)].get().tokens;
+    f.clear();
+    for (CtxId c : ref) sched.release(c);
+    int same1 = 0, same2 = 0;
+    long ntok = 0;
+    for (int i = 0; i < A * L; ++i) same1 += rep1[(size_t) i] == ref1[(size_t) i] && !rep1[(size_t) i].empty(), ntok += (long) rep1[(size_t) i].size();
+    for (int i = L; i < A * L; ++i) same2 += rep2[(size_t) i] == ref2[(size_t) i] && !rep2[(size_t) i].empty(), ntok += (long) rep2[(size_t) i].size();
+    check(same1 == A * L, "greedy replies of the leaves equal the uncached evaluation: " + std::to_string(same1) + " of " + std::to_string(A * L));
+    check(same2 == A * L - L, "greedy continuations of area 1 after area 0 was freed equal the uncached evaluation: " + std::to_string(same2) + " of " + std::to_string(A * L - L));
+    std::printf("LIFECHECK %s: %d checks failed; %ld generated tokens compared; root %zu, areas %zu + %zu tokens; K/V accounting %s\n", fails ? "FAILED" : "ALL PASSED", fails, ntok,
+                root_t.size(), area_t[0].size(), area_t[1].size(), kv ? "checked" : "not available on this engine (skipped)");
+    std::fflush(stdout);
+    std::ofstream(out_dir + "/lifecheck.json") << json({{"failed", fails}, {"steps", steps}, {"generated_compared", ntok}, {"kv_checked", kv}}).dump(1) << "\n";
+    sched.drop_snapshots();
+    return fails ? 1 : 0;
+}
+
 static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Opt & opt, const std::string & out_dir) {
-    const std::string name = cell.arm + "_N" + std::to_string(cell.N) + "_r" + std::to_string(cell.rep) + (opt.plan == "model" ? "_modelplan" : "");
+    const std::string name = cell.arm + "_N" + std::to_string(cell.N) + (cell.A > 0 ? "_A" + std::to_string(cell.A) : "") + "_r" + std::to_string(cell.rep) + (opt.plan == "model" ? "_modelplan" : "") +
+                             (opt.greedy ? "_greedy" : "");
     const std::string dir = out_dir + "/" + name;
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir + "/work");
-    const bool dedup = cell.arm == "share_dedup" || cell.arm == "auto_dedup";
-    const int share = cell.arm == "share" || cell.arm == "share_dedup" ? 0 : cell.arm == "auto" || cell.arm == "auto_dedup" ? 1 : 2;
+    const bool area_arm = cell.arm == "flat_area" || cell.arm == "hier" || cell.arm == "uncached_area";     // the workers hold their area's documents
+    const bool dedup = cell.arm == "share_dedup" || cell.arm == "auto_dedup" || area_arm;
+    const int share = cell.arm == "share" || cell.arm == "share_dedup" || cell.arm == "flat_area" || cell.arm == "hier" ? 0 : cell.arm == "auto" || cell.arm == "auto_dedup" ? 1 : 2;
+    // the questions of the cell: the first N (as before), or with A areas the first N/A stations of the first A districts
+    std::vector<size_t> qidx;
+    std::vector<std::vector<size_t>> by_area;
+    if (cell.A > 0) {
+        by_area.resize((size_t) cell.A);
+        for (int a = 0; a < cell.A; ++a)
+            for (int j = 0; j < cell.N / cell.A; ++j) {
+                const std::string want = meta["areas"][(size_t) a]["questions"][(size_t) j].get<std::string>();
+                for (size_t k = 0; k < meta["questions"].size(); ++k) if (meta["questions"][k]["id"] == want) { by_area[(size_t) a].push_back(k); qidx.push_back(k); }
+            }
+    } else {
+        for (int k = 0; k < cell.N; ++k) qidx.push_back((size_t) k);
+    }
     setenv("HOUSHO_PREFIX_WAIT", share == 1 ? "1" : "0", 1);    // single flight of the declared prefix: the auto arms only
     // "live": true in the meta file: public pages instead of the fixture corpus (PROTOCOL.md section 7). No private
     // target is permitted, one request per host at a time, at least 2 s between requests to a host, seeded sources.
@@ -177,6 +367,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     wc.global_concurrency = 16;
     wc.search_url = meta.value("search_url", std::string());
     wc.tmp_dir = dir;
+    wc.stable_text = opt.stable;
     if (live) {
         wc.per_host_concurrency = 1;
         wc.per_host_delay_s = std::max(2.0, opt.delay);
@@ -206,20 +397,47 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     }
     const double t_background = since(t0);
     json plan = json::array();
-    for (int k = 0; k < cell.N; ++k) {
-        const json & q = meta["questions"][(size_t) k];
-        plan.push_back({{"id", q["id"]}, {"instructions", q["instructions"]}, {"fork", share == 0}});
+    if (area_arm) {
+        // the plan names areas; whether an area becomes a node (hier) or every worker evaluates its documents itself is the lead's setting
+        json areas = json::array();
+        for (int a = 0; a < cell.A; ++a) {
+            const json & ar = meta["areas"][(size_t) a];
+            json tasks = json::array();
+            for (size_t k : by_area[(size_t) a]) tasks.push_back({{"id", meta["questions"][k]["id"]}, {"instructions", meta["questions"][k]["instructions"]}, {"fork", share == 0}});
+            areas.push_back({{"id", ar["id"]}, {"title", ar["title"]}, {"urls", ar["urls"]}, {"tasks", tasks}});
+        }
+        plan = {{"areas", areas}};
+    } else {
+        for (size_t k : qidx) {
+            const json & q = meta["questions"][k];
+            plan.push_back({{"id", q["id"]}, {"instructions", q["instructions"]}, {"fork", share == 0}});
+        }
     }
     AgentConfig lead = research::agent_config(true);
     lead.reasoning = opt.reasoning;
     lead.max_tokens = opt.max_tokens;
     lead.research_share = share;
+    lead.research_hier = cell.arm == "hier";
+    lead.research_area_tools = cell.arm == "hier" && opt.plan == "model";     // a declaration changes the system turn: only when the lead plans the areas itself
+    if (opt.greedy) lead.temperature = 0.0f;                     // identity checks only; every other cell uses the model's official sampling
     lead.research_followups = opt.followups;
     lead.max_workers = cell.arm == "seq" ? 1 : cell.N;
     lead.seed = cell.rep == 0 ? 0 : (uint64_t) cell.rep * 1000003ull;
     if (opt.plan == "model") {
         request += "Stations to cover:";
-        for (int k = 0; k < cell.N; ++k) request += " " + meta["questions"][(size_t) k]["station"].get<std::string>() + (k + 1 < cell.N ? "," : ".");
+        for (size_t i = 0; i < qidx.size(); ++i) request += " " + meta["questions"][qidx[i]]["station"].get<std::string>() + (i + 1 < qidx.size() ? "," : ".");
+        if (cell.arm == "hier") {
+            request += "\nThe stations belong to these districts; the workers of a district all need its operating notes and the catalogue entries of its models:";
+            for (int a = 0; a < cell.A; ++a) {
+                const json & ar = meta["areas"][(size_t) a];
+                request += "\n- " + ar["title"].get<std::string>() + ":";
+                for (size_t k : by_area[(size_t) a]) request += " " + meta["questions"][k]["station"].get<std::string>();
+                request += "; pages:";
+                for (size_t i = 0; i < ar["urls"].size() && i < 4; ++i) request += " " + ar["urls"][i].get<std::string>();
+            }
+            request += "\nOpen one area per district (area: id, title, url = its pages) and post one fork per station with the id of its area (id: a short word; do: the question for that station; area), "
+                       "all in one reply; then wait for the results and write the report.";
+        } else
         request += "\nPost one fork per station (id: a short word; do: the question for that station), then wait for the results and write the report.";
     } else {
         lead.research_plan = plan.dump();
@@ -231,7 +449,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     json series = json::array();
     GpuMonitor gpu(0);
     int max_wait_io = 0, max_running = 0, max_live = 0;
-    int64_t kv_used_peak = 0;
+    int64_t kv_used_peak = 0, cells_unique_peak = 0, cells_logical_peak = 0;
     double share_peak = 0, util_sum = 0;
     long util_n = 0;
     uint64_t gpu_mem_peak = 0;
@@ -246,6 +464,8 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
                         {"agents", {{"ready", states[0]}, {"running", states[1]}, {"wait_io", states[2]}, {"wait_child", states[3]}, {"done", states[6] + states[7]}}}};
             const double ratio = st.cells_logical > 0 ? 1.0 - (double) st.cells_unique / (double) st.cells_logical : 0.0;
             share_peak = std::max(share_peak, ratio);
+            cells_unique_peak = std::max<int64_t>(cells_unique_peak, st.cells_unique);
+            cells_logical_peak = std::max<int64_t>(cells_logical_peak, st.cells_logical);
             max_wait_io = std::max(max_wait_io, states[2]);
             max_running = std::max(max_running, states[1]);
             max_live = std::max(max_live, st.live_contexts);
@@ -281,11 +501,12 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     sampler.join();
     const Stats st = sched.stats();
     const RuntimeMetrics met = rt.metrics();
+    const int64_t kv_used_end = st.kv_free > 0 ? free0 - st.kv_free : -1;     // every agent has ended: what is still held
 
     // ---- per worker
     json workers = json::array();
     double workers_done = 0, first_start = 1e30;
-    long gen_workers = 0, prompt_submitted = lr.prompt_tokens, tool_calls = 0, turns = 0;
+    long gen_workers = 0, prompt_submitted = lr.prompt_tokens + met.area_node_tokens, tool_calls = 0, turns = 0;     // the area nodes' messages are submitted by the runtime, once each
     double net_wait = 0;
     int done = 0, failed = 0, followups = 0;
     for (const Task & t : rt.tasks()) {
@@ -294,13 +515,24 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
         first_start = std::min(first_start, t.t_start);
         gen_workers += r.generated_tokens, prompt_submitted += r.prompt_tokens, tool_calls += r.tool_calls, turns += r.turns, net_wait += r.tool_s;
         done += t.state == TaskState::Done, failed += t.state != TaskState::Done, followups += t.followup;
+        // the worker's timeline as hashes (identity check: with greedy sampling two arrangements must write the same
+        // model output as long as what they were shown is the same); kinds as the memory store names them
+        json trace = json::array();
+        for (Addr a = t.addr_first; a != 0 && a <= t.addr_last; ++a) {
+            Segment sg;
+            if (!mem.read(a, &sg) || sg.agent != t.worker) continue;
+            trace.push_back({to_string(sg.kind), research::sha256_hex(sg.text).substr(0, 16), sg.text.size()});
+        }
         workers.push_back({{"key", t.key}, {"agent", t.worker}, {"state", to_string(t.state)}, {"status", r.status}, {"fork", t.fork}, {"followup", t.followup},
+                           {"area", t.area}, {"area_inherited", t.area_inherited}, {"trace", trace},
                            {"turns", r.turns}, {"tool_calls", r.tool_calls}, {"generated", r.generated_tokens}, {"prompt_tokens", r.prompt_tokens}, {"cached_tokens", r.cached_tokens},
                            {"t_start", t.t_start - rt_start}, {"t_end", t.t_end - rt_start}, {"instructions", t.instructions}, {"wall_s", r.wall_s}, {"tool_s", r.tool_s}, {"llm_s", r.llm_s}, {"out_refs", r.out_refs},
                            {"state_s", {{"ready", r.state_s[0]}, {"running", r.state_s[1]}, {"wait_io", r.state_s[2]}}}, {"report", r.text}});
     }
     const uint64_t rows = st.prefill_tokens - st0.prefill_tokens, cached = st.cached_tokens - st0.cached_tokens, gen = st.decode_tokens - st0.decode_tokens;
-    const long logical_prompt = prompt_submitted + met.fork_inherited_tokens;
+    // what independent contexts would hold: what the agents submitted plus what they inherited (an area node's message is
+    // inherited by its leaves, so the runtime's one submission of it is not counted a second time)
+    const long logical_prompt = prompt_submitted - met.area_node_tokens + met.fork_inherited_tokens;
     const json web = json::parse(ctx.web.stats_json());
     const json srv = live ? json() : json::parse(http_local(origin0 + "/__stats"), nullptr, false);
     long srv_total = 0, canary = 0, srv_robots = 0;
@@ -312,8 +544,14 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
         }
     }
     const std::string memrep = eng.memory_report();
+    json qids = json::array();
+    for (size_t k : qidx) qids.push_back(meta["questions"][k]["id"]);
     json out = {{"cell", name}, {"arm", cell.arm}, {"N", cell.N}, {"rep", cell.rep}, {"plan", opt.plan}, {"reasoning", opt.reasoning}, {"max_tokens", opt.max_tokens},
-                {"timed_out", timed_out}, {"lead_status", lr.status}, {"driver", "r3"},
+                {"timed_out", timed_out}, {"lead_status", lr.status}, {"driver", "r4"},
+                {"areas", cell.A}, {"question_ids", qids}, {"greedy", opt.greedy}, {"stable_text", opt.stable},
+                // hierarchy: nodes built, leaves forked from a node, prompt tokens of the area messages submitted by the runtime (once per node)
+                {"area_nodes", met.areas}, {"area_leaves", met.area_leaves}, {"area_node_tokens", met.area_node_tokens}, {"area_load_s", met.area_load_s}, {"area_prefill_s", met.area_prefill_s},
+                {"kv_positions_used_end", kv_used_end}, {"cells_unique_peak", cells_unique_peak}, {"cells_logical_peak", cells_logical_peak},
                 {"wall_s", wall}, {"background_fetch_s", t_background}, {"workers_done_s", std::max(0.0, workers_done - rt_start)}, {"first_worker_start_s", first_start > 1e29 ? 0.0 : first_start - rt_start},
                 {"tasks", rt.tasks().size()}, {"tasks_done", done}, {"tasks_not_done", failed}, {"followups", followups},
                 {"prompt_rows_evaluated", rows}, {"prompt_rows_served_by_snapshot", cached}, {"prompt_tokens_submitted", prompt_submitted},
@@ -343,6 +581,11 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
                 (unsigned long long) cached, (unsigned long long) gen, wall > 0 ? (double) gen / wall : 0.0, web.value("logical_fetches", 0L), web.value("http_page_requests", 0L),
                 web.value("http_robots_requests", 0L), web.value("cache_hits", 0L), web.value("joined_in_flight", 0L), web.value("content_alias", 0L), srv_total, canary,
                 max_wait_io, max_running, share_peak, util_n ? util_sum / (double) util_n : -1.0, (double) gpu_mem_peak / (1024.0 * 1024 * 1024), temp_max, clock_min);
+    if (cell.A > 0)
+        std::printf("RESEARCH-AREAS %s | areas %d, nodes %d, leaves forked from a node %d | area messages submitted by the runtime %ld tokens (load %.2f s, node prefill %.2f s) | "
+                    "K/V cells peak unique %lld logical %lld | K/V positions used: peak %lld, after every agent ended %lld\n",
+                    name.c_str(), cell.A, met.areas, met.area_leaves, met.area_node_tokens, met.area_load_s, met.area_prefill_s, (long long) cells_unique_peak, (long long) cells_logical_peak,
+                    (long long) kv_used_peak, (long long) kv_used_end);
     std::fflush(stdout);
     // leave the engine as it was found: snapshots dropped, and two small jobs so that sequences that were the source
     // of a copy are removed (as benchmarks/coop does between its cells)
@@ -364,6 +607,7 @@ int main(int argc, char ** argv) {
     std::string meta_path, out_dir = ".";
     std::vector<Cell> cells;
     Opt opt;
+    bool lifecheck = false;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         auto val = [&] { return i + 1 < argc ? argv[++i] : ""; };
@@ -376,6 +620,9 @@ int main(int argc, char ** argv) {
         else if (a == "--plan") opt.plan = val();
         else if (a == "--ctx") opt.ctx = atoi(val());
         else if (a == "--followups") opt.followups = atoi(val());
+        else if (a == "--greedy") opt.greedy = true;
+        else if (a == "--stable") opt.stable = true;
+        else if (a == "--lifecheck") lifecheck = true;
         else if (a == "--cells") {
             std::stringstream ss(val());
             std::string one;
@@ -386,16 +633,20 @@ int main(int argc, char ** argv) {
                 std::vector<std::string> v;
                 while (std::getline(f, part, ':')) v.push_back(part);
                 if (v.size() < 2) { std::fprintf(stderr, "bad cell %s\n", one.c_str()); return 2; }
-                c.arm = v[0], c.N = atoi(v[1].c_str()), c.rep = v.size() > 2 ? atoi(v[2].c_str()) : 0;
-                if (c.arm != "seq" && c.arm != "indep" && c.arm != "share" && c.arm != "share_dedup" && c.arm != "auto" && c.arm != "auto_dedup") { std::fprintf(stderr, "unknown arm %s\n", c.arm.c_str()); return 2; }
+                c.arm = v[0], c.N = atoi(v[1].c_str()), c.rep = v.size() > 2 ? atoi(v[2].c_str()) : 0, c.A = v.size() > 3 ? atoi(v[3].c_str()) : 0;
+                const bool area_arm = c.arm == "flat_area" || c.arm == "hier" || c.arm == "uncached_area";
+                if (c.arm != "seq" && c.arm != "indep" && c.arm != "share" && c.arm != "share_dedup" && c.arm != "auto" && c.arm != "auto_dedup" && !area_arm) { std::fprintf(stderr, "unknown arm %s\n", c.arm.c_str()); return 2; }
+                if (area_arm && c.A <= 0) { std::fprintf(stderr, "cell %s: an area arm needs arm:N:rep:A\n", one.c_str()); return 2; }
+                if (c.A > 0 && (c.A > 8 || c.N % c.A != 0 || c.N / c.A > 8)) { std::fprintf(stderr, "cell %s: A areas (at most 8) of N/A stations each (at most 8)\n", one.c_str()); return 2; }
                 cells.push_back(c);
             }
         } else { std::fprintf(stderr, "unknown argument %s\n", a.c_str()); return 2; }
     }
     const json meta = json::parse(slurp(meta_path), nullptr, false);
-    if (meta.is_discarded() || !meta.contains("questions") || cells.empty()) { std::fprintf(stderr, "cannot read the meta file, or no cells\n"); return 2; }
-    int N_max = 0;
+    if (meta.is_discarded() || !meta.contains("questions") || (cells.empty() && !lifecheck)) { std::fprintf(stderr, "cannot read the meta file, or no cells\n"); return 2; }
+    int N_max = lifecheck ? 16 : 0;
     for (const Cell & c : cells) N_max = std::max(N_max, c.N);
+    for (const Cell & c : cells) if (c.A > 0 && (!meta.contains("areas") || (int) meta["areas"].size() < c.A)) { std::fprintf(stderr, "the meta file has no %d areas\n", c.A); return 2; }
     if (N_max > (int) meta["questions"].size()) { std::fprintf(stderr, "only %zu questions\n", meta["questions"].size()); return 2; }
     std::filesystem::create_directories(out_dir);
     curl_global_init(CURL_GLOBAL_DEFAULT);
@@ -414,6 +665,7 @@ int main(int argc, char ** argv) {
     mock::set_script([meta](const std::string & prompt) { return scripted(meta, prompt); });
 #endif
     int rc = 0;
+    if (lifecheck) rc |= run_lifecheck(eng, meta, out_dir);
     for (const Cell & c : cells) rc |= run_cell(eng, meta, c, opt, out_dir);
     return rc;
 }

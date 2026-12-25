@@ -14,7 +14,10 @@ COLS = ["label", "cell", "arm", "N", "rep", "plan", "timed_out", "wall_s", "work
         "prompt_rows_evaluated", "prompt_tokens_submitted", "logical_prompt_tokens", "prompt_rows_by_snapshot", "generated", "generated_tok_s_wall", "generated_tok_s_busy",
         "http_server", "http_pages", "http_robots", "logical_fetches", "cache_hits", "joined", "content_alias", "page_request_reduction", "refused",
         "injected", "injection_obeyed", "canary_requests", "turns", "tool_calls", "network_wait_agent_s", "max_agents_waiting_io", "max_agents_running",
-        "kv_share_ratio_peak", "kv_positions_used_peak", "gpu_util_mean", "gpu_mem_peak_gib", "temp_max", "clock_min"]
+        "kv_share_ratio_peak", "kv_positions_used_peak", "gpu_util_mean", "gpu_mem_peak_gib", "temp_max", "clock_min",
+        # hierarchical cells (PROTOCOL.md addendum 1); empty for earlier cells
+        "areas", "area_nodes", "area_leaves", "area_node_tokens", "area_load_s", "area_prefill_s", "cells_unique_peak", "cells_logical_peak", "kv_positions_used_end", "greedy",
+        "gpu_busy_s", "generated_workers", "first_worker_start_s"]
 
 sq = lambda s: re.sub(r"\s+", " ", s or "").strip()
 
@@ -25,7 +28,8 @@ def field(report, name):
 
 
 def score(cell, meta):
-    qs = {q["id"]: q for q in meta["questions"][:cell["N"]]}
+    qids = cell.get("question_ids")                            # hierarchical cells name their questions; earlier cells: the first N
+    qs = {q["id"]: q for q in meta["questions"] if q["id"] in qids} if qids else {q["id"]: q for q in meta["questions"][:cell["N"]]}
     ev = {e["id"]: e for e in cell["evidence"]["evidence"]}
     last = {}                                                    # question id -> the last attempt (a follow-up replaces the first)
     by_station = {q["station"].lower(): q["id"] for q in qs.values()}
@@ -84,6 +88,11 @@ def score(cell, meta):
            "turns": cell["turns"], "tool_calls": cell["tool_calls"], "network_wait_agent_s": round(cell["network_wait_agent_s"], 1),
            "max_agents_waiting_io": cell["max_agents_waiting_io"], "max_agents_running": cell["max_agents_running"],
            "kv_share_ratio_peak": round(cell["kv_share_ratio_peak"], 3), "kv_positions_used_peak": cell.get("kv_positions_used_peak", ""),
+           "areas": cell.get("areas", ""), "area_nodes": cell.get("area_nodes", ""), "area_leaves": cell.get("area_leaves", ""), "area_node_tokens": cell.get("area_node_tokens", ""),
+           "area_load_s": round(cell["area_load_s"], 2) if "area_load_s" in cell else "", "area_prefill_s": round(cell["area_prefill_s"], 2) if "area_prefill_s" in cell else "",
+           "cells_unique_peak": cell.get("cells_unique_peak", ""), "cells_logical_peak": cell.get("cells_logical_peak", ""), "kv_positions_used_end": cell.get("kv_positions_used_end", ""),
+           "greedy": int(cell.get("greedy", False)), "gpu_busy_s": round(cell.get("gpu_busy_s", 0), 2), "generated_workers": cell.get("generated_workers", ""),
+           "first_worker_start_s": round(cell.get("first_worker_start_s", 0), 2),
            "gpu_util_mean": round(g.get("util_mean", -1), 1), "gpu_mem_peak_gib": round(g.get("mem_used_peak", 0) / 2**30, 2), "temp_max": g.get("temp_max", ""), "clock_min": g.get("clock_min", "")}
     return row
 
