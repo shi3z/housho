@@ -30,7 +30,7 @@ check of section 3 passed (validation re-run on that default, `3r0`: passed, log
 submitted together wait for the shared-prefix snapshot. `HOUSHO_MUSE_ATTN_WS_MB=auto`: workspace from the configuration.
 Step-graph capture (`HOUSHO_GRAPH`) is NOT wired for `MuseGpu`; nothing was built: not verified.
 
-## 3. Numerical status against reference B (limits unchanged; run `30_int_core`, tc + fast, FP16 K/V)
+## 3. Numerical status against reference B (limits unchanged; run `30_int_core`, tc + fast, FP16 K/V) - reference B computes RoPE in float32 (up to 0.32 logit off on long prompts: maxima < 0.4 there are not engine error)
 
 | prompt | mean abs dlogit (limit 0.015) | max abs dlogit (limit) | top-1 (limit 99.5 %) | verdict |
 |---|---:|---:|---:|---|
