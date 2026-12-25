@@ -195,7 +195,7 @@ once (first prompt 6,214 tokens, then 8 turns of 200 generated + 50 tool tokens)
   positions past 2,048 (0.21 -> 0.54-1.04 ms per row). Launch latency and gaps: 3.0-3.5 % of a small decode step.
 - **Duplication census** (`docs/muse-duplication-census.md`): stall rebuilds are the largest remaining duplicate
   (70-91 % of rows again at 48,000); tool output is 60 % of prompt rows. Startup precomputation: not built (2 s).
-- **Cooperative workload** (`results/coop/`, apart from Terminal-Bench): 42 single-run cells, all PROVISIONAL (one
-  run, hot GPU, prompts not identical across arms); 3 x repeats with identical prompts running (PROTOCOL addendum 2).
-  Queued: single-flight checks, three-level cell, real-agent on / off, budget sweep, append-only, output by
-  reference, tiers A/B. Not started: `flash`, reasoning strength, agents above 16, K/V precision fix.
+- **Cooperative workload** (`results/coop/`, apart from Terminal-Bench): 42 single-run cells, all PROVISIONAL (hot
+  GPU, prompts not identical across arms); 3 x repeats with identical prompts running (PROTOCOL addendum 2).
+  Queued: single-flight checks, three-level cell, real-agent on / off, budget sweep, append-only, output by reference,
+  tiers A/B. Not started: `flash`, reasoning strength, agents above 16, K/V precision fix.

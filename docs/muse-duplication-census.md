@@ -179,3 +179,29 @@ follow-up reads). Prototype `output_ref` (default off) is judged only by its own
 budget sweep and append-only step A. Relevant to the append-only work: 183 of 184 byte-identical repeated tool
 calls inside a session came after a compaction had removed the earlier result - a rebuild costs repeated tool work
 as well as repeated prefill.
+
+## 8. Automatic prefix sharing: what a new context gets today (read from `src/scheduler/scheduler.cpp`, 2026-12-25)
+
+| the new prompt shares a long prefix with | what happens today | how it is matched |
+|---|---|---|
+| (a) a parked snapshot | reused, if the WHOLE snapshot is a proper prefix of the prompt, the context is empty, and the scope is equal: the longest such snapshot is copied in (page tables, copy on write), the rest is evaluated | rolling 64-bit hash of the prompt at the snapshot's length, then every token compared (`try_reuse`) |
+| (b) a live context of another agent | nothing. A context is only shared by an explicit fork (`create(parent)`) | - |
+| (c) a context that is still being prefilled | with `HOUSHO_PREFIX_WAIT=1`: held until the other context parks the snapshot, IF both declared the same boundary (`cache_prefix`) and the tokens up to it are equal and the scope is equal; otherwise evaluated in parallel | hash of the declared prefix + its length, then every token compared once per creator |
+
+Snapshots exist only where a job DECLARED a boundary (`GenParams::cache_prefix`; the agent runtime declares the
+system prompt, `chat/completions` the previous request's rendering). One boundary per job. A partial overlap with a
+snapshot (the prompt leaves the snapshot's tokens before its end) gives nothing, although the K/V up to the
+divergence would be valid: the engine has `copy_seq` for whole sequences only, a truncated copy would be new code.
+
+Missing, with the measurement that decides each:
+
+| gap | evidence | decision |
+|---|---|---|
+| scope / tenant in the key | none needed: a correctness boundary | BUILT (`Scheduler::set_scope`, `HOUSHO_SHARE_SCOPE` = client (default) / session / server; session option `share_scope`, else the Authorization header, else the common scope of anonymous clients; forks inherit). Test: `prefix_wait_test` case scope (one evaluation per scope, `scope_denied` counted) |
+| several declared boundaries per job (levels) | three-level cell on the scripted engine: one boundary evaluates 29,212 rows where fork-of-fork needs 18,972 (levels 1+2 built once per group); real-agent runs: every prompt has ONE common level (system prompt), 0-1.9 % of rows | measured in the three-level GPU cell; built only if a real workload has two levels |
+| undeclared boundaries / live contexts (b) | census `fresh_lcp - fresh_reused` in real-agent runs (tokens a fresh context shared with any live or parked sequence but did not reuse) | read from the queued real-agent runs; < 2 % of prompt rows = not built (rule of section 6) |
+| partial overlap with a snapshot | same counter | same rule |
+
+Model, positions and K/V-affecting settings: one server holds one model with one K/V format and one window setting,
+and a snapshot is a token sequence from position 0, so those match by construction; sampling parameters do not affect
+K/V. Section 5 lists the key.
