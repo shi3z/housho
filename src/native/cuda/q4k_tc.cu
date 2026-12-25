@@ -30,6 +30,24 @@ __device__ __forceinline__ void mmaf(uint32_t a0, uint32_t a1, uint32_t a2, uint
                  : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
 }
 
+// ---- the int8 low term (precision study, HOUSHO_MUSE_TC_SPLIT_FORM=lo8; see q4k_tc.h)
+// c += a * b: a = 16 x 32 (rows of the weight operand), b = 32 x 8 (columns = tokens), signed 8-bit; c int32: exact.
+__device__ __forceinline__ void mmai(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t b0, uint32_t b1, int & c0, int & c1, int & c2, int & c3) {
+    asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                 : "+r"(c0), "+r"(c1), "+r"(c2), "+r"(c3)
+                 : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+}
+// Four codes (the low nibbles of the four bytes of v) as four signed bytes q - 8: q ^ 8 is q - 8 for q >= 8 and
+// q + 8 for q < 8, where the high nibble has to become 0xf.
+__device__ __forceinline__ uint32_t code4s(uint32_t v) {
+    const uint32_t t = (v & 0x0f0f0f0fu) ^ 0x08080808u;
+    return t | ((t & 0x08080808u) * 0x1eu);
+}
+// The low term of a block: sigma * (d * P - e * N), P = sum of (q - 8) * n (exact), N = sum of n (exact).
+__device__ __forceinline__ float lo8_term(float d, float e, int p, float sigma, float nsum) {
+    return __fmul_rn(sigma, __fmaf_rn(d, (float) p, -__fmul_rn(e, nsum)));
+}
+
 // Two codes (bits 0..3 and 8..11 of v) as two float16 values q - 8.
 __device__ __forceinline__ uint32_t code2(uint32_t v, const uint32_t * lut) { return lut[(v & 15u) | ((v >> 4) & 0xf0u)]; }
 
@@ -233,7 +251,9 @@ template <int NB, int STAGE, int PF> __global__ void q4k_tc(const uint8_t * W, c
 // [w nb / P, (w + 1) nb / P) and leaves them in shared memory; then warp 0 forms (((0 + u_0) + u_1) + ...) over all
 // super-blocks in ascending order. The terms and the order of the additions are those of q4k_tc with one segment:
 // the same bits. P times as many warps read the matrix at once, and the chain of dependent mma is P times shorter.
-template <int NB, int X> __global__ void q4k_tc_terms(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols) {
+// LO = 1: with the int8 low term of every block (xl: int8 [T][cols], sn: float32 [T][nb][2] = sigma, N).
+template <int NB, int X, int LO = 0> __global__ void q4k_tc_terms(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, const int8_t * xl = nullptr,
+                                                                 const float * sn = nullptr) {
     __shared__ uint32_t lut[(X & 1) ? 1 : 256];
     extern __shared__ float terms[];    // [nb][lane][NB * 4]
     if (!(X & 1)) {
@@ -255,6 +275,12 @@ template <int NB, int X> __global__ void q4k_tc_terms(const uint8_t * W, const _
         const int t = tok0 + f * 8 + gid;
         xp[f] = (const u64 *) (xh + (size_t) (t < T ? t : tok0) * cols) + tid;
     }
+    const uint32_t * xlp[NB];
+    if (LO)
+        for (int f = 0; f < NB; ++f) {
+            const int t = tok0 + f * 8 + gid;
+            xlp[f] = (const uint32_t *) (xl + (size_t) (t < T ? t : tok0) * cols) + tid;
+        }
     const int ts0 = tok0 + 2 * tid;
     const uint32_t * const rp = (const uint32_t *) W + (size_t) blockIdx.x * nb * 544;     // (X & 2): W is the tile layout
     auto load_block = [&](int b, uint32_t * r) {
@@ -283,7 +309,8 @@ template <int NB, int X> __global__ void q4k_tc_terms(const uint8_t * W, const _
             eb = __fsub_rn(__fmul_rn(__half2float(__ushort_as_half((unsigned short) (cur[18] >> 16))), (float) (cur[19] & 63u)), __fmul_rn(8.0f, db));
         }
         float part[NB][4];
-        for (int f = 0; f < NB; ++f) part[f][0] = part[f][1] = part[f][2] = part[f][3] = 0.0f;
+        int ip[NB][4];
+        for (int f = 0; f < NB; ++f) part[f][0] = part[f][1] = part[f][2] = part[f][3] = 0.0f, ip[f][0] = ip[f][1] = ip[f][2] = ip[f][3] = 0;
         for (int ch = 0; ch < 8; ++ch) {
             const int xo = b * 64 + (ch >> 1) * 16 + (ch & 1) * 4;
             const uint32_t va = cur[ch], vb = cur[8 + ch];
@@ -297,6 +324,10 @@ template <int NB, int X> __global__ void q4k_tc_terms(const uint8_t * W, const _
                 const u64 x1 = xp[f][xo + 8];
                 mmaf(g0, g1, g2, g3, (uint32_t) x1, (uint32_t) (x1 >> 32), part[f][0], part[f][1], part[f][2], part[f][3]);
             }
+            if (LO) {       // the same 32 + 32 columns in one instruction: low nibbles = columns 0..15, high nibbles = 16..31 of the operand
+                const uint32_t i0 = code4s(va), i1 = code4s(vb), i2 = code4s(va >> 4), i3 = code4s(vb >> 4);
+                for (int f = 0; f < NB; ++f) mmai(i0, i1, i2, i3, xlp[f][xo], xlp[f][xo + 8], ip[f][0], ip[f][1], ip[f][2], ip[f][3]);
+            }
         }
         float * u = terms + ((size_t) b * 32 + lane) * (NB * 4);
         for (int f = 0; f < NB; ++f) {
@@ -306,6 +337,13 @@ template <int NB, int X> __global__ void q4k_tc_terms(const uint8_t * W, const _
             u[f * 4 + 1] = __fmaf_rn(da, part[f][1], -__fmul_rn(ea, s_1));
             u[f * 4 + 2] = __fmaf_rn(db, part[f][2], -__fmul_rn(eb, s_0));
             u[f * 4 + 3] = __fmaf_rn(db, part[f][3], -__fmul_rn(eb, s_1));
+            if (LO) {
+                const float * n0 = sn + ((size_t) (t0 < T ? t0 : tok0) * nb + b) * 2, * n1 = sn + ((size_t) (t1 < T ? t1 : tok0) * nb + b) * 2;
+                u[f * 4 + 0] = __fadd_rn(u[f * 4 + 0], lo8_term(da, ea, ip[f][0], n0[0], n0[1]));
+                u[f * 4 + 1] = __fadd_rn(u[f * 4 + 1], lo8_term(da, ea, ip[f][1], n1[0], n1[1]));
+                u[f * 4 + 2] = __fadd_rn(u[f * 4 + 2], lo8_term(db, eb, ip[f][2], n0[0], n0[1]));
+                u[f * 4 + 3] = __fadd_rn(u[f * 4 + 3], lo8_term(db, eb, ip[f][3], n1[0], n1[1]));
+            }
         }
     }
     __syncthreads();
@@ -335,6 +373,9 @@ __device__ __forceinline__ void cp_async16(void * dst_shared, const void * src) 
 __device__ __forceinline__ void cp_async4(void * dst_shared, const void * src) {
     asm volatile("cp.async.ca.shared.global [%0], [%1], 4;\n" ::"r"((unsigned) __cvta_generic_to_shared(dst_shared)), "l"(src) : "memory");
 }
+__device__ __forceinline__ void cp_async8(void * dst_shared, const void * src) {
+    asm volatile("cp.async.ca.shared.global [%0], [%1], 8;\n" :: "r"((uint32_t) __cvta_generic_to_shared(dst_shared)), "l"(src) : "memory");
+}
 __device__ __forceinline__ void cp_async_commit() { asm volatile("cp.async.commit_group;\n" ::: "memory"); }
 __device__ __forceinline__ void cp_async_wait_all_but_last() { asm volatile("cp.async.wait_group 1;\n" ::: "memory"); }
 __device__ __forceinline__ void cp_async_wait_all() { asm volatile("cp.async.wait_group 0;\n" ::: "memory"); }
@@ -351,10 +392,15 @@ __device__ __forceinline__ void cp_async_wait_all() { asm volatile("cp.async.wai
 // results: bit 1 no conversion of the codes, bit 2 one activation load per run of 8 mma, bit 3 no copies at all after
 // the first two super-blocks.
 // R: row tiles per warp (1 or 2): with 2 a warp owns 32 rows, and an activation load serves two mma.
-template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S, int order, int dbg) {
+// LO = 1: with the int8 low term of every block (xl: int8 [T][cols], sn: float32 [T][nb][2] = sigma, N): a buffer
+// also holds the 256 low bytes of each token (kLoStride words per token) and its (sigma, N).
+constexpr int kLoStride = 72;       // 32-bit words per staged token: 64 used + 8 of padding (8 mod 32, as kStageStride)
+template <int NB, int WB, int X, int R, int LO = 0> __global__ void q4k_tc_big(const uint8_t * W, const __half * xh, const float * s0, int T, float * y, int rows, int cols, int S, int order, int dbg,
+                                                                          const int8_t * xl = nullptr, const float * sn = nullptr) {
     constexpr int NT = NB * 8, NR = WB * 16 * R;
     constexpr bool kTile = (X & 32) != 0;      // W is the tile layout (q4k_tc_repack): 2,176 consecutive bytes per (row tile, super-block)
     constexpr int kXs = NT * kStageStride * 8, kWs = kTile ? NR / 16 * 2176 : NR * 144, kSs = NT * 4;      // bytes of one buffer
+    constexpr int kLs = LO ? NT * kLoStride * 4 : 0, kNs = LO ? NT * 8 : 0;
     __shared__ uint32_t lut[(X & 3) ? 1 : 256];
     extern __shared__ __align__(16) unsigned char dynb[];      // 2 x (activations, rows, sums)
     unsigned char * const dyn = dynb;
@@ -374,7 +420,7 @@ template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t
     const float * const f_s = s0 + (size_t) (tok0 + (int) threadIdx.x < T ? tok0 + threadIdx.x : tok0) * nb;
     auto fetch = [&](int b, int buf) {
         if ((X & 8) && b > 1) return;
-        unsigned char * base = dyn + (size_t) buf * (kXs + kWs + kSs);
+        unsigned char * base = dyn + (size_t) buf * (kXs + kWs + kSs + kLs + kNs);
         if (!dbg) {
             if (kTile) {
 #pragma unroll 1
@@ -397,6 +443,16 @@ template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t
                 cp_async16(base + tk * (kStageStride * 8) + u * 16, (const unsigned char *) (xh + (size_t) (t < T ? t : tok0) * cols) + (size_t) b * 512 + u * 16);
             }
             if (threadIdx.x < NT) cp_async4(base + kXs + kWs + threadIdx.x * 4, f_s + b);
+            if (LO) {
+#pragma unroll 1
+                for (int k = 0; k < (NT * 16 + WB * 32 - 1) / (WB * 32); ++k) {
+                    const int it = threadIdx.x + k * (WB * 32);
+                    if (it >= NT * 16) break;
+                    const int tk = it >> 4, u = it & 15, t = tok0 + tk;
+                    cp_async16(base + kXs + kWs + kSs + tk * (kLoStride * 4) + u * 16, (const unsigned char *) (xl + (size_t) (t < T ? t : tok0) * cols) + (size_t) b * 256 + u * 16);
+                }
+                if (threadIdx.x < NT) cp_async8(base + kXs + kWs + kSs + kLs + threadIdx.x * 8, sn + ((size_t) (tok0 + (int) threadIdx.x < T ? tok0 + threadIdx.x : tok0) * nb + b) * 2);
+            }
             cp_async_commit();
             return;
         }
@@ -439,11 +495,18 @@ template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t
                 if (b + 1 < nb) fetch(b + 1, (b + 1) & 1);
             }
             if (row0 < rows) {
-            const unsigned char * base = dyn + (size_t) (b & 1) * (kXs + kWs + kSs);
+            const unsigned char * base = dyn + (size_t) (b & 1) * (kXs + kWs + kSs + kLs + kNs);
             const u64 * xs = (const u64 *) base;
             const float * ss = (const float *) (base + kXs + kWs);
             const uint32_t * pa[R];
             float da[R], ea[R], db[R], eb[R], part[R][NB][4];
+            int ip[LO ? R : 1][LO ? NB : 1][4];
+            if (LO) {
+#pragma unroll
+                for (int r = 0; r < R; ++r)
+#pragma unroll
+                    for (int f = 0; f < NB; ++f) ip[r][f][0] = ip[r][f][1] = ip[r][f][2] = ip[r][f][3] = 0;
+            }
 #pragma unroll
             for (int r = 0; r < R; ++r) {
                 if (kTile) {
@@ -485,10 +548,36 @@ template <int NB, int WB, int X, int R> __global__ void q4k_tc_big(const uint8_t
 #pragma unroll
                     for (int r = 0; r < R; ++r) mmaf(g[r][0], g[r][1], g[r][2], g[r][3], (uint32_t) x1, (uint32_t) (x1 >> 32), part[r][f][0], part[r][f][1], part[r][f][2], part[r][f][3]);
                 }
+                if (LO) {
+                    const uint32_t * xls = (const uint32_t *) (base + kXs + kWs + kSs);
+                    uint32_t ai[R][4];
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        const uint32_t va = kTile ? pa[r][ch * 64 + lane] : pa[r][4 + ch * 4 + tid], vb = kTile ? pa[r][ch * 64 + 32 + lane] : pa[r][8 * 36 + 4 + ch * 4 + tid];
+                        ai[r][0] = code4s(va), ai[r][1] = code4s(vb), ai[r][2] = code4s(va >> 4), ai[r][3] = code4s(vb >> 4);
+                    }
+#pragma unroll
+                    for (int f = 0; f < NB; ++f) {
+                        const uint32_t l0 = xls[(f * 8 + gid) * kLoStride + xo], l1 = xls[(f * 8 + gid) * kLoStride + xo + 8];
+#pragma unroll
+                        for (int r = 0; r < R; ++r) mmai(ai[r][0], ai[r][1], ai[r][2], ai[r][3], l0, l1, ip[r][f][0], ip[r][f][1], ip[r][f][2], ip[r][f][3]);
+                    }
+                }
             }
 #pragma unroll
             for (int f = 0; f < NB; ++f) {
                 const float s_0 = ss[f * 8 + 2 * tid], s_1 = ss[f * 8 + 2 * tid + 1];
+                if (LO) {       // the block term of q4k_tc_terms<.., 1>: (hi term + low term), then the running sum
+                    const float * ns = (const float *) (base + kXs + kWs + kSs + kLs) + (f * 8 + 2 * tid) * 2;
+#pragma unroll
+                    for (int r = 0; r < R; ++r) {
+                        acc[r][f][0] = __fadd_rn(acc[r][f][0], __fadd_rn(__fmaf_rn(da[r], part[r][f][0], -__fmul_rn(ea[r], s_0)), lo8_term(da[r], ea[r], ip[r][f][0], ns[0], ns[1])));
+                        acc[r][f][1] = __fadd_rn(acc[r][f][1], __fadd_rn(__fmaf_rn(da[r], part[r][f][1], -__fmul_rn(ea[r], s_1)), lo8_term(da[r], ea[r], ip[r][f][1], ns[2], ns[3])));
+                        acc[r][f][2] = __fadd_rn(acc[r][f][2], __fadd_rn(__fmaf_rn(db[r], part[r][f][2], -__fmul_rn(eb[r], s_0)), lo8_term(db[r], eb[r], ip[r][f][2], ns[0], ns[1])));
+                        acc[r][f][3] = __fadd_rn(acc[r][f][3], __fadd_rn(__fmaf_rn(db[r], part[r][f][3], -__fmul_rn(eb[r], s_1)), lo8_term(db[r], eb[r], ip[r][f][3], ns[2], ns[3])));
+                    }
+                    continue;
+                }
 #pragma unroll
                 for (int r = 0; r < R; ++r) {
                     acc[r][f][0] = __fadd_rn(acc[r][f][0], __fmaf_rn(da[r], part[r][f][0], -__fmul_rn(ea[r], s_0)));
@@ -556,6 +645,33 @@ __global__ void q4k_tc_prep_lo_k(const float * x, const __half * hi, long n_warp
     }
     for (int o = 16; o > 0; o >>= 1) s = __fadd_rn(s, __shfl_xor_sync(0xffffffffu, s, o));
     if (lane == 0) s0[(size_t) t * nb + b] = s;
+}
+
+// The int8 low term of a split representation: per (token, super-block) lo = x - float(hi) (exact),
+// sigma = fl(max|lo| / 127), n = rint(lo / sigma) in [-127, 127], N = sum of n. One warp per (token, super-block).
+__global__ void q4k_tc_prep_lo8_k(const float * x, const __half * hi, long n_warps, int cols, int8_t * xl, float * sn, int nb) {
+    const long w = ((long) blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    if (w >= n_warps) return;
+    const int lane = threadIdx.x & 31;
+    const long t = w / nb;
+    const int b = (int) (w % nb);
+    const size_t at = (size_t) t * cols + (size_t) b * 256 + lane * 8;
+    float lo[8], m = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        lo[i] = __fsub_rn(x[at + i], __half2float(hi[at + i]));
+        m = fmaxf(m, fabsf(lo[i]));
+    }
+    for (int o = 16; o > 0; o >>= 1) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, o));
+    const float sigma = __fdiv_rn(m, 127.0f);
+    int sum = 0;
+    for (int i = 0; i < 8; ++i) {
+        int n = sigma > 0.0f ? __float2int_rn(__fdiv_rn(lo[i], sigma)) : 0;
+        n = n > 127 ? 127 : n < -127 ? -127 : n;
+        xl[at + i] = (int8_t) n;
+        sum += n;
+    }
+    for (int o = 16; o > 0; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    if (lane == 0) sn[((size_t) t * nb + b) * 2] = sigma, sn[((size_t) t * nb + b) * 2 + 1] = (float) sum;
 }
 
 // The repacked layout: word i of (row tile, super-block). Words 0..511: [ch][half][gid][tid] = code word 4 + 4 ch + tid
@@ -644,6 +760,8 @@ TcIn q4k_tc_in_alloc(int max_tokens, int cols) {
 void q4k_tc_in_free(TcIn & in) {
     if (in.xh) cudaFree(in.xh);
     if (in.s0) cudaFree(in.s0);
+    if (in.xl) cudaFree(in.xl);
+    if (in.sn) cudaFree(in.sn);
     in = TcIn();
 }
 
@@ -665,25 +783,26 @@ void q4k_tc_prep_lo(const float * d_x, const TcIn & hi, int T, TcIn & lo) {
     ck(cudaGetLastError(), "q4k_tc_prep_lo launch");
 }
 
-template <int NB, int WB, int X = 0, int R = 1> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S, int order, int dbg, const uint32_t * rp = nullptr) {
+template <int NB, int WB, int X = 0, int R = 1, int LO = 0> void launch_big(const Q4KMat & m, const TcIn & in, int T, float * y, int S, int order, int dbg, const uint32_t * rp = nullptr) {
     const unsigned gr = (m.rows + WB * 16 * R - 1) / (WB * 16 * R), gt = (T + NB * 8 - 1) / (NB * 8);
     const dim3 grid(order ? gt : gr, order ? gr : gt);
-    const size_t sh = 2 * ((size_t) NB * 8 * kStageStride * 8 + (size_t) WB * R * ((X & 32) ? 2176 : 16 * 144) + (size_t) NB * 8 * 4);
+    const size_t sh = 2 * ((size_t) NB * 8 * kStageStride * 8 + (size_t) WB * R * ((X & 32) ? 2176 : 16 * 144) + (size_t) NB * 8 * 4 + (LO ? (size_t) NB * 8 * (kLoStride * 4 + 8) : 0));
     if (((X & 32) != 0) != (rp != nullptr)) throw std::logic_error("q4k_tc_matmul: layout");
     static bool set = false;
-    if (!set) ck(cudaFuncSetAttribute(q4k_tc_big<NB, WB, X, R>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
-    q4k_tc_big<NB, WB, X, R><<<grid, WB * 32, sh, hs()>>>(rp ? (const uint8_t *) rp : m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S, order, dbg);
+    if (!set) ck(cudaFuncSetAttribute(q4k_tc_big<NB, WB, X, R, LO>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
+    q4k_tc_big<NB, WB, X, R, LO><<<grid, WB * 32, sh, hs()>>>(rp ? (const uint8_t *) rp : m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, S, order, dbg, LO ? in.xl : nullptr,
+                                                         LO ? in.sn : nullptr);
 }
 
-template <int NB, int X> void launch_terms(const Q4KMat & m, const TcIn & in, int T, float * y, int P, const uint32_t * rp = nullptr) {
+template <int NB, int X, int LO = 0> void launch_terms(const Q4KMat & m, const TcIn & in, int T, float * y, int P, const uint32_t * rp = nullptr) {
     if (((X & 2) != 0) != (rp != nullptr)) throw std::logic_error("q4k_tc_matmul: layout");
     const int nb = m.cols / 256;
     P = std::max(1, std::min(P, std::min(nb, 32)));
     const dim3 grid(m.rows / 16, (T + NB * 8 - 1) / (NB * 8));
     const size_t sh = (size_t) nb * 32 * NB * 4 * sizeof(float);
     static size_t set = 0;
-    if (sh > set) ck(cudaFuncSetAttribute(q4k_tc_terms<NB, X>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = sh;
-    q4k_tc_terms<NB, X><<<grid, P * 32, sh, hs()>>>(rp ? (const uint8_t *) rp : m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols);
+    if (sh > set) ck(cudaFuncSetAttribute(q4k_tc_terms<NB, X, LO>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = sh;
+    q4k_tc_terms<NB, X, LO><<<grid, P * 32, sh, hs()>>>(rp ? (const uint8_t *) rp : m.blocks, (const __half *) in.xh, in.s0, T, y, m.rows, m.cols, LO ? in.xl : nullptr, LO ? in.sn : nullptr);
 }
 
 int q4k_tc_segments_split(int cols) {
@@ -849,6 +968,48 @@ void q4k_tc_matmul_tiled(const Q4KMat & m, const TcIn & in, int T, float * d_y, 
 }
 
 void q4k_tc_matmul(const Q4KMat & m, const TcIn & in, int T, float * d_y) { q4k_tc_matmul_tiled(m, in, T, d_y, q4k_tc_default_tiling(m, T), 0); }
+
+void q4k_tc_in_alloc_lo8(TcIn & in) {
+    if (in.xl) return;
+    const size_t nx = (size_t) in.max_tokens * in.cols, ns = (size_t) in.max_tokens * (in.cols / 256) * 8;
+    ck(cudaMalloc(&in.xl, nx), "cudaMalloc");
+    ck(cudaMalloc(&in.sn, ns), "cudaMalloc");
+    in.bytes += nx + ns;
+}
+
+void q4k_tc_prep_lo8(const float * d_x, int T, TcIn & in) {
+    if (T < 1) return;
+    if (T > in.max_tokens || !in.xl) throw std::logic_error("q4k_tc_prep_lo8: buffers");
+    const int nb = in.cols / 256;
+    const long n_warps = (long) T * nb;
+    q4k_tc_prep_lo8_k<<<(unsigned) ((n_warps + 7) / 8), 256, 0, hs()>>>(d_x, (const __half *) in.xh, n_warps, in.cols, in.xl, in.sn, nb);
+    ck(cudaGetLastError(), "q4k_tc_prep_lo8 launch");
+}
+
+// The tiling is a choice of speed only here too: the two kernels compute the same block terms and add them in the
+// same order. The large tiling takes 12 warps where the float16 product takes 16 (the low bytes need the room).
+void q4k_tc_matmul_lo8(const Q4KMat & m, const TcIn & in, int T, float * d_y, int force) {
+    if (T < 1) return;
+    if (m.rows % 16 || m.cols != in.cols || T > in.max_tokens || !in.xl) throw std::logic_error("q4k_tc_matmul_lo8: shape or buffers");
+    if (!m.tiles) throw std::logic_error("q4k_tc_matmul_lo8: the matrix needs the tile layout");
+    if (q4k_tc_segments(m.cols) != 1) throw std::logic_error("q4k_tc_matmul_lo8: one segment only");
+    const TcTiling tl = q4k_tc_default_tiling(m, T);
+    const int nb = m.cols / 256;
+    if (force != 1 && (tl.stage == 3 || force == 2)) {
+        const int w = tl.stage == 3 ? std::min(tl.wpb, 12) : 8, n = tl.stage == 3 ? tl.nb : 8;
+        switch (n * 100 + w) {
+            case 812: launch_big<8, 12, 33, 1, 1>(m, in, T, d_y, 1, 0, 0, m.tiles); break;
+            case 808: launch_big<8, 8, 33, 1, 1>(m, in, T, d_y, 1, 0, 0, m.tiles); break;
+            case 408: launch_big<4, 8, 33, 1, 1>(m, in, T, d_y, 1, 0, 0, m.tiles); break;
+            default: throw std::logic_error("q4k_tc_matmul_lo8: tiling not built");
+        }
+    } else {
+        const int nt = T <= 8 ? 1 : 2, P = tl.split == 2 ? tl.wpb : std::min(nb, 13);
+        if (nt == 1) launch_terms<1, 3, 1>(m, in, T, d_y, P, m.tiles);
+        else launch_terms<2, 3, 1>(m, in, T, d_y, P, m.tiles);
+    }
+    ck(cudaGetLastError(), "q4k_tc_matmul_lo8 launch");
+}
 
 uint32_t * q4k_tc_repack(const Q4KMat & m, size_t * bytes) {
     const long n = (long) (m.rows / 16) * (m.cols / 256) * 544;

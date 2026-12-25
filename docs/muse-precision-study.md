@@ -441,3 +441,54 @@ Storage precision and attention arithmetic are separate switches (`HOUSHO_MUSE_K
   (int8 residual per element: 1.5x bytes, error about 2^-19 relative) is HYPOTHESIS, not built; it would sit
   between int16 (1.008x) and two planes (2x).
 * Mixtures per layer are possible (the two switches take layer lists; a layer has one format): section 13.
+
+## 12. The high-precision arm in a form the engine's machinery accepts
+
+Part I's fix arm stored float32 K/V rows in a pool of twice the row width: one pool, **no ring**, so a sequence
+held all 52 layers for its whole length (16 sequences x 48K = 81.8 GB: more than the card). That defect is removed:
+
+* **`HOUSHO_MUSE_KV_LO=<layers>`** (default off): the K/V rows of the named layers are two float16 terms, hi in
+  the layer's plane and `lo = float16(x - hi)` in a second plane *of the same page pool*. Pages, page tables,
+  forks, copy on write, trims, eviction, the host tier and the ring work on pages and are untouched; a page just
+  has more planes (the engine's `kv_bytes_per_position` counts them, so `HOUSHO_NATIVE_KV_GIB` stays a byte
+  budget). The attention of those layers is the Tensor-Core kernel with both terms in its products.
+* **`HOUSHO_MUSE_TC_SPLIT_FORM=joined`** (default `two`): the low terms of the activations are T more "tokens" of
+  the same launch, so a matrix is read and its codes converted once for both terms.
+
+MEASURED identities (all 202,048 logits of every position compared):
+
+| check | result | slot |
+|---|---|---|
+| default, new binaries, long2675 | bit-identical to the muse-spa default dump | 813, 824 |
+| two planes + split products vs the float32-row arm of part I | bit-identical (2,675 positions) | 813 |
+| joined form vs two launches | bit-identical | 815, 818 |
+| ring on vs ring off; parallel vs serial kernel form | bit-identical | 813 |
+| full depth: 64-row / 333-row chunks / token by token vs 1,024-row chunks (short, chat957, long2675) | bit-identical in every case | 818 |
+| full depth: a sequence beside two others; one of 8 sequences per step | bit-identical in every case | 818 |
+| full depth: fork + copy on write, eviction to the host tier and back | 16 + 16 steps bit-identical | 818 |
+| prefill vs one token per step, long2675 positions 2,049..2,674 (the window slides) | 626 / 626 | 818 |
+| 4-layer model: ring vs non-ring in mixed chunkings | 7,270 / 7,270 | 814 |
+| 4-layer model: fork / snapshot / eviction matrix, ring on and off | 21,120 positions each, 0 different, no page leaked | 814 |
+| 4-layer model: random stress, 800 operations against a shadow model | 808 positions verified, 0 different | 814 |
+| scheduler: single flight of a shared prefix, creator cancelled / released / paused, nested prefixes | `prefix_wait_test` ALL PASS (16 contexts) | 819 |
+| scheduler (`trace_replay`, fixed policy): 4 agent sessions x 6 turns, 3,503 steps, ring off vs ring on | every session IDENTICAL, 24 / 24 turns, 0 errors; 43.6 / 41.9 generated tok/s at 83 C; peak `memory.used` 40.8 GiB (ring off) / 26.3 GiB (ring on) with a 24 GiB pool budget | 828 (the first attempt, slot 819, hit its 170 s timeout at 27 of 32 turns: not a result) |
+
+Capacity (MEASURED, slot 819; 61.57 GiB pool, private sequences): 165 / 61 / 43 sequences of 8,192 / 32,768 /
+49,152 positions (default, muse-kv slot 66c: 336 / 124 at 8K / 32K). 16 sequences x 48K fit 2.7 times over.
+Bytes per sequence 381.7 MB / 1,036 MB / 1,472 MB: exactly twice the default's.
+
+Speed (MEASURED, slot 816, GPU at 66-70 C, 1,410 MHz, 2,048 prefix, 32 steps per cell, ms per whole step):
+
+| arm | 1 row | 8 | 32 | 64 | 1,024-row chunk |
+|---|---|---|---|---|---|
+| default (repeat at the end) | 27.7 | 30.9 | 58.9 | 71.0 | 764 |
+| part I fix arm (float32 rows; slot 812) | 67.2 | 70.5 | 108.7 | 133.2 | 1,368 |
+| two planes + split, two launches | 44.3 | 48.1 | 91.0 | 112.4 | 1,177 |
+| two planes + split, joined | 31.8 (1.15x) | 40.7 (1.32x) | 64.0 (1.09x) | 103.6 (1.46x) | 1,160 (1.52x) |
+
+Where the time is (same slot, ms): linears 16.1 / 24.6 / 41.3 / 72.5 / 863 against the default's 14.5 / 16.0 /
+33.7 / 39.8 / 429: the joined form costs what a step of 2T rows costs, almost nothing for 1 row and the full 2x
+for a prompt chunk, which is bound by the number of Tensor-Core products. Attention with two planes 6.0 / 5.8 /
+10.5 / 16.1 / 226 against 4.6 / 6.2 / 15.4 / 20.0 / 286 for the default `fast` kernel: the Tensor-Core kernel with
+two K/V terms is *faster* than the default kernel from 8 rows up. (The default could use that kernel too; this
+study does not change the default.)

@@ -35,6 +35,8 @@ namespace housho::native::cuda {
 struct TcIn {
     void * xh = nullptr;        // float16 [max_tokens][cols]
     float * s0 = nullptr;       // float32 [max_tokens][cols / 256]
+    int8_t * xl = nullptr;      // int8 low term [max_tokens][cols] (q4k_tc_in_alloc_lo8; precision study)
+    float * sn = nullptr;       // its (sigma, N) per super-block: float32 [max_tokens][cols / 256][2]
     int max_tokens = 0, cols = 0;
     size_t bytes = 0;
 };
@@ -48,6 +50,21 @@ void q4k_tc_prep(const float * d_x, int T, TcIn & in);
 // W x = q4k_tc_matmul(hi) + q4k_tc_matmul(lo) / 4096 with a float16 rounding of the low part only (relative 2^-23 of x).
 void q4k_tc_prep_lo(const float * d_x, const TcIn & hi, int T, TcIn & lo);
 constexpr float kTcSplitScale = 4096.0f;
+
+// The int8 low term (precision study, HOUSHO_MUSE_TC_SPLIT_FORM=lo8; default off). Per (token, super-block b):
+//   lo = x - xh (exact in float32), sigma_b = fl32(max|lo| / 127), n = rint(lo / sigma_b) in -127..127 (int8),
+//   N_b = sum of n (exact)
+// and per (row, token, block), in the SAME launch as the float16 term (the matrix is read once):
+//   P_b = sum of (q - 8) * n     by 8 mma.sync m16n8k32 instructions on signed bytes, int32 accumulator: exact
+//   v_b = fl32(sigma_b * fl32(d_b * P_b - fl32(e_b * N_b)))
+//   the block term is fl32(u_b + v_b) instead of u_b; the sum over the blocks is unchanged (one segment).
+// One integer instruction covers the 32 columns of two float16 instructions. The low term is carried with 7 bits
+// of the block's largest residual (not with the 11 bits of the float16 low term): the result is NOT bit-identical
+// to the two-float16 split; it is its own arithmetic, independent of T, of the token's index and of the tiling.
+void q4k_tc_in_alloc_lo8(TcIn & in);
+void q4k_tc_prep_lo8(const float * d_x, int T, TcIn & in);      // after q4k_tc_prep(d_x, T, in)
+// force: 0 = the default choice, 1 = the block-term tiling, 2 = the large tiling (tests of the tiling independence)
+void q4k_tc_matmul_lo8(const Q4KMat & m, const TcIn & in, int T, float * d_y, int force = 0);
 
 // y[t] = W x[t] for t < T. d_y: float32 [T][rows]. rows must be a multiple of 16. Launch only.
 void q4k_tc_matmul(const Q4KMat & m, const TcIn & in, int T, float * d_y);

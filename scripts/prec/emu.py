@@ -27,6 +27,14 @@ chosen places. CPU only. With no switch the arithmetic is that of torch_ref.py (
                  11 = float16, 22 = two float16 terms)
   --kvq i16      the K / V rounding of --k16 / --v16 is a 16-bit fixed point per (position, K/V head): integers
                  n in [-32767, 32767] and a float16 scale s >= max|x| / 32767 (rounded up), value n * s in float32
+  --kvq i16gN    the same with one scale per N consecutive channels (N divides 128)
+  --lo8 N@layers in these layers the products that are NOT rounded by --act16 take their input as float16 plus an
+                 int8 residual with one scale per N consecutive inputs (the int8 low-term product; N = 256)
+  --kvfmt SPEC   K/V storage format per layer (applied after --k16/--v16): KFMT/VFMT@layers,... with formats
+                 x (float32 = two float16 planes), f16, bf16, i16[gN], f16i8[gN] (float16 + int8 residual with a
+                 scale per row or per N channels), and rN:FMT = float32 for the N positions nearest to the query,
+                 FMT for older ones
+  --kvstat 1     per layer: max / rms of the K and V rows and the row error of the int16 and float16 formats
   --stats 1      stats.json: per layer and tensor (inputs of the products, K and V rows) the share of the squared
                  norm held by the N largest elements of each row (mean over rows) and by the N channels with the
                  largest mean energy (the same channels at every position), N = 4, 16, 64, 256
@@ -48,7 +56,7 @@ import torch
 
 args = sys.argv[1:]
 path, ids_path, out_dir, tools_dir = args[:4]
-opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0", "--rope64": "0", "--rope": "", "--kbits": "", "--vbits": "", "--stats": "0", "--kvq": ""}
+opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0", "--rope64": "0", "--rope": "", "--kbits": "", "--vbits": "", "--kvstat": "0", "--kvfmt": "", "--lo8": "", "--stats": "0", "--kvq": ""}
 for i, a in enumerate(args):
     if a in opt:
         opt[a] = args[i + 1]
@@ -107,8 +115,12 @@ def rnd(x, BITS=BITS):
     return torch.ldexp(torch.round(m * (1 << BITS)) / (1 << BITS), e).float()
 
 
-def q_i16(x):
-    """x: [T, heads, hd] float32 -> n * s, n = rint(x / s) int16, s = float16 >= max / 32767 per (T, head)"""
+def q_i16(x, g=0):
+    """x: [T, heads, hd] float32 -> n * s, n = rint(x / s) int16, s = float16 >= max / 32767 per (T, head)
+    (g > 0: one scale per g consecutive channels)"""
+    if g:
+        sh = x.shape
+        return q_i16(x.reshape(sh[0], sh[1], sh[2] // g, g)).reshape(sh)
     mx = x.abs().amax(-1, keepdim=True).float()
     sf = mx / 32767.0
     h = sf.half()
@@ -119,6 +131,52 @@ def q_i16(x):
 
 
 STATS = {}
+
+
+def q_f16i8(x, g=0):
+    """hi = float16(x), lo = x - hi as int8 with a float16 scale per (T, head) (or per g channels): 3 bytes per element"""
+    if g:
+        sh = x.shape
+        return q_f16i8(x.reshape(sh[0], sh[1], sh[2] // g, g)).reshape(sh)
+    hi = x.float().half().float()
+    lo = x.float() - hi
+    sf = lo.abs().amax(-1, keepdim=True) / 127.0
+    hs = sf.half()
+    up = (hs.view(torch.int16) + 1).view(torch.float16)
+    sc = torch.where(hs.float() < sf, up, hs).float().clamp_min(1e-30)
+    return (hi + torch.round(lo / sc).clamp(-127, 127) * sc).to(x.dtype)
+
+
+def qfmt(x, fmt):
+    """one K or V tensor [T, heads, hd] in a storage format: x (float32, = two float16 planes), f16, bf16, i16[gN], f16i8[gN]"""
+    if fmt == "x":
+        return x
+    if fmt == "f16":
+        return rnd(x, 11)
+    if fmt == "bf16":
+        return rnd(x, 8)
+    if fmt.startswith("i16"):
+        return q_i16(x, int(fmt[4:] or 0) if fmt[3:4] == "g" else 0)
+    if fmt.startswith("f16i8"):
+        return q_f16i8(x, int(fmt[6:] or 0) if fmt[5:6] == "g" else 0)
+    raise SystemExit("unknown K/V format " + fmt)
+
+
+def parse_kvfmt(spec):
+    """KFMT/VFMT[@layers],... -> per layer (kfmt, vfmt, recent); a format 'rN:FAR' keeps float32 for the N positions
+    nearest to the query and FAR for older ones (two planes for a ring of recent positions)"""
+    out = {}
+    for item in [x for x in spec.split(",") if x]:
+        f, _, ls = item.partition("@")
+        kf, _, vf = f.partition("/")
+        for l in layer_set(ls):
+            out[l] = (kf, vf or kf)
+    return out
+
+
+KVFMT = parse_kvfmt(opt["--kvfmt"])
+LO8_B = int(opt["--lo8"].partition("@")[0] or 256)
+LO8 = layer_set(opt["--lo8"].partition("@")[2]) if opt["--lo8"] else set()
 
 
 def stat(name, il, x):
@@ -140,6 +198,13 @@ def stat(name, il, x):
 def r16(x, cls, il):
     """the input of product class cls in layer il, rounded to float16 if switched on"""
     if il not in ACT[cls]:
+        if il in LO8 and cls != "head":
+            # split product with an int8 low term: hi = float16(x), lo = x - hi as n * s, n in [-127, 127],
+            # s = max|lo| / 127 per LO8_B consecutive inputs (the engine: per super-block of 256)
+            hi = x.float().half().float()
+            lo = (x.float() - hi).reshape(x.shape[0], -1, LO8_B)
+            sc = (lo.abs().amax(-1, keepdim=True) / 127.0).clamp_min(1e-37)
+            return (hi + (torch.round(lo / sc).clamp(-127, 127) * sc).reshape(x.shape)).to(x.dtype)
         return x
     y = rnd(x)
     if KEEP > 0:
@@ -223,10 +288,35 @@ def main():
         if is_swa:
             q, k = rope(q, pos), rope(k, pos)
         stat("K", il, k), stat("V", il, v), stat("Q", il, q)
+        if opt["--kvstat"] == "1":
+            for nm, kvx in (("K", k), ("V", v)):
+                cr = kvx.abs().amax(-1).double() / kvx.double().pow(2).mean(-1).sqrt().clamp_min(1e-30)       # [T, heads]
+                e = (q_i16(kvx.float()).double() - kvx.double()).pow(2).sum(-1).sqrt() / kvx.double().pow(2).sum(-1).sqrt().clamp_min(1e-30)
+                e16 = (kvx.float().half().double() - kvx.double()).pow(2).sum(-1).sqrt() / kvx.double().pow(2).sum(-1).sqrt().clamp_min(1e-30)
+                i = int(e.amax(-1).argmax())
+                print(f"KVSTAT layer {il} {nm}: max/rms median {float(cr.median()):.1f} p99.9 {float(cr.flatten().quantile(0.999)):.1f} max {float(cr.max()):.1f}; "
+                      f"int16 row error median {float(e.median()):.1e} max {float(e.max()):.1e} at position {i}; float16 median {float(e16.median()):.1e} max {float(e16.max()):.1e}; "
+                      f"rows where int16 is worse than float16: {float((e > e16).double().mean()):.4f}", flush=True)
+        KVG = int(opt["--kvq"][4:]) if opt["--kvq"].startswith("i16g") else 0
         if il in K16:
-            k = q_i16(k) if opt["--kvq"] == "i16" else rnd(k, KBITS)
+            k = q_i16(k, KVG) if opt["--kvq"].startswith("i16") else rnd(k, KBITS)
         if il in V16:
-            v = q_i16(v) if opt["--kvq"] == "i16" else rnd(v, VBITS)
+            v = q_i16(v, KVG) if opt["--kvq"].startswith("i16") else rnd(v, VBITS)
+        k_near = v_near = None
+        NEAR = 0
+        if il in KVFMT:
+            kf, vf = KVFMT[il]
+            for f in (kf, vf):
+                if f.startswith("r"):
+                    NEAR = int(f[1:f.index(":")])
+            if NEAR:
+                k_near, v_near = k, v
+            k = qfmt(k, kf.split(":")[-1])
+            v = qfmt(v, vf.split(":")[-1])
+            if NEAR and not kf.startswith("r"):
+                k_near = k
+            if NEAR and not vf.startswith("r"):
+                v_near = v
         a = torch.empty((T, N_HEAD, HD))
         BQ = 2048 if T > 4096 else T                      # query rows per block (memory); reference B: one block
         for kvh in range(N_KV):
@@ -237,8 +327,15 @@ def main():
                 delta = pos[b0:b1, None] - pos[None, :b1]
                 ok = (delta >= 0) & (delta < WINDOW) if is_swa else delta >= 0
                 att = torch.matmul(qq, kk[:b1].T) * scale
+                if NEAR:
+                    near = delta < NEAR
+                    att = torch.where(near, torch.matmul(qq, k_near[:b1, kvh].T) * scale, att)
                 att = torch.softmax(att + torch.where(ok, 0.0, float("-inf")), dim=-1)
-                a[b0:b1, kvh * rep:(kvh + 1) * rep] = torch.matmul(att, vv[:b1]).permute(1, 0, 2)
+                if NEAR:
+                    o = torch.matmul(att * near, v_near[:b1, kvh]) + torch.matmul(att * ~near, vv[:b1])
+                else:
+                    o = torch.matmul(att, vv[:b1])
+                a[b0:b1, kvh * rep:(kvh + 1) * rep] = o.permute(1, 0, 2)
                 del att
         a = a.reshape(T, N_HEAD * HD) * torch.sigmoid(r16(h, "gate", il) @ dq(ts[p + "attn_gate.weight"]).T)
         stat("o_in", il, a)
@@ -265,7 +362,7 @@ def main():
     if sel:
         sel_xa.tofile(os.path.join(out_dir, "sel_xa.f32"))
         sel_xf.tofile(os.path.join(out_dir, "sel_xf.f32"))
-    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "rope64": opt["--rope64"] == "1", "rope": opt["--rope"], "kvq": opt["--kvq"], "kbits": KBITS, "vbits": VBITS, "head16": 0 in ACT["head"], "ids": ids_path,
+    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "rope64": opt["--rope64"] == "1", "rope": opt["--rope"], "kvq": opt["--kvq"], "kvfmt": opt["--kvfmt"], "lo8": opt["--lo8"], "kbits": KBITS, "vbits": VBITS, "head16": 0 in ACT["head"], "ids": ids_path,
                "seconds": time.time() - t0}, open(os.path.join(out_dir, "meta.json"), "w"))
     print(f"total {time.time() - t0:.0f}s")
 

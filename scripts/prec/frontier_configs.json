@@ -1,0 +1,291 @@
+{
+ "prompts": [
+  "gen615",
+  "code1500",
+  "long2675",
+  "ja3100",
+  "agent4200",
+  "doc8700"
+ ],
+ "search_prompts": [
+  "code1500",
+  "agent4200"
+ ],
+ "configs": [
+  {
+   "name": "default",
+   "label": "default: float16 products, float16 K/V",
+   "group": "default",
+   "runs": {
+    "gen615": "D",
+    "code1500": "D",
+    "long2675": "D",
+    "ja3100": "D",
+    "agent4200": "D",
+    "doc8700": "D"
+   },
+   "tag": "base",
+   "ring": 1,
+   "dec": "speed3/dec_default_b",
+   "pre": "speed3/pre_default"
+  },
+  {
+   "name": "A",
+   "label": "scalar FP32 products + float32 K/V rows (diagnosis arm, no ring)",
+   "group": "high",
+   "runs": {
+    "gen615": "A",
+    "code1500": "A",
+    "long2675": "A",
+    "ja3100": "A",
+    "agent4200": "A",
+    "doc8700": "A"
+   },
+   "tag": "base",
+   "ring": 0,
+   "f32": 1
+  },
+  {
+   "name": "high",
+   "label": "high-precision arm: split products, two K/V planes, all layers",
+   "group": "high",
+   "runs": {
+    "gen615": "split_all_tc32",
+    "code1500": "split_all_tc32",
+    "long2675": "split_all_tc32",
+    "ja3100": "split_all_tc32",
+    "agent4200": "split_all_tc32",
+    "doc8700": "split_all_tc32"
+   },
+   "tag": "base",
+   "ring": 1,
+   "lo_local": 39,
+   "lo_global": 13,
+   "dec": "speed3/dec_lo_join",
+   "pre": "speed3/pre_lo_join",
+   "base_dec": "speed3/dec_default_b",
+   "base_pre": "speed3/pre_default"
+  },
+  {
+   "name": "lo16",
+   "label": "split products + two K/V planes in layers 0..15",
+   "group": "third",
+   "runs": {
+    "gen615": "d_lo16",
+    "code1500": "d_lo16",
+    "long2675": "d_lo16",
+    "ja3100": "d_lo16",
+    "agent4200": "d_lo16",
+    "doc8700": "d_lo16"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "lo_local": 12,
+   "lo_global": 4,
+   "dec": "speed5/dec_lo16",
+   "pre": "speed5/pre_lo16",
+   "base_dec": "speed5/dec_default_b",
+   "base_pre": "speed5/pre_default_b"
+  },
+  {
+   "name": "lo20",
+   "label": "split products + two K/V planes in layers 0..19",
+   "group": "third",
+   "runs": {
+    "gen615": "d_lo20",
+    "code1500": "d_lo20",
+    "long2675": "d_lo20",
+    "ja3100": "d_lo20",
+    "agent4200": "d_lo20",
+    "doc8700": "d_lo20"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "lo_local": 15,
+   "lo_global": 5,
+   "dec": "speed5/dec_lo20",
+   "pre": "speed5/pre_lo20",
+   "base_dec": "speed5/dec_default_b",
+   "base_pre": "speed5/pre_default_b"
+  },
+  {
+   "name": "lo24",
+   "label": "split products + two K/V planes in layers 0..23",
+   "group": "third",
+   "runs": {
+    "gen615": "d_lo24",
+    "code1500": "d_lo24",
+    "long2675": "d_lo24",
+    "ja3100": "d_lo24",
+    "agent4200": "d_lo24",
+    "doc8700": "d_lo24"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "lo_local": 18,
+   "lo_global": 6,
+   "dec": "speed5/dec_lo24",
+   "pre": "speed5/pre_lo24",
+   "base_dec": "speed5/dec_default_b",
+   "base_pre": "speed5/pre_default_b"
+  },
+  {
+   "name": "lo28",
+   "label": "split products + two K/V planes in layers 0..27",
+   "group": "third",
+   "runs": {
+    "gen615": "d_lo28",
+    "code1500": "d_lo28",
+    "long2675": "d_lo28",
+    "ja3100": "d_lo28",
+    "agent4200": "d_lo28",
+    "doc8700": "d_lo28"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "lo_local": 21,
+   "lo_global": 7
+  },
+  {
+   "name": "lo32",
+   "label": "split products + two K/V planes in layers 0..31",
+   "group": "third",
+   "runs": {
+    "gen615": "d_lo32",
+    "code1500": "d_lo32",
+    "long2675": "d_lo32",
+    "ja3100": "d_lo32",
+    "agent4200": "d_lo32",
+    "doc8700": "d_lo32"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "lo_local": 24,
+   "lo_global": 8,
+   "dec": "speed6/dec_lo32",
+   "pre": "speed6/pre_lo32",
+   "base_dec": "speed6/dec_default_b",
+   "base_pre": "speed6/pre_default_b"
+  },
+  {
+   "name": "mix24",
+   "label": "split products in 0..23; two K/V planes in its sliding layers, int16 K/V elsewhere",
+   "group": "third",
+   "runs": {
+    "gen615": "d_mix24",
+    "code1500": "d_mix24",
+    "long2675": "d_mix24",
+    "ja3100": "d_mix24",
+    "agent4200": "d_mix24",
+    "doc8700": "d_mix24"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "lo_local": 18,
+   "lo_global": 0,
+   "i16": 1,
+   "dec": "speed6/dec_mix24",
+   "pre": "speed6/pre_mix24",
+   "base_dec": "speed6/dec_default_b",
+   "base_pre": "speed6/pre_default_b"
+  },
+  {
+   "name": "mix32",
+   "label": "split products in 0..31; two K/V planes in its sliding layers, int16 K/V elsewhere",
+   "group": "third",
+   "runs": {
+    "gen615": "d_mix32",
+    "code1500": "d_mix32",
+    "long2675": "d_mix32",
+    "ja3100": "d_mix32",
+    "agent4200": "d_mix32",
+    "doc8700": "d_mix32"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "lo_local": 24,
+   "lo_global": 0,
+   "i16": 1,
+   "dec": "speed6/dec_mix32",
+   "pre": "speed6/pre_mix32",
+   "base_dec": "speed6/dec_default_b",
+   "base_pre": "speed6/pre_default_b"
+  },
+  {
+   "name": "i16_all",
+   "label": "split products in all layers, int16 K/V",
+   "group": "third",
+   "runs": {
+    "gen615": "d_i16_all",
+    "code1500": "d_i16_all",
+    "long2675": "d_i16_all",
+    "ja3100": "d_i16_all",
+    "agent4200": "d_i16_all",
+    "doc8700": "d_i16_all"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "i16": 1,
+   "dec": "speed5/dec_i16_all",
+   "pre": "speed5/pre_i16_all",
+   "base_dec": "speed5/dec_default_b",
+   "base_pre": "speed5/pre_default_b"
+  },
+  {
+   "name": "i16_sp24",
+   "label": "split products in 0..23, int16 K/V in all layers",
+   "group": "third",
+   "runs": {
+    "gen615": "d_i16_sp24",
+    "code1500": "d_i16_sp24",
+    "long2675": "d_i16_sp24",
+    "ja3100": "d_i16_sp24",
+    "agent4200": "d_i16_sp24",
+    "doc8700": "d_i16_sp24"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "i16": 1,
+   "dec": "speed5/dec_i16_sp24",
+   "pre": "speed5/pre_i16_sp24",
+   "base_dec": "speed5/dec_default_b",
+   "base_pre": "speed5/pre_default_b"
+  },
+  {
+   "name": "i16_sp32",
+   "label": "split products in 0..31, int16 K/V in all layers",
+   "group": "third",
+   "runs": {
+    "gen615": "d_i16_sp32",
+    "code1500": "d_i16_sp32",
+    "long2675": "d_i16_sp32",
+    "ja3100": "d_i16_sp32",
+    "agent4200": "d_i16_sp32",
+    "doc8700": "d_i16_sp32"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "i16": 1
+  },
+  {
+   "name": "i16_only",
+   "label": "int16 K/V only (default products)",
+   "group": "third",
+   "runs": {
+    "gen615": "d_i16_only",
+    "code1500": "d_i16_only",
+    "long2675": "d_i16_only",
+    "ja3100": "d_i16_only",
+    "agent4200": "d_i16_only",
+    "doc8700": "d_i16_only"
+   },
+   "tag": "cand",
+   "ring": 1,
+   "i16": 1,
+   "dec": "speed5/dec_i16_only",
+   "pre": "speed5/pre_i16_only",
+   "base_dec": "speed5/dec_default_b",
+   "base_pre": "speed5/pre_default_b"
+  }
+ ]
+}

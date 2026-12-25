@@ -321,32 +321,41 @@ __global__ void k_axpy(float * y, const float * x, float a, size_t n) {
 // launch (rows T .. 2T of the prepared input), so the matrix is read and its codes are converted once for both terms.
 // The kernels' result per (row, token) does not depend on the tiling or on the other tokens of the launch, so the
 // bits are those of the two launches.
-bool split_joined() {
-    static const bool j = [] {
+// HOUSHO_MUSE_TC_SPLIT_FORM=lo8: the low part is an int8 term inside the launch of the float16 term (q4k_tc.h:
+// one integer instruction where the float16 low part takes two): its own arithmetic, NOT the bits of two / joined.
+// The head product (stored layout) keeps the two-launch form.
+int split_form() {      // 0 two launches, 1 joined, 2 int8 low term
+    static const int j = [] {
         const char * e = getenv("HOUSHO_MUSE_TC_SPLIT_FORM");
         const std::string v = e ? e : "two";
-        if (v != "two" && v != "joined") throw std::runtime_error("HOUSHO_MUSE_TC_SPLIT_FORM: two or joined");
-        return v == "joined";
+        if (v != "two" && v != "joined" && v != "lo8") throw std::runtime_error("HOUSHO_MUSE_TC_SPLIT_FORM: two, joined or lo8");
+        return v == "joined" ? 1 : v == "lo8" ? 2 : 0;
     }();
     return j;
 }
+bool split_joined() { return split_form() == 1; }
 // y[i] = lo[i] * a + hi[i] (as k_axpy on the two launches)
 __global__ void k_join(float * y, const float * hi, const float * lo, float a, size_t n) {
     const size_t i = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) y[i] = __fmaf_rn(a, lo[i], hi[i]);
 }
-void prep(const MuseWs & s, const float * x, int T, TcIn & in, int cols, int stat, TcIn * lo = nullptr, bool joined = false) {
+void prep(const MuseWs & s, const float * x, int T, TcIn & in, int cols, int stat, TcIn * lo = nullptr, int joined = 0) {
     if (s.gemm != kMuseGemmTc) return;
     if (tc_stats_on()) g_tc_stats[stat] = std::max(g_tc_stats[stat], q4k_tc_max_abs(x, (size_t) T * cols));
     q4k_tc_prep(x, T, in);
-    if (lo && joined) {
+    if (lo && joined == 2) q4k_tc_prep_lo8(x, T, in);
+    else if (lo && joined) {
         TcIn v = in;        // rows T .. 2T of the same buffers
         v.xh = (__half *) in.xh + (size_t) T * cols, v.s0 = in.s0 + (size_t) T * (cols / 256), v.max_tokens = in.max_tokens - T;
         q4k_tc_prep_lo(x, in, T, v);
     } else if (lo) q4k_tc_prep_lo(x, in, T, *lo);
 }
-void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in, int T, float * y, const TcIn * lo = nullptr, float * y2 = nullptr, bool joined = false) {
+void matmul(const MuseWs & s, const Q4KMat & m, const float * x, const TcIn & in, int T, float * y, const TcIn * lo = nullptr, float * y2 = nullptr, int joined = 0) {
     if (s.gemm == kMuseGemmTc) {
+        if (lo && joined == 2) {
+            q4k_tc_matmul_lo8(m, in, T, y);
+            return;
+        }
         if (lo && joined) {
             q4k_tc_matmul(m, in, 2 * T, y2);
             const size_t n = (size_t) T * m.rows;
@@ -541,6 +550,11 @@ MuseWs muse_workspace(const MuseConfig & c, int max_tokens) {
             s.tc_d_lo = q4k_tc_in_alloc(max_tokens, c.n_embd), s.tc_q_lo = q4k_tc_in_alloc(max_tokens, c.q_dim()), s.tc_ff_lo = q4k_tc_in_alloc(max_tokens, c.n_ff);
             s.bytes += s.tc_d_lo.bytes + s.tc_q_lo.bytes + s.tc_ff_lo.bytes;
             s.y2 = dalloc<float>((split_joined() ? 2 : 1) * T * c.n_ff, s.bytes);
+            if (split_form() == 2) {
+                const size_t before = s.tc_d.bytes + s.tc_q.bytes + s.tc_ff.bytes;
+                q4k_tc_in_alloc_lo8(s.tc_d), q4k_tc_in_alloc_lo8(s.tc_q), q4k_tc_in_alloc_lo8(s.tc_ff);
+                s.bytes += s.tc_d.bytes + s.tc_q.bytes + s.tc_ff.bytes - before;
+            }
         }
     }
     return s;
@@ -689,7 +703,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
                         MuseDiag * diag, int plane, int plane_lo, bool kv_i16) {
     const int d = c.n_embd, hd = c.key_length, H = c.n_head, Hkv = c.n_head_kv;
     if (plane < 0) plane = w.index;
-    const bool jn = split_joined();
+    const int jn = split_form();
     if (T > s.max_tokens) throw std::logic_error("muse layer: more tokens than the workspace holds");
     const bool kv_f32 = kv.kv_width == 2 * c.kv_dim();     // diagnosis: a row of float32 values in twice the bytes
     if (kv_i16 && (kv.idx_width != 2 * c.n_head_kv || plane_lo >= 0 || kv_f32 || c.key_length != 128)) throw std::logic_error("muse layer: int16 K/V rows need the scales' index plane");
