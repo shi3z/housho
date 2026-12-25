@@ -105,12 +105,22 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
 let sid = new URLSearchParams(location.search).get("id"), timer = null;
 const pct = (x) => (100 * x).toFixed(0) + " %";
-function md(text, box) {                      // a small, safe Markdown subset: headings, lists, paragraphs; text nodes only
+function md(text, box) {                      // a small, safe Markdown subset: headings, lists, tables, paragraphs; text nodes only
   box.replaceChildren();
-  let ul = null;
+  let ul = null, tb = null;
   for (const raw of text.split("\n")) {
     const line = raw.trimEnd();
     const h = /^(#{1,4})\s+(.*)$/.exec(line), li = /^\s*[-*]\s+(.*)$/.exec(line);
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      ul = null;
+      if (/^[\s|:-]+$/.test(line)) continue;                 // the separator row
+      const cells = line.trim().slice(1, -1).split("|").map((c) => c.trim());
+      const first = !tb;
+      if (first) { tb = el("table"); box.append(tb); }
+      const tr = el("tr"); cells.forEach((c) => tr.append(el(first ? "th" : "td", "", c))); tb.append(tr);
+      continue;
+    }
+    tb = null;
     if (h) { ul = null; box.append(el("h3", "", h[2])); }
     else if (li) { if (!ul) { ul = el("ul"); box.append(ul); } ul.append(el("li", "", li[1])); }
     else if (line.trim()) { ul = null; box.append(el("p", "", line)); }
@@ -124,7 +134,7 @@ function show(d) {
   $("t_agents").textContent = d.agents.length;
   $("t_agents_sub").textContent = Object.keys(by).map((k) => by[k] + " " + k.replace("_", " ")).join(", ") || "none yet";
   $("t_kv").textContent = pct(d.kv.share_ratio); $("m_kv").style.width = pct(d.kv.share_ratio);
-  $("t_kv_sub").textContent = d.kv.shared_tokens + " of " + d.kv.context_tokens + " context tokens" + (d.state === "running" ? "" : " (as last held)");
+  $("t_kv_sub").textContent = d.kv.shared_tokens + " of " + d.kv.context_tokens + " tokens" + (d.state === "running" ? "" : " (last held)");
   $("t_gpu").textContent = d.gpu.ok ? d.gpu.util + " %" : "n/a"; $("m_gpu").style.width = (d.gpu.ok ? d.gpu.util : 0) + "%";
   $("t_gpu_sub").textContent = d.gpu.ok ? d.gpu.temp + " C, " + d.gpu.clock + " MHz, " + d.gpu.power_w.toFixed(0) + " W" : "no GPU monitor";
   $("t_mem").textContent = d.gpu.ok ? (d.gpu.mem_used / 2 ** 30).toFixed(1) + " GiB" : "n/a"; $("m_mem").style.width = d.gpu.ok && d.gpu.mem_total ? pct(d.gpu.mem_used / d.gpu.mem_total) : "0";

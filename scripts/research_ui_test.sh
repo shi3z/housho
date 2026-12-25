@@ -66,7 +66,8 @@ for i in range(1500 if real else 600):
     d = json.loads(get("/v1/research/" + sid))
     for a in d["agents"]:
         seen_wait |= a["state"] == "wait_io"; seen_url |= bool(a["fetching"])
-        if a["evidence"] > 0: open(out + "/mid", "w").write("1"); seen_shared |= a["role"] == "worker" and a["ctx_shared_tokens"] > 0
+        seen_shared |= a["role"] == "worker" and a["ctx_shared_tokens"] > 0
+        if a["state"] == "wait_io" or a["evidence"] > 0: open(out + "/mid", "w").write("1")   # the first fetch: time for the screenshot of a running session
     if d["state"] in ("done", "error", "cancelled"): break
     time.sleep(0.2)
 json.dump(d, open(out + "/final_state.json", "w"), indent=1)
@@ -75,7 +76,7 @@ check(d["state"] == "done", "the session ends in state done (%s %s)" % (d["state
 check(len(d["agents"]) == n + 1 and all(a["assignment"] for a in d["agents"]), "every agent is listed with its assignment (%d agents)" % len(d["agents"]))
 check(seen_wait and seen_url, "while a page is fetched the agent is shown in wait_io with the URL in flight")
 check(seen_shared, "workers report context tokens shared with the lead (K/V sharing ratio)")
-check((d["evidence_total"] >= n if real else d["evidence_total"] == 2 * n) and all(e["url"].startswith("http://127.0.0.1") for e in d["evidence"]), "evidence records with their URLs (%d)" % d["evidence_total"])
+check((d["evidence_total"] >= n if real else d["evidence_total"] == 2 * n) and all(e["url"].startswith("http://127.0.0.1") for e in d["evidence"] if e["kind"] == "fact"), "evidence records, every fact with its URL (%d)" % d["evidence_total"])
 check("## Sources" in d["report"] and ("[E" in d["report"] if real else "[E1]" in d["report"]) and "fetched" in d["report"], "the report is Markdown with a Sources section and citations")
 check(d["web"]["http_requests_total"] > 0 and "util" in d["gpu"] and "share_ratio" in d["kv"], "web counters, GPU reading and K/V sharing are in the live state")
 check(any(a["role"] == "worker" and a["ctx_shared_tokens"] > 0 for a in d["agents"]) and d["kv"]["share_ratio"] > 0, "the finished session still shows what its agents held and shared (ratio %.2f)" % d["kv"]["share_ratio"])

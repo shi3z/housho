@@ -8,7 +8,7 @@ cat > "$D/$NAME.sh" <<EOS
 # parallel-research lane 7: the UI against the real engine (one session, 4 workers; not a benchmark cell)
 set -u
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-research
-BIN=\${BIN:-\$S/research/bin/housho-serve.v1}
+BIN=\${BIN:-\$S/research/bin/housho-serve.v2}
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 OUT=\$S/research/raw/$NAME; mkdir -p \$OUT/shots \$OUT/tmp
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used,power.draw --format=csv,noheader"
