@@ -1,0 +1,3 @@
+start 2026-12-25T11:33:43+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+de1990ffe6afb43ffc909f8a79180f24c3edbbc41bba3f17bac0e6a43b641f9f  /tmp/claude-1000/s/361883821474/scratchpad/spa/bin/muse_cuda_check.v10
+==== RUN f16_scalar_fast_ring0: HOUSHO_MUSE_GEMM=scalar HOUSHO_MUSE_ATTN=fast HOUSHO_MUSE_KV_RING=0
