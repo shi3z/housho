@@ -114,3 +114,24 @@ Where this amendment and the text above differ, the amendment holds.
 - Generator call once released: `gen_precision_ab.sh <bin dir of the muse-prec build> 54 54
   'HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all'`; each script also records peak
   VRAM (`memory.used` sampled every 30 s).
+
+## Amendment 3 (2026-12-25 17:05, before any run): release, binary, order, stop rule
+
+- Released by the coordinator: the `muse-prec` machinery checks of the high-precision arm passed (their slots 813,
+  814, 818, 819, 828: chunk / batch / fork invariance, copy on write, host eviction, prefill = decode, single flight,
+  ring, scheduler replay 4 sessions x 6 turns identical with ring on / off). Amendment 2's settings stand.
+- Binary: `housho-serve` built from `muse-prec` at `2a84719` (contains `bc52af8`) in a separate worktree of this
+  lane; hash recorded in every run's `command.txt` and in the identity check's log.
+- Before the first agent run: `3zzb9e3000_int_prec_identity` (greedy chat replies of the default arm of that binary
+  against the `muse-int` server on prompts of about 40, 2,300 and 8,500 tokens). If the default arm differs, the
+  pilot is not started and the difference is reported.
+- NOT covered by the `muse-prec` checks, and all three present in this pilot: runs longer than about 3,500 steps,
+  more than 4 concurrent sessions through the scheduler, contexts above 8.7K end to end. Therefore: only the first
+  pair (seed 1101: A, then B) is queued; the remaining four runs are queued only after both have been inspected.
+  Stop rule: any server error, NaN, "KV cache is full", hang, malformed tool call rate or time-out share in arm B
+  outside what arm A shows in the same pair stops the pilot until the cause is known.
+- Their sampled peak VRAM of the high-precision arm was 26.3 GiB with a 24 GiB pool, ring on; this pilot records
+  its own peak per run (pool 54 GiB in both arms).
+- Order in the queue: the pilot's runs are interleaved with repetition 3 of the cooperative repeats (one pilot run
+  after every second condition) so that neither block waits for the whole of the other.
+- A third arm (C) remains open under amendment 1, item 2.
