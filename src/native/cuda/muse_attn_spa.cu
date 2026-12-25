@@ -298,10 +298,17 @@ __device__ __forceinline__ uint32_t pack2(__half a, __half b) { return (uint32_t
 //   sums     4 steps of 16 positions x 16 tiles of 8 output values: a = a + W[16 x 16] x V[16 x 8] (hi, then lo)
 // Per segment: the partial (M, t, a) to P (parallel form), or folded into the carry record (serial form: the fold
 // of k_spa_merge in the same order).
-template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const SpaItem * items, DevWs W, const float * gate, float * out) {
+// ASYNC: the page after the one being computed is already on its way into a second pair of buffers (cp.async), so
+// that the loads overlap the products; the values and the order of the arithmetic are the same.
+__device__ __forceinline__ void cp_async16(void * smem, const void * gmem) {
+    const unsigned a = (unsigned) __cvta_generic_to_shared(smem);
+    asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" :: "r"(a), "l"(gmem) : "memory");
+}
+constexpr int kTcBuf = PL * HD;     // float16 values of a page of one K/V head
+template <int NW, bool LO, bool SERIAL, bool ASYNC> __global__ void k_tc(DevArgs A, const SpaItem * items, DevWs W, const float * gate, float * out) {
     constexpr int NT = NW * 32;
-    __shared__ __align__(16) __half Ks[NW > 1 ? PL * HD : 8];
-    __shared__ __align__(16) __half Vs[PL * HD];
+    extern __shared__ __align__(16) __half tc_sm[];     // V page(s), then K page(s) (K only when NW > 1)
+    __half * Vs = tc_sm, * Ks = tc_sm + (ASYNC ? 2 : 1) * kTcBuf;
     const SpaItem & it = items[blockIdx.x];
     const int kvh = blockIdx.y, h0 = kvh * A.per_kv, tid = threadIdx.x, wp = tid >> 5, lane = tid & 31, gid = lane >> 2, tig = lane & 3;
     const bool active = wp < it.n;
@@ -326,6 +333,24 @@ template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const Sp
     }
     bool have = flags & 1;
     const int sg_a = pa / SEG, sg_b = pb >= pa ? pb / SEG : sg_a - 1;
+    // ASYNC: this thread's 16-byte units of page pg into buffer pg & 1 (rows beyond the loaded positions: zeros)
+    auto issue = [&](int pg) {
+        const int s0 = pg * PL, jl = min(plim, s0 + PL - 1) - s0;
+        const __half * ksrc = attn_row(A, tab, A.K, s0) + (size_t) kvh * HD, * vsrc = attn_row(A, tab, A.V, s0) + (size_t) kvh * HD;
+        __half * vb = Vs + (pg & 1) * kTcBuf, * kb = Ks + (pg & 1) * kTcBuf;
+        for (int u = tid; u < PL * (HD / 8); u += NT) {
+            const int r = u / (HD / 8), c = u % (HD / 8) * 8;
+            if (r <= jl) {
+                cp_async16(vb + r * HD + c, vsrc + (size_t) r * A.kv_width + c);
+                if (NW > 1) cp_async16(kb + r * HD + c, ksrc + (size_t) r * A.kv_width + c);
+            } else {
+                *(uint4 *) (vb + r * HD + c) = make_uint4(0, 0, 0, 0);
+                if (NW > 1) *(uint4 *) (kb + r * HD + c) = make_uint4(0, 0, 0, 0);
+            }
+        }
+        asm volatile("cp.async.commit_group;\n" ::: "memory");
+    };
+    if (ASYNC && pb >= pa) issue(pa);
     for (int sg = sg_a; sg <= sg_b || (SERIAL && sg == sg_a && sg_b < sg_a); ++sg) {
         float acc[16][4], M0 = -INFINITY, M1 = -INFINITY, t0 = 0.0f, t1 = 0.0f;
         for (int n = 0; n < 16; ++n) acc[n][0] = 0.0f, acc[n][1] = 0.0f, acc[n][2] = 0.0f, acc[n][3] = 0.0f;
@@ -333,18 +358,25 @@ template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const Sp
         for (int pg = max(pa, sg * SEG); !empty && pg <= min(pb, sg * SEG + SEG - 1); ++pg) {
             const int s0 = pg * PL, jl = min(plim, s0 + PL - 1) - s0, j1 = min(p, s0 + PL - 1) - s0;
             const __half * ksrc = attn_row(A, tab, A.K, s0) + (size_t) kvh * HD, * vsrc = attn_row(A, tab, A.V, s0) + (size_t) kvh * HD;
-            __syncthreads();
-            for (int u = tid; u < PL * (HD / 8); u += NT) {
-                const int r = u / (HD / 8), c = u % (HD / 8) * 8;
-                uint4 x = make_uint4(0, 0, 0, 0), y = x;
-                if (r <= jl) {
-                    x = *(const uint4 *) (vsrc + (size_t) r * A.kv_width + c);
-                    if (NW > 1) y = *(const uint4 *) (ksrc + (size_t) r * A.kv_width + c);
+            __syncthreads();        // the previous page has been used by every warp
+            if (ASYNC) {
+                if (pg < pb) {
+                    issue(pg + 1);
+                    asm volatile("cp.async.wait_group 1;\n" ::: "memory");
+                } else asm volatile("cp.async.wait_group 0;\n" ::: "memory");
+            } else
+                for (int u = tid; u < PL * (HD / 8); u += NT) {
+                    const int r = u / (HD / 8), c = u % (HD / 8) * 8;
+                    uint4 x = make_uint4(0, 0, 0, 0), y = x;
+                    if (r <= jl) {
+                        x = *(const uint4 *) (vsrc + (size_t) r * A.kv_width + c);
+                        if (NW > 1) y = *(const uint4 *) (ksrc + (size_t) r * A.kv_width + c);
+                    }
+                    *(uint4 *) (Vs + r * HD + c) = x;
+                    if (NW > 1) *(uint4 *) (Ks + r * HD + c) = y;
                 }
-                *(uint4 *) (Vs + r * HD + c) = x;
-                if (NW > 1) *(uint4 *) (Ks + r * HD + c) = y;
-            }
             __syncthreads();
+            const __half * Vp = Vs + (ASYNC ? (pg & 1) * kTcBuf : 0), * Kp = Ks + (ASYNC ? (pg & 1) * kTcBuf : 0);
             if (!active) continue;
             float sc[8][4];
             float mp0 = -INFINITY, mp1 = -INFINITY;
@@ -353,7 +385,7 @@ template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const Sp
                 // every lane of the warp takes part in every mma (no lane-dependent branch around it): a position
                 // beyond the loaded ones reads the last loaded row instead and its score is replaced below
                 const int row = nt * 8 + gid;
-                const __half * kr = (NW > 1 ? Ks + row * HD : ksrc + (size_t) min(row, jl) * A.kv_width) + tig * 2;
+                const __half * kr = (NW > 1 ? Kp + row * HD : ksrc + (size_t) min(row, jl) * A.kv_width) + tig * 2;
                 for (int kk = 0; kk < 8; ++kk) {
                     const uint32_t b0 = *(const uint32_t *) (kr + kk * 16), b1 = *(const uint32_t *) (kr + kk * 16 + 8);
                     mma(c, qa[kk], b0, b1);
@@ -399,7 +431,7 @@ template <int NW, bool LO, bool SERIAL> __global__ void k_tc(DevArgs A, const Sp
             tp1 = __fadd_rn(tp1, __shfl_xor_sync(0xffffffffu, tp1, 1)), tp1 = __fadd_rn(tp1, __shfl_xor_sync(0xffffffffu, tp1, 2));
             t0 = __fadd_rn(t0, tp0), t1 = __fadd_rn(t1, tp1);
             for (int ks = 0; ks < 4; ++ks) {
-                const __half * vr = Vs + (ks * 16 + tig * 2) * HD + gid;
+                const __half * vr = Vp + (ks * 16 + tig * 2) * HD + gid;
                 for (int n = 0; n < 16; ++n) {
                     const __half * v = vr + n * 8;
                     const uint32_t b0 = pack2(v[0], v[HD]), b1 = pack2(v[8 * HD], v[9 * HD]);
@@ -473,21 +505,23 @@ template <int MODE> int launch_sg_shape(int g, int hpb, const DevArgs & A, const
         default: throw std::logic_error("muse_attn_spa: scalar shape not built (rows per group 1, 2, 4, 8; heads per block 4, 8, 16)");
     }
 }
-template <int NW, bool LO, bool SERIAL> int launch_tc(const DevArgs & A, const SpaItem * items, int n, const DevWs & W, const float * gate, float * out) {
+template <int NW, bool LO, bool SERIAL, bool ASYNC> int launch_tc(const DevArgs & A, const SpaItem * items, int n, const DevWs & W, const float * gate, float * out) {
     if (!n) return 0;
-    k_tc<NW, LO, SERIAL><<<dim3((unsigned) n, (unsigned) (A.n_head / A.per_kv)), NW * 32, 0, hs()>>>(A, items, W, gate, out);
+    const size_t sh = (size_t) (ASYNC ? 2 : 1) * (NW > 1 ? 2 : 1) * kTcBuf * 2;
+    static bool set = false;
+    if (!set) ck(cudaFuncSetAttribute(k_tc<NW, LO, SERIAL, ASYNC>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
+    k_tc<NW, LO, SERIAL, ASYNC><<<dim3((unsigned) n, (unsigned) (A.n_head / A.per_kv)), NW * 32, sh, hs()>>>(A, items, W, gate, out);
     ck(cudaGetLastError(), "launch of a tensor-core kernel");
     return 1;
 }
-int launch_tc_shape(int nw, int lo, int serial, const DevArgs & A, const SpaItem * items, int n, const DevWs & W, const float * gate, float * out) {
-    switch (nw * 100 + lo * 10 + serial) {
+int launch_tc_shape(int nw, int lo, int serial, int async, const DevArgs & A, const SpaItem * items, int n, const DevWs & W, const float * gate, float * out) {
+    switch (nw * 1000 + lo * 100 + serial * 10 + async) {
+#define HOUSHO_SPA1(N, L, S, C) case N * 1000 + L * 100 + S * 10 + C: return launch_tc<N, L, S, C>(A, items, n, W, gate, out);
 #define HOUSHO_SPA(N) \
-    case N * 100: return launch_tc<N, false, false>(A, items, n, W, gate, out); \
-    case N * 100 + 1: return launch_tc<N, false, true>(A, items, n, W, gate, out); \
-    case N * 100 + 10: return launch_tc<N, true, false>(A, items, n, W, gate, out); \
-    case N * 100 + 11: return launch_tc<N, true, true>(A, items, n, W, gate, out);
+    HOUSHO_SPA1(N, 0, 0, 0) HOUSHO_SPA1(N, 0, 0, 1) HOUSHO_SPA1(N, 0, 1, 0) HOUSHO_SPA1(N, 0, 1, 1) HOUSHO_SPA1(N, 1, 0, 0) HOUSHO_SPA1(N, 1, 0, 1) HOUSHO_SPA1(N, 1, 1, 0) HOUSHO_SPA1(N, 1, 1, 1)
         HOUSHO_SPA(1) HOUSHO_SPA(2) HOUSHO_SPA(4) HOUSHO_SPA(8)     // 16 warps: more registers than an SM has (the launch fails)
 #undef HOUSHO_SPA
+#undef HOUSHO_SPA1
         default: throw std::logic_error("muse_attn_spa: tensor-core shape not built (warps 1, 2, 4, 8)");
     }
 }
@@ -699,12 +733,12 @@ int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, f
     k_q_split<<<(unsigned) ((nq + 255) / 256), 256, 0, hs()>>>(q, (__half *) d.qh, (__half *) d.ql, nq);
     ++launches;
     if (r.serial) {
-        launches += launch_tc_shape(d.gcap, r.lo, 1, A, d.run_group, d.n_run_group, W, gate, out);
-        launches += launch_tc_shape(r.nw_s, r.lo, 1, A, d.run_single, d.n_run_single, W, gate, out);
+        launches += launch_tc_shape(d.gcap, r.lo, 1, r.async, A, d.run_group, d.n_run_group, W, gate, out);
+        launches += launch_tc_shape(r.nw_s, r.lo, 1, r.async, A, d.run_single, d.n_run_single, W, gate, out);
         return launches;
     }
-    launches += launch_tc_shape(d.gcap, r.lo, 0, A, d.seg_group, d.n_seg_group, W, gate, out);
-    launches += launch_tc_shape(r.nw_s, r.lo, 0, A, d.seg_single, d.n_seg_single, W, gate, out);
+    launches += launch_tc_shape(d.gcap, r.lo, 0, r.async, A, d.seg_group, d.n_seg_group, W, gate, out);
+    launches += launch_tc_shape(r.nw_s, r.lo, 0, r.async, A, d.seg_single, d.n_seg_single, W, gate, out);
     k_spa_merge<<<dim3((unsigned) (a.n_head / 4), (unsigned) T), 4 * PL, 0, hs()>>>(A, W, gate, out);
     return launches + 1;
 }

@@ -1,0 +1,271 @@
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 130 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 54.191 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 33.502 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 33.662 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 130 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 52.120 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 32.999 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 33.854 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 130 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 51.614 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 33.141 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 33.660 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi16ELi8ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 130 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 51.621 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi8ELi4ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 33.218 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi4ELi2ELi2EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 80 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 33.623 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 120 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 79.324 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 119 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 42.148 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 37.485 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 120 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 78.697 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 119 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 41.218 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 37.184 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 120 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 77.534 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 119 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 41.383 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 37.170 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi16ELi8ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 120 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 77.248 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi8ELi4ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 119 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 41.223 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi4ELi2ELi1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 520 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 37.154 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 104 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 16.321 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 87 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 15.685 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi8ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 13.379 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 104 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 16.328 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 87 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 15.657 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi4ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 13.296 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 104 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 16.331 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 87 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 15.659 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi2ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 13.303 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi16ELi8ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 104 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 16.317 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi8ELi4ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 87 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 15.626 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_sgILi1ELi4ELi2ELi0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfSA_Pf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 79 registers, used 1 barriers, 520 bytes cmem[0]
+ptxas info    : Compile time = 13.307 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    272 bytes stack frame, 16 bytes spill stores, 16 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 272 bytes cumulative stack size, 32768 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 141.311 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers, 32768 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 113.289 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    256 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 183 registers, used 1 barriers, 256 bytes cumulative stack size, 32768 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 83.463 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi8ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 32768 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 63.732 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    272 bytes stack frame, 16 bytes spill stores, 16 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 272 bytes cumulative stack size, 32768 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 139.765 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers, 32768 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 115.277 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    256 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 183 registers, used 1 barriers, 256 bytes cumulative stack size, 32768 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 85.047 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi4ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 32768 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 63.603 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    272 bytes stack frame, 16 bytes spill stores, 16 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 272 bytes cumulative stack size, 32768 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 141.583 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers, 32768 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 115.644 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    256 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 183 registers, used 1 barriers, 256 bytes cumulative stack size, 32768 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 85.009 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi2ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 175 registers, used 1 barriers, 32768 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 63.562 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb1ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    304 bytes stack frame, 48 bytes spill stores, 56 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 304 bytes cumulative stack size, 16384 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 146.178 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb1ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    32 bytes stack frame, 24 bytes spill stores, 24 bytes spill loads
+ptxas info    : Used 255 registers, used 1 barriers, 32 bytes cumulative stack size, 16384 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 117.416 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb0ELb1EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    256 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers, 256 bytes cumulative stack size, 16384 bytes smem, 512 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 83.545 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af4k_tcILi1ELb0ELb0EEEvNS2_7DevArgsEPKNS1_7SpaItemENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 176 registers, used 1 barriers, 16384 bytes smem, 512 bytes cmem[0]
+ptxas info    : Compile time = 63.640 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af9k_q_splitEPKfP6__halfS6_m' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af9k_q_splitEPKfP6__halfS6_m
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 13 registers, used 0 barriers, 384 bytes cmem[0]
+ptxas info    : Compile time = 0.782 ms
+ptxas info    : Compiling entry function '_ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af11k_spa_mergeENS2_7DevArgsENS2_5DevWsEPKfPf' for 'sm_80'
+ptxas info    : Function properties for _ZN6housho6native4cuda49_GLOBAL__N__352ac1b9_16_muse_attn_spa_cu_fc60b6af11k_spa_mergeENS2_7DevArgsENS2_5DevWsEPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 32 registers, used 0 barriers, 504 bytes cmem[0], 88 bytes cmem[2]
+ptxas info    : Compile time = 10.305 ms

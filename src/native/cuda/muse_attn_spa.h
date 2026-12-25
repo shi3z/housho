@@ -78,6 +78,7 @@ struct SpaRun {
     int hpb_g = 16, hpb_s = 16;     // scalar families: query heads per block of group items / of single-row items (4, 8, 16)
     int nw_s = 1;                   // tc: warps of a single-row block (1: K read straight from the pool; 2, 4: more warps load)
     int lo = 0, serial = 0;         // tc
+    int async = 0;                  // tc: the next page is loaded with cp.async while the current one is computed
 };
 // q, gate, out as muse_attn_fast. Returns the number of kernel launches. Launched on hs(), no synchronisation.
 int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, int max_pos, const SpaDev & d, const SpaRun & r);

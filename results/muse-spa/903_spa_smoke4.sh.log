@@ -1,0 +1,25 @@
+start 2026-12-25T08:45:35+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+678fe00e21b8b43726d67440c7c3548d8ea52024ea282bb2037ed524714720b7  /tmp/claude-1000/s/361883821474/scratchpad/spa/bin/muse_attn_spa_bench.v4
+after waiting: 2026-12-25T08:47:45+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 427 MiB
+# muse_attn_spa_bench: pool of 128 x 768 pages, K and V 3.00 GiB each; gpu 68,_1410_MHz,_0x0000000000000000
+# times: microseconds per layer for the whole batch, best of 3 launches; a = fast on private pages, b = fast on shared pages (score workspace 2,048 MiB;
+# fits272 = the scores fit the product default of 272 MiB, otherwise the product runs the streaming form = *_stream_us); d_x = max/mean |x - b| of the output
+# trace rows=64 ctx=8192: fast private
+# trace fast shared
+# trace flash
+# trace planned gcap 4
+# trace planned gcap 8
+# trace scalar g8/h4
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  muse_attn_spa: launch of a scalar kernel: too many resources requested for launch
+timeout: the monitored command dumped core
+EXIT 134
+# muse_attn_spa_bench: pool of 128 x 768 pages, K and V 3.00 GiB each; gpu 68,_1410_MHz,_0x0000000000000000
+# times: microseconds per layer for the whole batch, best of 3 launches; a = fast on private pages, b = fast on shared pages (score workspace 2,048 MiB;
+# fits272 = the scores fit the product default of 272 MiB, otherwise the product runs the streaming form = *_stream_us); d_x = max/mean |x - b| of the output
+CELL sec=grid B=16 prefix=2048 suffix=512 share=0 n_shared=0 groups=0 gsize=1 T=16 maxpos=2559 pos_rows=40960 pos_unique=40960 group_rows=0 fits272=1 fits2g=1 a_us=197.2 a_stream_us=565.1 b_us=197.4 b_stream_us=564.2 fl_us=124.7 sg_us=237.2 sg_cfg=g8/h8 sg_launch=2 sg_loaded=81920 sg_bits=identical_to_fast fg_us=115.0 fg_cfg=g8/h8 fg_launch=2 fg_loaded=81920 fg_bits=identical_to_flash tc0_us=87.3 tc0_cfg=g8/s4/par tc0_launch=3 tc0_loaded=40960 tc1_us=70.8 tc1_cfg=g8/s4/par tc1_loaded=40960 tcn0_us=87.3 tcn0_cfg=g8/s4/par tcn1_us=70.8 tcn1_cfg=g8/s4/par tc_bits=all_forms_identical d_fl=5.25e-06/1.27e-07 d_tc0=1.18e-03/4.59e-05 d_tc1=8.58e-06/4.01e-07 mean_abs_out=1.106e-01 plan_us=3.1/2.7 upload_us=8.4 items=0/80/0/16 fast_gflops=3400 tc0_tflops=7.7 tc1_tflops=9.5 cell_s=0.0 gpu=68,_1410_MHz,_0x0000000000000000
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  muse_attn_spa: launch of a scalar kernel: too many resources requested for launch
+timeout: the monitored command dumped core
+EXIT 134
+end 2026-12-25T08:47:48+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 427 MiB

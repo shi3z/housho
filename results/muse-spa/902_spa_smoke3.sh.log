@@ -1,0 +1,47 @@
+start 2026-12-25T08:24:48+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+3aee9a773258727a157d471d1b43b1e83f5a70e3e669de1eba740197da288cab  /tmp/claude-1000/s/361883821474/scratchpad/spa/bin/muse_attn_spa_bench.v3
+after waiting: 2026-12-25T08:26:58+09:00 gpu 68, 1410 MHz, 0x0000000000000000, 427 MiB
+# muse_attn_spa_bench: pool of 128 x 768 pages, K and V 3.00 GiB each; gpu 68,_1410_MHz,_0x0000000000000000
+# times: microseconds per layer for the whole batch, best of 3 launches; a = fast on private pages, b = fast on shared pages (score workspace 2,048 MiB;
+# fits272 = the scores fit the product default of 272 MiB, otherwise the product runs the streaming form = *_stream_us); d_x = max/mean |x - b| of the output
+# trace rows=64 ctx=8192: fast private
+# trace fast shared
+# trace flash
+# trace planned gcap 4
+# trace planned gcap 8
+# trace scalar g8/h4
+# trace fg
+# trace scalar g8/h8
+# trace fg
+# trace scalar g8/h16
+# trace fg
+# trace planned gcap 16
+# trace tc0 g16/s1/par
+EXIT 124
+# muse_attn_spa_bench: pool of 128 x 768 pages, K and V 3.00 GiB each; gpu 65,_1410_MHz,_0x0000000000000000
+# times: microseconds per layer for the whole batch, best of 3 launches; a = fast on private pages, b = fast on shared pages (score workspace 2,048 MiB;
+# fits272 = the scores fit the product default of 272 MiB, otherwise the product runs the streaming form = *_stream_us); d_x = max/mean |x - b| of the output
+CELL sec=grid B=16 prefix=2048 suffix=512 share=0 n_shared=0 groups=0 gsize=1 T=16 maxpos=2559 pos_rows=40960 pos_unique=40960 group_rows=0 fits272=1 fits2g=1 a_us=197.4 a_stream_us=566.6 b_us=197.3 b_stream_us=568.2 fl_us=124.3 sg_us=237.3 sg_cfg=g8/h8 sg_launch=2 sg_loaded=81920 sg_bits=identical_to_fast fg_us=115.5 fg_cfg=g8/h8 fg_launch=2 fg_loaded=81920 fg_bits=identical_to_flash tc0_us=87.0 tc0_cfg=g16/s4/par tc0_launch=3 tc0_loaded=40960 tc1_us=71.0 tc1_cfg=g16/s4/par tc1_loaded=40960 tcn0_us=87.0 tcn0_cfg=g16/s4/par tcn1_us=71.0 tcn1_cfg=g16/s4/par tc_bits=all_forms_identical d_fl=5.25e-06/1.27e-07 d_tc0=1.18e-03/4.59e-05 d_tc1=8.58e-06/4.01e-07 mean_abs_out=1.106e-01 plan_us=2.9/2.5/2.7 upload_us=8.1 items=0/80/0/16 fast_gflops=3401 tc0_tflops=7.7 tc1_tflops=9.4 cell_s=0.0 gpu=65,_1410_MHz,_0x0000000000000000
+# TCDIFF B=16 prefix=2048 suffix=512 share=50 n_shared=8 groups=2 gsize=4: tc0 g16/s1/par vs g8/s1/par: max 5.295e-04 mean 2.023e-05
+# TCDIFF B=16 prefix=2048 suffix=512 share=50 n_shared=8 groups=2 gsize=4: tc0 g16/s4/par vs g8/s1/par: max 5.295e-04 mean 2.023e-05
+# TCDIFF B=16 prefix=2048 suffix=512 share=50 n_shared=8 groups=2 gsize=4: tc0 g16/s1/ser vs g8/s1/par: max 5.295e-04 mean 2.023e-05
+# TCDIFF B=16 prefix=2048 suffix=512 share=50 n_shared=8 groups=2 gsize=4: tc0 g16/s4/ser vs g8/s1/par: max 5.295e-04 mean 2.023e-05
+CELL sec=grid B=16 prefix=2048 suffix=512 share=50 n_shared=8 groups=2 gsize=4 T=16 maxpos=2559 pos_rows=40960 pos_unique=28672 group_rows=8 fits272=1 fits2g=1 a_us=196.7 a_stream_us=565.7 b_us=193.9 b_stream_us=556.1 fl_us=122.5 sg_us=214.1 sg_cfg=g8/h8 sg_launch=4 sg_loaded=57344 sg_bits=identical_to_fast fg_us=92.5 fg_cfg=g8/h8 fg_launch=3 fg_loaded=57344 fg_bits=identical_to_flash tc0_us=73.8 tc0_cfg=g16/s4/par tc0_launch=4 tc0_loaded=28672 tc1_us=59.4 tc1_cfg=g16/s4/par tc1_loaded=28672 tcn0_us=81.0 tcn0_cfg=g1/s4/par tcn1_us=65.6 tcn1_cfg=g1/s4/par tc_bits=FORMS_DIFFER d_fl=5.07e-06/1.27e-07 d_tc0=1.18e-03/4.56e-05 d_tc1=8.58e-06/4.07e-07 mean_abs_out=1.125e-01 plan_us=3.0/3.1/3.0 upload_us=16.9 items=8/48/2/16 fast_gflops=3461 tc0_tflops=9.1 tc1_tflops=11.3 cell_s=0.1 gpu=65,_1410_MHz,_0x0000000000000000
+# TCDIFF B=16 prefix=2048 suffix=512 share=100 n_shared=16 groups=1 gsize=16: tc0 g16/s1/par vs g8/s1/par: max 6.660e-04 mean 4.021e-05
+# TCDIFF B=16 prefix=2048 suffix=512 share=100 n_shared=16 groups=1 gsize=16: tc0 g16/s4/par vs g8/s1/par: max 6.660e-04 mean 4.021e-05
+# TCDIFF B=16 prefix=2048 suffix=512 share=100 n_shared=16 groups=1 gsize=16: tc0 g16/s1/ser vs g8/s1/par: max 6.660e-04 mean 4.021e-05
+# TCDIFF B=16 prefix=2048 suffix=512 share=100 n_shared=16 groups=1 gsize=16: tc0 g16/s4/ser vs g8/s1/par: max 6.660e-04 mean 4.021e-05
+CELL sec=grid B=16 prefix=2048 suffix=512 share=100 n_shared=16 groups=1 gsize=16 T=16 maxpos=2559 pos_rows=40960 pos_unique=10240 group_rows=16 fits272=1 fits2g=1 a_us=199.9 a_stream_us=564.9 b_us=190.2 b_stream_us=544.3 fl_us=117.7 sg_us=75.2 sg_cfg=g8/h8 sg_launch=4 sg_loaded=24576 sg_bits=identical_to_fast fg_us=69.7 fg_cfg=g8/h8 fg_launch=3 fg_loaded=24576 fg_bits=identical_to_flash tc0_us=63.6 tc0_cfg=g16/s4/par tc0_launch=4 tc0_loaded=10240 tc1_us=53.4 tc1_cfg=g16/s4/par tc1_loaded=10240 tcn0_us=68.8 tcn0_cfg=g1/s4/par tcn1_us=58.5 tcn1_cfg=g1/s4/par tc_bits=FORMS_DIFFER d_fl=7.99e-06/1.23e-07 d_tc0=6.84e-04/4.44e-05 d_tc1=1.05e-05/4.03e-07 mean_abs_out=1.096e-01 plan_us=2.9/2.7/2.6 upload_us=16.2 items=4/16/1/16 fast_gflops=3529 tc0_tflops=10.5 tc1_tflops=12.6 cell_s=0.0 gpu=65,_1410_MHz,_0x0000000000000000
+# invariance: a row computed alone vs inside a batch (same family); every listed form
+INVAR 16 rows, 8K prefix shared by all, suffix 512: 4 rows x 12 forms (sg, fg at 2 / 8 rows per group; tc0, tc1 parallel and serial at 2 / 16): 48 of 48 bit-identical alone vs in the batch
+INVAR 16 rows, 8K prefix shared by 8 in 2 groups, suffix 512: 4 rows x 12 forms (sg, fg at 2 / 8 rows per group; tc0, tc1 parallel and serial at 2 / 16): 48 of 48 bit-identical alone vs in the batch
+INVAR 16 rows, private: 4 rows x 12 forms (sg, fg at 2 / 8 rows per group; tc0, tc1 parallel and serial at 2 / 16): 48 of 48 bit-identical alone vs in the batch
+INVAR FAIL 64 rows, 2K prefix shared by 58 in 2 groups, suffix 2,048: row 0, form tc0 serial g16: alone != in the batch
+INVAR FAIL 64 rows, 2K prefix shared by 58 in 2 groups, suffix 2,048: row 0, form tc1 serial g16: alone != in the batch
+INVAR FAIL 64 rows, 2K prefix shared by 58 in 2 groups, suffix 2,048: row 32, form tc0 serial g16: alone != in the batch
+INVAR FAIL 64 rows, 2K prefix shared by 58 in 2 groups, suffix 2,048: row 32, form tc1 serial g16: alone != in the batch
+INVAR FAIL 64 rows, 2K prefix shared by 58 in 2 groups, suffix 2,048: row 63, form tc0 serial g16: alone != in the batch
+INVAR FAIL 64 rows, 2K prefix shared by 58 in 2 groups, suffix 2,048: row 63, form tc1 serial g16: alone != in the batch
+INVAR 64 rows, 2K prefix shared by 58 in 2 groups, suffix 2,048: 4 rows x 12 forms (sg, fg at 2 / 8 rows per group; tc0, tc1 parallel and serial at 2 / 16): 42 of 48 bit-identical alone vs in the batch
+EXIT 124
+end 2026-12-25T08:29:59+09:00 gpu 61, 1410 MHz, 0x0000000000000000, 427 MiB

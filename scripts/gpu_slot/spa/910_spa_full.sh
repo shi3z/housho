@@ -5,7 +5,7 @@ set -u
 S=/tmp/claude-1000/s/361883821474/scratchpad
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,clocks_throttle_reasons.active,memory.used --format=csv,noheader"
 cool() { for i in $(seq 1 6); do t=$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "$t" -le 68 ] && break; sleep 10; done; echo "after waiting: $(date -Is) gpu $($Q)"; }
-BIN=$S/spa/bin/muse_attn_spa_bench.v4
+BIN=$S/spa/bin/muse_attn_spa_bench.v5
 echo "start $(date -Is) gpu $($Q)"; sha256sum $BIN
 cool
 nice -n 10 timeout 820 $BIN --sections gsize,agents,prefill,invar,grid --max-seconds 720 2>&1 | tee $S/spa/log/full.log
