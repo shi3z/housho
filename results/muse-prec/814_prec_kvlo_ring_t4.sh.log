@@ -1,0 +1,28 @@
+start 2026-12-25T14:42:53+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+463d71d37d3786f86f546e853ef06deb0f184e66657831c0bfab336ab7bd1137  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_kv_ring_check.p5
+=== ident: --mode ident
+EXIT ident 0 2026-12-25T14:43:09+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB
+      2 muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+      1 MUSE_KV_RING_CHECK ident ok
+      1 IDENT layers=4: 7270 / 7270 positions bit-identical between ring off and ring on (all 202,048 logits each); rows with NaN/Inf 0 + 0
+=== clean: --mode clean --many 16
+EXIT clean 0 2026-12-25T14:43:22+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB
+      1 muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+      1 MUSE_KV_RING_CHECK clean ok
+      1 CLEAN layers=4: 19 sequences, 51080 rows, rows with NaN/Inf 0
+=== matrix_ring1: --mode matrix --ring 1 --many 16
+EXIT matrix_ring1 0 2026-12-25T14:43:41+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB
+      1 muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+      1 MUSE_KV_RING_CHECK matrix ok
+      1 MATRIX ring=1 layers=4: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+=== matrix_ring0: --mode matrix --ring 0 --many 16
+EXIT matrix_ring0 0 2026-12-25T14:44:04+09:00 gpu 80, 1410 MHz, 0x0000000000000000, 427 MiB
+      1 muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+      1 MUSE_KV_RING_CHECK matrix ok
+      1 MATRIX ring=0 layers=4: 21120 positions compared with clean executions, 0 different, 0 without a reference, 0 rows with NaN/Inf; 448 invariant checks; pages leaked: no
+=== stress_w200: --mode stress --ring 1 --window 200 --ops 800 --seed 1
+EXIT stress_w200 0 2026-12-25T14:44:15+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB
+      2 muse-glimmer: HOUSHO_MUSE_KV_LO=all: K/V of 52 layers as two float16 terms (Tensor-Core attention with both terms in these layers; default off)
+      1 STRESS ring=1 window=200 layers=4 seed=1: 800 operations, 20644 rows, 75 checkpoints (clean recomputations), 808 positions verified, 0 different, 0 rows with NaN/Inf; 801 invariant checks; pages leaked: no; 10 s
+      1 MUSE_KV_RING_CHECK stress ok
+end 2026-12-25T14:44:15+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB

@@ -22,7 +22,7 @@ GpuModelTraits gpu_model_traits(const Gguf & g) {
         const MuseConfig c = MuseConfig::from(g);
         t.has_state = false;
         t.implemented = true;
-        t.kv_bytes_per_position = c.kv_bytes_per_position();
+        t.kv_bytes_per_position = c.kv_pool_bytes_per_position();      // with the low-term planes of HOUSHO_MUSE_KV_LO, if any
         if (c.eos >= 0) t.eog_ids.push_back(c.eos);
         if (c.eot >= 0) t.eog_ids.push_back(c.eot);
         return t;

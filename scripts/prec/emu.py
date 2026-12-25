@@ -25,6 +25,11 @@ chosen places. CPU only. With no switch the arithmetic is that of torch_ref.py (
                  the float32 inputs, result rounded to float32: what the engine's k_qk_prep does)
   --kbits/--vbits N  significand bits of the K / V rounding of --k16 / --v16 (default: --bits; 8 = bfloat16,
                  11 = float16, 22 = two float16 terms)
+  --kvq i16      the K / V rounding of --k16 / --v16 is a 16-bit fixed point per (position, K/V head): integers
+                 n in [-32767, 32767] and a float16 scale s >= max|x| / 32767 (rounded up), value n * s in float32
+  --stats 1      stats.json: per layer and tensor (inputs of the products, K and V rows) the share of the squared
+                 norm held by the N largest elements of each row (mean over rows) and by the N channels with the
+                 largest mean energy (the same channels at every position), N = 4, 16, 64, 256
   --sel          positions whose residual is saved after both branches of every layer (sel_xa.f32, sel_xf.f32:
                  [n_layer][n_sel][6656])
   --layers-all   1: the residual after every layer at every position (L<k>.xf.f32, 71 MB per layer at 2,675 tokens)
@@ -43,7 +48,7 @@ import torch
 
 args = sys.argv[1:]
 path, ids_path, out_dir, tools_dir = args[:4]
-opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0", "--rope64": "0", "--rope": "", "--kbits": "", "--vbits": ""}
+opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0", "--bits": "11", "--f64": "0", "--rope64": "0", "--rope": "", "--kbits": "", "--vbits": "", "--stats": "0", "--kvq": ""}
 for i, a in enumerate(args):
     if a in opt:
         opt[a] = args[i + 1]
@@ -100,6 +105,36 @@ def rnd(x, BITS=BITS):
         return x.half().float()
     m, e = torch.frexp(x.double())
     return torch.ldexp(torch.round(m * (1 << BITS)) / (1 << BITS), e).float()
+
+
+def q_i16(x):
+    """x: [T, heads, hd] float32 -> n * s, n = rint(x / s) int16, s = float16 >= max / 32767 per (T, head)"""
+    mx = x.abs().amax(-1, keepdim=True).float()
+    sf = mx / 32767.0
+    h = sf.half()
+    up = (h.view(torch.int16) + 1).view(torch.float16)       # the next float16 above (positive values)
+    s = torch.where(h.float() < sf, up, h).float().clamp_min(1e-30)
+    n = torch.round(x.float() / s).clamp(-32767, 32767)
+    return (n * s).to(x.dtype)
+
+
+STATS = {}
+
+
+def stat(name, il, x):
+    if opt["--stats"] != "1":
+        return
+    e = x.reshape(x.shape[0], -1).double() ** 2
+    tot = e.sum(-1, keepdim=True).clamp_min(1e-300)
+    col = e.sum(0)
+    d = {}
+    for n in (4, 16, 64, 256):
+        if n >= e.shape[1]:
+            continue
+        d[f"row{n}"] = float((e.topk(n, dim=-1).values.sum(-1, keepdim=True) / tot).mean())
+        d[f"fix{n}"] = float(col.topk(n).values.sum() / col.sum())
+    d["max_over_rms"] = float((e.max(-1).values / (tot[:, 0] / e.shape[1])).sqrt().mean())
+    STATS.setdefault(name, {})[il] = d
 
 
 def r16(x, cls, il):
@@ -179,6 +214,7 @@ def main():
         p = f"blk.{il}."
         is_swa = (il % 4) != 3
         h = rms(x, EPS) * f32(ts[p + "attn_norm.weight"])
+        stat("h_attn", il, h)
         q = (r16(h, "q", il) @ dq(ts[p + "attn_q.weight"]).T).view(T, N_HEAD, HD)
         k = (r16(h, "k", il) @ dq(ts[p + "attn_k.weight"]).T).view(T, N_KV, HD)
         v = (r16(h, "v", il) @ dq(ts[p + "attn_v.weight"]).T).view(T, N_KV, HD)
@@ -186,10 +222,11 @@ def main():
         k = rms(k, EPS) * f32(ts[p + "attn_k_norm.weight"])
         if is_swa:
             q, k = rope(q, pos), rope(k, pos)
+        stat("K", il, k), stat("V", il, v), stat("Q", il, q)
         if il in K16:
-            k = rnd(k, KBITS)
+            k = q_i16(k) if opt["--kvq"] == "i16" else rnd(k, KBITS)
         if il in V16:
-            v = rnd(v, VBITS)
+            v = q_i16(v) if opt["--kvq"] == "i16" else rnd(v, VBITS)
         a = torch.empty((T, N_HEAD, HD))
         BQ = 2048 if T > 4096 else T                      # query rows per block (memory); reference B: one block
         for kvh in range(N_KV):
@@ -204,13 +241,16 @@ def main():
                 a[b0:b1, kvh * rep:(kvh + 1) * rep] = torch.matmul(att, vv[:b1]).permute(1, 0, 2)
                 del att
         a = a.reshape(T, N_HEAD * HD) * torch.sigmoid(r16(h, "gate", il) @ dq(ts[p + "attn_gate.weight"]).T)
+        stat("o_in", il, a)
         a = r16(a, "o", il) @ dq(ts[p + "attn_output.weight"]).T
         x = x + rms(a, POST_EPS) * f32(ts[p + "post_attention_norm.weight"])
         if sel:
             sel_xa[il] = x[sel].numpy()
         h = rms(x, EPS) * f32(ts[p + "ffn_norm.weight"])
+        stat("h_ffn", il, h)
         g = torch.nn.functional.silu(r16(h, "fgate", il) @ dq(ts[p + "ffn_gate.weight"]).T)
         g = g * (r16(h, "fup", il) @ dq(ts[p + "ffn_up.weight"]).T)
+        stat("fdown_in", il, g)
         f = r16(g, "fdown", il) @ dq(ts[p + "ffn_down.weight"]).T
         del g
         x = x + rms(f, POST_EPS) * f32(ts[p + "post_ffw_norm.weight"])
@@ -220,10 +260,12 @@ def main():
             x.float().numpy().tofile(os.path.join(out_dir, f"L{il}.xf.f32"))
         print(f"layer {il} t={time.time() - t0:.0f}s", flush=True)
     x.float().numpy().tofile(os.path.join(out_dir, "final.f32"))
+    if STATS:
+        json.dump(STATS, open(os.path.join(out_dir, "stats.json"), "w"))
     if sel:
         sel_xa.tofile(os.path.join(out_dir, "sel_xa.f32"))
         sel_xf.tofile(os.path.join(out_dir, "sel_xf.f32"))
-    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "rope64": opt["--rope64"] == "1", "rope": opt["--rope"], "kbits": KBITS, "vbits": VBITS, "head16": 0 in ACT["head"], "ids": ids_path,
+    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "bits": BITS, "f64": opt["--f64"] == "1", "rope64": opt["--rope64"] == "1", "rope": opt["--rope"], "kvq": opt["--kvq"], "kbits": KBITS, "vbits": VBITS, "head16": 0 in ACT["head"], "ids": ids_path,
                "seconds": time.time() - t0}, open(os.path.join(out_dir, "meta.json"), "w"))
     print(f"total {time.time() - t0:.0f}s")
 

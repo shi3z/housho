@@ -1,6 +1,10 @@
 #include "housho/native/muse.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -144,6 +148,35 @@ std::string MuseConfig::describe() const {
                   (double) logit_scale, (double) final_logit_softcapping, tokenizer_model.c_str(), tokenizer_pre.c_str(), bos, (int) add_bos, eos, (int) add_eos, eot, pad,
                   (double) sampling_temp, (double) sampling_top_p, sampling_top_k, file_type, kv_bytes_per_position());
     return b;
+}
+
+} // namespace housho::native
+
+namespace housho::native {
+
+std::vector<char> MuseConfig::kv_lo_layers() const {
+    std::vector<char> on((size_t) n_layer, 0);
+    const char * e = getenv("HOUSHO_MUSE_KV_LO");
+    const std::string spec = e ? e : "";
+    if (spec.empty() || spec == "0") return on;
+    if (spec == "all") return std::vector<char>((size_t) n_layer, 1);
+    size_t at = 0;
+    while (at <= spec.size()) {
+        const size_t plus = std::min(spec.find('+', at), spec.size());
+        const std::string part = spec.substr(at, plus - at);
+        if (part.empty() || part.find_first_not_of("0123456789-") != std::string::npos) throw std::runtime_error("HOUSHO_MUSE_KV_LO: layers as a-b+c-d or all");
+        const size_t dash = part.find('-');
+        const int a = atoi(part.c_str()), b = dash == std::string::npos ? a : atoi(part.c_str() + dash + 1);
+        for (int l = std::max(0, a); l <= b && l < n_layer; ++l) on[(size_t) l] = 1;
+        at = plus + 1;
+    }
+    return on;
+}
+
+size_t MuseConfig::kv_pool_bytes_per_position() const {
+    size_t n = (size_t) n_layer;
+    for (char c : kv_lo_layers()) n += c ? 1 : 0;
+    return n * 2 * (size_t) kv_dim() * 2;
 }
 
 } // namespace housho::native

@@ -1,0 +1,52 @@
+start 2026-12-25T14:46:31+09:00 gpu 79, 1410 MHz, 0x0000000000000000, 427 MiB
+6ff171cf362d8bb0e021ffd5257a44e4a2461358755e7d93806a341cfb1274d7  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p7
+==== RUN long2675/join_all: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_TC_SPLIT_FORM=joined
+  1024 / 2675 positions, 1.8 s
+  2048 / 2675 positions, 3.6 s
+  2675 / 2675 positions, 5.1 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/join_all 0
+BITS EQUAL: joined form vs two launches (split all + two-plane K/V)
+==== RUN long2675/sep_attn_tc: HOUSHO_MUSE_ATTN=tc
+  1024 / 2675 positions, 1.3 s
+  2048 / 2675 positions, 2.4 s
+  2675 / 2675 positions, 3.2 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/sep_attn_tc 0
+==== RUN long2675/sep_k: HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=k
+  1024 / 2675 positions, 1.3 s
+  2048 / 2675 positions, 2.5 s
+  2675 / 2675 positions, 3.2 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/sep_k 0
+==== RUN long2675/sep_v: HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=v
+  1024 / 2675 positions, 1.4 s
+  2048 / 2675 positions, 2.8 s
+  2675 / 2675 positions, 3.7 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/sep_v 0
+==== RUN long2675/sep_kv: HOUSHO_MUSE_KV_LO=all
+  1024 / 2675 positions, 1.5 s
+  2048 / 2675 positions, 2.9 s
+  2675 / 2675 positions, 3.8 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/sep_kv 0
+==== RUN long2675/sep_lin: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined
+  1024 / 2675 positions, 2.1 s
+  2048 / 2675 positions, 4.4 s
+  2675 / 2675 positions, 5.7 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/sep_lin 0
+==== RUN long2675/sep_lin_k: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=k
+  1024 / 2675 positions, 2.8 s
+  2048 / 2675 positions, 5.1 s
+  2675 / 2675 positions, 6.8 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/sep_lin_k 0
+==== RUN long2675/sep_lin_v: HOUSHO_MUSE_TC_SPLIT=all HOUSHO_MUSE_TC_SPLIT_FORM=joined HOUSHO_MUSE_KV_LO=all HOUSHO_MUSE_KV_LO_TERMS=v
+  1024 / 2675 positions, 2.1 s
+  2048 / 2675 positions, 3.9 s
+  2675 / 2675 positions, 5.2 s
+MUSE_DIAG_DUMP DONE
+EXIT long2675/sep_lin_v 0
+end 2026-12-25T14:47:50+09:00 gpu 76, 1410 MHz, 0x0000000000000000, 427 MiB

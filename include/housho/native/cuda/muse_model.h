@@ -156,7 +156,7 @@ class MuseGpu final : public GpuModel {
     // HOUSHO_MUSE_KV_LO=<layers> (default off; "all", "0-39", "0-15+20-39"): the K / V rows of these layers are kept
     // as two float16 terms (hi + lo, about 22 significand bits) in two planes of the layer's pool, and their attention
     // is the Tensor-Core kernel with both terms. The pools, page tables, forks, trims, eviction and the ring work on
-    // pages and are unchanged; a page has more planes, so the same byte budget (kv_pages) holds fewer positions.
+    // pages and are unchanged; a page has more planes (GpuModelTraits::kv_bytes_per_position counts them).
     std::vector<int> plane_lo_;         // per layer: the plane of its low terms (-1: none)
     int n_lo_local_ = 0, n_lo_global_ = 0;
     bool kv_debug_ = false;             // HOUSHO_MUSE_KV_CHECK

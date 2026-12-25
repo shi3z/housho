@@ -48,6 +48,11 @@ struct MuseConfig {
     int n_full() const;                                     // layers with full attention
     // float16 K and V rows of one position over all layers (what a page pool is sized by)
     size_t kv_bytes_per_position() const { return (size_t) n_layer * 2 * kv_dim() * 2; }
+    // HOUSHO_MUSE_KV_LO=<layers> (default off; "all", "0-39", "0-15+20-39"): per layer, 1 if its K / V rows are kept
+    // as two float16 terms (a second plane of the page pool; cuda/muse_model.h). Throws on a malformed value.
+    std::vector<char> kv_lo_layers() const;
+    // bytes of one position in the page pool with these planes (what sizes the pool; without the ring's trimming)
+    size_t kv_pool_bytes_per_position() const;
 
     // Reads every key; throws std::runtime_error when the architecture is not muse-glimmer, a key is missing or
     // values contradict each other.

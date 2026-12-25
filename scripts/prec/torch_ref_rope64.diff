@@ -1,20 +1,44 @@
-86,88c86,96
-<     inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float32) / HD))
-<     ang = pos.float()[:, None] * inv[None, :]
-<     cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
----
->     if "rope64" in MODE:
->         # angle, sine and cosine in float64, rounded to float32 once (what the CUDA engine does). Without the option
->         # pos * inv_freq is a float32 product: an angle error that grows with the position (measured on 3K..4K-token
->         # prompts against a float64 pass: hidden error 1e-3 instead of 1e-4; docs/muse-precision-study.md).
->         inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float64) / HD))
->         ang = pos.double()[:, None] * inv[None, :]
->         cos, sin = ang.cos().float()[:, None, :], ang.sin().float()[:, None, :]
->     else:
->         inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float32) / HD))
->         ang = pos.float()[:, None] * inv[None, :]
->         cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
-98c106
-<     MODE.update(m for m in (sys.argv[7].split(",") if len(sys.argv) > 7 else []) if m in ("q8k", "kvf16"))
----
->     MODE.update(m for m in (sys.argv[7].split(",") if len(sys.argv) > 7 else []) if m in ("q8k", "kvf16", "rope64"))
+--- /home/shi3z/git/housho-ext/muse-study/tools/torch_ref.py.orig-20261225	2026-12-25 14:30:53.951676527 +0900
++++ /home/shi3z/git/housho-ext/muse-study/tools/torch_ref.py	2026-12-25 14:40:11.674175577 +0900
+@@ -14,6 +14,11 @@
+     q8k   emulate ggml's CPU activation quantisation (quantize_row_q8_K: int8 per 256-element block of every
+           activation vector that feeds a Q4_K matmul) -> reproduces what upstream llama.cpp computes on a CPU
+     kvf16 round K and V to float16 before attention (llama.cpp's default KV cache type)
++    rope64  RoPE angle pos * inv_freq, its sine and cosine in float64 (then cast to float32). Without it the
++          angle is formed in float32 and its rounding error grows with the position: against a float64 pass the
++          final residual of that default is wrong by up to 4e-2 (relative L2) at single positions of 3,000-4,000
++          token prompts, with rope64 by 3e-3 to 7e-3 (docs/muse-precision-study.md of branch muse-prec). Outputs made
++          before 2026-12-25 (ref/*.torch.json) are the float32-angle default; rope64 outputs are in ref/rope64/.
+ Output JSON has the same layout as ref_logits.cpp, so compare_ref.py can diff the two.
+ """
+ import json
+@@ -83,9 +88,17 @@
+ 
+ def rope_interleaved(x, pos):
+     """x: [T, H, 128]; pairs (2i, 2i+1); theta_i = base^(-2i/128)."""
+-    inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float32) / HD))
+-    ang = pos.float()[:, None] * inv[None, :]
+-    cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
++    if "rope64" in MODE:
++        # angle, sine and cosine in float64, rounded to float32 once (what the CUDA engine does). Without the option
++        # pos * inv_freq is a float32 product: an angle error that grows with the position (measured on 3K..4K-token
++        # prompts against a float64 pass: hidden error 1e-3 instead of 1e-4; docs/muse-precision-study.md).
++        inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float64) / HD))
++        ang = pos.double()[:, None] * inv[None, :]
++        cos, sin = ang.cos().float()[:, None, :], ang.sin().float()[:, None, :]
++    else:
++        inv = 1.0 / (ROPE_BASE ** (torch.arange(0, HD, 2, dtype=torch.float32) / HD))
++        ang = pos.float()[:, None] * inv[None, :]
++        cos, sin = ang.cos()[:, None, :], ang.sin()[:, None, :]
+     x1, x2 = x[..., 0::2], x[..., 1::2]
+     return torch.stack([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1).flatten(-2)
+ 
+@@ -95,7 +108,7 @@
+     threads = int(sys.argv[4]) if len(sys.argv) > 4 else 8
+     topk = int(sys.argv[5]) if len(sys.argv) > 5 else 20
+     dump_dir = sys.argv[6] if len(sys.argv) > 6 and sys.argv[6] != "-" else None
+-    MODE.update(m for m in (sys.argv[7].split(",") if len(sys.argv) > 7 else []) if m in ("q8k", "kvf16"))
++    MODE.update(m for m in (sys.argv[7].split(",") if len(sys.argv) > 7 else []) if m in ("q8k", "kvf16", "rope64"))
+     torch.set_num_threads(threads)
+     torch.set_grad_enabled(False)
+     ids = [int(v) for v in open(ids_path).read().split()]
