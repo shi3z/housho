@@ -18,6 +18,7 @@
 
 import argparse
 import atexit
+import collections
 import difflib
 import json
 import os
@@ -115,6 +116,25 @@ class RepetitionLoop(Exception):
 Cancelled = toolkit.Cancelled  # 外部 (ベンチマークの制限時間など) からの打ち切り
 
 
+LAUNCH = {}                      # port -> 動いている推論サーバーの起動方法 (argv, cwd, owned)
+RESTARTS = collections.deque()   # 再起動した時刻。落ち続ける場合に繰り返さない
+RESTART_LOCK = threading.Lock()
+MAX_RESTARTS = 3                 # 10分あたり
+
+
+def listener_pid(port):
+    r = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True)
+    return int(r.stdout.split()[0]) if r.stdout.split() else None
+
+
+def launch_of(pid):
+    """プロセスの起動コマンドと作業ディレクトリ (空白を含むパスは想定しない)"""
+    argv = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout.split()
+    r = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True)
+    cwd = next((ln[1:] for ln in r.stdout.splitlines() if ln.startswith("n")), None)
+    return (argv, cwd) if "serve" in argv and cwd else None
+
+
 class Server:
     """muse-inference serve。起動済みなら再利用し、無ければ起動して終了時に止める。"""
 
@@ -136,13 +156,78 @@ class Server:
     def healthy(self):
         try:
             with self.request("/health", timeout=2) as r:
-                return r.status == 200
+                return r.status == 200 and b"unavailable" not in r.read()
         except OSError:
             return False
 
+    def remember(self):
+        """再起動できるように、いまのサーバーの起動方法を控える"""
+        pid = listener_pid(self.port)
+        if pid and (found := launch_of(pid)):
+            LAUNCH[self.port] = (*found, self.proc is not None)
+
+    def worker_down(self, error):
+        """再起動が必要な失敗か。時間切れや入力の誤りでは再起動しない"""
+        if "worker is unavailable" in str(error) or isinstance(getattr(error, "reason", None), ConnectionRefusedError):
+            return True
+        try:
+            with self.request("/health", timeout=5) as r:
+                return b"unavailable" in r.read()
+        except urllib.error.HTTPError as e:
+            return b"unavailable" in e.read()
+        except OSError as e:
+            return isinstance(getattr(e, "reason", None), ConnectionRefusedError)
+
+    def restart(self, notify):
+        with RESTART_LOCK:
+            if self.healthy():
+                return  # 別の会話が再起動を済ませた
+            while RESTARTS and time.time() - RESTARTS[0] > 600:
+                RESTARTS.popleft()
+            if len(RESTARTS) >= MAX_RESTARTS:
+                raise RuntimeError(f"推論サーバーが10分間に{MAX_RESTARTS}回落ちたので、自動再起動をやめました "
+                                   f"(ログ: {STATE_DIR}/server.log)")
+            pid = listener_pid(self.port)
+            launch = (pid and launch_of(pid)) or LAUNCH.get(self.port, (None,))[:2]
+            if not launch or not launch[0]:
+                raise RuntimeError("推論サーバーの起動方法が分からないので、自動再起動できません")
+            argv, cwd = launch[:2]
+            owned = LAUNCH.get(self.port, (None, None, False))[2]
+            RESTARTS.append(time.time())
+            notify("推論ワーカーが停止していたので、推論サーバーを再起動しています")
+            if pid:
+                os.kill(pid, signal.SIGTERM)
+                for _ in range(60):
+                    if not listener_pid(self.port):
+                        break
+                    time.sleep(0.5)
+                else:
+                    os.kill(pid, signal.SIGKILL)
+                    time.sleep(1)
+            log_path = os.path.join(STATE_DIR, "server.log")
+            if os.path.exists(log_path):
+                os.replace(log_path, os.path.join(STATE_DIR, "server-crash.log"))  # 原因を調べられるように残す
+            with open(log_path, "wb") as log:
+                proc = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log,
+                                        stderr=log, start_new_session=True)
+            LAUNCH[self.port] = (argv, cwd, owned)
+            if owned:
+                self.proc = proc
+                atexit.register(self.stop)
+            t0 = time.time()
+            while not self.healthy():
+                if proc.poll() is not None or time.time() - t0 > 600:
+                    raise RuntimeError(f"推論サーバーを再起動できませんでした (ログ: {log_path})")
+                time.sleep(1)
+            notify(f"推論サーバーを再起動しました ({time.time() - t0:.0f}秒)")
+
     def start(self):
         if not self.healthy():
-            self._spawn()
+            if listener_pid(self.port):  # 動いているがワーカーが落ちている
+                self.restart(print)
+            else:
+                self._spawn()
+        self.remember()
         with self.request("/v1/models", timeout=10) as r:
             card = json.load(r)["data"][0]
         self.model = card["id"]
@@ -202,8 +287,22 @@ class Server:
         except OSError:
             pass  # 未作成・解放済み
 
-    def chat(self, messages, max_tokens, effort, tools=None, session_id=None, show=False, on_delta=None,
-             busy=0):
+    notify = staticmethod(print)  # 再起動の知らせ先。Agent が画面への通知に差し替える
+
+    def chat(self, *args, **kwargs):
+        """ワーカーが落ちていたら、サーバーを再起動して1回だけやり直す"""
+        try:
+            return self._chat(*args, **kwargs)
+        except (RuntimeError, OSError) as e:
+            if self.cancel and self.cancel.is_set():
+                raise Cancelled() from None
+            if not self.worker_down(e):
+                raise
+        self.restart(self.notify)
+        return self._chat(*args, **kwargs)
+
+    def _chat(self, messages, max_tokens, effort, tools=None, session_id=None, show=False, on_delta=None,
+              busy=0):
         """1応答をストリーミングで受け取る。(message, finish_reason, usage, 統計) を返す"""
         body = {"model": self.model, "messages": toolkit.wire(messages), "max_tokens": max_tokens,
                 "reasoning_effort": effort, "stream": True,
@@ -260,7 +359,7 @@ class Server:
                     raise Cancelled() from None
                 if not self.cancel:
                     time.sleep(2)
-                return self.chat(messages, max_tokens, effort, tools, session_id, show, on_delta, busy + 1)
+                return self._chat(messages, max_tokens, effort, tools, session_id, show, on_delta, busy + 1)
             if e.code == 400 and "context" in detail.lower():
                 raise ContextFull(detail) from None
             raise RuntimeError(f"HTTP {e.code}: {detail[:500]}") from None
@@ -370,6 +469,21 @@ class Permissions:
         return self._ask(f"作業ディレクトリ外に書き込みます: {real}")
 
 
+def kills_harness(command):
+    """推論サーバーやこのハーネス自身を止めるコマンドか。止めると全会話が失敗する (最善努力の判定)"""
+    if not re.search(r"\b(kill|pkill|killall)\b", command):
+        return False
+    if re.search(r"muse_serve|muse_glimmer|batching_worker|webui\.py|\b(pkill|killall)\b[^;&|]*\b[Pp]ython", command):
+        return True
+    ps = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    protected = {str(os.getpid())}
+    for line in ps.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if re.search(r"muse_serve\.py serve|muse_glimmer\w*worker|webui\.py", cmd.split(" -c ")[0]):
+            protected.add(pid)
+    return any(re.search(rf"\b(kill|pkill)\b[^;&|\n]*(?<![\w-]){pid}(?!\w)", command) for pid in protected)
+
+
 class Tools:
 
     cwd = None      # None ならプロセスの cwd
@@ -384,6 +498,9 @@ class Tools:
         return os.path.join(self.cwd, path) if self.cwd else path
 
     def bash(self, command, timeout=60):
+        if kills_harness(command):
+            return ("エラー: 推論サーバーやこのハーネス自身のプロセスは停止できません (自分が動かなくなります)。"
+                    "再起動が必要なら finish(needs_user=true) でユーザーに依頼してください。")
         if not self.perms.check_bash(command):
             return "エラー: ユーザーがコマンド実行を拒否しました。別の方法を検討するか、理由を尋ねてください。"
         timeout = min(int(timeout), 600)
@@ -632,6 +749,7 @@ class Agent:
         self.server = server
         self.effort = effort
         self.context = server.context
+        server.notify = lambda text: self.emit("notice", text=text)
         self.tools = Tools(perms, 12000 if self.context >= 65536 else 6000, cwd)
         self.tools.agent = self
         self.system = {"role": "system", "content": SYSTEM_PROMPT.format(
