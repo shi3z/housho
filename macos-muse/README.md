@@ -72,8 +72,10 @@ and, while one is working, its new blocks in the right pane. They come from `~/.
 (appended per finished block, so no token-by-token stream or tok/s). Plugin and SDK sessions are
 hidden. The logs can contain anything Claude Code saw, including secrets, and are visible to anyone
 who can reach the port; `--no-claude` turns this off.
-There is no authentication: anyone who can reach the port can run commands on this Mac
-(tasks in auto mode need no approval), so only expose it to a network you trust.
+Access requires the token in `~/.museagent/web_token` (created on first start; delete it and restart to
+rotate). The sidebar shows a QR code that logs in another tailnet device (needs `segno`:
+`VIRTUAL_ENV=$PWD/.venv uv pip install segno`).
+Anyone with the token can run commands on this Mac (tasks in auto mode need no approval).
 Use `--host` to change the listening address and `--allow-host` for extra host names.
 
 ## Running Terminal-Bench 2.1

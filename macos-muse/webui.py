@@ -11,6 +11,9 @@
 import argparse
 import collections
 import fcntl
+import hmac
+import io
+import secrets
 import json
 import os
 import queue
@@ -509,9 +512,67 @@ def repair_history(history):
         history[i + 1:i + 1] = missing
 
 
+TOKEN_PATH = os.path.expanduser("~/.museagent/web_token")
+COOKIE = "museagent_token"
+LOGIN_PAGE = """<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>museagent ログイン</title></head>
+<body><form action="/" method="get"><p>トークンを入力してください</p>
+<input type="password" name="token" autocomplete="current-password" required autofocus>
+<button>ログイン</button></form></body></html>""".encode()
+
+
+def load_token():
+    """ログイン用トークン。無ければ作り、本人だけが読める権限で保存する"""
+    try:
+        with open(TOKEN_PATH) as f:
+            if token := f.read().strip():
+                return token
+    except FileNotFoundError:
+        pass
+    token = secrets.token_urlsafe(24)
+    os.makedirs(os.path.dirname(TOKEN_PATH), exist_ok=True)
+    fd = os.open(TOKEN_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token)
+    return token
+
+
+def qr_png(url):
+    """URL を QR コードの PNG にする。segno が無ければ None"""
+    try:
+        import segno
+    except ImportError:
+        return None
+    buffer = io.BytesIO()
+    segno.make(url, error="m").save(buffer, kind="png", scale=6, border=4)
+    return buffer.getvalue()
+
+
 class Handler(BaseHTTPRequestHandler):
     app = None
     hosts = set()
+    token = ""
+    pair_url = None  # tailnet の別のマシンから開く URL (トークン込み)
+
+    def _matches(self, value):
+        return bool(self.token) and hmac.compare_digest(value.encode(), self.token.encode())
+
+    def _authorized(self):
+        for part in self.headers.get("Cookie", "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE and self._matches(value):
+                return True
+        return False
+
+    def _login(self, token):
+        """トークンを Cookie に移して、URL に残らないようにする"""
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Set-Cookie", f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000")
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
 
     def log_message(self, fmt, *args):
         pass
@@ -520,7 +581,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, bytes):
             body = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
-        self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+        self.send_header("Content-Type", ctype if ctype.startswith("image/") else f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -544,6 +605,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self._trusted_host():
             return self._send(403, {"error": "許可されていない Host です (--allow-host で追加)"})
         url = urlsplit(self.path)
+        given = parse_qs(url.query).get("token", [""])[0]
+        if url.path == "/" and self._matches(given):
+            return self._login(given)
+        if not self._authorized():
+            return self._send(401, LOGIN_PAGE, "text/html")
+        if url.path == "/qr.png":
+            png = qr_png(self.pair_url) if self.pair_url else None
+            if not png:
+                return self._send(404, {"error": "QR コードを作れません"})
+            return self._send(200, png, "image/png")
         if url.path.startswith("/api/uce/") and self.app.uce:
             return self._uce(url.path[len("/api/uce"):] + ("?" + url.query if url.query else ""))
         if url.path == "/api/search" and self.app.traces:
@@ -564,7 +635,8 @@ class Handler(BaseHTTPRequestHandler):
                 tasks = tasks + self.app.claude.listing()
             return self._send(200, {"tasks": tasks, "cwd": os.getcwd(),
                                     "model": self.app.inference.model,
-                                    "context": self.app.inference.context, "ui": ui_version()})
+                                    "context": self.app.inference.context, "ui": ui_version(),
+                                    "machine": socket.gethostname().removesuffix(".local")})
         m = re.fullmatch(r"/api/media/([0-9a-f]{24}\.jpg)", url.path)
         if m:
             try:
@@ -669,6 +741,8 @@ class Handler(BaseHTTPRequestHandler):
                 or (origin and urlsplit(origin).netloc != self.headers.get("Host"))
                 or not self.headers.get("Content-Type", "").startswith("application/json")):
             return self._send(403, {"error": "forbidden"})
+        if not self._authorized():
+            return self._send(401, {"error": "ログインが必要です"})
         try:
             length = int(self.headers.get("Content-Length", 0))
             if not 0 <= length <= 1_000_000:
@@ -766,11 +840,16 @@ def main():
         Handler.app.traces = SearchTraces(args.traces)
         STATIC.update({"/search": ("search.html", "text/html"), "/search.js": ("search.js", "text/javascript"),
                        "/search.css": ("search.css", "text/css")})
+    Handler.token = load_token()
+    remote = [a for a in tailscale_ips() if a in addresses or "0.0.0.0" in addresses]
+    if remote:
+        Handler.pair_url = f"http://{remote[0]}:{args.port}/?token={Handler.token}"
     servers = [ThreadingHTTPServer((host, args.port), Handler) for host in addresses]
     for server in servers:
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
         print(f"http://{server.server_address[0]}:{args.port}")
+    print(f"ログイン用トークン: {TOKEN_PATH}")
     sys.stdout.flush()
 
     stop = threading.Event()
