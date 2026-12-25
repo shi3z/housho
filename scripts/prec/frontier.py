@@ -5,7 +5,8 @@
 
 configs.json: {"prompts": [...], "configs": [{"name", "label", "group", "runs": {prompt: "NAME" (metrics run name)},
   "tag": metrics2 tag that holds the run, "dec": "<speed log name>" or null, "pre": "<speed log name>" or null,
-  "lo_local": n, "lo_global": n, "i16": 0|1, "f32": 0|1, "ring": 0|1, "emulated": 0|1,
+  "lo_local": n, "lo_global": n, "lo8_local": n, "lo8_global": n, "recent_global": 0|1, "i16": 0|1, "f32": 0|1,
+  "ring": 0|1, "emulated": 0|1,
   "base_dec", "base_pre": the default's logs of the same GPU slot (speed ratios are never taken across slots)}]}
   Speed log names are paths below one of the speed log dirs, without ".log".
   group: "default", "high" (existing high-precision arms) or "third" (candidates).
@@ -29,11 +30,16 @@ N_GLOBAL, N_LOCAL, PAGE, KVD, WIN_PAGES = 13, 39, 64, 256, 33
 
 
 def kv(c):
-    """bytes per position without the ring, and sequences that fit at 8K / 32K / 64K"""
-    idx = 4 if c.get("i16") else 0
+    """bytes per position without the ring, and sequences that fit at 8K / 32K / 64K.
+    lo_local / lo_global: layers with a second float16 plane. lo8_local / lo8_global: layers with int8 residuals (two
+    layers of a kind share one plane). recent_global = 1: the residual planes of the global layers live in the ring of
+    the sliding layers (the most recent window only)."""
+    idx = 4 if c.get("i16") or c.get("lo8_local") or c.get("lo8_global") else 0
     plane = (2 * KVD * (2 if c.get("f32") else 1) + idx) * 2        # bytes of one position of one plane (K + V + scales)
-    g, l = N_GLOBAL + c.get("lo_global", 0), N_LOCAL + c.get("lo_local", 0)
-    per_pos = (g + l) * plane
+    xg = c.get("lo_global", 0) + (c.get("lo8_global", 0) + 1) // 2
+    xl = c.get("lo_local", 0) + (c.get("lo8_local", 0) + 1) // 2
+    g, l = N_GLOBAL + (0 if c.get("recent_global") else xg), N_LOCAL + xl + (xg if c.get("recent_global") else 0)
+    per_pos = (N_GLOBAL + N_LOCAL + xg + xl) * plane
     fit = []
     for ctx in (8192, 32768, 65536):
         pages = math.ceil(ctx / PAGE)

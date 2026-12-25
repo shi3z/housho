@@ -144,7 +144,11 @@
    "tag": "cand",
    "ring": 1,
    "lo_local": 21,
-   "lo_global": 7
+   "lo_global": 7,
+   "dec": "speed7/dec_lo28",
+   "pre": "speed7/pre_lo28",
+   "base_dec": "speed7/dec_default_b",
+   "base_pre": "speed7/pre_default_b"
   },
   {
    "name": "lo32",
@@ -286,6 +290,172 @@
    "pre": "speed5/pre_i16_only",
    "base_dec": "speed5/dec_default_b",
    "base_pre": "speed5/pre_default_b"
+  },
+  {
+   "name": "lo8_24",
+   "label": "int8 low-term products + two K/V planes in layers 0..23",
+   "group": "third",
+   "runs": {
+    "gen615": "d_lo8_24",
+    "code1500": "d_lo8_24",
+    "long2675": "d_lo8_24",
+    "ja3100": "d_lo8_24",
+    "agent4200": "d_lo8_24",
+    "doc8700": "d_lo8_24"
+   },
+   "tag": "lo8",
+   "ring": 1,
+   "dec": "speed7/dec_lo8_24",
+   "pre": "speed7/pre_lo8_24",
+   "base_dec": "speed7/dec_default_b",
+   "base_pre": "speed7/pre_default_b",
+   "lo_local": 18,
+   "lo_global": 6
+  },
+  {
+   "name": "lo8_28",
+   "label": "int8 low-term products + two K/V planes in layers 0..27",
+   "group": "third",
+   "runs": {
+    "gen615": "d_lo8_28",
+    "code1500": "d_lo8_28",
+    "long2675": "d_lo8_28",
+    "ja3100": "d_lo8_28",
+    "agent4200": "d_lo8_28",
+    "doc8700": "d_lo8_28"
+   },
+   "tag": "lo8",
+   "ring": 1,
+   "dec": "speed7/dec_lo8_28",
+   "pre": "speed7/pre_lo8_28",
+   "base_dec": "speed7/dec_default_b",
+   "base_pre": "speed7/pre_default_b",
+   "lo_local": 21,
+   "lo_global": 7
+  },
+  {
+   "name": "lo8_all",
+   "label": "int8 low-term products + two K/V planes in all layers",
+   "group": "third",
+   "runs": {
+    "gen615": "lo8_all",
+    "code1500": "lo8_all",
+    "long2675": "lo8_all",
+    "ja3100": "lo8_all",
+    "agent4200": "lo8_all",
+    "doc8700": "lo8_all"
+   },
+   "tag": "lo8",
+   "ring": 1,
+   "dec": "speed7/dec_lo8_all",
+   "pre": "speed7/pre_lo8_all",
+   "base_dec": "speed7/dec_default_b",
+   "base_pre": "speed7/pre_default_b",
+   "lo_local": 39,
+   "lo_global": 13
+  },
+  {
+   "name": "c3_28",
+   "label": "int8 low-term products + float16+int8 K/V in layers 0..27",
+   "group": "third",
+   "runs": {
+    "gen615": "c3_28",
+    "code1500": "c3_28",
+    "long2675": "c3_28",
+    "ja3100": "c3_28",
+    "agent4200": "c3_28",
+    "doc8700": "c3_28"
+   },
+   "tag": "kv8",
+   "ring": 1,
+   "dec": "speed8/dec_c3_28",
+   "pre": "speed8/pre_c3_28",
+   "base_dec": "speed8/dec_default_b",
+   "base_pre": "speed8/pre_default_b",
+   "lo8_local": 21,
+   "lo8_global": 7
+  },
+  {
+   "name": "c3_32",
+   "label": "int8 low-term products + float16+int8 K/V in layers 0..31",
+   "group": "third",
+   "runs": {
+    "gen615": "c3_32",
+    "code1500": "c3_32",
+    "long2675": "c3_32",
+    "ja3100": "c3_32",
+    "agent4200": "c3_32",
+    "doc8700": "c3_32"
+   },
+   "tag": "kv8",
+   "ring": 1,
+   "lo8_local": 24,
+   "lo8_global": 8
+  },
+  {
+   "name": "j3_28",
+   "label": "split products + float16+int8 K/V in layers 0..27",
+   "group": "third",
+   "runs": {
+    "gen615": "j3_28",
+    "code1500": "j3_28",
+    "long2675": "j3_28",
+    "ja3100": "j3_28",
+    "agent4200": "j3_28",
+    "doc8700": "j3_28"
+   },
+   "tag": "kv8",
+   "ring": 1,
+   "dec": "speed8/dec_j3_28",
+   "pre": "speed8/pre_j3_28",
+   "base_dec": "speed8/dec_default_b",
+   "base_pre": "speed8/pre_default_b",
+   "lo8_local": 21,
+   "lo8_global": 7
+  },
+  {
+   "name": "j3r_28",
+   "label": "split products + float16+int8 K/V in layers 0..27, global residuals for the last 2,048 positions (ring-stored)",
+   "group": "third",
+   "runs": {
+    "gen615": "j3_28",
+    "code1500": "j3_28",
+    "long2675": "j3r_28",
+    "ja3100": "j3r_28",
+    "agent4200": "j3r_28",
+    "doc8700": "j3r_28"
+   },
+   "tag": "kv8",
+   "ring": 1,
+   "dec": "speed9/dec_j3r_28",
+   "pre": "speed9/pre_j3r_28",
+   "base_dec": "speed9/dec_default_b",
+   "base_pre": "speed9/pre_default_b",
+   "lo8_local": 21,
+   "lo8_global": 7,
+   "recent_global": 1
+  },
+  {
+   "name": "c3r_28",
+   "label": "int8 low-term products + float16+int8 K/V in layers 0..27, global residuals for the last 2,048 positions (ring-stored)",
+   "group": "third",
+   "runs": {
+    "gen615": "c3_28",
+    "code1500": "c3_28",
+    "long2675": "c3r_28",
+    "ja3100": "c3r_28",
+    "agent4200": "c3r_28",
+    "doc8700": "c3r_28"
+   },
+   "tag": "kv8",
+   "ring": 1,
+   "dec": "speed9/dec_c3r_28",
+   "pre": "speed9/pre_c3r_28",
+   "base_dec": "speed9/dec_default_b",
+   "base_pre": "speed9/pre_default_b",
+   "lo8_local": 21,
+   "lo8_global": 7,
+   "recent_global": 1
   }
  ]
 }

@@ -1,0 +1,22 @@
+start 2026-12-25T19:23:24+09:00 gpu 69, 1410 MHz, 0x0000000000000000, 427 MiB
+b5180dbf15e65469fbd7763f9c8ca884b8b2eba3da0992f67a2256910c15cbd2  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p12
+EXIT agent4200/c3r_28 0 1
+EXIT agent4200/c3r_32 0 1
+EXIT code1500/c3_28 0 1
+EXIT code1500/c3_32 0 1
+EXIT agent4200/c3_28 0 1
+EXIT agent4200/c3_32 0 1
+EXIT long2675/c3r_28 0 1
+EXIT long2675/c3r_32 0 1
+EXIT ja3100/c3r_28 0 1
+EXIT ja3100/c3r_32 0 1
+EXIT doc8700/c3r_28 0 1
+EXIT doc8700/c3r_32 0 1
+EXIT ja3100/c3_28 0 1
+EXIT ja3100/c3_32 0 1
+EXIT doc8700/c3_28 0 1
+EXIT doc8700/c3_32 0 1
+EXIT gen615/c3_28 0 1
+EXIT gen615/c3_32 0 1
+EXIT long2675/c3_32 0 1
+end 2026-12-25T19:25:45+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB

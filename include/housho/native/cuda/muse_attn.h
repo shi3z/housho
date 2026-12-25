@@ -46,6 +46,12 @@ struct MuseAttnArgs {
     // > 0 (HOUSHO_MUSE_KV_LO8_RECENT, STUDY ONLY; with lo8): the residual of position s enters the row of position p
     // only if p - s < lo8_recent (older positions: the float16 row alone). The residuals are still all stored.
     int lo8_recent = 0;
+    // != null (with lo8 and lo8_recent > 0): the plane layer_lo is in ANOTHER pool (the ring of the sliding layers,
+    // which holds the most recent window): its arrays, page table [slot][lo_max_pages] and planes per page. A page of
+    // it is read only if it holds a position s with p - s < lo8_recent.
+    const void * lo_K = nullptr, * lo_V = nullptr;
+    const int * lo_table = nullptr;
+    int lo_max_pages = 0, lo_n_attn = 0;
 };
 
 // HOUSHO_MUSE_ATTN, read once per process: fast (default; the ref arithmetic, bit-identical to ref), ref or flash
