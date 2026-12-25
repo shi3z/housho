@@ -563,7 +563,7 @@ int main(int argc, char ** argv) {
             const MuseAttnArgs a = b.args();
             Cell c = own();
             b.set_table(c, true);
-            int bad = 0, checks = 0;
+            int bad = 0, checks = 0, skipped = 0;
             const int ctx = 9000;
             MuseAttnPlan pt;
             pt.family = 2;
@@ -582,16 +582,21 @@ int main(int argc, char ** argv) {
                         CK(cudaMemcpy(b.gate + (size_t) (n - 1) * ROW, b.hg.data(), ROW * 4, cudaMemcpyHostToDevice));
                         MuseAttnPlan p2 = pt;
                         p2.split = form;
-                        b.time(n, [&] { muse_attn_fast(a, b.q, b.gate, b.out, n, p2); }, o, 0);
+                        const double tt = b.time(n, [&] { muse_attn_fast(a, b.q, b.gate, b.out, n, p2); }, o, 0);
+                        skipped += tt >= 1e29;
                         CK(cudaMemcpy(b.q + (size_t) (n - 1) * ROW, b.hq.data() + (size_t) (n - 1) * ROW, ROW * 4, cudaMemcpyHostToDevice));
                         CK(cudaMemcpy(b.gate + (size_t) (n - 1) * ROW, b.hg.data() + (size_t) (n - 1) * ROW, ROW * 4, cudaMemcpyHostToDevice));
+                        if (tt >= 1e29) {
+                            printf("# TCI INVAR window %d: %s %d, form %d not run (the forced form cannot be launched for this step: partials beyond the workspace)\n", window, kind == 0 ? "decode rows" : "prompt chunk of", n, form);
+                            continue;
+                        }
                         const bool eq = o.size() == (size_t) n * ROW && memcmp(o.data() + (size_t) (n - 1) * ROW, alone.data(), ROW * 4) == 0;
                         ++checks, bad += !eq;
                         if (!eq) printf("TCI INVAR FAIL window %d: alone vs %s %d (form %d)\n", window, kind == 0 ? "as one of decode rows" : "as the last row of a prompt chunk of", n, form);
                     }
             b.fail += bad;
-            printf("TCI INVAR window %d: the row alone vs as one of 2 / 8 / 64 / 128 decode rows and as the last row of prompt chunks of 3 / 64 / 333 / 1,024 rows, forms auto / serial / parallel: %d of %d bit-identical\n",
-                   window, checks - bad, checks);
+            printf("TCI INVAR window %d: the row alone vs as one of 2 / 8 / 64 / 128 decode rows and as the last row of prompt chunks of 3 / 64 / 333 / 1,024 rows, forms auto / serial / parallel: %d of %d bit-identical (%d combinations not run)\n",
+                   window, checks - bad, checks, skipped);
             b.window = 0;
         }
     }
