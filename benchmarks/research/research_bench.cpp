@@ -251,6 +251,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     });
 
     const auto t_start = SteadyClock::now();
+    const double rt_start = rt.now();                            // task times are on the runtime's clock
     const AgentId lead_id = rt.spawn(0, request, lead);
     auto fut = rt.future(lead_id);
     bool timed_out = false;
@@ -281,7 +282,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
         done += t.state == TaskState::Done, failed += t.state != TaskState::Done, followups += t.followup;
         workers.push_back({{"key", t.key}, {"agent", t.worker}, {"state", to_string(t.state)}, {"status", r.status}, {"fork", t.fork}, {"followup", t.followup},
                            {"turns", r.turns}, {"tool_calls", r.tool_calls}, {"generated", r.generated_tokens}, {"prompt_tokens", r.prompt_tokens}, {"cached_tokens", r.cached_tokens},
-                           {"t_start", t.t_start}, {"t_end", t.t_end}, {"wall_s", r.wall_s}, {"tool_s", r.tool_s}, {"llm_s", r.llm_s}, {"out_refs", r.out_refs},
+                           {"t_start", t.t_start - rt_start}, {"t_end", t.t_end - rt_start}, {"instructions", t.instructions}, {"wall_s", r.wall_s}, {"tool_s", r.tool_s}, {"llm_s", r.llm_s}, {"out_refs", r.out_refs},
                            {"state_s", {{"ready", r.state_s[0]}, {"running", r.state_s[1]}, {"wait_io", r.state_s[2]}}}, {"report", r.text}});
     }
     const uint64_t rows = st.prefill_tokens - st0.prefill_tokens, cached = st.cached_tokens - st0.cached_tokens, gen = st.decode_tokens - st0.decode_tokens;
@@ -299,7 +300,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     const std::string memrep = eng.memory_report();
     json out = {{"cell", name}, {"arm", cell.arm}, {"N", cell.N}, {"rep", cell.rep}, {"plan", opt.plan}, {"reasoning", opt.reasoning}, {"max_tokens", opt.max_tokens},
                 {"timed_out", timed_out}, {"lead_status", lr.status}, {"driver", "r3"},
-                {"wall_s", wall}, {"background_fetch_s", t_background}, {"workers_done_s", workers_done}, {"first_worker_start_s", first_start > 1e29 ? 0.0 : first_start},
+                {"wall_s", wall}, {"background_fetch_s", t_background}, {"workers_done_s", std::max(0.0, workers_done - rt_start)}, {"first_worker_start_s", first_start > 1e29 ? 0.0 : first_start - rt_start},
                 {"tasks", rt.tasks().size()}, {"tasks_done", done}, {"tasks_not_done", failed}, {"followups", followups},
                 {"prompt_rows_evaluated", rows}, {"prompt_rows_served_by_snapshot", cached}, {"prompt_tokens_submitted", prompt_submitted},
                 {"fork_inherited_tokens", met.fork_inherited_tokens}, {"logical_prompt_tokens", logical_prompt},
@@ -323,7 +324,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     std::printf("RESEARCH %s | wall %.1f s (workers done at %.1f s) | tasks %zu done %d not done %d follow-ups %d%s | prompt rows evaluated %llu, submitted %ld, logical %ld, by snapshot %llu | "
                 "generated %llu = %.1f tok/s wall | web: asked %ld, HTTP pages %ld, robots %ld, hits %ld, joined %ld, alias %ld | server saw %ld requests, canary %ld | "
                 "max agents waiting on I/O %d, running %d | kv share peak %.2f | gpu util mean %.0f %%, mem peak %.1f GiB, temp max %u C, clock min %u MHz\n",
-                name.c_str(), wall, workers_done, rt.tasks().size(), done, failed, followups, timed_out ? " TIMED OUT" : "", (unsigned long long) rows, prompt_submitted, logical_prompt,
+                name.c_str(), wall, std::max(0.0, workers_done - rt_start), rt.tasks().size(), done, failed, followups, timed_out ? " TIMED OUT" : "", (unsigned long long) rows, prompt_submitted, logical_prompt,
                 (unsigned long long) cached, (unsigned long long) gen, wall > 0 ? (double) gen / wall : 0.0, web.value("logical_fetches", 0L), web.value("http_page_requests", 0L),
                 web.value("http_robots_requests", 0L), web.value("cache_hits", 0L), web.value("joined_in_flight", 0L), web.value("content_alias", 0L), srv_total, canary,
                 max_wait_io, max_running, share_peak, util_n ? util_sum / (double) util_n : -1.0, (double) gpu_mem_peak / (1024.0 * 1024 * 1024), temp_max, clock_min);
