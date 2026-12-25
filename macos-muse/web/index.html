@@ -19,7 +19,7 @@
 </aside>
 <main>
   <header>
-    <button id="menu" aria-label="タスク一覧">☰</button>
+    <button id="menu" aria-label="タスク一覧を畳む・広げる" aria-expanded="true" title="左ペインを畳む・広げる">☰</button>
     <div class="heading"><h1 id="title">新しいタスク</h1><div id="meta"></div></div>
     <button id="stop" hidden>停止</button>
     <button id="delete" hidden>削除</button>
@@ -49,6 +49,11 @@
 </main>
 <section id="activity">
   <div class="activity-head"><strong>動作状況</strong><span id="summary"></span></div>
+  <div id="system">
+    <div class="sys-row" data-metric="cpu"><span class="sys-label">CPU</span><span class="sys-value"></span><canvas height="36"></canvas></div>
+    <div class="sys-row" data-metric="mem"><span class="sys-label">メモリ</span><span class="sys-value"></span><span class="sys-detail"></span><canvas height="36"></canvas></div>
+    <div class="sys-row" data-metric="disk"><span class="sys-label">SSD</span><span class="sys-value"></span><span class="sys-detail"></span><canvas height="36"></canvas></div>
+  </div>
   <div id="panels"></div>
   <p id="idle">実行中のタスクはありません</p>
 </section>

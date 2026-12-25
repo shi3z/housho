@@ -440,10 +440,51 @@ function showActivity(list) {
   $("idle").hidden = list.length > 0;
 }
 
+// CPU・メモリ・SSD の使用率 (0-100%) の履歴を折れ線グラフで描く
+const SYS_COLORS = { cpu: "#2563eb", mem: "#16a34a", disk: "#d97706" };
+function drawSystem(system) {
+  if (!system?.latest) return;
+  const latest = system.latest;
+  for (const row of document.querySelectorAll("#system .sys-row")) {
+    const key = row.dataset.metric;
+    row.querySelector(".sys-value").textContent = `${latest[key]}%`;
+    const detail = row.querySelector(".sys-detail");
+    if (detail) detail.textContent = key === "mem"
+      ? `使用 ${latest.mem_used_gb} / ${latest.mem_total_gb} GiB`
+      : `空き ${latest.disk_free_gb} / ${latest.disk_total_gb} GiB`;
+    const canvas = row.querySelector("canvas");
+    const width = canvas.clientWidth;
+    if (!width) continue; // 狭い画面でペインが畳まれている間は次回描く
+    const dpr = devicePixelRatio || 1;
+    if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, 36);
+    const values = system.history.map((s) => s[key]);
+    if (!values.length) continue;
+    const x = (i) => values.length === 1 ? width : (i / (values.length - 1)) * width;
+    const y = (v) => 34 - (Math.min(v, 100) / 100) * 32; // 上下 2px の余白
+    ctx.beginPath();
+    ctx.moveTo(0, 36);
+    values.forEach((v, i) => ctx.lineTo(x(i), y(v)));
+    ctx.lineTo(width, 36);
+    ctx.closePath();
+    ctx.fillStyle = SYS_COLORS[key] + "22";
+    ctx.fill();
+    ctx.beginPath();
+    values.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+    ctx.strokeStyle = SYS_COLORS[key];
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
 async function pollActivity() {
   try {
     const query = new URLSearchParams([...panels].map(([id, p]) => [id, p.end]));
-    showActivity((await api(`/api/activity?${query}`)).tasks);
+    const data = await api(`/api/activity?${query}`);
+    showActivity(data.tasks);
+    drawSystem(data.system);
     $("activity").classList.remove("offline");
   } catch {
     $("activity").classList.add("offline");
@@ -480,7 +521,23 @@ $("approval").onclick = (e) => {
   if (answer) api(`/api/tasks/${current}/approve`, { id: pending.id, answer }).catch(fail);
 };
 $("new").onclick = () => select(null);
-$("menu").onclick = () => document.body.classList.toggle("menu-open");
+// 左ペインの畳み状態は端末に覚えておく。モバイルでは従来通りオーバーレイで開閉する
+const narrow = matchMedia("(max-width:700px)");
+function syncMenuButton() {
+  $("menu").setAttribute("aria-expanded", String(narrow.matches
+    ? document.body.classList.contains("menu-open")
+    : !document.body.classList.contains("sidebar-collapsed")));
+}
+if (!narrow.matches && localStorage.getItem("sidebar-collapsed") === "1") document.body.classList.add("sidebar-collapsed");
+syncMenuButton();
+$("menu").onclick = () => {
+  if (narrow.matches) document.body.classList.toggle("menu-open");
+  else {
+    document.body.classList.toggle("sidebar-collapsed");
+    localStorage.setItem("sidebar-collapsed", document.body.classList.contains("sidebar-collapsed") ? "1" : "0");
+  }
+  syncMenuButton();
+};
 $("toggle-activity").onclick = () => document.body.classList.toggle("activity-open");
 $("stop").onclick = () => api(`/api/tasks/${current}/stop`, {}).catch(fail);
 $("delete").onclick = () => {

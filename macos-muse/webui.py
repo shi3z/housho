@@ -14,6 +14,7 @@ import fcntl
 import hmac
 import io
 import secrets
+import shutil
 import json
 import os
 import queue
@@ -343,6 +344,78 @@ class SearchTraces:
         return {**{k: r[k] for k in keys}, "records": records}
 
 
+class SystemSampler:
+    """CPU・メモリ・SSD の使用率を 1 秒ごとに測り、直近 2 分を残す (状況ペインのグラフ用)"""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.history = collections.deque(maxlen=120)
+        self.last = 0.0
+        self.latest = None
+        self._prev_cpu_time = None  # 前回の全プロセスの CPU 時間合計 (秒)
+        self._prev_wall = None
+
+    def _measure(self):
+        # %cpu はプロセス開始からの平均でほぼ動かないので、CPU 時間の増加量から瞬時値にする
+        cpu = 0.0
+        try:
+            out = subprocess.run(["ps", "-A", "-o", "time="], capture_output=True, text=True, timeout=5).stdout
+            cpu_time = 0.0
+            for token in out.split():
+                parts = token.split(":")
+                seconds = 0.0
+                for part in parts[:-1]:
+                    seconds = seconds * 60 + float(part)
+                cpu_time += seconds + float(parts[-1])
+            wall = time.time()
+            if self._prev_cpu_time is not None and wall > self._prev_wall:
+                cpu = min(100.0, (cpu_time - self._prev_cpu_time) / (wall - self._prev_wall)
+                          / max(os.cpu_count() or 1, 1) * 100.0)
+            self._prev_cpu_time, self._prev_wall = cpu_time, wall
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            pass
+
+        mem_pct, mem_used, mem_total = 0.0, 0.0, 0.0
+        try:
+            out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5).stdout
+            page_size = 16384
+            pages = {}
+            for line in out.splitlines():
+                if "page size of" in line:
+                    page_size = int(re.search(r"of (\d+) bytes", line).group(1))
+                m = re.match(r"Pages (\w+):\s+(\d+)\.", line)
+                if m:
+                    pages[m.group(1)] = int(m.group(2))
+            mem_total = os.sysconf("SC_PHYS_PAGES") * page_size
+            used_pages = pages.get("active", 0) + pages.get("wired", 0) + pages.get("occupied", 0)
+            mem_used = used_pages * page_size
+            mem_pct = 100.0 * mem_used / mem_total if mem_total else 0.0
+        except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+            pass
+
+        disk_pct, disk_free, disk_total = 0.0, 0.0, 0.0
+        try:
+            usage = shutil.disk_usage("/")
+            disk_total, disk_free = usage.total, usage.free
+            disk_pct = 100.0 * usage.used / usage.total if usage.total else 0.0
+        except OSError:
+            pass
+
+        return {"t": round(time.time(), 1), "cpu": round(cpu, 1), "mem": round(mem_pct, 1), "disk": round(disk_pct, 1),
+                "mem_used_gb": round(mem_used / 2**30, 1), "mem_total_gb": round(mem_total / 2**30, 1),
+                "disk_free_gb": round(disk_free / 2**30, 1), "disk_total_gb": round(disk_total / 2**30, 1)}
+
+    def snapshot(self):
+        with self.lock:
+            if self.latest is not None and time.time() - self.last < 1.0:
+                return {"latest": self.latest, "history": list(self.history)}
+            sample = self._measure()
+            self.history.append(sample)
+            self.latest = sample
+            self.last = time.time()
+            return {"latest": sample, "history": list(self.history)}
+
+
 class App:
     uce = None  # --uce のときの概念サービスの URL
     traces = None  # --traces のときの SearchTraces
@@ -350,6 +423,7 @@ class App:
 
     def __init__(self, inference):
         self.inference = inference
+        self.system = SystemSampler()
         self.tasks = {}
         self.lock = threading.Lock()
         self.slots = threading.Semaphore(MAX_PARALLEL)
@@ -476,7 +550,7 @@ class App:
             with task.lock:
                 result.append({"id": task.id, "title": task.title, "status": task.status,
                                **task.activity.view(int(since) if since.isdigit() else 0)})
-        return {"tasks": result + other}
+        return {"tasks": result + other, "system": self.system.snapshot()}
 
     def delete(self, task):
         task.stop()
