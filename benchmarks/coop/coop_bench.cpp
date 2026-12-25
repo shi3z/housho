@@ -360,6 +360,15 @@ static int run_cell(Engine & eng, const std::string & material, const json & as,
                 completed ? wall / completed : 0.0, (long long) used);
     std::printf(" | assignment complete after (from the start of the cell) mean %.1f p50 %.1f p95 %.1f s; from the worker's own first pass mean %.1f p50 %.1f p95 %.1f s | replies hash %016llx%s",
                 mean(done_at), pct(done_at, 0.5), pct(done_at, 0.95), mean(done_own), pct(done_own, 0.5), pct(done_own, 0.95), (unsigned long long) replies_hash, g_greedy ? " (greedy)" : "");
+    out["timing"] = {{"steps", st.steps}, {"decode_steps", st.decode_steps}, {"decode_step_s", st.decode_step_s}, {"busy_s", st.busy_s},
+                     {"pure_decode_steps", st.pure_decode_steps}, {"pure_decode_step_s", st.pure_decode_step_s}, {"mixed_steps", st.mixed_steps}, {"mixed_step_s", st.mixed_step_s},
+                     {"prefill_only_steps", st.prefill_only_steps}, {"prefill_only_step_s", st.prefill_only_step_s},
+                     {"step_plan_s", st.step_plan_s}, {"post_step_s", st.post_step_s}, {"cmd_s", st.cmd_s}, {"token_choice_s", st.token_choice_s},
+                     {"token_deliver_s", st.token_deliver_s}, {"host_sample_s", st.host_sample_s}, {"choice_logits_s", st.choice_logits_s},
+                     {"choice_logits_calls", st.choice_logits_calls}, {"choice_candidates_s", st.choice_candidates_s}, {"snapshot_copy_s", st.snapshot_copy_s},
+                     {"idle_s", st.idle_s}, {"idle_no_job_s", st.idle_no_job_s}, {"idle_blocked_s", st.idle_blocked_s}, {"rotate_s", st.rotate_s}, {"defrag_s", st.defrag_s},
+                     {"relocation_s", st.relocation_s}, {"prefix_wait_s", st.prefix_wait_s}};
+    std::printf(" | TIMING %s", out["timing"].dump().c_str());
     if (out.contains("kv"))
         for (const char * pool : {"global", "local"})
             if (out["kv"].contains(pool))
