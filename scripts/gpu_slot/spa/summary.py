@@ -106,4 +106,5 @@ def main():
     ck = sorted({d["gpu"].split(",")[1].strip("_") for d in cs})
     print("\nGPU during the cells: %d..%d C, clocks %s, throttle flags %s" % (min(t), max(t), ", ".join(ck), sorted({d["gpu"].split(",")[2].strip("_") for d in cs})))
 
-main()
+if __name__ == "__main__":
+    main()
