@@ -937,9 +937,12 @@ void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, f
         return;
     }
     k_q_split<<<(unsigned) ((nq + 255) / 256), 256, 0, hs()>>>(q, g_tc.qh, g_tc.ql, nq);
-    // few blocks: 4 warps load a page (one computes); many: one warp per block, K read straight from the pool
+    // decode-sized steps (<= 128 rows, fewer than 8,192 blocks): 4 warps load a page with cp.async (one computes);
+    // prompt chunks and the largest decode steps: one warp per block, K read straight from the pool. Chosen from
+    // results/muse-spa/913_spa_tci2.sh.log (the former rule, blocks < 216, was up to 29 % behind the best form in
+    // decode cells of 8..128 rows); a performance choice only: every form gives the same bits.
     const long blocks = (long) T * 2 * (par ? n_seg : 1);
-    if (!nw) nw = blocks < 216 ? 4 : 1;
+    if (!nw) nw = T <= 128 && blocks < 8192 ? 4 : 1;
     if (async < 0) async = nw > 1;
     launch_atc_shape(nw, par ? 0 : 1, async, A, T, n_seg, W, gate, out);
     if (par) k_spa_merge<<<dim3((unsigned) (a.n_head / 4), (unsigned) T), 4 * PL, 0, hs()>>>(A, W, gate, out);
