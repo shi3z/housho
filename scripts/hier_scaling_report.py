@@ -25,8 +25,8 @@ for f in sorted(glob.glob(raw + "/*.json")):
     if j.get("mode") != "tree":
         continue
     tag = os.path.basename(f)[:-5]
-    m = re.match(r"r(\d)_(.*)", tag)
-    r = {"tag": tag, "rep": int(m.group(1)) if m else 0, "cell": re.sub(r"_(hier|auto|flat|uncached|autolcp)\d?$", "", m.group(2) if m else tag), "arm": "autolcp" if "autolcp" in tag else j["arm"],
+    m = re.match(r"[ra](\d)_(.*)", tag)
+    r = {"tag": tag, "rep": int(m.group(1)) if m else 0, "cell": re.sub(r"_(hier|auto|flat|uncached|autolcp)\d?(_diag)?$", r"\2", m.group(2) if m else tag), "arm": "autolcp" if "autolcp" in tag else j["arm"],
          "levels": "+".join(str(x) for x in j["levels"]), "branch": "x".join(str(x) for x in j["branch"]), "depth": j["depth"], "workers": j["workers"],
          "private_tokens": j["private_tokens"], "path_tokens": sum(j["levels"])}
     for k in ("logical_prompt_tokens", "prompt_rows_evaluated", "dedup_ratio", "preload_s", "fork_s", "release_s", "all_started_s", "wall_s", "generated", "completed", "errors",
@@ -48,6 +48,13 @@ for f in sorted(glob.glob(raw + "/*.json")):
     q = sorted(w.get("queue_s", 0.0) for w in j.get("workers_detail", []))
     if q:
         r.update(queue_mean_s=sum(q) / len(q), queue_p50_s=q[len(q) // 2], queue_p95_s=q[min(len(q) - 1, int(0.95 * len(q)))], queue_max_s=q[-1])
+    # first token of a worker counted from the start of the run (its submission time + its own time to the first token)
+    t = sorted(w["done_s"] - w["own_s"] + w["ttft_s"] for w in j.get("workers_detail", []) if "ttft_s" in w)
+    if t:
+        r.update(ttft_from_start_mean_s=sum(t) / len(t), ttft_from_start_p50_s=t[len(t) // 2], ttft_from_start_p95_s=t[min(len(t) - 1, int(0.95 * len(t)))])
+    # management cost: time spent on forks, releases, parking snapshots and planning passes (scheduler thread, host side)
+    for k in ("snapshot_copy_s", "step_plan_s", "prefix_miss_late_rows", "prefix_miss_concurrent_rows", "prefix_miss_overlap_rows", "prefix_miss_evicted_rows", "prefix_miss_gaveup_rows", "prefix_miss_short_rows"):
+        r[k] = j.get(k, "")
     for k in ("prefix_waits", "prefix_wait_hits", "prefix_auto_waits", "prefix_auto_parks", "prefix_wait_timeouts", "prefix_wait_handovers", "snapshot_evictions", "prefix_wait_s", "prefix_wait_max_s"):
         r[k] = j.get(k, "")
     g = f[:-5] + ".gpu.csv"

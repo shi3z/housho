@@ -184,6 +184,7 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_PROGRESS")) pfx_wait_progress_ = std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_VCLOCK")) pfx_vclock_ = std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_LCP")) pfx_auto_lcp_ = pfx_wait_ && std::atoi(e) != 0;
+    if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_DIAG")) pfx_diag_ = pfx_wait_ && std::atoi(e) != 0;
     if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_MIN")) pfx_auto_min_ = std::max(1, std::atoi(e));
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_TEST_OLD")) pfx_old_takeover_ = std::atoi(e) != 0;
     // HOUSHO_PREFILL_POLICY (unset or "fixed": the rule of SchedConfig, nothing changes). All of them only decide how
@@ -464,6 +465,10 @@ bool Scheduler::evict_snapshot() {
         const bool ea = a->auto_pass && a->auto_pass < pass, eb = b->auto_pass && b->auto_pass < pass;
         return ea != eb ? ea : a->last_use < b->last_use;
     });
+    if (pfx_diag_) {
+        evicted_.push_back({(*it)->hash, (*it)->len, (*it)->scope});
+        if (evicted_.size() > 64) evicted_.pop_front();
+    }
     drop_seq((*it)->seq);
     snaps_.erase(it);
     st_.snapshot_evictions++;
@@ -1521,6 +1526,46 @@ bool Scheduler::step() {
                         if (pfx_auto_lcp_ && c->snapshot_at > c->len && f == in_flight.end()) reused = false, partial = true;
                         else c->pfx_len = 0, c->pfx_toks.reset();
                     }
+                }
+                if (pfx_diag_ && c->pfx_toks && c->len < c->pfx_len) {
+                    // diagnostics: which rows of the declared prefix does it evaluate that another sequence holds or held
+                    const auto & mine = *c->pfx_toks;
+                    int best = c->len, cause = -1, short_l = 0, ahead = 0;   // cause: 0 late, 1 overlap, 2 evicted, 3 gave up
+                    auto common = [&mine](const std::vector<Token> & b) {
+                        size_t k = 0;
+                        while (k < mine.size() && k < b.size() && mine[k] == b[k]) ++k;
+                        return (int) k;
+                    };
+                    for (const auto & kv2 : ctxs_) {
+                        const Ctx & o = *kv2.second;
+                        if (&o == c || o.scope != c->scope || !o.pfx_toks || o.pfx_toks == c->pfx_toks || !o.job || !o.job->admitted) continue;
+                        const int full = common(*o.pfx_toks);
+                        if (full >= pfx_auto_min_) ahead = std::max(ahead, full);      // ... and what it is going to evaluate of it
+                        const int l = std::min(full, o.len);                         // what it has evaluated of the common beginning
+                        if (l < pfx_auto_min_) { short_l = std::max(short_l, l); continue; }
+                        if (l > best) best = l, cause = c->auto_off ? 3 : 0;
+                    }
+                    for (const auto & sn : snaps_) {
+                        if (sn->scope != c->scope) continue;
+                        Ctx tmp;
+                        tmp.tail = sn->tail, tmp.len = sn->len;
+                        const int l = common(collect(tmp));
+                        if (l < pfx_auto_min_) { short_l = std::max(short_l, l); continue; }
+                        if (l > best) best = l, cause = 1;
+                    }
+                    if (!evicted_.empty()) {
+                        std::vector<uint64_t> h(mine.size() + 1, 0);
+                        for (size_t i = 0; i < mine.size(); ++i) h[i + 1] = mix(h[i], mine[i]);
+                        for (const Evicted & e : evicted_) if (e.scope == c->scope && e.len <= (int) mine.size() && h[(size_t) e.len] == e.hash && e.len > best) best = e.len, cause = 2;
+                    }
+                    const uint64_t rows = (uint64_t) (best - c->len);
+                    if (cause == 0) st_.prefix_miss_late_rows += rows;
+                    if (cause == 1) st_.prefix_miss_overlap_rows += rows;
+                    if (cause == 2) st_.prefix_miss_evicted_rows += rows;
+                    if (cause == 3) st_.prefix_miss_gaveup_rows += rows;
+                    if (ahead > best) st_.prefix_miss_concurrent_rows += (uint64_t) (ahead - best);
+                    if (cause < 0 && short_l > c->len) st_.prefix_miss_short_rows += (uint64_t) (short_l - c->len);
+                    if (cause >= 0 || short_l > c->len || ahead > best) st_.prefix_miss_contexts++;
                 }
                 if (c->pfx_waited) {
                     if (!reused && !partial && !c->auto_held && f == in_flight.end() && !pfx_failed_.count(key)) st_.prefix_wait_takeovers++;

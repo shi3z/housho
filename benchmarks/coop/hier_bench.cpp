@@ -91,6 +91,8 @@ static json kv_of(Engine & eng) {
         const double in_use = p.value("gpu_bytes_in_use", 0.0), saved = p.value("bytes_saved_by_sharing", 0.0);
         out[pool] = {{"gpu_bytes_in_use", in_use}, {"bytes_saved_by_sharing", saved}, {"pages_referenced", p.value("pages_referenced", 0)}, {"pages_shared", p.value("pages_shared", 0)},
                      {"references", p.value("references", 0)}, {"copies_on_write", p.value("copies_on_write", 0)}, {"share_ratio", in_use + saved > 0 ? saved / (in_use + saved) : 0.0}};
+        for (const char * k : {"pages_total", "pages_free", "page_bytes", "gpu_pages_in_use", "pages_private", "layers", "window", "evictions"})
+            if (p.contains(k)) out[pool][k] = p[k];             // capacity of the pool and what is free in it
     }
     if (mj.contains("check_steps")) out["check_steps"] = mj["check_steps"];
     return out;
@@ -172,7 +174,7 @@ static int run_tree(Ctl & c, const std::vector<int> & levels, const std::vector<
         generated += (long) r.tokens.size();
         ttft.push_back(r.ttft + (shared > 0 ? preload_s + fork_s : 0)), done.push_back(r.t_total + (shared > 0 ? preload_s + fork_s : 0)), own.push_back(r.t_total - r.t_queue);
         hash = fnv(r.tokens, hash) * 1099511628211ull;
-        per.push_back({{"id", k}, {"reason", to_string(r.reason)}, {"tokens", r.tokens.size()}, {"done_s", done.back()}, {"own_s", own.back()}, {"queue_s", r.t_queue}, {"reply_hash", std::to_string(fnv(r.tokens))}});
+        per.push_back({{"id", k}, {"reason", to_string(r.reason)}, {"tokens", r.tokens.size()}, {"done_s", done.back()}, {"own_s", own.back()}, {"queue_s", r.t_queue}, {"ttft_s", r.ttft}, {"reply_hash", std::to_string(fnv(r.tokens))}});
     }
     const double wall = since(t0);
     const Stats st = sched.stats();
@@ -195,7 +197,9 @@ static int run_tree(Ctl & c, const std::vector<int> & levels, const std::vector<
            {"prefix_wait_takeovers", st.prefix_wait_takeovers}, {"prefix_wait_handovers", st.prefix_wait_handovers}, {"prefix_wait_timeouts", st.prefix_wait_timeouts},
            {"prefix_wait_unshared", st.prefix_wait_unshared}, {"prefix_wait_park_failed", st.prefix_wait_park_failed}, {"snapshot_evictions", st.snapshot_evictions},
            {"prefix_auto_waits", st.prefix_auto_waits}, {"prefix_auto_parks", st.prefix_auto_parks}, {"prefix_auto_giveups", st.prefix_auto_giveups},
-           {"prefix_wait_s", st.prefix_wait_s}, {"prefix_wait_max_s", st.prefix_wait_max_s},
+           {"prefix_miss_late_rows", st.prefix_miss_late_rows}, {"prefix_miss_overlap_rows", st.prefix_miss_overlap_rows}, {"prefix_miss_evicted_rows", st.prefix_miss_evicted_rows},
+           {"prefix_miss_gaveup_rows", st.prefix_miss_gaveup_rows}, {"prefix_miss_concurrent_rows", st.prefix_miss_concurrent_rows}, {"prefix_miss_short_rows", st.prefix_miss_short_rows}, {"prefix_miss_contexts", st.prefix_miss_contexts},
+           {"prefix_wait_s", st.prefix_wait_s}, {"snapshot_copy_s", st.snapshot_copy_s}, {"step_plan_s", st.step_plan_s}, {"scope_denied", st.scope_denied}, {"prefix_wait_max_s", st.prefix_wait_max_s},
            {"cells_unique_live", st.cells_unique}, {"cells_logical_live", st.cells_logical}, {"cells_unique_end", st_end.cells_unique}, {"kv_free_back", st_end.kv_free == st0.kv_free},
            {"workers_detail", per}};
     std::printf("HIER tree arm %s levels %s branch %s workers %d private %d | rows %llu of %ld logical (dedup %.3f) | preload %.2f s, fork %.4f s, release %.4f s, all started %.2f s, wall %.1f s | generated %ld, completed %d of %d, errors %d | "

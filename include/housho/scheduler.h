@@ -217,6 +217,14 @@ struct Stats {
     uint64_t prefix_wait_timeouts = 0;      //   of them went on alone after HOUSHO_PREFIX_WAIT_MAX_S
     uint64_t prefix_wait_unshared = 0;      //   of them went on alone because the snapshot could not be parked
     uint64_t scope_denied = 0;              // a parked snapshot matched the tokens of a new prompt but belongs to another scope
+    // HOUSHO_PREFIX_AUTO_DIAG: rows of a declared prefix evaluated again, by cause (one cause per starting context)
+    uint64_t prefix_miss_late_rows = 0;     //   a creator in flight was already past the common point (arrival order)
+    uint64_t prefix_miss_overlap_rows = 0;  //   a parked snapshot begins with the same tokens but is not a prefix of the prompt
+    uint64_t prefix_miss_evicted_rows = 0;  //   a snapshot that was a prefix of the prompt had been evicted
+    uint64_t prefix_miss_gaveup_rows = 0;   //   the context stopped waiting (bound) and went on alone
+    uint64_t prefix_miss_concurrent_rows = 0; // another context is evaluating the same rows at this moment and was not waited for
+    uint64_t prefix_miss_short_rows = 0;    //   the common beginning is shorter than HOUSHO_PREFIX_AUTO_MIN
+    uint64_t prefix_miss_contexts = 0;      //   contexts with any of these
     uint64_t prefix_auto_waits = 0;         // HOUSHO_PREFIX_AUTO_LCP: contexts held for the common beginning of ANOTHER prefix in flight
     uint64_t prefix_auto_parks = 0;         //   snapshots parked at such a common beginning (no boundary was declared there)
     uint64_t prefix_auto_giveups = 0;       //   held contexts that stopped waiting because the other creator stood still
@@ -469,6 +477,11 @@ private:
     // share that beginning too (step()); HOUSHO_PREFIX_AUTO_MIN: the shortest common beginning worth it (512 tokens)
     bool pfx_auto_lcp_ = false;
     int pfx_auto_min_ = 512;
+    // HOUSHO_PREFIX_AUTO_DIAG=1 (default off): when a context with a declared prefix starts, the rows of that prefix
+    // it must evaluate although another sequence holds or held them are counted under ONE cause (Stats::prefix_miss_*)
+    bool pfx_diag_ = false;
+    struct Evicted { uint64_t hash; int len; uint64_t scope; };
+    std::deque<Evicted> evicted_;           // the last evicted snapshots (diagnostics only)
     bool park_auto_ = false;                // park_snapshot() is called for such a common beginning
     bool pfx_vclock_ = false;               // HOUSHO_PREFIX_WAIT_VCLOCK (tests): the bound counts scheduler passes, 1 pass = 1 s
     bool pfx_old_takeover_ = false;         // HOUSHO_PREFIX_WAIT_TEST_OLD (tests only): the behaviour before 2026-12-26, to show the tests catch it

@@ -227,3 +227,23 @@ above 256.
   reduction of Global K/V is never reported as a reduction of total VRAM. Also per run: wait of each worker for its
   first pass (mean, p50, p95, max), generated tokens / wall, and generated tokens / time after the last worker
   started (arithmetic, an approximation of the decode phase, not a measured decode speed).
+
+## Addendum 7 (registered 2026-12-26 09:20, before the runs; replaces the slot plan of addendum 6 for the switch)
+
+- `HOUSHO_PREFIX_AUTO_LCP` ON THE GPU (binary v29, commit of this addendum). Shape: the centre cell (levels
+  2,048 / 8,192 / 4,096, 2 groups), official sampling, 256 generated tokens. Arms `hier` (explicit fork-of-fork),
+  `auto` (one declared boundary), `autolcp` (`auto` + the switch). MAIN conditions 32 and 128 workers: 3 repetitions,
+  each run its own process from <= 68 C, arm order rotated (slots `3zzbf2b`, `3zzbf2e`, `3zzbf3c`). 64 and 256
+  workers: single runs. One tree of 16 groups under 4 (64 workers): hier and autolcp, single runs.
+  Recorded per run: prompt rows evaluated, wall, first token of every worker counted from the start of the run
+  (mean, p50, p95), wait for the first pass, Global K/V and Local K/V in use (separately), pool capacities, peak
+  `memory.used`, management cost (fork, release, preload, snapshot parking, pass planning time), reply hash.
+  Reading rule fixed in advance: the switch is PROPOSED as default (never switched here) only if in every main
+  condition (a) the reply hash equals `hier` and `auto` in all repetitions, (b) rows are within 1 % of `hier`,
+  (c) mean wall is not above `auto` and within the repetition range of `hier` + 5 %, (d) first-token p95 is not
+  worse than `auto`, (e) no error, time-out or give-up; and the CPU and GPU case lists pass. Anything else is
+  reported as measured with the switch left off.
+- CAUSES OF RE-EVALUATED PREFIX ROWS (`HOUSHO_PREFIX_AUTO_DIAG=1`, default off): one cause per starting context -
+  late (a creator was past the common point), concurrent (another context is evaluating the same rows and was not
+  waited for), overlap (a parked snapshot begins alike but is not a prefix), evicted, gave up, short (< minimum).
+  Diagnostic runs are separate from timed runs (tags `_diag`).

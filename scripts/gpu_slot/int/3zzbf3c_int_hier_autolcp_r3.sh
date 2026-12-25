@@ -1,8 +1,8 @@
 #!/bin/bash
-# muse-int, COOPERATIVE workload (not Terminal-Bench): automatic sharing of undeclared common beginnings (HOUSHO_PREFIX_AUTO_LCP, default off) against explicit hierarchy and plain auto
-# benchmarks/coop/PROTOCOL.md addenda 4 / 5. Every run its own process from <= 68 C. Stated: up to 40 minutes.
+# muse-int, COOPERATIVE workload (not Terminal-Bench): HOUSHO_PREFIX_AUTO_LCP (default off) against explicit hierarchy and plain auto, 32-256 workers (PROTOCOL addendum 7)
+# benchmarks/coop/PROTOCOL.md addenda 4 / 5. Every run its own process from <= 68 C. Stated: up to 50 minutes.
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-muse-int
-BIN=$S/int/bin/hier_bench.v28
+BIN=$S/int/bin/hier_bench.v29
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
 Q="nvidia-smi -i 0 --query-gpu=temperature.gpu,clocks.sm,memory.used,power.draw --format=csv,noheader"
 OUT=$W/results/coop/raw/hierscale; mkdir -p $OUT
@@ -27,19 +27,16 @@ if load:
 PY
 }
 C="--levels 2048,8192,4096 --branch 1,1,2"
+run a3_w32_auto 700 --mode tree --arm auto $C --workers 32
+HOUSHO_PREFIX_AUTO_LCP=1 run a3_w32_autolcp 700 --mode tree --arm auto $C --workers 32
+run a3_w32_hier 700 --mode tree --arm hier $C --workers 32
+HOUSHO_PREFIX_AUTO_LCP=1 run a3_w128_autolcp 700 --mode tree --arm auto $C --workers 128
+run a3_w128_hier 700 --mode tree --arm hier $C --workers 128
+run a3_w128_auto 700 --mode tree --arm auto $C --workers 128
+run a0_w256_hier 700 --mode tree --arm hier $C --workers 256
+run a0_w256_auto 700 --mode tree --arm auto $C --workers 256
+HOUSHO_PREFIX_AUTO_LCP=1 run a0_w256_autolcp 700 --mode tree --arm auto $C --workers 256
 T="--levels 2048,4096,4096 --branch 1,4,4"
-# (0) CPU-identical case list of the switch on the GPU (strict page table, poison)
-for i in $(seq 60); do t=$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "$t" -le 68 ] && break; sleep 10; done
-HOUSHO_NATIVE_KV_GIB=12 HOUSHO_MUSE_KV_CHECK=1 HOUSHO_KV_POISON=1 timeout 400 $S/int/bin/prefix_wait_test.v28 $M --n 16 --prefix 2415 --suffix 64 --gen 16 --chunk 1024 --ctx-per-seq 4096 2>&1 | grep -E "case auto|no sharing|switch o|FAIL|PREFIX_WAIT_TEST|rror|what\(\)" | cut -c1-300
-echo "case list exit ${PIPESTATUS[0]} gpu $($Q)"
-# (1) centre cell, order rotated: autolcp, hier, auto, hier, autolcp
-HOUSHO_PREFIX_AUTO_LCP=1 run al_centre_autolcp1 600 --mode tree --arm auto $C --workers 32
-run al_centre_hier1 600 --mode tree --arm hier $C --workers 32
-run al_centre_auto1 600 --mode tree --arm auto $C --workers 32
-run al_centre_hier2 600 --mode tree --arm hier $C --workers 32
-HOUSHO_PREFIX_AUTO_LCP=1 run al_centre_autolcp2 600 --mode tree --arm auto $C --workers 32
-# (2) 16 groups under 4 mid groups, 64 workers
-run al_t44_hier 600 --mode tree --arm hier $T --workers 64
-HOUSHO_PREFIX_AUTO_LCP=1 run al_t44_autolcp 600 --mode tree --arm auto $T --workers 64
-run al_t44_auto 900 --mode tree --arm auto $T --workers 64
+run a0_t44_hier 600 --mode tree --arm hier $T --workers 64
+HOUSHO_PREFIX_AUTO_DIAG=1 HOUSHO_PREFIX_AUTO_LCP=1 run a0_t44_autolcp_diag 600 --mode tree --arm auto $T --workers 64
 echo "end $(date -Is) gpu $($Q)"
