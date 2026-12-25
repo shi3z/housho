@@ -107,6 +107,20 @@ struct MuseDiag {
     std::string dir;
     std::vector<MuseDiagCount> k, v;    // [layer]
     std::vector<float> host;            // scratch
+    // ---- precision study (docs/muse-precision-study.md); all off by default
+    std::vector<char> layers;           // dump: not empty -> only the layers l with layers[l] != 0
+    int row0 = 0;                       // position of row 0 of the step in the prompt (set by the tool before every step)
+    // Reverse injection: at the entry of a layer l with inject[l] != 0 the residual rows are replaced by the rows
+    // row0 .. row0 + T of <inject_dir>/L<l-1>.xf.f32 (float32 [positions][n_embd], e.g. the exact pass).
+    std::string inject_dir;
+    std::vector<char> inject;
+    // Linear probe: in the layers with lin_layers[l] != 0 and at the positions lin_rows (ascending), for each of the 8
+    // products: the input rows (L<l>.in_<h1|att|h2|ff>.f32), the engine's output rows (L<l>.<name>.tc.f32) and the
+    // scalar family's output on the same input rows (L<l>.<name>.sc.f32). Needs HOUSHO_MUSE_GEMM=tc and
+    // HOUSHO_MUSE_TC_LAYOUT=both.
+    std::vector<int> lin_rows;
+    std::vector<char> lin_layers;
+    float * lin_in = nullptr, * lin_out = nullptr;     // device scratch, allocated on first use
 };
 
 MuseLayerW muse_layer_upload(const Gguf & g, const MuseConfig & c, int layer);

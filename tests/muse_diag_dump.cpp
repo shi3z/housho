@@ -33,12 +33,33 @@ int main(int argc, char ** argv) {
     if (argc < 4) return 2;
     setvbuf(stdout, nullptr, _IOLBF, 0);
     const std::string out = argv[3];
-    int chunk = 1024, tbt = -1;
+    int chunk = 1024, tbt = -1, gen = 0;
     bool dump = false, count = false;
     std::vector<int> special;
+    // precision study: --layers LIST (dump these layers only), --inject DIR --inject-layers LIST (reverse injection),
+    // --lin POSITIONS --lin-layers LIST (linear probe); LIST = comma separated layers or ranges a-b, or "all"
+    std::string layers_s, inject_dir, inject_s, lin_rows_s, lin_layers_s;
+    auto list = [](const std::string & v, int n) {
+        std::vector<char> m((size_t) n, 0);
+        std::stringstream ss(v);
+        std::string x;
+        while (std::getline(ss, x, ',')) {
+            if (x == "all") { m.assign((size_t) n, 1); continue; }
+            const size_t dash = x.find('-');
+            const int a = atoi(x.c_str()), b = dash == std::string::npos ? a : atoi(x.c_str() + dash + 1);
+            for (int i = a; i <= b && i < n; ++i)
+                if (i >= 0) m[(size_t) i] = 1;
+        }
+        return m;
+    };
     for (int a = 4; a < argc; ++a) {
         const std::string s = argv[a];
+        if (a + 1 < argc && (s == "--layers" || s == "--inject" || s == "--inject-layers" || s == "--lin" || s == "--lin-layers")) {
+            (s == "--layers" ? layers_s : s == "--inject" ? inject_dir : s == "--inject-layers" ? inject_s : s == "--lin" ? lin_rows_s : lin_layers_s) = argv[++a];
+            continue;
+        }
         if (s == "--chunk" && a + 1 < argc) chunk = atoi(argv[++a]);
+        else if (s == "--gen" && a + 1 < argc) gen = atoi(argv[++a]);      // greedy continuation of N tokens: out_dir/gen_ids.txt (prompt + continuation)
         else if (s == "--tbt" && a + 1 < argc) tbt = atoi(argv[++a]);
         else if (s == "--dump") dump = count = true;
         else if (s == "--count") count = true;
@@ -54,8 +75,8 @@ int main(int argc, char ** argv) {
         const int T = (int) ids.size();
         EngineOptions o;
         o.max_tokens = chunk, o.max_outputs = chunk, o.n_slots = 2;
-        o.max_positions = ((T + 63) / 64 + 1) * 64;
-        o.kv_pages = 2 * ((T + 63) / 64) + 4;
+        o.max_positions = ((T + gen + 63) / 64 + 1) * 64;
+        o.kv_pages = 2 * ((T + gen + 63) / 64) + 4;
         o.kv_poison = true;
         MuseGpu m(g, o);
         const MuseConfig & c = m.config();
@@ -64,9 +85,19 @@ int main(int argc, char ** argv) {
                m.load_seconds, m.vram().table().c_str());
         MuseDiag dg;
         dg.dump = dump, dg.dir = out;
-        if (dump)
-            for (int l = 0; l < c.n_layer; ++l)
-                for (const char * n : {"k", "v", "att", "xa", "xf"}) remove((out + "/L" + std::to_string(l) + "." + n + ".f32").c_str());
+        if (!layers_s.empty()) dg.layers = list(layers_s, c.n_layer);
+        if (!inject_dir.empty()) dg.inject_dir = inject_dir, dg.inject = list(inject_s, c.n_layer), count = true;
+        if (!lin_rows_s.empty()) {
+            std::stringstream ss(lin_rows_s);
+            std::string x;
+            while (std::getline(ss, x, ',')) dg.lin_rows.push_back(atoi(x.c_str()));
+            std::sort(dg.lin_rows.begin(), dg.lin_rows.end());
+            dg.lin_layers = list(lin_layers_s, c.n_layer), count = true;
+        }
+        for (int l = 0; l < c.n_layer; ++l)
+            for (const char * n : {"k", "v", "att", "xa", "xf", "in_h1", "in_att", "in_h2", "in_ff", "q.tc", "q.sc", "k.tc", "k.sc", "v.tc", "v.sc", "gate.tc", "gate.sc", "o.tc", "o.sc",
+                                   "ffn_gate.tc", "ffn_gate.sc", "ffn_up.tc", "ffn_up.sc", "ffn_down.tc", "ffn_down.sc"})
+                if (dump || !dg.lin_rows.empty()) remove((out + "/L" + std::to_string(l) + "." + n + ".f32").c_str());
         if (count) m.set_diag(&dg);
         std::vector<int32_t> top_ids((size_t) T * 20), am;
         std::vector<float> top_vals((size_t) T * 20), lg, sp(special.size() * (size_t) V);
@@ -74,6 +105,7 @@ int main(int argc, char ** argv) {
         const double t0 = now();
         for (int at = 0; at < T; at += chunk) {
             const int n = std::min(chunk, T - at);
+            dg.row0 = at;
             m.decode(std::vector<int32_t>(ids.begin() + at, ids.begin() + at + n), std::vector<int>((size_t) n, 0), {}, &am, &lg);
 #pragma omp parallel for num_threads(8)
             for (int i = 0; i < n; ++i) {
@@ -86,6 +118,20 @@ int main(int argc, char ** argv) {
             printf("  %d / %d positions, %.1f s\n", at + n, T, now() - t0);
         }
         m.set_diag(nullptr);
+        if (gen > 0) {
+            std::vector<int32_t> all = ids;
+            int32_t next = am.back();
+            for (int i = 0; i < gen; ++i) {
+                all.push_back(next);
+                if (i + 1 < gen) m.decode({next}, {0}, {}, &am), next = am.back();
+            }
+            FILE * f = fopen((out + "/gen_ids.txt").c_str(), "w");
+            if (!f) throw std::runtime_error("cannot write gen_ids.txt");
+            for (int32_t v : all) fprintf(f, "%d ", v);
+            fprintf(f, "\n");
+            fclose(f);
+            printf("greedy continuation: %d tokens after the %d of the prompt\n", gen, T);
+        }
         write_bin(out + "/top_ids.i32", top_ids), write_bin(out + "/top_vals.f32", top_vals), write_bin(out + "/hash.u64", hash), write_bin(out + "/special_logits.f32", sp);
         if (count) {
             FILE * f = fopen((out + "/f16.txt").c_str(), "w");

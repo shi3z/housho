@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Muse Glimmer precision study: reference B (tools/torch_ref.py, float32, CPU) with float16 rounding switched on at
+chosen places. CPU only. With no switch the arithmetic is that of torch_ref.py (reference B) operation by operation.
+
+  CUDA_VISIBLE_DEVICES= python3 -I emu.py <model.gguf> <ids.txt> <out_dir> <study_tools_dir> [--threads 8]
+        [--act16 SPEC] [--k16 LAYERS] [--v16 LAYERS] [--keep N] [--sel p,p,...] [--layers-all 0|1]
+
+  --act16 SPEC   products whose INPUT activations are rounded to float16 first (what the Tensor-Core kernels do):
+                 comma list of class[@layers]; class in q,k,v,gate,o,fgate,fup,fdown,head or the groups
+                 h1 (= q,k,v,gate), h2 (= fgate,fup), all; layers: ranges a-b joined by '+', default every layer.
+                 Example: all            the Tensor-Core family everywhere
+                          all,-fdown     everywhere except the input of the feed-forward down projection
+                          h1@0-3+48-51   QKV/gate products of layers 0..3 and 48..51 only
+                 A leading '-' removes a class (or class@layers) from what the earlier items selected.
+  --k16/--v16    layers whose K / V rows are rounded to float16 before the attention ("all", "none", ranges)
+  --keep N       rounding variant: the N largest-magnitude elements of every rounded row stay float32 (a split
+                 representation of a few channels); 0 = off
+  --sel          positions whose residual is saved after both branches of every layer (sel_xa.f32, sel_xf.f32:
+                 [n_layer][n_sel][6656])
+  --layers-all   1: the residual after every layer at every position (L<k>.xf.f32, 71 MB per layer at 2,675 tokens)
+Output: <out_dir>/final.f32 ([T][6656], residual after the last layer), meta.json (switches; "head16" tells the
+metric script to round the head's input), sel_*.f32.
+"""
+import json
+import math
+import os
+import sys
+import time
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+import numpy as np
+import torch
+
+args = sys.argv[1:]
+path, ids_path, out_dir, tools_dir = args[:4]
+opt = {"--threads": "8", "--act16": "", "--k16": "none", "--v16": "none", "--keep": "0", "--sel": "", "--layers-all": "0"}
+for i, a in enumerate(args):
+    if a in opt:
+        opt[a] = args[i + 1]
+sys.path.insert(0, tools_dir)
+import torch_ref as R  # noqa: E402
+from gguf import GGUFReader  # noqa: E402
+
+N_LAYER, D, N_HEAD, N_KV, HD, WINDOW = R.N_LAYER, R.D, R.N_HEAD, R.N_KV, R.HD, R.WINDOW
+EPS, POST_EPS = R.EPS, R.POST_EPS
+CLASSES = ["q", "k", "v", "gate", "o", "fgate", "fup", "fdown", "head"]
+GROUPS = {"h1": ["q", "k", "v", "gate"], "h2": ["fgate", "fup"], "all": CLASSES}
+
+
+def layer_set(s):
+    if s in ("", "all"):
+        return set(range(N_LAYER))
+    if s == "none":
+        return set()
+    out = set()
+    for part in s.split("+"):
+        a, _, b = part.partition("-")
+        out.update(range(int(a), int(b or a) + 1))
+    return out
+
+
+def parse_act(spec):
+    on = {c: set() for c in CLASSES}
+    for item in [x for x in spec.split(",") if x]:
+        neg = item.startswith("-")
+        name, _, ls = item.lstrip("-").partition("@")
+        for c in GROUPS.get(name, [name]):
+            if c not in on:
+                raise SystemExit("unknown class " + c)
+            on[c] = on[c] - layer_set(ls) if neg else on[c] | layer_set(ls)
+    return on
+
+
+ACT = parse_act(opt["--act16"])
+K16, V16 = layer_set(opt["--k16"]), layer_set(opt["--v16"])
+KEEP = int(opt["--keep"])
+
+
+def r16(x, cls, il):
+    """the input of product class cls in layer il, rounded to float16 if switched on"""
+    if il not in ACT[cls]:
+        return x
+    y = x.half().float()
+    if KEEP > 0:
+        idx = x.abs().topk(KEEP, dim=-1).indices
+        y.scatter_(-1, idx, x.gather(-1, idx))
+    return y
+
+
+def main():
+    torch.set_num_threads(int(opt["--threads"]))
+    torch.set_grad_enabled(False)
+    os.makedirs(out_dir, exist_ok=True)
+    ids = [int(v) for v in open(ids_path).read().split()]
+    T = len(ids)
+    sel = [int(v) for v in opt["--sel"].split(",") if v]
+    r = GGUFReader(path, "r")
+    ts = {t.name: t for t in r.tensors}
+    f32, dq, rms = R.f32, R.dequant_q4k, R.rms
+    t0 = time.time()
+    te = ts["token_embd.weight"]
+    raw = np.asarray(te.data).reshape(202048, -1)
+
+    class Rows:
+        def __init__(self, data, shape):
+            self.data, self.shape = data, shape
+    uniq = sorted(set(ids))
+    emb = dq(Rows(np.ascontiguousarray(raw[uniq]), (D, len(uniq))))
+    x = rms(emb[[uniq.index(i) for i in ids]], EPS)
+    pos = torch.arange(T)
+    scale = 1.0 / math.sqrt(HD)
+    sel_xa = np.zeros((N_LAYER, len(sel), D), np.float32)
+    sel_xf = np.zeros((N_LAYER, len(sel), D), np.float32)
+    rep = N_HEAD // N_KV
+    # the additive masks of reference B, built per block of query rows for long prompts (same values)
+    for il in range(N_LAYER):
+        p = f"blk.{il}."
+        is_swa = (il % 4) != 3
+        h = rms(x, EPS) * f32(ts[p + "attn_norm.weight"])
+        q = (r16(h, "q", il) @ dq(ts[p + "attn_q.weight"]).T).view(T, N_HEAD, HD)
+        k = (r16(h, "k", il) @ dq(ts[p + "attn_k.weight"]).T).view(T, N_KV, HD)
+        v = (r16(h, "v", il) @ dq(ts[p + "attn_v.weight"]).T).view(T, N_KV, HD)
+        q = rms(q, EPS) * f32(ts[p + "attn_q_norm.weight"])
+        k = rms(k, EPS) * f32(ts[p + "attn_k_norm.weight"])
+        if is_swa:
+            q, k = R.rope_interleaved(q, pos), R.rope_interleaved(k, pos)
+        if il in K16:
+            k = k.half().float()
+        if il in V16:
+            v = v.half().float()
+        a = torch.empty((T, N_HEAD, HD))
+        BQ = 2048 if T > 4096 else T                      # query rows per block (memory); reference B: one block
+        for kvh in range(N_KV):
+            kk, vv = k[:, kvh], v[:, kvh]
+            for b0 in range(0, T, BQ):
+                b1 = min(T, b0 + BQ)
+                qq = q[b0:b1, kvh * rep:(kvh + 1) * rep].permute(1, 0, 2)
+                delta = pos[b0:b1, None] - pos[None, :b1]
+                ok = (delta >= 0) & (delta < WINDOW) if is_swa else delta >= 0
+                att = torch.matmul(qq, kk[:b1].T) * scale
+                att = torch.softmax(att + torch.where(ok, 0.0, float("-inf")), dim=-1)
+                a[b0:b1, kvh * rep:(kvh + 1) * rep] = torch.matmul(att, vv[:b1]).permute(1, 0, 2)
+                del att
+        a = a.reshape(T, N_HEAD * HD) * torch.sigmoid(r16(h, "gate", il) @ dq(ts[p + "attn_gate.weight"]).T)
+        a = r16(a, "o", il) @ dq(ts[p + "attn_output.weight"]).T
+        x = x + rms(a, POST_EPS) * f32(ts[p + "post_attention_norm.weight"])
+        if sel:
+            sel_xa[il] = x[sel].numpy()
+        h = rms(x, EPS) * f32(ts[p + "ffn_norm.weight"])
+        g = torch.nn.functional.silu(r16(h, "fgate", il) @ dq(ts[p + "ffn_gate.weight"]).T)
+        g = g * (r16(h, "fup", il) @ dq(ts[p + "ffn_up.weight"]).T)
+        f = r16(g, "fdown", il) @ dq(ts[p + "ffn_down.weight"]).T
+        del g
+        x = x + rms(f, POST_EPS) * f32(ts[p + "post_ffw_norm.weight"])
+        if sel:
+            sel_xf[il] = x[sel].numpy()
+        if opt["--layers-all"] == "1":
+            x.numpy().tofile(os.path.join(out_dir, f"L{il}.xf.f32"))
+        print(f"layer {il} t={time.time() - t0:.0f}s", flush=True)
+    x.numpy().tofile(os.path.join(out_dir, "final.f32"))
+    if sel:
+        sel_xa.tofile(os.path.join(out_dir, "sel_xa.f32"))
+        sel_xf.tofile(os.path.join(out_dir, "sel_xf.f32"))
+    json.dump({"T": T, "sel": sel, "act16": opt["--act16"], "k16": opt["--k16"], "v16": opt["--v16"], "keep": KEEP, "head16": 0 in ACT["head"], "ids": ids_path,
+               "seconds": time.time() - t0}, open(os.path.join(out_dir, "meta.json"), "w"))
+    print(f"total {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

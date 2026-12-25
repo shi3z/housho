@@ -473,6 +473,50 @@ const std::vector<float> & diag_rows(MuseDiag & dg, int layer, const char * name
     return dg.host;
 }
 
+bool diag_on(const std::vector<char> & mask, int layer) { return (size_t) layer < mask.size() && mask[(size_t) layer]; }
+
+void diag_append(const MuseDiag & dg, int layer, const std::string & name, const float * rows, size_t n) {
+    const std::string path = dg.dir + "/L" + std::to_string(layer) + "." + name + ".f32";
+    FILE * f = fopen(path.c_str(), "ab");
+    if (!f || fwrite(rows, 4, n, f) != n) throw std::runtime_error("diag: cannot write " + path);
+    fclose(f);
+}
+
+// Precision study: the rows of the step that are probe positions (indices into the step).
+std::vector<int> lin_sel(const MuseDiag & dg, int T) {
+    std::vector<int> r;
+    for (int p : dg.lin_rows)
+        if (p >= dg.row0 && p < dg.row0 + T) r.push_back(p - dg.row0);
+    return r;
+}
+// The input rows x[sel] of a product ([T][cols] on the device) to <in_name> (null: not written) and into dg.lin_in.
+void lin_input(MuseDiag & dg, int layer, const char * in_name, const float * x, int cols, const std::vector<int> & sel) {
+    if (sel.empty()) return;
+    if (!dg.lin_in) {
+        ck(cudaMalloc(&dg.lin_in, dg.lin_rows.size() * (size_t) 32768 * 4), "cudaMalloc");
+        ck(cudaMalloc(&dg.lin_out, dg.lin_rows.size() * (size_t) 32768 * 4), "cudaMalloc");
+    }
+    if (cols > 32768) throw std::logic_error("diag: probe row too long");
+    ck(cudaStreamSynchronize(hs()), "synchronize");
+    dg.host.resize(sel.size() * (size_t) cols);
+    for (size_t i = 0; i < sel.size(); ++i) ck(cudaMemcpy(dg.host.data() + i * cols, x + (size_t) sel[i] * cols, (size_t) cols * 4, cudaMemcpyDeviceToHost), "diag readback");
+    ck(cudaMemcpy(dg.lin_in, dg.host.data(), dg.host.size() * 4, cudaMemcpyHostToDevice), "diag upload");
+    if (in_name) diag_append(dg, layer, std::string("in_") + in_name, dg.host.data(), dg.host.size());
+}
+// The engine's output rows y[sel] and the scalar family's product of the rows left in dg.lin_in by lin_input.
+void lin_output(MuseDiag & dg, int layer, const char * name, const Q4KMat & m, const float * y, const std::vector<int> & sel) {
+    if (sel.empty()) return;
+    if (!m.blocks) throw std::runtime_error("diag: the linear probe needs HOUSHO_MUSE_TC_LAYOUT=both");
+    ck(cudaStreamSynchronize(hs()), "synchronize");
+    dg.host.resize(sel.size() * (size_t) m.rows);
+    for (size_t i = 0; i < sel.size(); ++i) ck(cudaMemcpy(dg.host.data() + i * m.rows, y + (size_t) sel[i] * m.rows, (size_t) m.rows * 4, cudaMemcpyDeviceToHost), "diag readback");
+    diag_append(dg, layer, std::string(name) + ".tc", dg.host.data(), dg.host.size());
+    q4k_matmul_f32(m, dg.lin_in, (int) sel.size(), dg.lin_out);
+    ck(cudaStreamSynchronize(hs()), "synchronize");
+    ck(cudaMemcpy(dg.host.data(), dg.lin_out, dg.host.size() * 4, cudaMemcpyDeviceToHost), "diag readback");
+    diag_append(dg, layer, std::string(name) + ".sc", dg.host.data(), dg.host.size());
+}
+
 void diag_count(const std::vector<float> & x, MuseDiagCount & n) {
     for (float v : x) {
         const float a = std::fabs(v);
@@ -494,6 +538,23 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     if (T > s.max_tokens) throw std::logic_error("muse layer: more tokens than the workspace holds");
     const bool kv_f32 = kv.kv_width == 2 * c.kv_dim();     // diagnosis: a row of float32 values in twice the bytes
     if ((kv.kv_width != c.kv_dim() && !kv_f32) || plane >= kv.n_attn) throw std::logic_error("muse layer: page pool of another shape");
+    const bool dmp = diag && diag->dump && (diag->layers.empty() || diag_on(diag->layers, w.index));
+    std::vector<int> lsel;
+    if (diag && diag_on(diag->lin_layers, w.index)) {
+        if (s.gemm != kMuseGemmTc) throw std::runtime_error("diag: the linear probe needs HOUSHO_MUSE_GEMM=tc");
+        lsel = lin_sel(*diag, T);
+    }
+    if (diag && w.index > 0 && diag_on(diag->inject, w.index)) {
+        // reverse injection (precision study): this layer runs on the rows of another pass
+        const std::string path = diag->inject_dir + "/L" + std::to_string(w.index - 1) + ".xf.f32";
+        FILE * f = fopen(path.c_str(), "rb");
+        diag->host.resize((size_t) T * d);
+        if (!f || fseek(f, (long) diag->row0 * d * 4, SEEK_SET) || fread(diag->host.data(), 4, diag->host.size(), f) != diag->host.size()) throw std::runtime_error("diag: cannot read " + path);
+        fclose(f);
+        ck(cudaStreamSynchronize(hs()), "synchronize");
+        ck(cudaMemcpy(d_x, diag->host.data(), diag->host.size() * 4, cudaMemcpyHostToDevice), "diag inject");
+        s.h_ready = false;
+    }
     // ---- attention
     if (!s.h_ready) rms(d_x, T, d, c.eps, w.attn_norm, s.h, 0);     // else: done with the previous layer's last norm
     s.h_ready = false;
@@ -507,6 +568,11 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     muse_prof_mark(kProfKV);
     matmul(s, w.gate, s.h, s.tc_d, T, s.gate);
     muse_prof_mark(kProfGate);
+    if (!lsel.empty()) {
+        lin_input(*diag, w.index, "h1", s.h, d, lsel);
+        lin_output(*diag, w.index, "q", w.q, s.q, lsel), lin_output(*diag, w.index, "k", w.k, s.k, lsel);
+        lin_output(*diag, w.index, "v", w.v, s.v, lsel), lin_output(*diag, w.index, "gate", w.gate, s.gate, lsel);
+    }
     if (diag) {
         // The float32 K rows exactly as the store kernel forms them before its cast (the same kernel in its query
         // mode on a copy of the projections, in s.br, which is free here), and the float32 V rows: counted for
@@ -516,8 +582,8 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         k_qk_prep<float><<<dim3(Hkv, T), hd / 2, 0, hs()>>>(s.br, Hkv, hd, c.eps, w.k_norm, w.sliding ? s.inv_freq : nullptr, d_pos, d_slots, nullptr, nullptr, nullptr, kv.table,
                                                             kv.max_pages_per_seq, kv.n_attn, kv.page_len, kvd, plane);
         if (diag->k.size() <= (size_t) w.index) diag->k.resize((size_t) w.index + 1), diag->v.resize((size_t) w.index + 1);
-        diag_count(diag_rows(*diag, w.index, "k", s.br, T, kvd, diag->dump), diag->k[(size_t) w.index]);
-        diag_count(diag_rows(*diag, w.index, "v", s.v, T, kvd, diag->dump), diag->v[(size_t) w.index]);
+        diag_count(diag_rows(*diag, w.index, "k", s.br, T, kvd, dmp), diag->k[(size_t) w.index]);
+        diag_count(diag_rows(*diag, w.index, "v", s.v, T, kvd, dmp), diag->v[(size_t) w.index]);
     }
     if (kv_f32) {
         // the reference kernel (the fast kernels read float16 rows); diagnosis of the tensor-core kernel: its float32-row form
@@ -529,9 +595,10 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     muse_prof_mark(kProfPrep);
     matmul(s, w.o, s.att, s.tc_q, T, s.br);
     muse_prof_mark(kProfO);
+    if (!lsel.empty()) lin_input(*diag, w.index, "att", s.att, c.q_dim(), lsel), lin_output(*diag, w.index, "o", w.o, s.br, lsel);
     // ---- feed-forward
     rms2(s.br, T, d, kMusePostNormEps, w.post_attn_norm, d_x, c.eps, w.ffn_norm, s.h);
-    if (diag && diag->dump) {
+    if (dmp) {
         diag_rows(*diag, w.index, "att", s.att, T, c.q_dim(), true);
         diag_rows(*diag, w.index, "xa", d_x, T, d, true);
     }
@@ -542,6 +609,10 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     muse_prof_mark(kProfFfnGate);
     matmul(s, w.ffn_up, s.h, s.tc_d, T, s.fu);
     muse_prof_mark(kProfFfnUp);
+    if (!lsel.empty()) {
+        lin_input(*diag, w.index, "h2", s.h, d, lsel);
+        lin_output(*diag, w.index, "ffn_gate", w.ffn_gate, s.fg, lsel), lin_output(*diag, w.index, "ffn_up", w.ffn_up, s.fu, lsel);
+    }
     const size_t n = (size_t) T * c.n_ff;
     k_silu_mul<<<(unsigned) ((n + 255) / 256), 256, 0, hs()>>>(s.fg, s.fu, n);
     muse_prof_mark(kProfSilu);
@@ -549,6 +620,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
     muse_prof_mark(kProfPrep);
     matmul(s, w.ffn_down, s.fg, s.tc_ff, T, s.br);
     muse_prof_mark(kProfFfnDown);
+    if (!lsel.empty()) lin_input(*diag, w.index, "ff", s.fg, c.n_ff, lsel), lin_output(*diag, w.index, "ffn_down", w.ffn_down, s.br, lsel);
     if (next && norm_fused() && !diag) {
         // the next layer's first norm with this layer's last (s.br is free again only after the next layer's products)
         k_rms2<<<T, kNormThreads, 0, hs()>>>(s.br, d, kMusePostNormEps, w.post_ffw_norm, d_x, c.eps, next->attn_norm, s.h);
@@ -557,7 +629,7 @@ void muse_layer_forward(const MuseLayerW & w, const MuseConfig & c, MuseWs & s, 
         rms(s.br, T, d, kMusePostNormEps, w.post_ffw_norm, d_x, 1);
     }
     muse_prof_mark(kProfNorm);
-    if (diag && diag->dump) diag_rows(*diag, w.index, "xf", d_x, T, d, true);
+    if (dmp) diag_rows(*diag, w.index, "xf", d_x, T, d, true);
     ck(cudaGetLastError(), "muse layer");
 }
 

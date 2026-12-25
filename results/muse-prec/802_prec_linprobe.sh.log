@@ -1,0 +1,20 @@
+start 2026-12-25T12:01:54+09:00 gpu 83, 1410 MHz, 0x0000000000000000, 427 MiB
+5f75b3061aa1e6750ef7f9ae5902fcc9c320ba6bf098d0ad9795a9a34f2e6d9d  /home/shi3z/git/housho-ext/muse-study/ref/prec/bin/muse_diag_dump.p1
+muse_diag_dump: 2675 tokens, 1024 per step, K/V rows float16, page 3407872 B, loaded in 3.1 s
+  compute workspace                               1.165 GiB
+  positional pages, full layers (K, V float16) + tables    0.070 GiB
+  positional pages, sliding layers: window pool (K, V float16) + tables    0.200 GiB
+  weights: attention matrices (Q4_K)              4.513 GiB
+  weights: feed-forward matrices (Q4_K)          21.120 GiB
+  weights: norm gains (float32)                   0.005 GiB
+  weights: output projection (Q4_K)               0.705 GiB
+  total allocated by the engine                  27.778 GiB
+  1024 / 2675 positions, 2.2 s
+  2048 / 2675 positions, 4.2 s
+  2675 / 2675 positions, 5.8 s
+float16 cast of the float32 K rows, all layers: 35609600 elements, 0 beyond 65,504, 2945 subnormal, 2 to zero, 0 not finite, largest |K| 9.06834
+float16 cast of the float32 V rows, all layers: 35609600 elements, 0 beyond 65,504, 2939 subnormal, 2 to zero, 0 not finite, largest |V| 33.9098
+MUSE_DIAG_DUMP DONE
+EXIT 0
+LOGIT BITS EQUAL TO THE DEFAULT DUMP (probe does not disturb the pass)
+end 2026-12-25T12:02:04+09:00 gpu 82, 1410 MHz, 0x0000000000000000, 427 MiB
