@@ -634,6 +634,188 @@ def fig14_graph_decision():
            "Cool GPU (54-70 C, 1,410 MHz), 31 steps per decode cell. Decision: not built.\nSource: results/muse-int/graph/README.md (muse-int).",
            top=0.9, bottom=0.2)
 
+# ---------------------------------------------------------------------------------------------------------------
+# COOPERATIVE multi-agent workload (benchmarks/coop/PROTOCOL.md on muse-int). NOT Terminal-Bench: never plotted with it.
+# Every value below is copied from results/coop/summary.csv (muse-int, commit 932f90c), one row per cell, ONE run per cell:
+#   key   (arm, common_tokens, children, private_tokens)
+#   value (prompt_rows_evaluated, all_started_s, wall_s_per_completed, dedup_ratio, tok_s_wall, wall_s)
+# Slot logs of the independent / fork cells: results/muse-int/slot_logs/3zzb6, 3zzb7, 3zzb7a, 3zzb8, 3zzb9 (muse-int).
+# completed = success = children and errors = 0 in all 34 rows of the file.
+COOP = {
+    ("independent", 2048, 8, 128): (18058, 10.97, 2.528, 0, 98.16, 20.22),
+    ("fork", 2048, 8, 128): (3730, 2.457, 1.529, 0.7935, 187.4, 12.23),
+    ("auto", 2048, 8, 128): (3730, 2.393, 1.522, 0.7935, 188.3, 12.17),
+    ("independent", 2048, 32, 128): (72241, 52.16, 2.187, 0, 94.1, 69.97),
+    ("fork", 2048, 32, 128): (8785, 6.155, 0.9746, 0.8784, 293.1, 31.19),
+    ("auto", 2048, 32, 128): (8785, 6.03, 0.9753, 0.8784, 292.9, 31.21),
+    ("independent", 2048, 64, 128): (144511, 139.1, 2.552, 0, 79.84, 163.3),
+    ("fork", 2048, 64, 128): (15551, 10.99, 0.6628, 0.8924, 462.4, 42.42),
+    ("auto", 2048, 64, 128): (15551, 15.66, 0.8449, 0.8924, 362.7, 54.07),
+    ("independent", 2048, 32, 512): (84529, 57.77, 2.323, 0, 82.61, 74.34),
+    ("fork", 2048, 32, 512): (21073, 15.05, 1.137, 0.7508, 233.2, 36.4),
+    ("independent", 2048, 32, 2048): (133679, 141.8, 4.821, 0, 35.88, 154.3),
+    ("fork", 2048, 32, 2048): (70223, 70.04, 3.262, 0.4748, 80.22, 104.4),
+    ("independent", 8192, 8, 128): (67210, 79.1, 11.23, 0, 19.42, 89.87),
+    ("fork", 8192, 8, 128): (9874, 10.18, 2.88, 0.8531, 101.5, 23.04),
+    ("auto", 8192, 8, 128): (9874, 12.1, 3.185, 0.8531, 91.81, 25.48),
+    ("independent", 8192, 32, 128): (268849, 314.7, 10.36, 0, 17.71, 331.5),
+    ("fork", 8192, 32, 128): (14929, 19.46, 1.597, 0.9445, 171.7, 51.11),
+    ("auto", 8192, 32, 128): (14929, 21.26, 1.653, 0.9445, 165.9, 52.91),
+    ("fork", 8192, 64, 128): (21695, 27.72, 1.101, 0.9597, 269.2, 70.47),
+    ("independent", 8192, 32, 512): (281137, 338.9, 10.89, 0, 15.39, 348.6),
+    ("fork", 8192, 32, 512): (27217, 39.32, 2.106, 0.9032, 117.6, 67.38),
+    ("independent", 8192, 32, 2048): (330287, 411, 13.15, 0, 13.43, 420.8),
+    ("fork", 8192, 32, 2048): (76367, 106.2, 4.278, 0.7688, 56, 136.9),
+    ("fork", 16384, 8, 128): (18066, 25.92, 5.068, 0.8639, 50.83, 40.55),
+    ("fork", 16384, 32, 128): (23121, 36.7, 2.199, 0.9565, 127.6, 70.37),
+    ("fork", 16384, 64, 128): (29887, 46.88, 1.518, 0.9719, 194.6, 97.15),
+    ("fork", 16384, 32, 512): (35409, 58.04, 3.075, 0.9348, 91.3, 98.39),
+    ("fork", 16384, 32, 2048): (84559, 145.5, 5.52, 0.8573, 42.64, 176.6),
+    ("fork", 32768, 8, 128): (34450, 60.99, 10.14, 0.8694, 28.45, 81.09),
+    ("fork", 32768, 32, 128): (39505, 74.79, 3.686, 0.9626, 80.62, 118),
+    ("fork", 32768, 64, 128): (46271, 90.51, 2.465, 0.9781, 127.9, 157.7),
+    ("fork", 32768, 32, 512): (51793, 104.8, 4.547, 0.9515, 56.54, 145.5),
+    ("fork", 32768, 32, 2048): (100943, 228.2, 8.416, 0.9096, 28.17, 269.3),
+}
+# the nine cells in which the independent arm AND the fork arm were both run (automatic sharing: the five at 128 private tokens)
+COOP_BOTH = [(2048, 8, 128), (2048, 32, 128), (2048, 64, 128), (8192, 8, 128), (8192, 32, 128),
+             (2048, 32, 512), (2048, 32, 2048), (8192, 32, 512), (8192, 32, 2048)]
+COOP_ARMS = [("independent", "independent start", ORANGE), ("fork", "preload and fork", BLUE),
+             ("auto", "automatic sharing (declared prefix + single flight, no parent)", AQUA)]
+COOP_COND = ("COOPERATIVE workload on one repository (llama.cpp at a pinned commit, 64 fixed assignments), NOT Terminal-Bench. Muse Glimmer 1.5 30B Q4_K, ring on, 48 GiB pool,\n"
+             "sampling 1.0 / 0.95 / 64, at most 1,024 generated tokens. ONE run per cell on a HOT GPU, thermal state not controlled across arms (independent and fork slot logs:\n"
+             "84-85 C, clock 675-1,275 MHz during the cells; no slot log of the automatic-sharing runs is committed).\n")
+COOP_SRC = "Source: results/coop/summary.csv (muse-int); protocol benchmarks/coop/PROTOCOL.md."
+
+
+def _coop_label(c):
+    L, n, p = c
+    return f"{L // 1024}K x {n}\n{p:,} private"
+
+
+def _coop_grouped(ax, col, fmt, ratio):
+    """Grouped bars over COOP_BOTH for column col of COOP; a bar exists only where the cell was run."""
+    w = 0.27
+    for i, c in enumerate(COOP_BOTH):
+        for j, (arm, _, colr) in enumerate(COOP_ARMS):
+            v = COOP.get((arm,) + c)
+            if v is None:
+                continue
+            x = i + (j - 1) * w
+            ax.bar(x, v[col], w - 0.03, color=colr, zorder=3)
+            ax.text(x, v[col] * 1.07, fmt(v[col]), ha="center", va="bottom", fontsize=7.3, rotation=90 if fmt(v[col]).count(",") else 0)
+        if ratio:
+            a, b = COOP[("independent",) + c][col], COOP[("fork",) + c][col]
+            ax.text(i, ratio, f"{a / b:.1f}x", ha="center", va="center", fontsize=9, fontweight="bold")
+    ax.axvline(4.5, ymax=0.8, color=INK2, lw=0.8, ls=(0, (4, 3)))
+    ax.text(-1.2, ratio, "independent /\nfork:", fontsize=8, color=INK2, ha="left", va="center")
+    ax.set_xticks(range(len(COOP_BOTH)))
+    ax.set_xticklabels([_coop_label(c) for c in COOP_BOTH], fontsize=8.6)
+    ax.set_xlim(-1.25, len(COOP_BOTH) - 0.4)
+    ax.grid(axis="x", visible=False)
+    ax.legend(handles=[Rectangle((0, 0), 1, 1, fc=c) for _, _, c in COOP_ARMS], labels=[n for _, n, _ in COOP_ARMS],
+              loc="upper left", fontsize=8.6, ncol=3, columnspacing=1.4, handlelength=1.2)
+
+
+def fig15_coop_wall():
+    # column 2 = wall_s_per_completed = wall_s of the whole cell / completed assignments (coop_bench.cpp: `wall / completed`)
+    fig, ax = plt.subplots(figsize=(12.5, 6.2))
+    _coop_grouped(ax, 2, lambda v: f"{v:.2f}" if v < 10 else f"{v:.1f}", ratio=34)
+    ax.set_yscale("log")
+    ax.set_ylim(0.4, 90)
+    ax.set_yticks([0.5, 1, 2, 5, 10, 20])
+    ax.set_yticklabels(["0.5", "1", "2", "5", "10", "20"])
+    ax.set_xlabel("cell: common tokens x workers, private tokens per worker")
+    ax.set_ylabel("wall seconds per completed assignment (log scale)")
+    finish(fig, "fig15_coop_wall.png",
+           "Figure 15. Cooperative workload: wall time per assignment, by arm (MEASURED, one run per cell, hot)",
+           COOP_COND + "Bar = wall time of the whole cell (fork: preload included) / completed assignments; not a mean of per-worker times. All workers succeeded in every cell (8/8, 32/32, 64/64).\n"
+           "Bold = independent / fork, ARITHMETIC on two MEASURED values. Automatic sharing was run at 128 private tokens only. " + COOP_SRC,
+           top=0.92, bottom=0.255, left=0.07, right=0.985)
+
+
+def fig16_coop_rows():
+    # column 0 = prompt_rows_evaluated (scheduler counter prefill_tokens of the cell)
+    fig, ax = plt.subplots(figsize=(12.5, 6.4))
+    _coop_grouped(ax, 0, lambda v: f"{v:,}", ratio=2.6e6)
+    ax.set_yscale("log")
+    ax.set_ylim(1.5e3, 7e6)
+    ax.set_xlabel("cell: common tokens x workers, private tokens per worker")
+    ax.set_ylabel("prompt rows (tokens) evaluated by the GPU, whole cell (log scale)")
+    finish(fig, "fig16_coop_rows.png",
+           "Figure 16. Cooperative workload: prompt rows evaluated, by arm (MEASURED counters, one run per cell)",
+           COOP_COND + "Row counter of the scheduler over the cell. Independent start evaluates the common material once per worker; preload and fork once per cell.\n"
+           "Automatic sharing evaluated exactly the rows of preload and fork in the five cells where it was run (128 private tokens). Bold = independent / fork (ARITHMETIC).\n" + COOP_SRC,
+           top=0.92, bottom=0.265, left=0.08, right=0.985)
+
+
+COOP_L = [(32768, "32K common", VIOLET), (16384, "16K common", YELLOW), (8192, "8K common", AQUA), (2048, "2K common", BLUE)]
+
+
+def fig17_coop_dedup():
+    # column 3 = dedup_ratio = 1 - prompt rows evaluated / logical prompt tokens, fork arm, 32 workers
+    fig, ax = plt.subplots(figsize=(10.5, 5.8))
+    ps = [128, 512, 2048]
+    for L, name, c in COOP_L:
+        r = [COOP[("fork", L, 32, p)][3] for p in ps]
+        ax.plot(range(3), r, "-o", color=c, lw=2, ms=6)
+        ax.text(2.07, r[2], f"{name}: {r[2]:.2f}", va="center", fontsize=8.8)
+        # labels at 128 lie on top of each other for 8K-32K (0.944 / 0.957 / 0.963): listed in the note instead
+        if L == 2048:
+            ax.annotate(f"{r[0]:.2f}", (0, r[0]), textcoords="offset points", xytext=(0, -15), ha="center", fontsize=8.3)
+        if L != 16384:   # 0.93 of 16K would sit between two lines 0.02 apart: in the note
+            ax.annotate(f"{r[1]:.2f}", (1, r[1]), textcoords="offset points", xytext=(0, 8 if L == 32768 else -15), ha="center", fontsize=8.3)
+    ax.text(0.05, 1.005, "at 128 private tokens: 0.96 (32K), 0.96 (16K), 0.94 (8K), 0.88 (2K); at 512: 0.95, 0.93, 0.90, 0.75", fontsize=8.3, color=INK2, va="center")
+    ax.text(0.05, 0.52, "2K common: 0.88 -> 0.75 -> 0.47\nthe private part is evaluated by every worker,\nso the shareable fraction shrinks as it grows", fontsize=8.6, color=INK2, va="center")
+    ax.set_xticks(range(3))
+    ax.set_xticklabels(["128", "512", "2,048"])
+    ax.set_xlim(-0.2, 2.75)
+    ax.set_ylim(0.4, 1.03)
+    ax.set_xlabel("private context per worker, tokens (not shared; category axis)")
+    ax.set_ylabel("dedup ratio = 1 - rows evaluated / logical prompt tokens\n(axis starts at 0.4)")
+    finish(fig, "fig17_coop_dedup.png",
+           "Figure 17. Cooperative workload: dedup ratio against private-context length, 32 workers (MEASURED counters)",
+           COOP_COND + "Preload-and-fork arm, 32 workers; a ratio of row counters, so it does not depend on the thermal state. Independent start has ratio 0 by construction.\n"
+           "On INDEPENDENT Terminal-Bench tasks the same ratio was 0.11 (16 agents, context budget 48,000; docs/muse-glimmer-status.md section 5): a different workload, not drawn here.\n" + COOP_SRC,
+           top=0.9, bottom=0.26)
+
+
+def fig18_coop_start():
+    # column 1 = all_started_s = maximum TTFT of the cell from the start of the run, the preload included; 128 private tokens
+    fig, ax = plt.subplots(figsize=(10.5, 6.0))
+    ns = [8, 32, 64]
+    for L, name, c in COOP_L:
+        y = [COOP[("fork", L, n, 128)][1] for n in ns]
+        ax.plot(range(3), y, "-o", color=c, lw=2, ms=6, zorder=3)
+        ax.text(2.07, y[2], f"{name}, fork: {y[2]:.1f} s", va="center", fontsize=8.6)
+        for i in (0, 1):
+            ax.annotate(f"{y[i]:.1f}", (i, y[i]), textcoords="offset points", xytext=(0, 7 if (L, i) == (32768, 1) else -14), ha="center", fontsize=8.0)
+        ind = [(i, COOP[("independent", L, n, 128)][1]) for i, n in enumerate(ns) if ("independent", L, n, 128) in COOP]
+        if ind:
+            ax.plot([i for i, _ in ind], [v for _, v in ind], ls=(0, (4, 3)), marker="s", color=c, lw=1.4, ms=7, mfc="white", mew=1.6, zorder=3)
+            for i, v in ind:
+                right = (L, i) == (2048, 1)   # 52.2 would sit on the 32K line: label it to the right of its marker
+                ax.annotate(f"{v:.1f}", (i, v), textcoords="offset points", xytext=(9, -5) if right else (0, 8), ha="left" if right else "center", fontsize=8.0)
+            i, v = ind[-1]
+            ax.text(i + 0.07, v, f"{name}, independent" if L == 2048 else f"  {name}, independent\n  (64 workers not run)",
+                    va="center", fontsize=8.6)
+    ax.text(0.02, 620, "squares, dashed: independent start (run at 2K x 8 / 32 / 64 and 8K x 8 / 32 only)\ncircles, solid: preload and fork (preload included)",
+            fontsize=8.4, color=INK2, va="center")
+    ax.set_yscale("log")
+    ax.set_ylim(1.5, 1000)
+    ax.set_yticks([2, 5, 10, 20, 50, 100, 200, 500])
+    ax.set_yticklabels(["2", "5", "10", "20", "50", "100", "200", "500"])
+    ax.set_xticks(range(3))
+    ax.set_xticklabels(["8", "32", "64"])
+    ax.set_xlim(-0.2, 2.95)
+    ax.set_xlabel("workers (category axis); 128 private tokens per worker")
+    ax.set_ylabel("seconds until every worker has its first token (log scale)")
+    finish(fig, "fig18_coop_start.png",
+           "Figure 18. Cooperative workload: time until all workers started (MEASURED, one run per cell, hot)",
+           COOP_COND + "Maximum time to first token of the cell, from the start of the run (fork: the parent's preload of 1.2 / 8.1-9.8 / 22-24 / 57-59 s at 2K / 8K / 16K / 32K included).\n"
+           "The independent arm was NOT run at 16K and 32K, nor at 8K x 64: nothing is drawn or estimated there.\n" + COOP_SRC,
+           top=0.9, bottom=0.26)
+
 
 if __name__ == "__main__":
     fig1_architecture()
@@ -650,3 +832,7 @@ if __name__ == "__main__":
     fig12_singleflight_kv()
     fig13_singleflight_dedup()
     fig14_graph_decision()
+    fig15_coop_wall()
+    fig16_coop_rows()
+    fig17_coop_dedup()
+    fig18_coop_start()
