@@ -38,6 +38,9 @@ def load(root, which):
                 rec = json.load(open(os.path.join(d, "harbor", r["trial"], "agent", "housho_tts.json")))
                 t.update(fallback=rec.get("fallback"), attempts=rec["totals"]["attempts"], verification_rounds=rec["totals"]["verification_rounds"], switches=rec["totals"]["switches"],
                          chosen_verdict=(rec.get("selection") or {}).get("chosen_verdict"), wall_used_s=rec["budget"]["wall_used_s"])
+                cands = [c for c in (rec.get("selection") or {}).get("candidates") or [] if c.get("n_changes")]
+                if rec.get("arm") == "B" and not rec.get("fallback"):
+                    t.update(candidates=len(cands), groups=len({c["signature"] for c in cands}), verdicts=[c["verdict"] for c in cands if "verdict" in c])
             except Exception:
                 pass
             trials.append(t)
@@ -130,6 +133,20 @@ def report(slots, trials, which, seed=20261225):
               (f"  Holm {v['p_holm']:.3f}  -> {claim}" if "p_holm" in v else "  (descriptive)"))
         print(f"        solved by {arm} and never by A: " + (", ".join(f"{t} ({h:g} h, {s})" for t, h, s in v["solved_only_by_arm"]) or "none"))
         print(f"        solved by A and never by {arm}: " + (", ".join(f"{t} ({h:g} h, {s})" for t, h, s in v["solved_only_by_A"]) or "none"))
+    for arm in ("B", "Bself"):                                   # the arm's own records: what the selection had and how its verdict related to the outcome
+        ts = [t for t in trials if t["arm"] == arm and "candidates" in t]
+        if not ts:
+            continue
+        vs = [v for t in ts for v in t["verdicts"]]
+        cal = {}
+        for t in ts:
+            c = cal.setdefault(str(t.get("chosen_verdict")), [0, 0])
+            c[0] += t["solved"]; c[1] += 1
+        d = {"trials_with_selection": len(ts), "no_candidate": sum(t["candidates"] == 0 for t in ts), "several_different_candidates": sum(t["groups"] > 1 for t in ts),
+             "verdicts": {v: vs.count(v) for v in sorted(set(vs), key=str)}, "readable_verdict_share": round(sum(v in ("PASS", "FAIL") for v in vs) / len(vs), 3) if vs else None,
+             "solved_by_verdict_of_merged_candidate": {k: f"{v[0]}/{v[1]}" for k, v in cal.items()}}
+        out.setdefault("selection", {})[arm] = d
+        print(f"  {arm} selection: {json.dumps(d)}")
     for arm, a in out["arms"].items():
         if a["no_reward"] or a["fallbacks"]:
             print(f"  {arm}: trials without a recorded reward (counted as not solved): {a['no_reward'] or 'none'}; fallbacks: {a['fallbacks'] or 'none'}")
@@ -152,9 +169,14 @@ def selftest():
                 w.writeheader()
                 for t in tasks[b:b + 4]:
                     w.writerow({"task": t, "trial": t + "__x", "reward": float(rng.random() < min(1, p[t] + gain)), "led_gpu_row_share_s": 900, "led_generated": 50000, "led_prefill": 200000})
+                    if arm == "B":
+                        os.makedirs(os.path.join(d, "harbor", t + "__x", "agent"))
+                        json.dump({"arm": "B", "fallback": None, "totals": {"attempts": 4, "verification_rounds": 2, "switches": 0}, "budget": {"wall_used_s": 3500},
+                                   "selection": {"chosen_verdict": "PASS", "candidates": [{"n_changes": 1, "signature": "a", "verdict": "PASS"}, {"n_changes": 2, "signature": "b", "verdict": "unknown"},
+                                                                                          {"n_changes": 0, "signature": "c"}]}}, open(os.path.join(d, "harbor", t + "__x", "agent", "housho_tts.json"), "w"))
     print("SYNTHETIC DATA (selftest): the numbers below mean nothing.")
     out = report(*load(root, "evaluation"), "evaluation")
-    ok = out["arms"]["A"]["trials"] == 24 and out["versus_A"]["B"]["difference"] > 0 and "p_holm" in out["versus_A"]["B"] and out["arms"]["A"]["slot_hours"] == round(6 * 4000 / 3600, 2)
+    ok = out["selection"]["B"]["readable_verdict_share"] == 0.5 and out["selection"]["B"]["several_different_candidates"] == 24 and out["arms"]["A"]["trials"] == 24 and out["versus_A"]["B"]["difference"] > 0 and "p_holm" in out["versus_A"]["B"] and out["arms"]["A"]["slot_hours"] == round(6 * 4000 / 3600, 2)
     print("selftest:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 

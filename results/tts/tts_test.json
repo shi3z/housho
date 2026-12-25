@@ -226,6 +226,16 @@
    "detail": ""
   },
   {
+   "check": "old server: arms that need a note refuse to run on a server that would ignore it (no session is opened)",
+   "ok": true,
+   "detail": "this housho-serve does not report the session option attempt_note (/v1/stats session_features): arms B, C and D need it"
+  },
+  {
+   "check": "old server: arm A runs, without the snapshot option",
+   "ok": true,
+   "detail": ""
+  },
+  {
    "check": "token budget: no session generated more than it was granted",
    "ok": true,
    "detail": "[('attempt', 700, 700), ('attempt', 700, 700), ('verifier', 400, 200)]"
@@ -248,7 +258,7 @@
   {
    "check": "wall budget: attempts are stopped at attempt_share of it (5.6 s of 8 s)",
    "ok": true,
-   "detail": "[('budget', 5.623), ('budget', 5.622)]"
+   "detail": "[('budget', 5.628), ('budget', 5.627)]"
   },
   {
    "check": "wall budget: selection and merge fit in the rest; unfinished work is still merged",
@@ -328,7 +338,7 @@
   {
    "check": "D: an attempt that neither stalls nor ends is stopped at its share of the time (slice)",
    "ok": true,
-   "detail": "[('budget', 4.415), ('budget', 4.315)]"
+   "detail": "[('budget', 4.419), ('budget', 4.327)]"
   },
   {
    "check": "D: when no attempt ends by itself the latest attempt with changes is merged",
@@ -366,6 +376,6 @@
    "detail": ""
   }
  ],
- "passed": 73,
+ "passed": 75,
  "failed": 0
 }

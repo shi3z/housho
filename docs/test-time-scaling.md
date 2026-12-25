@@ -1,0 +1,229 @@
+# Test-time scaling: what exists, the four arms, what was added
+
+Status 2026-12-25, branch `tts-eval`. **Nothing here has run on the GPU.** Everything stated as working was shown on
+the CPU: the scripted engine (`housho-serve-mock`), a scripted server, real branch sandboxes in throw-away
+containers. No statement below is about the model's ability. The evaluation is registered separately:
+[test-time-scaling-protocol.md](test-time-scaling-protocol.md).
+
+The question. The cooperative fork workload showed up to ~5x less wall time per assignment through shared prefixes.
+That is processing speed. Does spending the freed compute at test time (several attempts, verification, a change of
+approach) raise what the system can solve, on the same GPU in the same wall-clock time?
+
+## 1. Inventory: what the harness already has
+
+| Piece | Where | What it is | Use for this question |
+|---|---|---|---|
+| Session | `src/server/serve.cpp` (`POST /v1/sessions`) | one Runtime, one memory directory, its own contexts; all sessions decode through the one scheduler. Options are the `AgentConfig` fields | every attempt, verifier and judge below is a session |
+| Harbor trial -> session -> container | `benchmarks/harness/housho_harbor.py` | one trial = ONE session = ONE task container. The adapter relays every command and file operation to `environment.exec`; nothing of the task is on the host | unchanged without `tts`; with `tts` one trial = several sessions (section 3) |
+| Workers and plans | `agents` != 1 sets `can_spawn`: the lead posts tasks (`spawn`, `fork`, `join`, `yield`, `send`, file locks, task board; `Runtime::plan/stage/commit`) | cooperating agents in ONE workspace, file ownership per task, results handed back to the lead | division of labour inside one solution, not independent solutions: workers share the workspace and cannot each hold a different candidate |
+| Thought fork | `thought_branches`, `branch_diversify`, `branch_adopt_state`, `branch_share_state`, `verifier_search` (`Runtime::thought_fork`) | at the first file change of a request the turn is dropped and the inference state before it is forked into n branches (K/V pages shared, recurrent state copied); each finishes the request in a copy of the workspace; the best is adopted | closest relative of arm B, but it forks in the middle of a trajectory, inside one session, and its selection is the branches' own evidence only (below) |
+| Budgeted thought fork | `btf*` (`Runtime::budgeted_fork`, [budgeted-thought-fork.md](budgeted-thought-fork.md)) | hypothesis branches under successive halving inside a share of the task's token budget; rule or generated ("semantic") evaluation; findings returned whether adopted or not | a search inside a stuck trajectory; never run on the GPU |
+| Branch sandboxes | `benchmarks/harness/sbx_core.py`, `branch_sandbox.py` ([branch-isolation.md](branch-isolation.md)) | per branch: OverlayFS root over the container's root (copy-on-write of the WHOLE file system at the same absolute paths), own mount / PID / IPC namespace, network none or the container's, the container's cgroup and capability set. Operations: `probe`, `create`, `exec`, `ps`, `diff` (changed paths + unified diff), `adopt` (the upper layer is merged into the container after the branch's processes are killed), `drop` | the isolation of attempts. Running processes are NOT copied: with running state in the container there is no fork (existing rule, kept) |
+| Directory copies | `Runtime::branch_dir` (`cp -a` of the workspace inside the one container) | the thought fork's copies without `branch_isolation`: isolation by a sentence in the prompt (33 of 71 branches wrote to the lead's workspace in the AIR run) | not used |
+| Stall handling | `stall_turns`, `stall_append`; `adaptive_runtime` ladder (`air_stall`) | after n turns without a file change or a new test outcome the context is rebuilt (or a notice appended); AIR escalates hint -> long thinking -> fork | arm D's trigger reads the runtime's own stall verdicts; it does not add a detector |
+| Memory tools | `mem_*`, working memory, file pages, experience store (`exp_*`) | the archive of ONE session; the experience store across tasks (read-only or off in evaluation) | unchanged; attempts do not share memory (a session each) |
+| Ledger | `GET /v1/ledger/<id>`, `<data>/ledger/*.json` | per session: generated tokens, prompt tokens evaluated / taken from a snapshot, rows, `gpu_row_share_s` (forward passes divided among their rows: sums to the busy time), `gpu_step_s`, by agent | the accounting of every arm is the sum of its sessions' ledger records; nothing is counted twice or estimated |
+| Budgets | session options `token_budget`, `time_budget_s`, `tool_budget` (`Runtime::set_budget`) | checked at turn boundaries; a turn's `max_tokens` is cut to what is left (at most 16 tokens over) | used as they are |
+| Prefix sharing | `GenParams::cache_prefix`, `Scheduler::try_reuse`, `HOUSHO_PREFIX_WAIT=1` ([muse-duplication-census.md](muse-duplication-census.md) section 8) | a new context starts from the longest parked snapshot that is a whole prefix of its prompt; with the prefix wait, contexts that declare the same boundary wait for the first to park it (single flight). The agent runtime declared ONE boundary: the system prompt | sessions of one task shared only the system prompt; the request was evaluated by every session (section 3 adds the second boundary) |
+
+**Can several attempts of one trial share one task container?** Not as they are: a container has one file system,
+one process tree, one loopback. The existing answers are (a) directory copies with a prompt instruction, shown not to
+isolate, and (b) branch sandboxes, which do: every attempt gets the container's whole root copy-on-write, so `/app`,
+`/tmp`, `/etc` are its own at the same paths, with its own processes and IPC. Exactly: a sandbox is created from the
+container's root as it is at that moment (lower layer = the live root; nothing may write to the container while
+sandboxes derived from it are in use); what cannot be copied is running state (a service, a VM): `probe` lists it and
+the caller does not fork. Until this branch a sandbox could only be made from the container, not from another
+sandbox, so a verifier could not get a private copy of a candidate.
+
+**How is a final answer chosen and submitted when there are several candidates?** There is no submission step in
+this benchmark: the official verifier inspects the container after the agent has ended, so "submitting" a candidate
+means making the container hold it (`adopt`). The existing selections: the thought fork takes the branch that is
+"verified, then finished by itself, then fewer failing tests, then fewer tokens", where verified means the branch's
+OWN last test run exited 0 (or `verify_command`, which no registered condition sets for Harbor); the budgeted fork
+adopts a branch that ended with its own test passing, else the best by its rule or semantic score. Both rely on the
+candidate's evidence about itself. Neither has an independent check, a comparison between candidates or an
+agreement count. That is the gap for arm B.
+
+## 2. Budget: what "same GPU, same wall clock" means here
+
+A trial has ONE budget, whatever the arm does inside it:
+
+* **Wall clock**: `wall_s` seconds from the trial's first session to the end of its last (attempts, verification,
+  merge and finalisation included). The official time limit of the task is not changed; `wall_s` is chosen below
+  it and the slot script refuses a budget that does not fit.
+* **GPU**: the device is occupied by the same number of TASKS at once in every arm (4 in the protocol). An arm with k
+  attempts runs k x 4 sequences in the same passes, not k times as long and not on a second GPU. A single agent
+  leaves most of every forward pass unused (the measured throughput rose from one agent to 60-74 tok/s over wall at
+  8-16 agents): the rows that arm B's attempts add are the "freed compute". What each trial really consumed is
+  reported as `gpu_row_share_s` (attributed GPU seconds) next to the device time of the slot.
+* Optional hard bounds, enforced by the orchestrator and tested: `token_budget` (generated tokens of ALL sessions of
+  the trial together; tokens are granted to a session before it starts and settled when it ends, so sessions running
+  at once cannot overdraw together) and `gpu_budget_s` (attributed GPU seconds of all sessions together, polled every
+  `poll_s`; the overshoot is at most one polling period per running session). The protocol's primary comparison
+  bounds wall clock and task concurrency; a strict equal-GPU-seconds variant is a decision for the owner (protocol,
+  section 9).
+
+Solved per GPU-hour is therefore reported against the single agent at its own best use of the device as well (arm
+A16: 16 single agents at once), because per device-hour 4 tasks with 4 attempts each compete with 16 tasks with one.
+
+## 3. The four arms
+
+All arms are a harness option, off by default: `--ak mode=D --ak tts='{"arm":"B","k":4,"wall_s":3600}'`
+(`scripts/run_terminal_bench.sh`: `TTS=...`). The mode's session options are used unchanged for every session.
+Without `tts` the adapter does not import the module and sends the options it sent before (tested).
+
+Common to all sessions of a trial: the same system prompt and the same request; what a session is told apart from
+the task is `attempt_note`, a second user message directly after the request (new session option). With
+`task_snapshot` (new session option) the first session declares its snapshot boundary after the request, so every
+later session of the trial starts from system prompt + request and evaluates only its note. A different random
+stream per session: `seed` = trial seed + a fixed multiple of the session's number (without it, sessions of one task
+would all use the stream of agent 1, turn n). The trial seed is derived from the trial's name, so repeats differ.
+
+| | A baseline | B parallel search | C generator / verifier | D strategy switch |
+|---|---|---|---|---|
+| Sessions | 1, in the container | k attempts at once, each in a sandbox made from the untouched container; then up to k verifiers (one per group of identical candidates), each in a COPY of its candidate's sandbox; at most one judge; at most one finalising session | solver in the container; verifier in a fresh copy of the container; on FAIL with concrete failures a further solver session in the container, told the failures; at most `rounds` (2) further solver sessions | attempt 1 in a sandbox; when stopped, attempt 2 in a NEW sandbox made from the untouched container, told what failed and to take a materially different approach; at most `switches` (2) restarts; the attempt that finishes is merged |
+| Time | all of `wall_s` | attempts until 0.70 `wall_s`; selection until 0.92; merge and finalisation in the rest | each solver may use what is left minus one verification (0.15 `wall_s`); no further round with less than `min_attempt_s` left | an attempt that is not the last may use `slice` (0.5) of the time that is left; the last all of it (to 0.97) |
+| Tokens (if bounded) | all | attempts share 0.70 of the budget equally (unused tokens return to the trial); verifiers at most `verifier_tokens` each, from what is left | as they come, within the trial's budget | each attempt but the last half of what is left |
+| Shared by K/V prefix | system prompt (as before) | system prompt + request for every session after the first (snapshot, single flight with `HOUSHO_PREFIX_WAIT=1`); each attempt pays its whole trajectory, each verifier its note (the candidate's diff) and its own work | same; the further solver starts from system prompt + request, NOT from the first solver's context (sessions cannot be continued over HTTP) | same; the restart is from the snapshot after the request by construction, never from the failed trajectory |
+| Isolation | - | sandboxes: file system, processes, IPC per attempt. Network: the container's (`net=shared`, default here), so that an attempt can do what a single agent can (downloads); local ports are then shared between attempts | the verifier cannot change the solver's files; with the shared network it can reach services the solver left running (it has to judge them) and could disturb them | as B, one attempt at a time |
+| What reaches the container | everything, as always | only the chosen sandbox, merged at the end (`adopt`: files only; its processes are ended first). If the merged work had processes running, one short session in the container is told which and restarts what the task needs | the solver's work directly (no merge) | the finished attempt's sandbox, as B |
+| Fallback | - | no sandboxes (not a local Docker container, helper fails) or running state in the container at the start: ONE attempt in the container, recorded as `fallback` | no sandboxes: solver without verification, recorded | as B |
+
+What the prefix sharing is worth here, stated plainly: the request of a Terminal-Bench 4.1 task is 80-1,600 tokens
+(instruction files of 319-6,463 bytes). Sharing it saves each further session that many prompt tokens once, well
+under a second of GPU time, against trajectories of tens of thousands of tokens. The ~5x of the cooperative
+workload came from large shared prefixes; independent attempts share almost nothing after the request. **Extra
+attempts cost their whole suffix.** What makes them affordable is not sharing but the unused rows of the batch.
+
+### Selection in arm B (the crux), exactly
+
+Input: k attempts in k sandboxes. Nothing below uses a hidden test, a verifier directory, a test log or a solution;
+a verifier session has what an agent working on the task has: the task statement, the candidate's files in its
+environment, and the right to write and run its own checks.
+
+1. **Candidates.** For each attempt: the sandbox's diff (paths added / modified / deleted anywhere in the file
+   system, unified diff of text files), without caches and temporary files (`/tmp`, `/var/cache`, `__pycache__`,
+   `node_modules`, ...); content hashes of changed non-text files. An attempt that changed nothing is not a
+   candidate. No candidate: nothing is merged.
+2. **Groups.** Candidates with the same signature (paths, kinds, sizes, text diffs, content hashes) are one group;
+   its size is the candidate's *agreement*. One representative per group is verified (the first that ended by
+   itself).
+3. **Independent verification** (`select=verify`, default). Per representative one verifier session with a fresh
+   context, in a sandbox that is a copy of the candidate's (new operation `create --from`; a candidate with more
+   than `copy_max_mb` of changes is verified in place). Its note: it is not asked to do the task and must not fix
+   anything; the candidate's changed paths, diff (cut at `patch_chars`) and closing report, the report marked as a
+   claim; derive from the task statement alone what must hold; write and run its own checks under `check_dir`;
+   leave an executable `run.sh` that repeats them; end with `VERDICT: PASS|FAIL` and `FAILURES:`. Parsing is
+   strict: only the last verdict line counts; no verdict line, a session that did not end by itself, or PASS with
+   listed failures is `unknown`, never PASS.
+4. **Cross-verification** (`cross`, default on). Every verifier's `run.sh` is run on a fresh copy of EVERY
+   candidate (no generation: commands only; suites are carried between sandboxes as a tar archive). (a) A PASS whose
+   own suite fails on a clean copy of its candidate becomes `inconsistent` (= unknown). (b) A suite that passes on
+   its own candidate is evidence about the others: `cross_pass` / `cross_fail` per candidate.
+5. **Rank**, lexicographic, deterministic: verdict (PASS 2, unknown / inconsistent 1, FAIL 0); cross passes minus
+   cross fails; ended by itself; agreement; fewer generated tokens; lower attempt number.
+6. **Judge.** Only if the top candidates tie on the first two components: one session with a fresh context in a
+   sandbox of the untouched container sees the task, the tied candidates' diffs, reports and verdicts, and ends with
+   `CHOICE: n`. No readable choice: the rank stands.
+7. The first of the rank is merged, also when its verdict is FAIL (there is no penalty for a wrong submission in
+   this benchmark; the verdict is recorded as `chosen_verdict`).
+
+Controls: `select=self` (steps 1, 2, 5 without verdicts: ended by itself, then agreement; generates nothing) and
+`select=judge` (one comparative judging pass over all candidates, no execution).
+
+### Known failure modes (not solved, only bounded or made visible)
+
+* **Majority of wrong candidates.** Agreement is only the fourth key. With `select=self` a wrong majority wins
+  (tested: it does); with verification a single verified candidate beats it (tested). If all verifiers are equally
+  wrong, the majority still wins.
+* **Verifier hallucinating success.** PASS without a suite, or with a suite that checks nothing, cannot be told
+  from a real PASS by the verdict alone. Bounded by: the suite must pass on a clean copy (catches a PASS that
+  contradicts its own checks), other verifiers' suites vote on the candidate (catches an empty suite if another
+  verifier wrote a real one), and the verifier never sees its candidate's trajectory, only its result. Not caught:
+  all verifiers writing weak suites; a verifier that derives the same misreading of the task as the solver (same
+  model, same statement).
+* **Suites that test one layout.** A suite written for candidate i may fail on a correct candidate j that chose
+  other file names; cross failures then punish a valid alternative. Bounded only by counting suites that pass on
+  their own candidate; the weight of cross evidence against verdicts is a development-set decision.
+* **Verifier as a second solver.** A verifier may "repair" its private copy and report PASS; the repair is thrown
+  away with the copy, the merged candidate is the unrepaired one. Its suite, run on a clean copy, catches part of this.
+* **Substrate loss.** B and D merge files, not processes. A task whose result is a running service depends on the
+  finalising session restarting it. A does not have this risk. The development stage measures it (A through the
+  sandbox path, `{"arm":"B","k":1,"select":"self"}`, against A).
+* **Shared network.** With `net=shared` two attempts binding the same local port collide; with `net=none` attempts
+  cannot download what a single agent could. Neither is free.
+* **Budget cuts.** In B every attempt runs at 1/k of the batch and stops at 0.70 of the wall budget: a task that a
+  single agent solves late in its budget can be lost. In D the first attempt may be cut at half the time although
+  it was on its way. These are the costs the comparison is about.
+* **C's second solver starts cold.** It gets the request, the workspace as the first solver left it and the
+  failures, not the first solver's context. A persistent session over HTTP (the runtime has `Runtime::ask`) would
+  keep it; not built.
+* **D's summary is not generated.** What failed is taken from the stopped session without a model call: how it
+  ended, its first commands, its last failing commands, the runtime's error list, the paths it had changed. It can
+  miss why the approach was wrong.
+
+## 4. What was added
+
+| Addition | Where | Default |
+|---|---|---|
+| Session option `attempt_note` (second user message after the request; kept with the request across compaction) | `AgentConfig::attempt_note`, `src/agent/agent.cpp`, `src/server/serve.cpp` | empty = off |
+| Session option `task_snapshot` (snapshot boundary after the request on the first turn; the old boundary is kept if the tokenizer merges across the message boundary) | `AgentConfig::task_snapshot` | off |
+| `stalls`, `stall_appends` in the ledger's per-agent counters (live) | `build_ledger` | additive |
+| `session_features` in `/v1/stats` (`attempt_note`, `task_snapshot`): arms B, C, D refuse to run on a server that would silently ignore a note | `serve.cpp`, `Tts.run` | additive |
+| Sandbox from a sandbox: `create <pid> <dir> --from <dir>` copies the other sandbox's upper layer (files, deletions, opaque directories, owners, modes, times; not processes) | `sbx_core.py`, `Sandboxes.create(k, base=)` | unused unless asked |
+| `run_session_async(..., on_open=, watch=, poll_wait=)` | `housho_client.py` | unchanged without them |
+| The arms, budgets, selection, accounting | `benchmarks/harness/housho_tts.py` | not imported without `tts` |
+| Adapter option `tts` (JSON); per-trial record `housho_tts.json` | `housho_harbor.py` | off |
+| `TTS=...` and `list:a,b,c` in `scripts/run_terminal_bench.sh` | | off |
+| Task sets, power, report, slots | `scripts/tts_select_tasks.py`, `tts_power.py`, `tts_report.py`, `scripts/gpu_slot/tts/` | |
+
+`tts` options (all in `housho_tts.DEFAULTS`): `arm`, `k`, `wall_s`, `token_budget`, `gpu_budget_s`, `seed`,
+`attempt_share`, `verify_share`, `select`, `cross`, `strategies` (attempts 2..k get one of eight fixed generic lines
+of attack that name no task, tool or language; off by default: seeds only), `rounds`, `verify_reserve`, `switches`,
+`stall_limit`, `slice`, `min_attempt_s`, `net`, `finalize`, `finalize_tokens`, `verifier_tokens`, `task_snapshot`,
+`patch_chars`, `copy_max_mb`, `cross_timeout_s`, `check_dir`, `poll_s`. An unknown option is an error.
+
+Per-trial record (`housho-tts-1`): arm, configuration, seed, fallback; budget (wall, tokens, GPU seconds: budget,
+used, every stop with its cause); per session role, sandbox, status, what stopped it, granted tokens, generated
+tokens, prompt rows evaluated, tokens taken from a snapshot, rows, `gpu_row_share_s`, `gpu_step_s`, turns, tool
+calls; totals and per-role sums; attempts, verification rounds, switches; the selection (candidates with signature,
+agreement, verdict, failures, cross counts, rank key; the suite matrix; the judge; the choice and its reason);
+sandbox operations. No transcript and no diff is stored in it.
+
+## 5. Tests (CPU; 2026-12-25)
+
+| Test | What ran | Result |
+|---|---|---|
+| `build/agent_prompt_golden` with the Muse file and with the Qwen file | every prompt the runtime builds, byte for byte, options off | identical to both golden files |
+| `tests/tts_test.py` | the orchestration against a scripted server; sandboxes as directory copies; every command really runs where it was routed | 75 of 75 (`results/tts/tts_test.json`) |
+| `tests/tts_mock_e2e.py` | the real server on the scripted engine, the real sandboxes in `python:3.12-slim` containers | 20 of 20 (`results/tts/tts_mock_e2e.json`) |
+| `scripts/serve_mock_test.sh`, `tests/sandbox_isolation_test.py` (existing) | after the changes to the server, the client and `sbx_core.py` | 8 of 8 checks, 36 of 36 |
+| `scripts/tts_report.py --selftest`, `DRY=1` of the slot scripts | arithmetic on synthetic rows; the slots' checks | ok |
+
+What the two new tests show, by group: options off (the adapter sends exactly the mode's options and never loads
+the module; a second session of a request starts from the system prompt's snapshot only); the options (the note is
+in the model's context after the request; an older server is refused by the arms that need notes; the next session with the same request starts from system prompt +
+request); isolation (two attempts write different content to the same path, each verifier reads its own
+candidate's; the container is untouched until the merge and then holds only the chosen attempt's files); selection
+(verified candidate against a wrong majority; the cheap rule follows the majority; a PASS contradicted by its own
+suite; an empty suite outvoted by another verifier's; tie to the judge; unreadable judge to the rank); budgets
+(tokens, wall clock, GPU seconds, nothing starts without budget; the real server stops at its grant); C (failures
+reach the next solver, bounded rounds, unreadable verdict is not PASS); D (stopped at two stall verdicts, restart
+from the untouched environment with the summary, bounded switches, time slice); accounting (the record's sums equal
+the server's ledger records, two runs give the same numbers).
+
+## 6. Not verified
+
+* Nothing ran on the GPU: no arm has met the model. Whether Muse Glimmer follows the verifier's note (does not fix,
+  leaves `run.sh`, ends with the verdict lines) is unknown; if it rarely does, most verdicts are `unknown` and
+  selection degrades to the rank's later keys. The development stage of the protocol exists to find this out.
+* `task_snapshot` on the native engine: the mechanism is the existing snapshot path (the stable-prefix rebuild
+  already declares a second boundary), tested on the scripted engine only. With 4 tasks at once the server needs a
+  snapshot place per task (`--snapshots` 10 in the slots); the eviction order under more tasks than places was not
+  examined.
+* The sandboxes with Harbor's own compose containers in a real trial (stated as untested in branch-isolation.md
+  too); `net=shared` on images with their own network setup; the cost of `create --from` for candidates of several
+  GiB (upper layers are copied file by file); disk use of 16 upper layers under `~/.cache/housho-sbx`.
+* 16 task containers at once for A16 on this host (24 cores) with the tasks' CPU limits.
+* The stall trigger of D needs a mode with `stall_turns` > 0 (mode D: 12); how often Muse sessions reach two stall
+  verdicts inside the budget is not known.

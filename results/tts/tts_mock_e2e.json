@@ -64,7 +64,7 @@
   {
    "check": "accounting: the record's sums are the server's ledger records of the four sessions",
    "ok": true,
-   "detail": "{'generated_tokens': 326, 'prompt_rows': 761, 'cached_tokens': 6684, 'rows': 1079, 'turns': 8, 'tool_calls': 4, 'gpu_row_share_s': 0.473267, 'gpu_step_s': 0.869828, 'attempts': 2, 'verification_rounds': 2, 'switches': 0, 'sessions': 4}"
+   "detail": "{'generated_tokens': 326, 'prompt_rows': 761, 'cached_tokens': 6684, 'rows': 1079, 'turns': 8, 'tool_calls': 4, 'gpu_row_share_s': 0.379111, 'gpu_step_s': 0.695608, 'attempts': 2, 'verification_rounds': 2, 'switches': 0, 'sessions': 4}"
   },
   {
    "check": "accounting: attempts, verification rounds and per-role sums",

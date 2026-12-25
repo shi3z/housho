@@ -747,6 +747,13 @@ class Tts:
         """Returns (result, trace, record): `result` has the fields HoushoAgent accounts (sums over all sessions, the
         final session's status and text), `record` is what is written as housho_tts.json."""
         self.seed = int(self.cfg["seed"]) or 1
+        # A server that does not know `attempt_note` would ignore it: a verifier would then silently do the task instead
+        # of checking it. Arm A sends no note; every other arm needs the option.
+        feats = (await asyncio.to_thread(_call, self.server, "GET", "/v1/stats")).get("session_features") or []
+        if self.cfg["arm"] != "A" and "attempt_note" not in feats:
+            raise RuntimeError("this housho-serve does not report the session option attempt_note (/v1/stats session_features): arms B, C and D need it")
+        if "task_snapshot" not in feats:
+            self.cfg["task_snapshot"] = False
         final = None
         try:
             final = await {"A": self._arm_a, "B": self._arm_b, "C": self._arm_c, "D": self._arm_d}[self.cfg["arm"]]()

@@ -95,7 +95,7 @@ class Session:
 
 class Stub:
     def __init__(self, behave):
-        self.behave, self.sessions, self.order, self.lock = behave, {}, [], threading.Lock()
+        self.behave, self.sessions, self.order, self.lock, self.old_server = behave, {}, [], threading.Lock(), False
         stub = self
         class H(BaseHTTPRequestHandler):
             def log_message(self, *a): pass
@@ -123,7 +123,7 @@ class Stub:
                 if p[2] == "ledger":
                     s = stub.sessions.get(p[3])
                     return self._send(stub.ledger(s)) if s else self._send({"error": "none"}, 404)
-                if p[2] == "stats": return self._send({"default_context_budget": 48000})
+                if p[2] == "stats": return self._send({"default_context_budget": 48000, **({} if stub.old_server else {"session_features": ["attempt_note", "task_snapshot"]})})
                 s = stub.sessions[p[3]]
                 if len(p) > 4 and p[4] == "next":
                     wait = int(self.path.split("wait=")[1]) if "wait=" in self.path else 1
@@ -384,6 +384,17 @@ check(rec8["fallback"].startswith("no_isolation") and rec8["totals"]["attempts"]
       "fallback: without sandboxes arm B is one attempt in the environment, and says so (never attempts side by side in one environment)")
 rec9, _, _, sb9, _ = run(roles(attempt=attempt_writes(WRONG_MAJ)), dict(arm="D", wall_s=60), live=[{"comm": "postgres", "cmdline": "postgres -D /data"}])
 check(rec9["fallback"].startswith("live_state: postgres") and rec9["totals"]["attempts"] == 1 and not [l for l in sb9.log if l[0] == "create"], "fallback: running state in the environment means no copies (arm D runs as one attempt)")
+
+def old(arm):
+    stub = Stub(roles(attempt=attempt_writes({1: 42}))); stub.old_server = True
+    env, execute = environment()
+    t = Tts(stub.base, TASK, execute, "/app", OPTS, dict(arm=arm, wall_s=30, poll_s=1))
+    try: res, _, rec = asyncio.run(t.run()); return rec, stub
+    except RuntimeError as e: return str(e), stub
+    finally: stub.close()
+r_b, s_b = old("B"); r_a, s_a = old("A")
+check(isinstance(r_b, str) and "attempt_note" in r_b and not s_b.sessions, "old server: arms that need a note refuse to run on a server that would ignore it (no session is opened)", r_b)
+check(isinstance(r_a, dict) and "task_snapshot" not in s_a.sessions["s1"].o, "old server: arm A runs, without the snapshot option")
 
 # ---- budgets ----------------------------------------------------------------------------------------------------------
 
