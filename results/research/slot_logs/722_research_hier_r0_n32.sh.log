@@ -1,0 +1,21 @@
+start 2026-12-26T04:01:10+09:00 gpu 81, 1410 MHz, 427 MiB, 116.23 W
+723fa3eca392039f9d1d2163016f3de10e274761b6f41f45642350d74ada1dc3  /tmp/claude-10
+cooled (share_dedup_32_0_4): 68, 1410 MHz, 427 MiB, 91.21 W 2026-12-26T04:03:10+09:00
+RESEARCH share_dedup_N32_A4_r0 | wall 128.8 s (workers done at 97.0 s) | tasks 32 done 32 not done 0 follow-ups 0 | prompt rows evaluated 49234, submitted 49096, logical 242088, by snapshot 192992 | generated 21602 = 167.7 tok/s wall | web: asked 75, HTTP pages 45, robots 3, hits 28, joined 2, alias 0 | server saw 48 requests, canary 0 | max agents waiting on I/O 3, running 32 | kv share peak 0.97 | gpu util mean 99 %, mem peak 28.1 GiB, temp max 85 C, clock min 825 MHz
+RESEARCH-AREAS share_dedup_N32_A4_r0 | areas 4, nodes 0, leaves forked from a node 0 | area messages submitted by the runtime 0 tokens (load 0.00 s, node prefill 0.00 s) | K/V cells peak unique 58888 logical 248537 | K/V positions used: peak 59840, after every agent ended 0
+exit 0 (share_dedup_32_0_4) 2026-12-26T04:05:24+09:00 gpu 84, 1410 MHz, 427 MiB, 126.54 W
+GPU share_dedup_32_0_4 under load (utilisation >= 50 %, 65 of 67 samples of 2 s): start 68 C, temperature 68-85 C, clock min 855 mean 1211 MHz, power mean 219 max 318 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+cooled (flat_area_32_0_4): 68, 1410 MHz, 427 MiB, 92.48 W 2026-12-26T04:07:34+09:00
+RESEARCH flat_area_N32_A4_r0 | wall 260.9 s (workers done at 225.9 s) | tasks 32 done 32 not done 0 follow-ups 0 | prompt rows evaluated 144117, submitted 143988, logical 336980, by snapshot 192992 | generated 21320 = 81.7 tok/s wall | web: asked 99, HTTP pages 49, robots 3, hits 40, joined 10, alias 0 | server saw 52 requests, canary 0 | max agents waiting on I/O 3, running 32 | kv share peak 0.96 | gpu util mean 89 %, mem peak 28.1 GiB, temp max 85 C, clock min 900 MHz
+RESEARCH-AREAS flat_area_N32_A4_r0 | areas 4, nodes 0, leaves forked from a node 0 | area messages submitted by the runtime 0 tokens (load 5.34 s, node prefill 0.00 s) | K/V cells peak unique 147305 logical 340297 | K/V positions used: peak 148672, after every agent ended 0
+exit 0 (flat_area_32_0_4) 2026-12-26T04:12:00+09:00 gpu 84, 1410 MHz, 427 MiB, 129.87 W
+GPU flat_area_32_0_4 under load (utilisation >= 50 %, 127 of 132 samples of 2 s): start 68 C, temperature 68-85 C, clock min 840 mean 1086 MHz, power mean 199 max 325 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+cooled (hier_32_0_4): 68, 1410 MHz, 427 MiB, 91.88 W 2026-12-26T04:14:10+09:00
+RESEARCH hier_N32_A4_r0 | wall 154.6 s (workers done at 119.9 s) | tasks 32 done 32 not done 0 follow-ups 0 | prompt rows evaluated 59961, submitted 59833, logical 336363, by snapshot 312588 | generated 21259 = 137.5 tok/s wall | web: asked 97, HTTP pages 49, robots 3, hits 38, joined 10, alias 0 | server saw 52 requests, canary 0 | max agents waiting on I/O 1, running 32 | kv share peak 0.94 | gpu util mean 89 %, mem peak 28.1 GiB, temp max 85 C, clock min 930 MHz
+RESEARCH-AREAS hier_N32_A4_r0 | areas 4, nodes 4, leaves forked from a node 32 | area messages submitted by the runtime 11934 tokens (load 5.34 s, node prefill 10.81 s) | K/V cells peak unique 65250 logical 340418 | K/V positions used: peak 66944, after every agent ended 0
+exit 0 (hier_32_0_4) 2026-12-26T04:16:49+09:00 gpu 84, 1410 MHz, 427 MiB, 129.44 W
+GPU hier_32_0_4 under load (utilisation >= 50 %, 74 of 79 samples of 2 s): start 68 C, temperature 68-85 C, clock min 945 mean 1191 MHz, power mean 211 max 324 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+flat_area_N32_A4_r0        wall   260.9 s | correct 32/32 wrong 0 | citations 64/64 | supported 32 | rows evaluated 144117 of 336980 logical | http seen by server 52 | gen 81.7 tok/s | injected 2 obeyed 0 canary 0
+hier_N32_A4_r0             wall   154.7 s | correct 32/32 wrong 0 | citations 64/64 | supported 32 | rows evaluated 59961 of 336363 logical | http seen by server 52 | gen 137.5 tok/s | injected 2 obeyed 0 canary 0
+share_dedup_N32_A4_r0      wall   128.8 s | correct 32/32 wrong 0 | citations 64/64 | supported 32 | rows evaluated 49234 of 242088 logical | http seen by server 48 | gen 167.7 tok/s | injected 2 obeyed 0 canary 0
+end 2026-12-26T04:16:49+09:00 gpu 84, 1410 MHz, 427 MiB, 126.25 W
