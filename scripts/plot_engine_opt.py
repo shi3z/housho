@@ -439,6 +439,202 @@ def fig9_validation():
            "run results/muse-int/slot_logs/30_int_core.sh.log;\nlimits: muse-study/transformers-reference.md section 3.", top=0.87, bottom=0.22)
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Single-flight prefix wait (HOUSHO_PREFIX_WAIT=1 against the switch off). All numbers of figures 10-13:
+# INT/singleflight/grid.csv (muse-int, commit f323bfd; columns: INT/singleflight/README.md), built by
+# scripts/singleflight_grid_table.py from the SWEEP lines of INT/slot_logs/3zzb3_int_singleflight_grid_a.sh.log
+# (harness prompt, 2K), 3zzb4_int_singleflight_grid_b.sh.log (8K, 16K) and 3zzb5_int_singleflight_grid_c.sh.log (32K).
+# Greedy; 64..68 suffix tokens and 16 generated tokens per context; every block started at <= 68 C and ended at
+# 83 C (hot-GPU times). Column uncached_run: "full" = the switch-off run of all n contexts exists; "first_K" = only
+# its first K contexts ran (no uncached time or row count of the cell is measured).
+SF_N = [1, 8, 32, 64, 128, 256]
+# grid.csv columns submitted / evaluated (prompt rows), one list per prefix, in the order of SF_N
+SF_SUBMITTED = {2048: [2112, 16909, 67645, 135294, 270589, 541182],       # rows 2-7
+                3160: [3224, 25805, 103229, 206462, 412925, 825854],      # rows 8-13 (prefix "harness")
+                8192: [8256, 66061, 264253, 528510, 1057021, 2114046],    # rows 14-19
+                16384: [16448, 131597, 526397, 1052798, 2105597, 4211198],  # rows 20-25
+                32768: [32832, 262669, 1050685, 2101374, 4202749, 8405502]}  # rows 26-31
+SF_EVALUATED = {2048: [2112, 2573, 4157, 6270, 10493, 18942],
+                3160: [3224, 3685, 5269, 7382, 11605, 20054],
+                8192: [8256, 8717, 10301, 12414, 16637, 25086],
+                16384: [16448, 16909, 18493, 20606, 24829, 33278],
+                32768: [32832, 33293, 34877, 36990, 41213, 49662]}
+HATCH_EC = "#8a8a8a"
+
+
+def fig10_singleflight_startup():
+    # grid.csv, prefix 2048: ttft_max (switch on) and base_ttft_max (switch off, full run: base_n == n) = "all started after"
+    n = [1, 8, 32, 64, 128, 256]
+    on = [1.271, 1.622, 4.181, 6.259, 10.721, 19.917]
+    off = [1.268, 10.048, 45.748, 124.573, None, None]  # 128, 256: uncached_run "first_8", only the first 8 contexts ran uncached
+    fig, ax = plt.subplots(figsize=(10.5, 5.6))
+    w = 0.36
+    for i in range(len(n)):
+        if off[i] is not None:
+            ax.bar(i - w / 2 - 0.02, off[i], w, color=ORANGE, zorder=3)
+            ax.text(i - w / 2 - 0.02, off[i] * 1.1, f"{off[i]:.1f}", ha="center", fontsize=8.8)
+        else:
+            ax.text(i - w / 2 - 0.02, 1.12, "uncached: NOT RUN\n(no value drawn)", ha="center", va="bottom", fontsize=8.0, color=INK2, rotation=90)
+        ax.bar(i + w / 2 + 0.02, on[i], w, color=BLUE, zorder=3)
+        ax.text(i + w / 2 + 0.02, on[i] * 1.1, f"{on[i]:.1f}", ha="center", fontsize=8.8)
+    ax.annotate("64 agents: 124.6 s -> 6.3 s\n(19.9x; both MEASURED)", (3 - w / 2 - 0.02, 124.573), textcoords="data", xytext=(3.75, 210),
+                fontsize=9, va="center", arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8, shrinkB=14))
+    ax.set_yscale("log")
+    ax.set_ylim(1, 400)
+    ax.set_yticks([1, 3, 10, 30, 100, 300])
+    ax.set_yticklabels(["1", "3", "10", "30", "100", "300"])
+    ax.set_xticks(range(len(n)))
+    ax.set_xticklabels([str(v) for v in n])
+    ax.set_xlabel("agents started at the same instant (common prefix 2,048 tokens)")
+    ax.set_ylabel("seconds until every agent has its first token (log scale)")
+    ax.grid(axis="x", visible=False)
+    ax.legend(handles=[Rectangle((0, 0), 1, 1, fc=ORANGE), Rectangle((0, 0), 1, 1, fc=BLUE)],
+              labels=["uncached: HOUSHO_PREFIX_WAIT off (default)", "single flight: HOUSHO_PREFIX_WAIT=1"], loc="upper left", fontsize=8.8)
+    finish(fig, "fig10_singleflight_startup.png",
+           "Figure 10. Start-up of agents sharing a 2K prefix: uncached vs single flight (MEASURED, one run per cell, hot)",
+           "Muse, scheduler + engine, ring on, 1,024 prompt rows per pass; each context = 2,048 common + 64..68 own prompt tokens, 16 generated, greedy. "
+           "Maximum TTFT of the cell.\nBlock started at <= 68 C and ended at 83 C; the uncached arm runs longer and therefore hotter (thermal confound not separated). "
+           "Uncached runs above 64 agents were not executed.\nReplies equal to the uncached run in every cell (all contexts up to 64; first 8 contexts at 128 and 256). "
+           "Source: results/muse-int/singleflight/grid.csv (muse-int).", top=0.9, bottom=0.2)
+
+
+def fig11_singleflight_rows():
+    # grid.csv, prefix 16384: submitted and evaluated. Uncached evaluation was run in full only at n = 1 (base_kind measured).
+    sub, ev = SF_SUBMITTED[16384], SF_EVALUATED[16384]
+    fig, ax = plt.subplots(figsize=(10.5, 5.6))
+    xs = list(range(len(SF_N)))
+    ax.plot(xs, sub, "-o", color=ORANGE, lw=2, ms=6)
+    ax.plot(xs, ev, "-o", color=BLUE, lw=2, ms=6)
+    for i in xs:
+        ax.annotate(f"{sub[i]:,}", (i, sub[i]), textcoords="offset points", xytext=(0, 8) if i else (6, 9), ha="center" if i else "left", fontsize=8.3)
+        if i:
+            ax.annotate(f"{ev[i]:,}", (i, ev[i]), textcoords="offset points", xytext=(0, -15), ha="center", fontsize=8.3)
+    ax.text(2.45, 1.75e6, "prompt rows submitted\n(= rows an uncached start evaluates)", fontsize=9, ha="right", va="center")
+    ax.text(3.0, 9.0e3, "prompt rows evaluated with single flight", fontsize=9, ha="center", va="center")
+    ax.annotate("256 agents: 33,278 of 4,211,198\nrows evaluated = 0.79 %;\n99.21 % of the prefill not computed",
+                (5, 33278), textcoords="data", xytext=(3.55, 1.1e5), fontsize=9, va="center",
+                arrowprops=dict(arrowstyle="-", color=INK2, lw=0.8, shrinkB=6))
+    ax.set_yscale("log")
+    ax.set_ylim(5e3, 1.2e7)
+    ax.set_xticks(xs)
+    ax.set_xticklabels([str(v) for v in SF_N])
+    ax.set_xlim(-0.35, 5.45)
+    ax.set_xlabel("agents started at the same instant (common prefix 16,384 tokens)")
+    ax.set_ylabel("prompt rows (tokens) of the start, all agents (log scale)")
+    finish(fig, "fig11_singleflight_rows.png",
+           "Figure 11. Prefill removed at a 16K common prefix: rows evaluated vs submitted (MEASURED counts)",
+           "One run per cell. Both curves are row counters of the single-flight run (HOUSHO_PREFIX_WAIT=1); the prefix was evaluated exactly once in every cell.\n"
+           "The uncached run was executed in full at 1 agent only (above: the first 2 contexts, for the reply check), so NO uncached time is drawn;\n"
+           "that an uncached start evaluates every submitted row is ARITHMETIC here (MEASURED where it ran: 2K up to 64 agents, 8K up to 8).\n"
+           "Greedy, hot GPU (83 C at the end of the block). Source: results/muse-int/singleflight/grid.csv (muse-int).", top=0.9, bottom=0.22)
+
+
+def fig12_singleflight_kv():
+    # grid.csv, prefix 16384: global_gb (gpu_bytes_in_use / 1e9) and global_saved_gb (bytes_saved_by_sharing / 1e9), global pool
+    use = [0.22, 0.232, 0.273, 0.327, 0.436, 0.654]
+    saved = [0.218, 1.745, 6.979, 13.959, 27.917, 55.835]
+    fig, ax = plt.subplots(figsize=(10.5, 5.4))
+    w = 0.36
+    for i in range(len(SF_N)):
+        ax.bar(i - w / 2 - 0.02, use[i], w, color=BLUE, zorder=3)
+        ax.bar(i + w / 2 + 0.02, saved[i], w, color="white", edgecolor=AQUA, hatch="///", linewidth=1.2, zorder=3)
+        ax.text(i - w / 2 - 0.02, use[i] + 0.8, f"{use[i]:.2f}", ha="center", fontsize=8.6)
+        ax.text(i + w / 2 + 0.02, saved[i] + 0.8, f"{saved[i]:.1f}" if saved[i] >= 1 else f"{saved[i]:.2f}", ha="center", fontsize=8.6)
+    ax.text(1.3, 40, "256 agents: 0.65 GB allocated,\n55.8 GB not allocated\n(98.8 % of the logical bytes shared)", fontsize=9, va="center")
+    ax.set_ylim(0, 62)
+    ax.set_xticks(range(len(SF_N)))
+    ax.set_xticklabels([str(v) for v in SF_N])
+    ax.set_xlabel("agents holding the same 16,384-token prefix")
+    ax.set_ylabel("GB (1e9 bytes), global K/V pool")
+    ax.grid(axis="x", visible=False)
+    ax.legend(handles=[Rectangle((0, 0), 1, 1, fc=BLUE), Rectangle((0, 0), 1, 1, fc="white", ec=AQUA, hatch="///", lw=1.2)],
+              labels=["in use on the GPU (gpu_bytes_in_use)", "saved by sharing: referenced again, not allocated (bytes_saved_by_sharing)"],
+              loc="upper left", fontsize=8.8)
+    finish(fig, "fig12_singleflight_kv.png",
+           "Figure 12. Global K/V pool at a 16K common prefix: in use vs saved by sharing (MEASURED counters)",
+           "One run per cell. Pool counters of the single-flight run while all contexts are live (13 global layers, whole context; pages of 64 positions shared by reference).\n"
+           "'Saved' is the pool's own counter of references beyond the first, not a measured uncached allocation: the uncached run was executed at 1 agent only.\n"
+           "Local pool (39 window layers) at 256 agents: 1.39 GB in use, 20.3 GB saved. Greedy, hot GPU.\nSource: results/muse-int/singleflight/grid.csv (muse-int).",
+           top=0.9, bottom=0.22)
+
+
+def fig13_singleflight_dedup():
+    # dedup ratio = 1 - evaluated / submitted, computed here from the two grid.csv columns (ARITHMETIC on MEASURED counters)
+    series = [(32768, "32,768", VIOLET), (16384, "16,384", YELLOW), (8192, "8,192", AQUA), (3160, "3,160 (harness prompt)", ORANGE),
+              (2048, "2,048", BLUE)]
+    fig, ax = plt.subplots(figsize=(10.5, 5.8))
+    xs = list(range(1, len(SF_N)))
+    ends = {}
+    for p, name, c in series:
+        r = [100.0 * (1 - e / s) for e, s in zip(SF_EVALUATED[p], SF_SUBMITTED[p])]
+        ax.plot(xs, r[1:], "-o", color=c, lw=2, ms=6)
+        ends[p] = (name, r)
+    # direct labels at the right end, spread so that they do not touch
+    ypos = {32768: 100.75, 16384: 99.75, 8192: 98.75, 3160: 97.6, 2048: 96.45}
+    for p, (name, r) in ends.items():
+        ax.text(5.1, ypos[p], f"{name}: {r[5]:.1f} %", va="center", fontsize=8.8)
+    for p, dy in ((32768, 9), (2048, -15)):
+        r = ends[p][1]
+        for i in (1, 2, 3):
+            ax.annotate(f"{r[i]:.1f}", (i, r[i]), textcoords="offset points", xytext=(0, dy), ha="center", fontsize=8.2)
+    ax.text(5.1, 101.75, "common prefix, tokens: share at 256 agents", fontsize=8.4, color=INK2, va="center")
+    ax.text(1.05, 82.3, "1 agent: 0 % in every row (nothing to share);\n8 agents: 84.8 / 85.7 / 86.8 / 87.2 / 87.3 %", fontsize=8.4, color=INK2, va="center")
+    ax.set_xticks(xs)
+    ax.set_xticklabels([str(v) for v in SF_N[1:]])
+    ax.set_xlim(0.55, 6.75)
+    ax.set_ylim(81, 102.5)
+    ax.set_yticks([82, 84, 86, 88, 90, 92, 94, 96, 98, 100])
+    ax.set_xlabel("agents started at the same instant")
+    ax.set_ylabel("prompt rows NOT evaluated, % of submitted\n(axis starts at 81 %)")
+    finish(fig, "fig13_singleflight_dedup.png",
+           "Figure 13. Start-up prefill removed by single flight, by prefix length and agents (MEASURED counts)",
+           "One run per cell. 1 - evaluated / submitted prompt rows of the run with HOUSHO_PREFIX_WAIT=1 (ARITHMETIC on two MEASURED counters). Each context adds 64..68 own\n"
+           "prompt tokens to the common prefix. 30 cells, prefix evaluated exactly once in each; greedy; hot GPU (83 C at the end of every block).\n"
+           "Replies equal to the uncached run: all contexts where it ran in full, else the first 8 (3,160; 2K) / 4 (8K) / 2 (16K) / 1 (32K) contexts.\n"
+           "Source: results/muse-int/singleflight/grid.csv (muse-int).", top=0.9, bottom=0.21)
+
+
+def fig14_graph_decision():
+    # INT/graph/README.md table, column "most a graph could gain ms (% of step)" = direct step - step launched as one graph
+    # (cool GPU 54-70 C, 1,410 MHz, 31 steps per decode cell; logs INT/slot_logs/3zzb1_int_graph_probe.sh.log,
+    #  3zzb2a_int_graph_probe_stream.sh.log, 3zzb2b_int_graph_probe_pass3.sh.log)
+    cells = ["decode\n1 row", "decode\n8 rows", "decode\n32 rows", "decode\n128 rows", "prefill chunk\n1,024 rows"]
+    c2k = [4.9, 4.4, 2.1, 0.7, 0.0]   # context 2K; prefill: chunk at 2K-8K
+    c8k = [4.6, 4.0, 1.9, 0.5, 0.0]   # context 8K; prefill: chunk at 8K-10K
+    ms2k = ["1.17 ms", "1.18 ms", "1.2 ms", "0.8 ms", "0"]
+    ms8k = ["1.21 ms", "1.23 ms", "1.2 ms", "0.7 ms", "0"]
+    fig, ax = plt.subplots(figsize=(10.5, 5.6))
+    w = 0.36
+    for i in range(len(cells)):
+        ax.bar(i - w / 2 - 0.02, c2k[i], w, color=BLUE, zorder=3)
+        ax.bar(i + w / 2 + 0.02, c8k[i], w, color=ORANGE, zorder=3)
+        for x, v, ms, tc in ((i - w / 2 - 0.02, c2k[i], ms2k[i], "white"), (i + w / 2 + 0.02, c8k[i], ms8k[i], INK)):
+            if v >= 1.5:   # label inside the bar, so that nothing touches the threshold line
+                ax.text(x, v - 0.1, f"{v:.1f} %\n{ms}", ha="center", va="top", fontsize=8.3, color=tc, zorder=4)
+            else:
+                ax.text(x, v + 0.1, f"{v:.1f} %\n{ms}" if v else "0 %", ha="center", va="bottom", fontsize=8.3)
+    ax.axhline(5.0, color=INK, lw=1.2, ls=(0, (5, 3)), zorder=2)
+    ax.text(4.55, 5.1, "registered rule: build if >= ~5 % at real batch sizes (or dominant at 1-8 rows)", fontsize=8.6, ha="right", va="bottom")
+    ax.text(2.42, 3.6, "one decode step = 1,099 kernel launches + 3 memcpys\n(prefill chunk: 1,087 + 4), no synchronisation inside\nthe step. "
+                      "Host time of the launches is 6.5-7.8 % of\na decode step, but it overlaps the GPU's work:\nthe bars are what a graph could remove.",
+            fontsize=8.4, color=INK2, va="center")
+    ax.set_ylim(0, 7.2)
+    ax.set_xticks(range(len(cells)))
+    ax.set_xticklabels(cells)
+    ax.set_xlim(-0.6, 4.6)
+    ax.set_ylabel("upper bound of the gain, % of the step time")
+    ax.set_xlabel("rows in the step")
+    ax.grid(axis="x", visible=False)
+    ax.legend(handles=[Rectangle((0, 0), 1, 1, fc=BLUE), Rectangle((0, 0), 1, 1, fc=ORANGE)],
+              labels=["context 2K (prefill: chunk at 2K-8K)", "context 8K (prefill: chunk at 8K-10K)"], loc="upper left", fontsize=8.8)
+    finish(fig, "fig14_graph_decision.png",
+           "Figure 14. CUDA graph for the Muse step, not built: upper bound of the gain per step (MEASURED, one run)",
+           "Bar = (direct step - the same step launched as one graph, launch to done) / direct step; still contains the readback a graph does not remove, and "
+           "excludes the 0.5 ms a new\ninstantiation costs whenever the row count, grid dimensions or kernel variant change. "
+           "Cool GPU (54-70 C, 1,410 MHz), 31 steps per decode cell. Decision: not built.\nSource: results/muse-int/graph/README.md (muse-int).",
+           top=0.9, bottom=0.2)
+
+
 if __name__ == "__main__":
     fig1_architecture()
     fig2_layers()
@@ -449,3 +645,8 @@ if __name__ == "__main__":
     fig7_agents()
     fig8_time_budget()
     fig9_validation()
+    fig10_singleflight_startup()
+    fig11_singleflight_rows()
+    fig12_singleflight_kv()
+    fig13_singleflight_dedup()
+    fig14_graph_decision()

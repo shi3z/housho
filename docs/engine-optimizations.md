@@ -82,9 +82,10 @@ Muse (`docs/muse-glimmer-status.md` section 2, `docs/muse-scheduler.md` section 
 | `HOUSHO_MUSE_KV_F32=1` | float32 K/V | off | diagnosis only |
 | `HOUSHO_MUSE_KV_CHECK`, `HOUSHO_KV_POISON` | page-table check and read counters before every step; freed pages filled with NaN | off | test modes |
 | `HOUSHO_KV_HOST_GIB` | pinned host-RAM tier for K/V pages | off | identity under the scheduler passed (40 agents x 4K) |
-| `HOUSHO_PREFIX_WAIT=1` | single-flight evaluation of a shared prompt prefix | off | CPU tests pass; not run on the GPU |
+| `HOUSHO_PREFIX_WAIT=1` | single-flight evaluation of a shared prompt prefix (section 3.13) | off (0) | GPU: every failure case passes at 16 contexts and the 30-cell grid (prefix 2K-32K x 1-256 contexts) evaluates the prefix exactly once with replies equal to the uncached run (greedy; all contexts where the uncached run was made in full, otherwise its first 8 / 4 / 2 / 1). Default not changed at the time of writing |
 | `HOUSHO_DECODE_BATCH`, `HOUSHO_STEP_BUDGET_MS`, `HOUSHO_SCHED_AGING`, `HOUSHO_SCHED_MAX_WAIT_S`, `HOUSHO_MAX_ACTIVE` | row selection and admission policies | off | CPU tests only; every policy number is SIMULATED |
-| `HOUSHO_GRAPH` | CUDA step graph | not wired for Muse | not built, not verified |
+| `HOUSHO_GRAPH` | CUDA step graph | not wired for Muse | **not built, by measurement**: the most a graph could gain is 0.5-4.9 % of a decode step and 0 % of a prefill chunk, below the registered ~5 % (section 5.1) |
+| `HOUSHO_MUSE_STEP_STATS=1\|2` | step statistics and the CUDA graph probe (launch counts, host time of the launches, one step replayed as a graph) | off | measuring tool only |
 
 Old model (`docs/speed-config-20261223.md` on `speed`; `docs/vcm3-milestone-20261224.md` on `vcm2`):
 
@@ -116,6 +117,7 @@ All MEASURED, one run each unless stated. Muse: `docs/muse-glimmer-status.md` se
 | real agent load, HOT | 8 agents, budget 48,000 (four runs) | 59.8-63.1 tok/s wall, 4 of 8 in each | - |
 | capacity, sequences with private pages in a 61.57 GiB pool | 8,192 / 32,768 / 65,536 positions | 336 / 124 / 67 (ring on) | 64 sequence slots beside a 12 GiB pool; 128 slots failed at start before VCM3 |
 | logical agents on the GPU | synthetic | 256 x 8K accommodated, 0 errors, not at a practical speed | 256 agents on 32 state seats, 158.8 tok/s, bit-identical |
+| simultaneous start on a common prefix, HOT, greedy, `HOUSHO_PREFIX_WAIT=1` (default off) | 64 agents x 2K / 256 x 16K / 256 x 32K | all started after 6.3 s (uncached 124.6 s) / 52.7 s / 95.6 s (uncached runs of the last two not made); 99.2 % / 99.4 % of the submitted prompt rows not evaluated | - |
 
 The two models are different weights with different sampling settings and different agent prompts; the pairs of
 real-agent runs follow the same protocol but are one run each and do not establish a difference in solving ability.
@@ -142,6 +144,12 @@ real-agent runs follow the same protocol but are one run each and do not establi
 | | 2,048 positions | 606 | 588 | 0.97x | same (two pools cost a little when nothing can be released) |
 | context budget 12,000 -> 48,000 | real agents, 8 concurrent: re-prefill share of wall time | 25.4 % | 7.2 % (A1), 7.8 % (A2) | 0.3x | MEASURED / DERIVED, not a controlled pair; `results/muse-int/*/_analysis/*.time_budget.md` |
 | | re-evaluated share of prompt rows | 54.4 % | 28.9 % (A1), 25.6 % (A2) | 0.5x | same, `docs/muse-glimmer-status.md` 4.7 |
+| uncached start -> single-flight prefix (`HOUSHO_PREFIX_WAIT=1`, default off) | 64 agents at once, 2,048 common tokens: time until every agent has its first token | 124.6 s | 6.3 s | 19.9x | MEASURED, hot, greedy, one run; `results/muse-int/singleflight/grid.csv` (`muse-int`) |
+| | 32 agents, harness system prompt (3,160 tokens) | 77.9 s | 6.1 s | 12.7x | same |
+| | 8 agents, 8,192 common tokens | 56.0 s | 8.8 s | 6.3x | same |
+| | 64 agents x 2K: prompt rows evaluated | 135,294 | 6,270 | 0.046x | same (row counters) |
+| | 256 agents x 16K: prompt rows evaluated | 4,211,198 submitted (uncached run NOT made; that it evaluates all of them is ARITHMETIC) | 33,278 | 0.008x | MEASURED after, ARITHMETIC before; same file |
+| | 256 synthetic agents x 8K, 8 turns each: generated tok/s over the wall time | 158.7 (210 of 256 finished) | 204.7 (256 of 256) | 1.29x | MEASURED, hot, one pair; `docs/muse-glimmer-status.md` section 5, `docs/muse-duplication-census.md` 2(a) (`muse-int`) |
 | old model: first -> tiled attention kernels | prompt of 8,192 tokens | 570 tok/s | 817 tok/s | 1.43x | MEASURED, `docs/attention-kernels.md` (`main`) |
 | old model: kernel switches | pure decode, 32 sequences at 8,192 | 94.46 ms | 90.94 ms | -3.7 % | MEASURED, `docs/speed-config-20261223.md` (`speed`) |
 | old model: kernel switches | real agents, 32 concurrent (27 ran) | 81.3 tok/s wall | 88.4 tok/s wall | 1.09x | MEASURED, one pair, `docs/roadmap-400.md` |
@@ -159,7 +167,8 @@ From `docs/muse-glimmer-status.md` section 5 (`muse-int`), by measurement only:
 * Prefill 2,000 tok/s: not met (1,595-1,699 cold at position 0; 520-700 rows/s hot inside the scheduler with real agents).
 * Real agent load 200 / 300 / 400 tok/s: **none met** (60-72 tok/s with 8-16 agents; 130-187 in trace replay).
 * Re-prefill below 10 % of prompt rows: not met (17-29 % at budget 48,000).
-* 256 agents x 8K resident on the GPU: accommodated, **not at a practical speed** (0.65 tok/s per agent, p50).
+* 256 agents x 8K resident on the GPU: accommodated, **not at a practical speed** (0.65 tok/s per agent, p50; with
+  the single-flight prefix wait, default off, 204.7 tok/s hot = 0.82 per agent).
 * 1,024 logical agents: not attempted.
 * Old model (`README.md`, `docs/roadmap-400.md` on `main`): 800 and 1,000 tok/s pure decode not reached; 400 tok/s
   under real agent load not reached by the arithmetic of the road map even with every lever (360).
@@ -519,8 +528,102 @@ fork from the snapshot. If the creator is cancelled, released, paused or out of 
 over; a waiter held longer than `HOUSHO_PREFIX_WAIT_MAX_S` (60) goes on alone; waiters compare the prefix token for
 token (the hash only finds it).
 
-**Status.** CPU check on a scripted engine: same output hash, prompt rows 38,944 -> 19,576; mock tests pass at 8 and
-64 contexts and a sweep to 1,024. **Not run on the GPU** (run `3s` queued).
+**Status** (`docs/muse-glimmer-status.md` sections 2 and 5, `muse-int`): `HOUSHO_PREFIX_WAIT=1`, **default 0**. The
+census (`docs/muse-duplication-census.md` section 4) plans it "on by default once the GPU cases pass"; the cases
+and the grid below have passed since, the default has not been changed, and the status document still lists the
+GPU cases as queued. Everything below was run with the switch set by hand.
+
+**Checks (MEASURED, one run each).**
+
+* CPU, scripted engine: same output hash, prompt rows 38,944 -> 19,576; mock tests at 8 and 64 contexts and a
+  sweep to 1,024.
+* GPU identity pair (trace replay, 32 turns): output hash 2573084d0fbef319 with the switch off and on, prompt rows
+  99,664 -> 67,384 (`results/muse-int/slot_logs/3s_int_synth256x8k_pfxwait.sh.log`).
+* GPU cases, 16 contexts on the agents' 2,415-token prefix (`3zza_int_singleflight_cases.sh.log`): all pass.
+  Plain sharing: 3,469 prompt rows evaluated instead of 39,694, wall 2.9 s instead of 25.0 s, every reply equal to
+  the reference, the prefix stored once and nothing held after release. Creator cancelled, released or paused
+  inside the prefix: one waiter takes over, the prefix is evaluated at most twice (5,453-5,884 rows). Time-out
+  shorter than the prefix, and no snapshot slot: waiters go on alone, replies equal. One token different, the same
+  tokens at another offset, nested prefixes: no false sharing. The 128-context cell of that run is INVALID (its
+  switch-off run passed the test's 120 s deadline; `results/muse-int/singleflight/README.md`).
+
+**Grid (MEASURED, one run per cell; `results/muse-int/singleflight/grid.csv` and `README.md` beside it, logs
+`3zzb3`, `3zzb4`, `3zzb5_int_singleflight_grid_{a,b,c}.sh.log`, `muse-int`).** n contexts submitted in the same
+instant, each = common prefix + 64-68 own prompt tokens, 16 tokens generated; prefix = the runtime's system prompt
+(3,160 tokens with default options) or 2,048 / 8,192 / 16,384 / 32,768 tokens; n = 1, 8, 32, 64, 128, 256; 30
+cells. Conditions that limit what the numbers mean:
+
+* **Greedy decoding**: a numerical identity check, not agent sampling.
+* **Hot GPU**: every block started at <= 68 C and ended at 83 C; the slot scripts declare the times hot-GPU times.
+  The clock is logged only between blocks (1,410 MHz there), so throttling inside a block is not recorded. The
+  uncached arm of a cell runs longer than the single-flight arm and is therefore hotter; the two are not separated.
+* **The uncached (switch-off) run was made in full only** up to 64 contexts at 2K, 32 at the harness prompt, 8 at
+  8K and 1 at 16K and 32K (pruned for time). Above that only its first 8 (harness prompt, 2K) / 4 (8K) / 2 (16K) /
+  1 (32K) contexts were run, and **reply identity is checked on those contexts only**. For such cells no uncached
+  time, row count or memory exists; this document gives none and no figure draws one.
+
+Results:
+
+* The common prefix was evaluated exactly once in all 30 cells (0 take-overs, 0 time-outs; n - 1 contexts waited
+  and started from the snapshot), and every compared reply equals the uncached run's.
+* **Start-up time (Figure 10).** 64 agents on a 2K prefix: all have their first token after **6.3 s instead of
+  124.6 s (19.9x)**, both arms MEASURED; 32 agents: 4.2 s against 45.7 s; 8 agents: 1.6 s against 10.0 s. Harness
+  system prompt: 32 agents 6.1 s against 77.9 s, 8 agents 2.5 s against 16.5 s. 8K prefix, 8 agents: 8.8 s against
+  56.0 s. Without an uncached counterpart: 256 agents have all started after 19.9 s (2K), 24.4 s (harness prompt),
+  32.2 s (8K), 52.7 s (16K) and 95.6 s (32K).
+* **Prefill not computed (Figures 11 and 13).** At 16K x 256 agents 33,278 of the 4,211,198 submitted prompt rows
+  were evaluated: 99.2 % of the prefill is not computed (row counters, MEASURED; the uncached run of this cell
+  was not made, so its time is not known). At 32K x 256: 49,662 of 8,405,502 (99.4 %). The share 1 - evaluated /
+  submitted is 84.8-87.3 % at 8 agents, 93.9-96.7 % at 32 and 96.5-99.4 % at 256, rising with the prefix length
+  because every context still evaluates its own 64-68 tokens (ARITHMETIC on the two counters).
+* **K/V (Figure 12).** With 256 contexts alive on a 16K prefix the global pool holds 0.65 GB and its
+  `bytes_saved_by_sharing` counter reads 55.8 GB (98.8 % of the logical bytes); the local pool holds 1.39 GB with
+  20.3 GB saved. At 32K x 256: 0.87 GB in use, 111.7 GB saved. "Saved" is the pool's count of references beyond
+  the first, not a measured uncached allocation.
+* **What it does not do.** One agent gains nothing, and the first agent of a group still pays the whole prefix:
+  2.1 s for the harness system prompt, 15.3 s for 16K. The single 32K context took 50.8 s with the switch on and
+  40.3 s with it off although both evaluate the same 32,832 rows: cause not examined (order and thermal state of
+  the two arms are not in the log), so differences of that size between arms are not evidence.
+* **Agent-shaped load (synthetic, hot, one pair; status section 5, census 2(a)).** 256 agents x 8K started at once
+  with 8 turns each: 158.7 -> 204.7 generated tok/s over the wall time, 256 of 256 agents finished instead of 210;
+  548,760 prompt rows (33 % of 1.67 M) were served from the snapshot instead of being evaluated.
+
+![Figure 10](figures/engine-opt/fig10_singleflight_startup.png)
+
+*Figure 10: time until every agent has its first token, 2K common prefix; uncached runs above 64 agents were not made
+and are not drawn.*
+
+![Figure 11](figures/engine-opt/fig11_singleflight_rows.png)
+
+*Figure 11: prompt rows submitted and evaluated at a 16K prefix. Counts only: no uncached time exists above one
+agent.*
+
+![Figure 12](figures/engine-opt/fig12_singleflight_kv.png)
+
+*Figure 12: global K/V pool at a 16K prefix, bytes in use and the pool's saved-by-sharing counter.*
+
+![Figure 13](figures/engine-opt/fig13_singleflight_dedup.png)
+
+*Figure 13: share of the submitted prompt rows not evaluated, all 30 cells except n = 1 (0 %).*
+
+**Where it matters, and what duplication remains** (`docs/muse-duplication-census.md`, `muse-int`; real-agent
+logs of 8-16 agents and the synthetic 256-agent replays; the census marks its own entries MEASURED, LOG or
+THEORETICAL - LOG and THEORETICAL are ARITHMETIC in the marks of this document). The harness starts trials seconds
+apart, so real runs rarely collide on the prefix: 0-4 duplicate evaluations per run, 0-1.9 % of the prompt rows
+(MEASURED); a synchronized start always collides (33 % of the prompt rows in the 256-agent replay). Ranking of the
+duplicated work between agents, largest first:
+
+| # | duplicate | size | state |
+|---|---|---|---|
+| 1 | rebuilds after a stall | 5-10 % of wall at budget 48,000 with 8-16 agents, 18-26 % of prompt rows (MEASURED) | remaining |
+| 2 | rebuilds at the context budget | 25 % of wall at 12,000 -> 2-4 % at 48,000 (MEASURED) | mostly removed by the larger budget |
+| 3 | common prefix at a synchronized start | 33 % of prompt rows synthetic, 0-1.9 % real (MEASURED); 28.7 GB of K/V at 256 x 8K (ARITHMETIC) | removed with `HOUSHO_PREFIX_WAIT=1` (default off) |
+| 4 | the same task text in several agents, beyond the declared prefix | <= 0.7 % of prompt rows, 562 tokens per extra attempt, < 0.1 GB (ARITHMETIC) | remaining, small |
+| 4b | host-tier restores under rotation (more agents than fit) | 3,082 GB read back to the device in one 37-minute run of 512 agents x 8K (MEASURED); time share not separated | remaining |
+| 5 | partial-page copy at a fork | <= 0.84 GB of device copies per run, < 1 s (ARITHMETIC) | left as it is |
+| 6 | identical requests | none found beyond #4 | to be counted |
+
+Tool results are not a duplicate of K/V but the largest block of prompt rows (65-70 % at budget 48,000).
 
 ### 3.14 Old model: virtual context memory and state seats, and why they do not apply to Muse
 
@@ -651,7 +754,7 @@ each), which two pairs of 8 tasks cannot establish as a difference in ability.
 | `stall_append` (B) against stall rebuild (A), Muse, two pairs | repeated-prefill share 17.1 % and 17.5 % against a registered limit of 10 %: **rule not met in either pair; not taken forward** | budget rebuilds remain (4 per run); tok/s below A in pair 1 and above in pair 2; solved per GPU-hour not below A (`docs/muse-stall-append-protocol.md`, status 4.7) |
 | Scheduler policies | no throughput gain; latency moves between TTFT and TPOT | one forward pass per step and the prompt rows in it bound the load (SIMULATED; no policy has run on the GPU) |
 | 16 real agents against 8 (Muse) | 71.5 against 67.8 tok/s: no more throughput; 12 of 16 sessions hit their time limit | 61 % of the wall time was prefill, in mixed steps of 1.14 s during which every decoder waits; each agent got half the rate |
-| 256 agents x 8K (synthetic) | accommodated (0 errors, 0 memory waits, 64.1 GiB process memory) but 158.7 tok/s over 2,518 s = 0.65 tok/s per agent; 210 of 256 finished in the limit; TTFT p95 1,316 s | 76 % of the step time was prompt rows: all first prompts at once, the shared prefix not yet a snapshot (section 3.13). After the prompts the decode phase ran at about 517 tok/s |
+| 256 agents x 8K (synthetic) | accommodated (0 errors, 0 memory waits, 64.1 GiB process memory) but 158.7 tok/s over 2,518 s = 0.65 tok/s per agent; 210 of 256 finished in the limit; TTFT p95 1,316 s | 76 % of the step time was prompt rows: all first prompts at once, the shared prefix not yet a snapshot (section 3.13). After the prompts the decode phase ran at about 517 tok/s. With `HOUSHO_PREFIX_WAIT=1` the same load ran at 204.7 tok/s and all 256 finished (one pair, hot) |
 | Sequence-id exhaustion fix, old model | two GPU runs **invalid** | run 1 started while another test held the GPU (queue ordering error); run 2 built a second engine in one process and two copies of the 62 GiB model do not fit: defects of the test, not results about the fix (`results/btf/seq_exhaust/README.txt`, `seqfix`). Re-run on Muse, where two engines fit: old allocation times out (exit 124), fixed passes (`results/muse_glimmer/seq_exhaust/`, `muse-int`) |
 | Docker network pool | 5 of 32 trials failed before the agent started in both 32-agent jobs | the daemon's 31 built-in address pools, 27 free. An explicit subnet per trial works (600 networks created, isolation kept); opt-in, not merged (`docs/docker-network-scaling.md`, `net-pool`) |
 | CPU oversubscription | 128 / 256 real agents are possible on this host only at 5.3 / 10.7 times the cores in declared limits | 24 cores; without oversubscription the ceiling is about 20 light trials. Such runs are load experiments, not scores under official conditions (same document; UNVERIFIED at 128 / 256) |
@@ -664,6 +767,59 @@ each), which two pairs of 8 tasks cannot establish as a difference in ability.
 | First 8-agent Muse attempt | reached a foreign program on port 8189 (the probe accepted HTTP 404) | fixed (`curl -f`); the run was repeated |
 | Old-model rotation with a 16-token quantum at 64 x 65,536 | 43 % of the throughput without rotation | not explained by transfer time; prefill per generated token tripled (`docs/scaling-next-steps.md`, `main`) |
 
+### 5.1 Decision: no CUDA graph for the Muse step
+
+Source: `results/muse-int/graph/README.md` (`muse-int`; logs `results/muse-int/slot_logs/3zzb1_int_graph_probe.sh.log`,
+`3zzb2a_int_graph_probe_stream.sh.log`, `3zzb2b_int_graph_probe_pass3.sh.log`). All MEASURED, one run, tool
+`muse_grid` with `HOUSHO_MUSE_STEP_STATS`, cool GPU (54-70 C, 1,410 MHz), 31 steps per decode cell.
+
+The rule was registered before the measurement: build the graph if it gains >= ~5 % at real batch sizes or is
+dominant at 1-8 rows. A decode step is **1,099 kernel launches and 3 memcpys** (a prefill chunk: 1,087 and 4) with
+no synchronisation inside the step and one readback at its end. The host spends 6.5-7.8 % of a decode step in
+those launches, but they overlap the GPU's work, so that is not what a graph saves. The saving was bounded by
+replaying one whole step as a single graph and timing launch to done:
+
+| cell | direct step, ms | host time of the launches, ms (% of step) | the step as one graph, ms | most a graph could gain, ms (% of step) |
+|---|---:|---:|---:|---:|
+| decode 1 row, context 2K | 23.65 | 1.55-1.61 (6.5-6.8) | 22.48 | 1.17 (4.9) |
+| decode 1 row, 8K | 26.50 | 1.77-1.91 (6.7-7.2) | 25.29 | 1.21 (4.6) |
+| decode 8 rows, 2K | 26.90 | 1.76-1.89 (6.6-7.0) | 25.72 | 1.18 (4.4) |
+| decode 8 rows, 8K | 30.79 | 2.06-2.42 (6.7-7.8) | 29.56 | 1.23 (4.0) |
+| decode 32 rows, 2K | 54.9 | 3.64-3.69 (6.6-6.7) | 53.74 | 1.2 (2.1) |
+| decode 32 rows, 8K | 63.9 | 4.34-4.39 (6.8-6.9) | 62.71 | 1.2 (1.9) |
+| decode 128 rows, 2K | 114.3 | 7.60-7.68 (6.6-6.7) | 113.51 | 0.8 (0.7) |
+| decode 128 rows, 8K | 138.1 | 9.40-9.55 (6.8-6.9) | 137.40 | 0.7 (0.5) |
+| prefill chunk 1,024 rows at 2K-8K | 824-830 | 40.4-40.7 (4.9) | 828-833 | 0 |
+| prefill chunk 1,024 rows at 8K-10K | 975 | 39.5-40.5 (4.0-4.1) | 976 | 0 |
+
+![Figure 14](figures/engine-opt/fig14_graph_decision.png)
+
+*Figure 14: the upper bound of the gain against the registered threshold.*
+
+**Not built.** The bound is below 5 % in every cell: at most 4.9 % at one row on a 2K context, about 1.2 ms per
+step whatever the row count, and nothing for a prefill chunk - while prefill inside the scheduler is the measured
+bottleneck (section 6). The bound is generous: it still contains the end-of-step readback, which a graph does not
+remove, and it leaves out the 0.5 ms a new instantiation costs (capture 0.35-0.4 ms, launch 0.08 ms) whenever the
+row count, the grid dimensions or the kernel variant change, which in agent load is nearly every step. In the
+real-load replay the step time minus the sum of the kernel times is 1.25-1.8 ms per step: 3.0-3.5 % of a 2-8-row
+decode step, 0.2 % of a prefill chunk. Recorded for whoever revisits it: the Muse engine launches on the default
+stream (capture needs `HOUSHO_STREAM=1`), the first step allocates the attention score workspace inside the step,
+and several by-value arguments depend on the step. The wave pattern on which the old model's `HOUSHO_GRAPH` failed
+identity (table above) was not examined.
+
+### 5.2 Measured, nothing built
+
+* **Prefix precomputation at server start: not built.** It would remove only the first agent's evaluation of the
+  system prompt: 2.1 s of TTFT for the 3,160-token harness prompt, once (MEASURED, hot, one run: `grid.csv`, row
+  `harness`, n = 1); every later agent is already served from the snapshot, or by the single flight when they
+  start together. The decision is recorded here; the files on `muse-int` hold the measurement, not the decision.
+* **Prompt-layout change (prefix-aware harness): not built.** The rendered first prompt already puts the fixed text
+  first and ends the common prefix where the task text begins. For rebuilt prompts, over 6 runs and 69 rebuilds
+  (679,554 rows evaluated again) 10 of the 30 later rebuilds reused the stable part: 15,341 rows = 2.3 % of the
+  rebuilt rows, 0.6 % of all prompt rows (MEASURED). At a 100 % hit rate it would be 46K rows = **1.8 % of prompt
+  rows** (ARITHMETIC by log replay; the census marks it LOG), below the registered 2 % threshold
+  (`docs/muse-duplication-census.md` section 6, `muse-int`).
+
 ## 6. Current bottleneck and open work
 
 From `docs/muse-glimmer-status.md` section 5 (`muse-int`). Everything in this section is a plan or a hypothesis
@@ -674,7 +830,9 @@ unless marked MEASURED.
   them. The fitted cost is 1.06-1.21 ms per prompt row hot against 1.0 ms per row on the cool bench at 8K.
 * **HYPOTHESIS:** the scheduler's prefill rate is the bench rate at the hot clock and at deeper contexts; chunking
   and mixing with decode rows delay the decoders but do not explain the rate. To be tested by step-budget replays.
-* **Shared prefix:** `HOUSHO_PREFIX_WAIT` on the GPU, then 256 x 8K again (queued).
+* **Shared prefix:** `HOUSHO_PREFIX_WAIT` has passed its GPU cases and the grid and has run 256 x 8K (section
+  3.13); it is still default-off. Open: the default, uncached counterparts of the large cells (not made), and a
+  scope field in the snapshot key before any multi-tenant use (census section 5).
 * **K/V precision:** a storage with the same 16 bits per element for the long-prompt maximum (proposed; section 5).
 * **Attention workspace:** equality of the workspace and streaming kernels at large sizes, then `auto` by default.
 * **Capacity (ARITHMETIC, not measured):** an 8K agent with the ring and a shared 2,415-token prefix needs 162 MB;
@@ -693,4 +851,6 @@ unless marked MEASURED.
     python3 scripts/plot_engine_opt.py      # CPU only; writes docs/figures/engine-opt/*.png
 
 The script holds the plotted numbers in small tables with the source file of each beside it. Figures 1, 2 and the
-right half of Figure 6 are schematics and say so; no plotted point is simulated or interpolated.
+right half of Figure 6 are schematics and say so; no plotted point is simulated or interpolated. Figures 10-13
+plot `results/muse-int/singleflight/grid.csv` and Figure 14 the table of `results/muse-int/graph/README.md` (both
+on `muse-int`); where the uncached run of a cell was not made, nothing is drawn for it.
