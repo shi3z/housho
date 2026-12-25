@@ -89,13 +89,14 @@ struct Bench {
     std::vector<float> hq, hg;
     SpaDev dev;
     int fail = 0;
+    int window = 0;
     int poison_mp = -1;     // >= 0: the workspaces of the grouped families are filled with NaN before the first launch of a timing
 
     MuseAttnArgs args() const {
         MuseAttnArgs a;
         a.K = K, a.V = V, a.table = table, a.slots = slots, a.pos = pos;
         a.max_pages = PPS, a.n_attn = 1, a.page_len = PL, a.kv_width = KW, a.layer = 0;
-        a.n_head = H, a.hd = HD, a.per_kv = H / HKV, a.window = 0, a.scale = (float) (1.0 / std::sqrt((double) HD));
+        a.n_head = H, a.hd = HD, a.per_kv = H / HKV, a.window = window, a.scale = (float) (1.0 / std::sqrt((double) HD));
         return a;
     }
     void set_table(const Cell & c, bool shared) {
@@ -290,6 +291,12 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
                 }
     } else tcn[0] = tc[0], tcn[1] = tc[1];
     b.poison_mp = -1;
+    // the engine's form (muse_attn_fast, family 2 = HOUSHO_MUSE_ATTN=tc), as it launches itself: must give the tc1 bits
+    MuseAttnPlan pt;
+    pt.family = 2, pt.max_pos = mp;
+    const double t_tci = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, pt); }, o);
+    const bool tci_same = !o_tc[1].empty() && same(o, o_tc[1]);
+    if (!tci_same) ++bad_tc;
     b.fail += bad_sg + bad_fg + bad_tc;
     double d_fl[2], d_t0[2] = {NAN, NAN}, d_t1[2] = {NAN, NAN}, mean_abs = 0;
     diff(o_fl, o_b, d_fl[0], d_fl[1]);
@@ -306,7 +313,7 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
            " tc0_us=%.1f tc0_cfg=%s tc0_launch=%d tc0_loaded=%ld tc1_us=%.1f tc1_cfg=%s tc1_loaded=%ld tcn0_us=%.1f tcn0_cfg=%s tcn1_us=%.1f tcn1_cfg=%s tc_bits=%s"
            " d_fl=%.2e/%.2e d_tc0=%.2e/%.2e d_tc1=%.2e/%.2e mean_abs_out=%.3e"
            " plan_us=%.1f/%.1f/%.1f upload_us=%.1f items=%d/%d/%d/%d"
-           " tc1_sync_us=%.1f fast_gflops=%.0f tc0_tflops=%.1f tc1_tflops=%.1f cell_s=%.1f gpu=%s\n",
+           " tci_us=%.1f tci_bits=%s tc1_sync_us=%.1f fast_gflops=%.0f tc0_tflops=%.1f tc1_tflops=%.1f cell_s=%.1f gpu=%s\n",
            section, extra.c_str(), T, mp, pos_rows, pos_unique, n_group_rows, (int) fits272, (int) fits2g,
            us(t_a), us(t_as), us(t_b), us(t_bs), us(t_fl),
            us(sg.t), sg.cfg.c_str(), sg.launches, sg.loaded, sg.t >= 1e29 ? "n/a" : bad_sg ? "DIFFERENT" : "identical_to_fast",
@@ -315,7 +322,52 @@ static void measure(Bench & b, const Cell & c, const char * section, const std::
            bad_tc ? "FORMS_DIFFER" : "all_forms_identical",
            d_fl[0], d_fl[1], d_t0[0], d_t0[1], d_t1[0], d_t1[1], mean_abs,
            plan_us[0], plan_us[1], plan_us[2], upload_us, items[0], items[1], items[2], items[3],
-           us(tc_sync.t), flop / std::min(t_b, t_bs) / 1e9, flop / tc[0].t / 1e12, flop / tc[1].t / 1e12, now() - t_cell, smi().c_str());
+           us(t_tci), tci_same ? "identical_to_tc1" : "DIFFERENT", us(tc_sync.t), flop / std::min(t_b, t_bs) / 1e9, flop / tc[0].t / 1e12, flop / tc[1].t / 1e12, now() - t_cell, smi().c_str());
+}
+
+// The engine's tensor-core attention in every form against fast and flash, global (window 0) or window layer.
+static void measure_tci(Bench & b, const Cell & c, int window, const std::string & extra) {
+    cool_wait(76, 68, 90);
+    const int T = (int) c.slots.size(), mp = c.max_pos();
+    b.window = window;
+    const MuseAttnArgs a = b.args();
+    b.set_table(c, true);
+    b.set_rows(c.slots, c.pos);
+    std::vector<float> o_f, o_fl, o, o_ref;
+    MuseAttnPlan pf, pfl, pt;
+    pf.family = 0, pf.max_pos = mp, pfl.family = 1, pfl.max_pos = mp, pt.family = 2, pt.max_pos = mp;
+    const double t_f = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, pf); }, o_f);
+    const double t_fl = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, pfl); }, o_fl);
+    const double t_auto = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, pt); }, o_ref);
+    Best best;
+    int bad = 0;
+    std::string all;
+    for (int form : {1, 0})
+        for (int nw : {1, 2, 4})
+            for (int as : {0, 1}) {
+                MuseAttnPlan p2 = pt;
+                p2.split = form, p2.b1 = nw, p2.cp = as + 1;
+                char cfg[64];
+                snprintf(cfg, sizeof cfg, "%s/w%d%s", form ? "par" : "ser", nw, as ? "/ca" : "");
+                const double t = b.time(T, [&] { muse_attn_fast(a, b.q, b.gate, b.out, T, p2); }, o);
+                if (t >= 1e29) continue;
+                if (!same(o, o_ref)) ++bad, printf("# TCIDIFF %s window %d: %s differs from the default launch\n", extra.c_str(), window, cfg);
+                best.take(t, cfg, 0, 0);
+                char one[96];
+                snprintf(one, sizeof one, "%s%s:%.1f", all.empty() ? "" : ",", cfg, t * 1e6);
+                all += one;
+            }
+    b.fail += bad;
+    double d[2], dfl[2];
+    diff(o_ref, o_f, d[0], d[1]);
+    diff(o_fl, o_f, dfl[0], dfl[1]);
+    long posr = 0;
+    for (int i = 0; i < T; ++i) posr += c.pos[(size_t) i] - (window > 0 ? std::max(0, c.pos[(size_t) i] - window + 1) : 0) + 1;
+    const size_t need = (size_t) T * H * (size_t) (window > 0 ? std::min(mp / PL + 1, (window + PL - 2) / PL + 1) : mp / PL + 1) * PL * 4;
+    printf("TCI %s window=%d T=%d maxpos=%d pos_rows=%ld fits272=%d fast_us=%.1f fl_us=%.1f tci_us=%.1f tci_best_us=%.1f tci_best=%s tci_bits=%s d_tci=%.2e/%.2e d_fl=%.2e/%.2e tflops=%.1f forms=%s gpu=%s\n",
+           extra.c_str(), window, T, mp, posr, (int) (need <= ((size_t) 272 << 20)), t_f * 1e6, t_fl * 1e6, t_auto * 1e6, best.t * 1e6, best.cfg.c_str(), bad ? "FORMS_DIFFER" : "all_forms_identical",
+           d[0], d[1], dfl[0], dfl[1], (double) posr * 16384.0 / t_auto / 1e12, all.c_str(), smi().c_str());
+    b.window = 0;
 }
 
 // B rows, one per sequence, all at position prefix + suffix - 1; n_shared of them in n_groups groups whose members
@@ -348,7 +400,7 @@ static std::vector<int> ints(const std::string & s) {
 int main(int argc, char ** argv) {
     setvbuf(stdout, nullptr, _IOLBF, 0);
     setenv("HOUSHO_MUSE_ATTN_WS_MB", "2048", 0);
-    std::string sections = "grid,gsize,prefill,forkpf,agents,invar";
+    std::string sections = "grid,gsize,prefill,forkpf,agents,invar,tci";
     std::vector<int> batches = {1, 8, 16, 32, 64, 128}, prefixes = {2048, 8192, 16384, 32768}, suffixes = {128, 512, 2048, 8192}, shares = {0, 25, 50, 75, 90, 97, 100};
     double max_s = 600;
     for (int i = 1; i + 1 < argc; i += 2) {
@@ -434,7 +486,7 @@ int main(int argc, char ** argv) {
                     measure(b, c, "gsize", ex, true);
                 }
     if (has("prefill"))
-        for (int ctx : {8192, 32768})
+        for (int ctx : {2048, 8192, 16384, 32768})
             for (int R : {64, 256, 1024}) {
                 if (over()) {
                     ++pruned;
@@ -471,6 +523,78 @@ int main(int argc, char ** argv) {
                     c.name = ex;
                     measure(b, c, "forkpf", ex);
                 }
+    if (has("tci")) {
+        // the engine's form: decode rows and prompt chunks, global and window layers
+        auto own = [] {
+            Cell c;
+            c.leader.resize(NSEQ);
+            for (int s = 0; s < NSEQ; ++s) c.leader[(size_t) s] = s;
+            return c;
+        };
+        for (int window : {0, 2048}) {
+            for (int ctx : {2048, 8192, 32768})
+                for (int B : {1, 8, 16, 64, 128}) {
+                    if (over()) {
+                        ++pruned;
+                        continue;
+                    }
+                    Cell c = own();
+                    for (int i = 0; i < B; ++i) c.slots.push_back(i), c.pos.push_back(ctx - 1 - 3 * i);    // partial pages, positions differ
+                    char ex[160];
+                    snprintf(ex, sizeof ex, "mode=decode rows=%d ctx=%d", B, ctx);
+                    measure_tci(b, c, window, ex);
+                }
+            for (int ctx : {2048, 4096, 8192, 16384, 32768})
+                for (int R : {256, 1024}) {
+                    if (over()) {
+                        ++pruned;
+                        continue;
+                    }
+                    Cell c = own();
+                    for (int i = 0; i < R; ++i) c.slots.push_back(0), c.pos.push_back(ctx - R + i);
+                    char ex[160];
+                    snprintf(ex, sizeof ex, "mode=prefill rows=%d ctx=%d", R, ctx);
+                    measure_tci(b, c, window, ex);
+                }
+        }
+        // a row alone against the same row among decode rows and inside prompt chunks of several sizes (chunk split)
+        for (int window : {0, 2048}) {
+            b.window = window;
+            const MuseAttnArgs a = b.args();
+            Cell c = own();
+            b.set_table(c, true);
+            int bad = 0, checks = 0;
+            const int ctx = 9000;
+            MuseAttnPlan pt;
+            pt.family = 2;
+            std::vector<float> alone, o;
+            b.set_rows({5}, {ctx - 1});
+            pt.max_pos = ctx - 1;
+            b.time(1, [&] { muse_attn_fast(a, b.q, b.gate, b.out, 1, pt); }, alone, 0);
+            for (int kind = 0; kind < 2; ++kind)
+                for (int n : kind == 0 ? std::vector<int>{2, 8, 64, 128} : std::vector<int>{3, 64, 333, 1024})
+                    for (int form : {-1, 0, 1}) {
+                        std::vector<int> sl, ps;
+                        for (int i = 0; i < n - 1; ++i) sl.push_back(kind == 0 ? i + 6 : 5), ps.push_back(kind == 0 ? ctx - 1 - 97 * i : ctx - n + i);
+                        sl.push_back(5), ps.push_back(ctx - 1);
+                        b.set_rows(sl, ps);
+                        CK(cudaMemcpy(b.q + (size_t) (n - 1) * ROW, b.hq.data(), ROW * 4, cudaMemcpyHostToDevice));
+                        CK(cudaMemcpy(b.gate + (size_t) (n - 1) * ROW, b.hg.data(), ROW * 4, cudaMemcpyHostToDevice));
+                        MuseAttnPlan p2 = pt;
+                        p2.split = form;
+                        b.time(n, [&] { muse_attn_fast(a, b.q, b.gate, b.out, n, p2); }, o, 0);
+                        CK(cudaMemcpy(b.q + (size_t) (n - 1) * ROW, b.hq.data() + (size_t) (n - 1) * ROW, ROW * 4, cudaMemcpyHostToDevice));
+                        CK(cudaMemcpy(b.gate + (size_t) (n - 1) * ROW, b.hg.data() + (size_t) (n - 1) * ROW, ROW * 4, cudaMemcpyHostToDevice));
+                        const bool eq = o.size() == (size_t) n * ROW && memcmp(o.data() + (size_t) (n - 1) * ROW, alone.data(), ROW * 4) == 0;
+                        ++checks, bad += !eq;
+                        if (!eq) printf("TCI INVAR FAIL window %d: alone vs %s %d (form %d)\n", window, kind == 0 ? "as one of decode rows" : "as the last row of a prompt chunk of", n, form);
+                    }
+            b.fail += bad;
+            printf("TCI INVAR window %d: the row alone vs as one of 2 / 8 / 64 / 128 decode rows and as the last row of prompt chunks of 3 / 64 / 333 / 1,024 rows, forms auto / serial / parallel: %d of %d bit-identical\n",
+                   window, checks - bad, checks);
+            b.window = 0;
+        }
+    }
     if (has("agents"))
         for (int B : {10, 16, 32}) {
             if (over()) {

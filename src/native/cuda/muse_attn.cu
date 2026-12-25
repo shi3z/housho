@@ -21,6 +21,7 @@
 // in the second pass by the same instructions on the same values.
 #include "housho/native/cuda/muse_attn.h"
 #include "housho/native/cuda/stream.h"
+#include "muse_attn_spa.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -512,11 +513,13 @@ int muse_attn_mode() {
         if (!e || !*e || std::string(e) == "fast") return kMuseAttnFast;  // the default since muse-int (bit-identical to ref)
         if (std::string(e) == "ref") return kMuseAttnRef;
         if (std::string(e) == "flash") return kMuseAttnFlash;
-        throw std::runtime_error("HOUSHO_MUSE_ATTN: ref, fast or flash expected");
+        if (std::string(e) == "tc") return kMuseAttnTc;
+        throw std::runtime_error("HOUSHO_MUSE_ATTN: ref, fast, flash or tc expected");
     }();
     return m;
 }
 const char * muse_attn_name(int mode) {
+    if (mode == kMuseAttnTc) return "tc (EXPERIMENTAL: Tensor Cores, q and weights as two float16 terms, online softmax by page, 512-position segments merged; other bits than ref)";
     if (mode == kMuseAttnFlash) return "flash (EXPERIMENTAL: online softmax by page, 512-position segments merged; other bits than ref)";
     return mode == kMuseAttnFast ? "fast (a page of K/V in shared memory per block of query heads; the ref arithmetic)" : "ref (one block per row and query head)";
 }
@@ -543,7 +546,11 @@ void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate,
     // pages a row of this step can attend to: all up to the largest position, or the window's
     const int pages = pl.max_pos < 0 ? 0 : a.window > 0 ? std::min(pl.max_pos / PL + 1, (a.window + PL - 2) / PL + 1) : pl.max_pos / PL + 1;
     const int groups = a.n_head / a.per_kv;
-    if (pl.family < 0) pl.family = muse_attn_mode() == kMuseAttnFlash ? 1 : 0;
+    if (pl.family < 0) pl.family = muse_attn_mode() == kMuseAttnFlash ? 1 : muse_attn_mode() == kMuseAttnTc ? 2 : 0;
+    if (pl.family == 2) {
+        muse_attn_tc(a, q, gate, out, T, pl.max_pos, pl.split, pl.b1, pl.cp - 1);
+        return;
+    }
     if (pl.family == 1) {
         // segments a row can have: its pages lie in at most (pages + 6) / 8 + 1 segments
         const int n_seg = (pages + SEG - 2) / SEG + 1;

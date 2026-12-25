@@ -83,4 +83,16 @@ struct SpaRun {
 // q, gate, out as muse_attn_fast. Returns the number of kernel launches. Launched on hs(), no synchronisation.
 int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, int max_pos, const SpaDev & d, const SpaRun & r);
 
+// The engine's tensor-core attention (HOUSHO_MUSE_ATTN=tc, EXPERIMENTAL, never the default): the tc family with two
+// float16 terms, one row per block, no grouping; global and window layers, decode and prompt rows alike. A row's result
+// is a function of the row's own inputs (its q, gate, position, window and the K/V it attends): not of the other rows
+// of the step, of the chunking, or of the form. Other bits than ref / fast / flash.
+//   form   1: one block per (row, K/V head, segment) + a merge (partials in a workspace of HOUSHO_MUSE_ATTN_TC_WS_MB
+//             MiB, default 272); 0: one block per (row, K/V head) folds its segments in order (no workspace);
+//             -1: parallel when the partials fit (HOUSHO_MUSE_ATTN_TC_FORM overrides)
+//   nw     warps per block (1: K read straight from the pool; 2, 4: more warps load the page); 0: chosen
+//   async  1: the next page is loaded with cp.async while the current one is computed; -1: chosen
+void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, int max_pos, int form = -1, int nw = 0, int async = -1);
+size_t muse_attn_tc_ws_bytes();
+
 } // namespace housho::native::cuda

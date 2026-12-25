@@ -14,7 +14,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -253,7 +255,8 @@ template <int G, int HPB, int HPT, int MODE> __global__ void k_sg(DevArgs A, con
 // the segments' partials of a row and head, in segment order (the fold of k_flash_merge)
 __global__ void k_spa_merge(DevArgs A, DevWs W, const float * gate, float * out) {
     const int t = blockIdx.y, h = blockIdx.x * 4 + threadIdx.x / PL, sl = threadIdx.x % PL;
-    const int ns = A.pos[t] / PL / SEG + 1;
+    const int p = A.pos[t], lo = A.window > 0 ? max(0, p - A.window + 1) : 0;
+    const int ns = p / PL / SEG - lo / PL / SEG + 1;
     const float * in = W.P + ((size_t) t * A.n_head + h) * W.n_seg * PW;
     float M = -INFINITY, A0 = 0.0f, A1 = 0.0f, T = 0.0f;
     for (int g = 0; g < ns; ++g) {
@@ -305,15 +308,33 @@ __device__ __forceinline__ void cp_async16(void * smem, const void * gmem) {
     asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n" :: "r"(a), "l"(gmem) : "memory");
 }
 constexpr int kTcBuf = PL * HD;     // float16 values of a page of one K/V head
-template <int NW, bool LO, bool SERIAL, bool ASYNC> __global__ void k_tc(DevArgs A, const SpaItem * items, DevWs W, const float * gate, float * out) {
+// IMPL: no items; the block is (K/V head, row[, segment of the row]) and attends the row's own positions (a window
+// layer: from lo = p - window + 1; segments keep their absolute boundaries). The engine's form (HOUSHO_MUSE_ATTN=tc).
+template <int NW, bool LO, bool SERIAL, bool ASYNC, bool IMPL> __global__ void k_tc(DevArgs A, const SpaItem * items, DevWs W, const float * gate, float * out) {
     constexpr int NT = NW * 32;
     extern __shared__ __align__(16) __half tc_sm[];     // V page(s), then K page(s) (K only when NW > 1)
     __half * Vs = tc_sm, * Ks = tc_sm + (ASYNC ? 2 : 1) * kTcBuf;
-    const SpaItem & it = items[blockIdx.x];
-    const int kvh = blockIdx.y, h0 = kvh * A.per_kv, tid = threadIdx.x, wp = tid >> 5, lane = tid & 31, gid = lane >> 2, tig = lane & 3;
-    const bool active = wp < it.n;
-    const int t = it.rows[active ? wp : 0], p = A.pos[t], pa = it.pa, pb = it.pb, plim = it.plim, flags = it.flags;
-    const int * tab = A.table + (size_t) A.slots[it.rows[0]] * A.max_pages;
+    const int tid = threadIdx.x, wp = tid >> 5, lane = tid & 31, gid = lane >> 2, tig = lane & 3;
+    int n_rows, t, row0, pa, pb, plim, flags, kvh, lo = 0, seg0 = 0;
+    if (IMPL) {
+        kvh = blockIdx.x, n_rows = 1, t = row0 = blockIdx.y, flags = 0;
+        const int pp = A.pos[t];
+        lo = A.window > 0 ? max(0, pp - A.window + 1) : 0;
+        const int pg0 = lo / PL, pg1 = pp / PL;
+        seg0 = pg0 / SEG, plim = pp;
+        if (SERIAL) pa = pg0, pb = pg1;
+        else {
+            const int sg = seg0 + (int) blockIdx.z;
+            if (sg > pg1 / SEG) return;         // the whole block
+            pa = max(pg0, sg * SEG), pb = min(pg1, sg * SEG + SEG - 1);
+        }
+    } else {
+        const SpaItem & it = items[blockIdx.x];
+        kvh = blockIdx.y, n_rows = it.n, row0 = it.rows[0], t = it.rows[wp < it.n ? wp : 0], pa = it.pa, pb = it.pb, plim = it.plim, flags = it.flags;
+    }
+    const bool active = wp < n_rows;
+    const int h0 = kvh * A.per_kv, p = A.pos[t];
+    const int * tab = A.table + (size_t) A.slots[row0] * A.max_pages;
     const size_t rh0 = (size_t) t * A.n_head + h0 + gid, rh1 = rh0 + 8;
 
     uint32_t qa[8][4], qb[8][4];      // qb, wb, hl: used with LO only (full size: no index of dead code leaves an array)
@@ -335,12 +356,12 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC> __global__ void k_tc(DevArgs
     const int sg_a = pa / SEG, sg_b = pb >= pa ? pb / SEG : sg_a - 1;
     // ASYNC: this thread's 16-byte units of page pg into buffer pg & 1 (rows beyond the loaded positions: zeros)
     auto issue = [&](int pg) {
-        const int s0 = pg * PL, jl = min(plim, s0 + PL - 1) - s0;
+        const int s0 = pg * PL, j0 = max(lo, s0) - s0, jl = min(plim, s0 + PL - 1) - s0;
         const __half * ksrc = attn_row(A, tab, A.K, s0) + (size_t) kvh * HD, * vsrc = attn_row(A, tab, A.V, s0) + (size_t) kvh * HD;
         __half * vb = Vs + (pg & 1) * kTcBuf, * kb = Ks + (pg & 1) * kTcBuf;
         for (int u = tid; u < PL * (HD / 8); u += NT) {
             const int r = u / (HD / 8), c = u % (HD / 8) * 8;
-            if (r <= jl) {
+            if (r >= j0 && r <= jl) {
                 cp_async16(vb + r * HD + c, vsrc + (size_t) r * A.kv_width + c);
                 if (NW > 1) cp_async16(kb + r * HD + c, ksrc + (size_t) r * A.kv_width + c);
             } else {
@@ -356,7 +377,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC> __global__ void k_tc(DevArgs
         for (int n = 0; n < 16; ++n) acc[n][0] = 0.0f, acc[n][1] = 0.0f, acc[n][2] = 0.0f, acc[n][3] = 0.0f;
         const bool empty = sg > sg_b;       // serial form, an item without pages: the carry record becomes the output
         for (int pg = max(pa, sg * SEG); !empty && pg <= min(pb, sg * SEG + SEG - 1); ++pg) {
-            const int s0 = pg * PL, jl = min(plim, s0 + PL - 1) - s0, j1 = min(p, s0 + PL - 1) - s0;
+            const int s0 = pg * PL, j0 = max(lo, s0) - s0, jl = min(plim, s0 + PL - 1) - s0, j1 = min(p, s0 + PL - 1) - s0;
             const __half * ksrc = attn_row(A, tab, A.K, s0) + (size_t) kvh * HD, * vsrc = attn_row(A, tab, A.V, s0) + (size_t) kvh * HD;
             __syncthreads();        // the previous page has been used by every warp
             if (ASYNC) {
@@ -368,7 +389,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC> __global__ void k_tc(DevArgs
                 for (int u = tid; u < PL * (HD / 8); u += NT) {
                     const int r = u / (HD / 8), c = u % (HD / 8) * 8;
                     uint4 x = make_uint4(0, 0, 0, 0), y = x;
-                    if (r <= jl) {
+                    if (r >= j0 && r <= jl) {
                         x = *(const uint4 *) (vsrc + (size_t) r * A.kv_width + c);
                         if (NW > 1) y = *(const uint4 *) (ksrc + (size_t) r * A.kv_width + c);
                     }
@@ -385,17 +406,18 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC> __global__ void k_tc(DevArgs
                 // every lane of the warp takes part in every mma (no lane-dependent branch around it): a position
                 // beyond the loaded ones reads the last loaded row instead and its score is replaced below
                 const int row = nt * 8 + gid;
-                const __half * kr = (NW > 1 ? Kp + row * HD : ksrc + (size_t) min(row, jl) * A.kv_width) + tig * 2;
+                const __half * kr = (NW > 1 ? Kp + row * HD : ksrc + (size_t) min(max(row, j0), jl) * A.kv_width) + tig * 2;
                 for (int kk = 0; kk < 8; ++kk) {
                     const uint32_t b0 = *(const uint32_t *) (kr + kk * 16), b1 = *(const uint32_t *) (kr + kk * 16 + 8);
                     mma(c, qa[kk], b0, b1);
                     if (LO) mma(c, qb[kk], b0, b1);
                 }
                 const int c0 = nt * 8 + tig * 2;
-                sc[nt][0] = c0 <= j1 ? __fmul_rn(c[0], A.scale) : -INFINITY;
-                sc[nt][1] = c0 + 1 <= j1 ? __fmul_rn(c[1], A.scale) : -INFINITY;
-                sc[nt][2] = c0 <= j1 ? __fmul_rn(c[2], A.scale) : -INFINITY;
-                sc[nt][3] = c0 + 1 <= j1 ? __fmul_rn(c[3], A.scale) : -INFINITY;
+                const bool in0 = c0 >= j0 && c0 <= j1, in1 = c0 + 1 >= j0 && c0 + 1 <= j1;
+                sc[nt][0] = in0 ? __fmul_rn(c[0], A.scale) : -INFINITY;
+                sc[nt][1] = in1 ? __fmul_rn(c[1], A.scale) : -INFINITY;
+                sc[nt][2] = in0 ? __fmul_rn(c[2], A.scale) : -INFINITY;
+                sc[nt][3] = in1 ? __fmul_rn(c[3], A.scale) : -INFINITY;
                 mp0 = fmaxf(mp0, fmaxf(sc[nt][0], sc[nt][1])), mp1 = fmaxf(mp1, fmaxf(sc[nt][2], sc[nt][3]));
             }
             mp0 = fmaxf(mp0, __shfl_xor_sync(0xffffffffu, mp0, 1)), mp0 = fmaxf(mp0, __shfl_xor_sync(0xffffffffu, mp0, 2));
@@ -442,7 +464,7 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC> __global__ void k_tc(DevArgs
         }
         if (!active) continue;
         if (!SERIAL) {
-            float * o0 = W.P + (rh0 * W.n_seg + sg) * PW, * o1 = W.P + (rh1 * W.n_seg + sg) * PW;
+            float * o0 = W.P + (rh0 * W.n_seg + sg - seg0) * PW, * o1 = W.P + (rh1 * W.n_seg + sg - seg0) * PW;
             if (tig == 0) o0[0] = M0, o0[1] = t0, o1[0] = M1, o1[1] = t1;
             for (int n = 0; n < 16; ++n) {
                 const int i = 2 + n * 8 + tig * 2;
@@ -509,8 +531,8 @@ template <int NW, bool LO, bool SERIAL, bool ASYNC> int launch_tc(const DevArgs 
     if (!n) return 0;
     const size_t sh = (size_t) (ASYNC ? 2 : 1) * (NW > 1 ? 2 : 1) * kTcBuf * 2;
     static bool set = false;
-    if (!set) ck(cudaFuncSetAttribute(k_tc<NW, LO, SERIAL, ASYNC>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
-    k_tc<NW, LO, SERIAL, ASYNC><<<dim3((unsigned) n, (unsigned) (A.n_head / A.per_kv)), NW * 32, sh, hs()>>>(A, items, W, gate, out);
+    if (!set) ck(cudaFuncSetAttribute(k_tc<NW, LO, SERIAL, ASYNC, false>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
+    k_tc<NW, LO, SERIAL, ASYNC, false><<<dim3((unsigned) n, (unsigned) (A.n_head / A.per_kv)), NW * 32, sh, hs()>>>(A, items, W, gate, out);
     ck(cudaGetLastError(), "launch of a tensor-core kernel");
     return 1;
 }
@@ -525,6 +547,33 @@ int launch_tc_shape(int nw, int lo, int serial, int async, const DevArgs & A, co
         default: throw std::logic_error("muse_attn_spa: tensor-core shape not built (warps 1, 2, 4, 8)");
     }
 }
+
+// the engine's form: two float16 terms, one row per block; n_seg = 0: serial
+template <int NW, bool SERIAL, bool ASYNC> void launch_atc(const DevArgs & A, int T, int n_seg, const DevWs & W, const float * gate, float * out) {
+    const size_t sh = (size_t) (ASYNC ? 2 : 1) * (NW > 1 ? 2 : 1) * kTcBuf * 2;
+    static bool set = false;
+    if (!set) ck(cudaFuncSetAttribute(k_tc<NW, true, SERIAL, ASYNC, true>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int) sh), "shared memory size"), set = true;
+    k_tc<NW, true, SERIAL, ASYNC, true><<<dim3((unsigned) (A.n_head / A.per_kv), (unsigned) T, (unsigned) (SERIAL ? 1 : n_seg)), NW * 32, sh, hs()>>>(A, nullptr, W, gate, out);
+    ck(cudaGetLastError(), "launch of the tensor-core attention");
+}
+void launch_atc_shape(int nw, int serial, int async, const DevArgs & A, int T, int n_seg, const DevWs & W, const float * gate, float * out) {
+    switch (nw * 100 + serial * 10 + async) {
+#define HOUSHO_SPA(N) \
+    case N * 100: return launch_atc<N, false, false>(A, T, n_seg, W, gate, out); \
+    case N * 100 + 1: return launch_atc<N, false, true>(A, T, n_seg, W, gate, out); \
+    case N * 100 + 10: return launch_atc<N, true, false>(A, T, n_seg, W, gate, out); \
+    case N * 100 + 11: return launch_atc<N, true, true>(A, T, n_seg, W, gate, out);
+        HOUSHO_SPA(1) HOUSHO_SPA(2) HOUSHO_SPA(4)
+#undef HOUSHO_SPA
+        default: throw std::logic_error("muse_attn_tc: 1, 2 or 4 warps per block");
+    }
+}
+struct TcWs {
+    float * P = nullptr, * C = nullptr;
+    __half * qh = nullptr, * ql = nullptr;
+    size_t P_floats = 0;
+    int rows = 0;
+} g_tc;
 
 double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
@@ -741,6 +790,55 @@ int muse_attn_spa(const MuseAttnArgs & a, const float * q, const float * gate, f
     launches += launch_tc_shape(r.nw_s, r.lo, 0, r.async, A, d.seg_single, d.n_seg_single, W, gate, out);
     k_spa_merge<<<dim3((unsigned) (a.n_head / 4), (unsigned) T), 4 * PL, 0, hs()>>>(A, W, gate, out);
     return launches + 1;
+}
+
+size_t muse_attn_tc_ws_bytes() { return g_tc.P_floats * 4 + (size_t) g_tc.rows * 32 * (CW * 4 + HD * 4); }
+
+void muse_attn_tc(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, int max_pos, int form, int nw, int async) {
+    if (a.hd != HD || a.page_len != PL || a.kv_width % 8 || a.per_kv != 16 || a.n_head != 32)
+        throw std::logic_error("muse_attn_tc: 32 query heads of 128 values, 16 per K/V head, pages of 64 positions expected");
+    if (T < 1) return;
+    static const int env_form = [] { const char * e = getenv("HOUSHO_MUSE_ATTN_TC_FORM"); return e && *e ? atoi(e) : -1; }();
+    static const int env_nw = [] { const char * e = getenv("HOUSHO_MUSE_ATTN_TC_NW"); return e && *e ? atoi(e) : 0; }();
+    static const int env_async = [] { const char * e = getenv("HOUSHO_MUSE_ATTN_TC_ASYNC"); return e && *e ? atoi(e) : -1; }();
+    static const size_t ws_mb = [] { const char * e = getenv("HOUSHO_MUSE_ATTN_TC_WS_MB"); return (size_t) (e && *e ? std::max(0, atoi(e)) : 272); }();
+    if (form < 0) form = env_form;
+    if (!nw) nw = env_nw;
+    if (async < 0) async = env_async;
+    if (T > g_tc.rows) {
+        // the rows' q as two float16 terms and the carry records: grown to the largest step seen (a step is never
+        // being computed with the old buffers: the stream is drained first)
+        ck(cudaStreamSynchronize(hs()), "synchronize");
+        if (g_tc.C) cudaFree(g_tc.C), cudaFree(g_tc.qh), cudaFree(g_tc.ql);
+        g_tc.rows = std::max(T, 1024);
+        ck(cudaMalloc(&g_tc.C, (size_t) g_tc.rows * 32 * CW * 4), "carry records");
+        ck(cudaMalloc(&g_tc.qh, (size_t) g_tc.rows * 32 * HD * 2), "q hi");
+        ck(cudaMalloc(&g_tc.ql, (size_t) g_tc.rows * 32 * HD * 2), "q lo");
+    }
+    if (!g_tc.P && ws_mb) {
+        g_tc.P_floats = ws_mb * 1048576 / 4;
+        ck(cudaMalloc(&g_tc.P, g_tc.P_floats * 4), "partials (HOUSHO_MUSE_ATTN_TC_WS_MB)");
+    }
+    DevArgs A;
+    A.K = (const __half *) a.K, A.V = (const __half *) a.V, A.table = a.table, A.slots = a.slots, A.pos = a.pos;
+    A.max_pages = a.max_pages, A.n_attn = a.n_attn, A.page_len = a.page_len, A.kv_width = a.kv_width, A.layer = a.layer;
+    A.n_head = a.n_head, A.per_kv = a.per_kv, A.window = a.window, A.scale = a.scale;
+    // segments a row of this step can have
+    const int pages = max_pos < 0 ? 0 : a.window > 0 ? std::min(max_pos / PL + 1, (a.window + PL - 2) / PL + 1) : max_pos / PL + 1;
+    const int n_seg = (pages + SEG - 2) / SEG + 1;
+    const bool fits = pages > 0 && g_tc.P && (size_t) T * a.n_head * n_seg * PW <= g_tc.P_floats;
+    if (form == 1 && !fits) throw std::runtime_error("muse_attn_tc: the parallel form was asked for but its partials do not fit the workspace (or the largest position is unknown)");
+    const bool par = form < 0 ? fits : form == 1;
+    DevWs W;
+    W.S = nullptr, W.mx = nullptr, W.P = g_tc.P, W.C = g_tc.C, W.qh = g_tc.qh, W.ql = g_tc.ql, W.sp_cap = 0, W.n_seg = n_seg;
+    const size_t nq = (size_t) T * a.n_head * HD;
+    k_q_split<<<(unsigned) ((nq + 255) / 256), 256, 0, hs()>>>(q, g_tc.qh, g_tc.ql, nq);
+    // few blocks: 4 warps load a page (one computes); many: one warp per block, K read straight from the pool
+    const long blocks = (long) T * 2 * (par ? n_seg : 1);
+    if (!nw) nw = blocks < 216 ? 4 : 1;
+    if (async < 0) async = nw > 1;
+    launch_atc_shape(nw, par ? 0 : 1, async, A, T, n_seg, W, gate, out);
+    if (par) k_spa_merge<<<dim3((unsigned) (a.n_head / 4), (unsigned) T), 4 * PL, 0, hs()>>>(A, W, gate, out);
 }
 
 } // namespace housho::native::cuda

@@ -35,7 +35,9 @@ struct MuseAttnArgs {
 
 // HOUSHO_MUSE_ATTN, read once per process: fast (default; the ref arithmetic, bit-identical to ref), ref or flash
 // (EXPERIMENTAL: another summation order, see muse_attn.cu; bit-identical within itself across batch and chunking). Throws std::runtime_error for another value.
-constexpr int kMuseAttnRef = 0, kMuseAttnFast = 1, kMuseAttnFlash = 2;
+// tc (EXPERIMENTAL, never the default): Tensor Cores, online softmax by page, see src/native/cuda/muse_attn_spa.h and
+// docs/muse-shared-prefix-attention.md; other bits than ref / fast / flash, a row's bits depend on the row only.
+constexpr int kMuseAttnRef = 0, kMuseAttnFast = 1, kMuseAttnFlash = 2, kMuseAttnTc = 3;
 int muse_attn_mode();
 const char * muse_attn_name(int mode);
 
@@ -53,7 +55,8 @@ void muse_attn_ref(const MuseAttnArgs & a, const float * q, const float * gate, 
 //   only    benchmarks: 1 = only the score kernel, 2 = only the sum kernel (the scores of the last launch)
 struct MuseAttnPlan {
     int split = -1, b1 = 0, t1 = 0, b2 = 0, t2 = 0, cp = 0, max_pos = -1, only = 0;
-    int family = -1;    // 0: the ref arithmetic; 1: flash (split = its parallel form, b1/t1 its shape); -1: by HOUSHO_MUSE_ATTN
+    int family = -1;    // 0: the ref arithmetic; 1: flash (split = its parallel form, b1/t1 its shape); 2: tc (split = its
+                        // parallel form, b1 = warps per block, cp = 1 + cp.async); -1: by HOUSHO_MUSE_ATTN
 };
 // Needs hd == 128 and page_len == 64 (throws std::logic_error otherwise).
 void muse_attn_fast(const MuseAttnArgs & a, const float * q, const float * gate, float * out, int T, const MuseAttnPlan & plan = MuseAttnPlan());

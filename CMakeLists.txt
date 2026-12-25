@@ -224,7 +224,7 @@ if(CMAKE_CUDA_COMPILER)
   target_link_libraries(native_cuda_n4_grouped_bench housho_native CUDA::cudart)
   # The GPU engine proper: native code, CUDA runtime only.
   add_library(housho_native_cuda STATIC src/native/cuda/moe.cu src/native/cuda/dense.cu src/native/cuda/layer.cu src/native/cuda/kv.cu src/native/cuda/model.cu src/native/cuda/agents.cpp
-    src/native/cuda/gpu_model.cpp src/native/cuda/q4k.cu src/native/cuda/q4k_tc.cu src/native/cuda/muse_model.cu src/native/cuda/muse_layer.cu src/native/cuda/muse_attn.cu)
+    src/native/cuda/gpu_model.cpp src/native/cuda/q4k.cu src/native/cuda/q4k_tc.cu src/native/cuda/muse_model.cu src/native/cuda/muse_layer.cu src/native/cuda/muse_attn.cu src/native/cuda/muse_attn_spa.cu)
   set_target_properties(housho_native_cuda PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_compile_options(housho_native_cuda PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-fopenmp>)
   target_link_libraries(housho_native_cuda PUBLIC housho_native CUDA::cudart)
@@ -348,8 +348,8 @@ if(CMAKE_CUDA_COMPILER)
   add_executable(muse_attn_bench tests/muse_attn_bench.cu)
   set_target_properties(muse_attn_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_link_libraries(muse_attn_bench housho_native_cuda)
-  # Shared-prefix attention (experimental kernels, compiled into this benchmark only): docs/muse-shared-prefix-attention.md
-  add_executable(muse_attn_spa_bench tests/muse_attn_spa_bench.cu src/native/cuda/muse_attn_spa.cu)
+  # Shared-prefix and tensor-core attention (experimental kernels of src/native/cuda/muse_attn_spa.cu): docs/muse-shared-prefix-attention.md
+  add_executable(muse_attn_spa_bench tests/muse_attn_spa_bench.cu)
   set_target_properties(muse_attn_spa_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_link_libraries(muse_attn_spa_bench housho_native_cuda)
 endif()
