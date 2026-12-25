@@ -400,8 +400,9 @@ int main(int argc, char ** argv) {
                         (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers, (unsigned long long) s.prefix_wait_timeouts, s.prefix_wait_max_s);
             check(!r.hung, "every context ends");
             check(same(r, ref, ac.second == Opt::Pause ? -1 : 0), "every reply that was produced equals the reference");
-            check(s.prefix_wait_takeovers + s.prefix_wait_timeouts >= 1, "the waiters did not stay behind the creator that left or stood still");
-            check(s.prefill_tokens <= sum_prompt - (uint64_t) (n - 3) * n_prefix || s.prefix_wait_timeouts > 0, "without a time-out the prefix was evaluated at most three times (the creator's part, the takeover, the resumed creator)");
+            check(s.prefix_wait_takeovers >= 1, "a waiter took over from the creator that left or stood still");
+            check(s.prefix_wait_timeouts == 0, "nobody gave up behind the new creator (it advances; its progress counts from the takeover)");
+            check(s.prefill_tokens <= sum_prompt - (uint64_t) (n - 3) * n_prefix, "the prefix was evaluated at most three times (the creator's part, the takeover, the resumed creator)");
             check(s.prefix_wait_timeouts + s.prefix_wait_hits + s.prefix_wait_takeovers + s.prefix_wait_unshared >= s.prefix_waits, "every wait ended");
             check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
         }

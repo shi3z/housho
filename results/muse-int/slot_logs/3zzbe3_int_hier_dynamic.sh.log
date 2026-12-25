@@ -1,0 +1,61 @@
+start 2026-12-26T03:25:47+09:00 gpu 83, 1410 MHz, 427 MiB, 122.04 W
+3cf1430ec807490e06091c04721ac5131ce9e4d63e3b858af9b74e23b6ac783b  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/hier_bench.v24
+dynamic_check: cooled: 68, 1410 MHz, 427 MiB, 92.37 W
+HIER dynamic
+  step 1: root, group A, 4 workers
+    ok   root evaluated
+    ok   group A evaluated on a fork of the root
+  step 2: group B created while A generates
+    ok   group B evaluated on a fork of the root while group A runs
+  step 3: A3 cancelled
+    ok   the cancelled worker ended (cancelled)
+  step 4: the root is released while its descendants live
+    FAIL releasing the root frees nothing that a descendant holds (cells in use unchanged)
+  step 5: group C forked from the state of worker A0; then group A ends
+    ok   group C evaluated on a fork of worker A0 after its turn
+    cells in use 8438 -> 8097 after group A ended (C still holds A0's 4410 positions)
+    ok   the end of group A frees the positions only its other workers held
+    ok   group C still has its whole history after its parent chain is gone
+  step 6: declared prefix, snapshot reuse
+    ok   the second context with the declared prefix started from the parked snapshot
+  step 7: everything ends
+    ok   no cell is held after the last release
+    ok   the backend's pool is back to where it started
+    ok   no K/V page is referenced in either pool
+    ok   GPU bytes in use fell when group A ended
+  identity against uncached evaluation (greedy)
+    ok   replies equal to uncached evaluation: 11 of 11
+    ok   nothing is held after the reference runs either
+HIER dynamic: FAILED (1 checks failed), 11 of 11 replies equal to uncached, cells 8438 -> 8097 at the end of group A, wall 19.1 s
+dynamic_check: exit 1 2026-12-26T03:29:41+09:00 gpu 83, 1410 MHz, 427 MiB, 130.21 W
+dynamic_check: GPU under load (20 samples of 5 s): temperature 73-84 C, clock min 795 mean 1186 MHz, power mean 227 max 300 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+dynamic_plain: cooled: 68, 1410 MHz, 427 MiB, 92.46 W
+HIER dynamic
+  step 1: root, group A, 4 workers
+    ok   root evaluated
+    ok   group A evaluated on a fork of the root
+  step 2: group B created while A generates
+    ok   group B evaluated on a fork of the root while group A runs
+  step 3: A3 cancelled
+    ok   the cancelled worker ended (cancelled)
+  step 4: the root is released while its descendants live
+    FAIL releasing the root frees nothing that a descendant holds (cells in use unchanged)
+  step 5: group C forked from the state of worker A0; then group A ends
+    ok   group C evaluated on a fork of worker A0 after its turn
+    cells in use 8438 -> 8097 after group A ended (C still holds A0's 4410 positions)
+    ok   the end of group A frees the positions only its other workers held
+    ok   group C still has its whole history after its parent chain is gone
+  step 6: declared prefix, snapshot reuse
+    ok   the second context with the declared prefix started from the parked snapshot
+  step 7: everything ends
+    ok   no cell is held after the last release
+    ok   the backend's pool is back to where it started
+    ok   no K/V page is referenced in either pool
+    ok   GPU bytes in use fell when group A ended
+  identity against uncached evaluation (greedy)
+    ok   replies equal to uncached evaluation: 11 of 11
+    ok   nothing is held after the reference runs either
+HIER dynamic: FAILED (1 checks failed), 11 of 11 replies equal to uncached, cells 8438 -> 8097 at the end of group A, wall 19.1 s
+dynamic_plain: exit 1 2026-12-26T03:33:34+09:00 gpu 84, 1410 MHz, 427 MiB, 124.28 W
+dynamic_plain: GPU under load (20 samples of 5 s): temperature 73-85 C, clock min 750 mean 1180 MHz, power mean 226 max 292 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+end 2026-12-26T03:33:34+09:00 gpu 83, 1410 MHz, 427 MiB, 124.28 W

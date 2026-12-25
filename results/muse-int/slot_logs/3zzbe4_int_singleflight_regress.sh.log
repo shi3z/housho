@@ -1,0 +1,56 @@
+start 2026-12-26T04:16:50+09:00 gpu 84, 1410 MHz, 427 MiB
+afb72c92d2702b58289e035ebff3ba8692bd357b1dc21536290943f900998134  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/prefix_wait_test.v24
+cooled: 68, 1410 MHz, 427 MiB
+=== (a) case list
+  reference (switch off): prompt tokens evaluated 39694 of 39694 submitted, wall 24.931 s
+  share
+    evaluated 3469 (once: 3469), waits 15, from the snapshot 15, takeovers 0, wait mean 1.0639 s max 1.5125 s, wall 2.902 s
+  cancel (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.7540 s, creator: cancelled, 0 tokens
+  release (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.7805 s, creator: cancelled, 0 tokens
+  pause (the creator, inside the prefix)
+    evaluated 5884, waits 15, from the snapshot 14, takeovers 1, wait max 2.9570 s, creator: max_tokens, 16 tokens
+  timeout (HOUSHO_PREFIX_WAIT_MAX_S shorter than the prefix takes)
+  timeout with HOUSHO_PREFIX_WAIT_PROGRESS=1 (the same short bound, but the creator keeps advancing)
+  progress bound, creator cancelled (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 39263, waits 15, hits 0, takeovers 1, timeouts 14, wait max 2.0967 s
+  progress bound, creator released (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 39263, waits 15, hits 0, takeovers 1, timeouts 14, wait max 1.9216 s
+  progress bound, creator stalled (paused) (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 39694, waits 15, hits 0, takeovers 1, timeouts 14, wait max 1.9296 s
+  nopark (no snapshot can be parked)
+    evaluated 39694, waits 15, park failed 16, went on unshared 14, takeovers 0, wall 39.015 s (switch off 38.490 s)
+  tokens (same length, one token different)
+  offset (the same tokens, not at position 0)
+  nested (one group snapshots the prefix, the other its first half)
+    evaluated 14336 of 39690 submitted (switch off 39690), waits 14, from a snapshot 14, takeovers 0
+case scope: two scopes, the same prompts
+PREFIX_WAIT_TEST ALL PASS
+exit 0 gpu 83, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== (b) memory pressure, host tier
+  pressure (24 other contexts holding 2415 tokens each; 16 contexts with the common prefix)
+    switch off: evaluated 99214, wall 39.37 s, mem_waits 0, engine evictions 77, bytes to host 3637903360, to gpu 1725235200
+    switch on:  evaluated 62989, wall 6.79 s, mem_waits 0, engine evictions 115 (counters run on from the first run), waits 15 hits 15 takeovers 0 timeouts 0 unshared 0, wait max 3.37 s
+    ok   pressure: every context ends in both runs
+    ok   pressure: no context ends with an error
+    ok   pressure: every reply equal to the switch-off run
+    ok   pressure: contexts waited for the prefix
+    ok   pressure: every wait ended
+    ok   pressure: fewer prompt rows than with the switch off
+    ok   pressure: nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 gpu 83, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== (c) 64K x 8, defaults
+SWEEP n 8 submitted 512525 | wait: evaluated 64525 (87.4 % fewer than arithmetic base 512525) waits 7 hits 7 takeovers 0 timeouts 0 wait_mean_s 150.255 wait_max_s 150.940 ttft_p50 152.977 p95 152.977 max 152.977 wall 154.080 kv_positions_used_live 3072 | base of the first 1: evaluated 64064 ttft_p50 133.784 max 133.784 wall 134.607 equal_replies yes
+SWEEP n 8 prefix 64000: evaluations of the common prefix 1.00 (switch off: 8), prompt tokens not evaluated 448000, all started after 152.977 s
+    ok   sweep: replies equal to the switch-off run of the first contexts
+SWEEP n 8 pool global: gpu_bytes_in_use 865599488 pages_shared 1000 references 9016 bytes_saved_by_sharing 6815744000 (base gpu_bytes_in_use -)
+SWEEP n 8 pool local: gpu_bytes_in_use 122683392 pages_shared 31 references 296 bytes_saved_by_sharing 633864192 (base gpu_bytes_in_use -)
+    ok   sweep: every context ends
+    ok   sweep: nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-26T04:38:24+09:00 gpu 83, 1410 MHz, 427 MiB

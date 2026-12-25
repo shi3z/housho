@@ -1432,7 +1432,12 @@ bool Scheduler::step() {
                     if (!reused && f == in_flight.end() && !pfx_failed_.count(key)) st_.prefix_wait_takeovers++;
                     pfx_wait_end(*c), c->pfx_waited = false;
                 }
-                if (!reused && f == in_flight.end()) in_flight.insert({key, c});   // the creator for the ones behind it in this pass
+                if (!reused && f == in_flight.end()) {
+                    in_flight.insert({key, c});                 // the creator for the ones behind it in this pass
+                    // its progress counts from now: without this the waiters behind a takeover compared their wait with
+                    // the new creator's submission time and all gave up at once (found on the GPU, 2026-12-26)
+                    if (pfx_wait_progress_) c->touch = now;
+                }
                 go.push_back(c);
             }
             waiting.swap(go);

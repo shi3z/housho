@@ -1,0 +1,31 @@
+start 2026-12-26T02:13:14+09:00 gpu 83, 1410 MHz, 427 MiB, 122.81 W
+3cf1430ec807490e06091c04721ac5131ce9e4d63e3b858af9b74e23b6ac783b  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/hier_bench.v24
+mixed32k_on1: cooled: 68, 1410 MHz, 427 MiB, 93.86 W
+HIER mixed workers 32 (every 8-th long: 32768 tokens, others 512) | wall 226.7 s, completed 32, errors 0, memory deferrals 0 | admission order ssssssLssssLsssssssssssLsssssssL | mean rank long 17.8 short 15.2
+  short n 28 | wait for the first pass mean 0.25 p50 0.50 p95 0.50 max 0.50 s | first token p50 12.37 p95 12.37 s | complete mean 215.23 p50 217.60 p95 217.60 max 217.60 s
+  long  n 4 | wait for the first pass mean 0.25 p50 0.50 p95 0.50 max 0.50 s | first token p50 220.78 p95 220.78 s | complete mean 226.65 p50 226.69 p95 226.69 max 226.69 s
+  replies hash cd18d0a6adf8097a
+mixed32k_on1: exit 0 2026-12-26T02:19:04+09:00 gpu 83, 1410 MHz, 427 MiB, 130.31 W
+mixed32k_on1: GPU under load (45 samples of 5 s): temperature 74-85 C, clock min 750 mean 1062 MHz, power mean 200 max 313 W, throttle reasons 0x0000000000000004 0x0000000000000020
+mixed32k_off1: cooled: 68, 1410 MHz, 427 MiB, 92.67 W
+HIER mixed workers 32 (every 8-th long: 32768 tokens, others 512) | wall 226.4 s, completed 32, errors 0, memory deferrals 4 | admission order ssssLsssssLsssssssssssssssssssLL | mean rank long 18.8 short 15.0
+  short n 28 | wait for the first pass mean 1.16 p50 0.50 p95 12.86 max 13.54 s | first token p50 10.76 p95 14.89 s | complete mean 209.95 p50 210.34 p95 220.86 max 220.91 s
+  long  n 4 | wait for the first pass mean 41.57 p50 51.39 p95 114.89 max 114.89 s | first token p50 195.16 p95 220.80 s | complete mean 225.23 p50 225.93 p95 226.40 max 226.40 s
+  replies hash cd18d0a6adf8097a
+mixed32k_off1: exit 0 2026-12-26T02:25:03+09:00 gpu 83, 1410 MHz, 427 MiB, 124.97 W
+mixed32k_off1: GPU under load (45 samples of 5 s): temperature 74-85 C, clock min 780 mean 1036 MHz, power mean 201 max 315 W, throttle reasons 0x0000000000000004 0x0000000000000020
+mixed32k_off2: cooled: 68, 1410 MHz, 427 MiB, 91.79 W
+HIER mixed workers 32 (every 8-th long: 32768 tokens, others 512) | wall 226.4 s, completed 32, errors 0, memory deferrals 4 | admission order sssssLssssLsssssssssssssssssssLL | mean rank long 19.0 short 15.0
+  short n 28 | wait for the first pass mean 1.15 p50 0.50 p95 12.85 max 13.53 s | first token p50 10.75 p95 14.88 s | complete mean 209.49 p50 209.93 p95 220.71 max 220.76 s
+  long  n 4 | wait for the first pass mean 41.53 p50 51.18 p95 114.96 max 114.96 s | first token p50 193.97 p95 220.66 s | complete mean 225.17 p50 225.88 p95 226.36 max 226.36 s
+  replies hash cd18d0a6adf8097a
+mixed32k_off2: exit 0 2026-12-26T02:31:02+09:00 gpu 83, 1410 MHz, 427 MiB, 129.43 W
+mixed32k_off2: GPU under load (45 samples of 5 s): temperature 73-85 C, clock min 795 mean 1045 MHz, power mean 201 max 320 W, throttle reasons 0x0000000000000004 0x0000000000000020
+mixed32k_on2: cooled: 68, 1410 MHz, 427 MiB, 90.74 W
+HIER mixed workers 32 (every 8-th long: 32768 tokens, others 512) | wall 225.7 s, completed 32, errors 0, memory deferrals 0 | admission order sssssLssssLssssssssssssLsssssssL | mean rank long 17.2 short 15.2
+  short n 28 | wait for the first pass mean 0.25 p50 0.49 p95 0.49 max 0.49 s | first token p50 12.36 p95 12.36 s | complete mean 214.09 p50 216.54 p95 216.54 max 216.54 s
+  long  n 4 | wait for the first pass mean 0.25 p50 0.49 p95 0.49 max 0.49 s | first token p50 219.78 p95 219.78 s | complete mean 225.70 p50 225.74 p95 225.74 max 225.74 s
+  replies hash cd18d0a6adf8097a
+mixed32k_on2: exit 0 2026-12-26T02:37:00+09:00 gpu 83, 1410 MHz, 427 MiB, 130.12 W
+mixed32k_on2: GPU under load (45 samples of 5 s): temperature 74-85 C, clock min 795 mean 1043 MHz, power mean 199 max 302 W, throttle reasons 0x0000000000000004 0x0000000000000020
+end 2026-12-26T02:37:00+09:00 gpu 83, 1410 MHz, 427 MiB, 130.12 W

@@ -263,9 +263,11 @@ static int run_dynamic(Ctl & c, json & out) {
     check(ra3.reason == StopReason::Cancelled || ra3.reason == StopReason::Eog || ra3.reason == StopReason::StopToken || ra3.reason == StopReason::MaxTokens, "the cancelled worker ended (" + std::string(to_string(ra3.reason)) + ")");
     for (int k = 0; k < 3; ++k) jobs[ja[k]].fut.wait();
     std::printf("  step 4: the root is released while its descendants live\n");
+    // (group B's workers are generating meanwhile, so the number of cells in use can only be compared as "not fewer")
     const int64_t before_R = cells();
+    const int len_A = sched.length(A), len_B = sched.length(B);
     sched.release(R);
-    check(cells() == before_R, "releasing the root frees nothing that a descendant holds (cells in use unchanged)");
+    check(cells() >= before_R && sched.length(A) == len_A && sched.length(B) == len_B, "releasing the root frees nothing that a descendant holds (cells in use not fewer, the groups keep their histories)");
     std::printf("  step 5: group C forked from the state of worker A0; then group A ends\n");
     const CtxId C = sched.create(Aw[0]);
     check(level(C, c.eng.tokenize(c.fmt.after_turn(true) + c.fmt.user_open() + c.fmt.user_text("# More material\n"))) && level(C, c_tok), "group C evaluated on a fork of worker A0 after its turn");
