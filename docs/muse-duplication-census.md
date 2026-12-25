@@ -198,7 +198,7 @@ Missing, with the measurement that decides each:
 | gap | evidence | decision |
 |---|---|---|
 | scope / tenant in the key | none needed: a correctness boundary | BUILT (`Scheduler::set_scope`, `HOUSHO_SHARE_SCOPE` = client (default) / session / server; session option `share_scope`, else the Authorization header, else the common scope of anonymous clients; forks inherit). Test: `prefix_wait_test` case scope (one evaluation per scope, `scope_denied` counted) |
-| several declared boundaries per job (levels) | three-level cell on the scripted engine: one boundary evaluates 29,212 rows where fork-of-fork needs 18,972 (levels 1+2 built once per group); real-agent runs: every prompt has ONE common level (system prompt), 0-1.9 % of rows | measured in the three-level GPU cell; built only if a real workload has two levels |
+| several declared boundaries per job (levels) | three-level GPU cell (`results/coop/README.md`): one boundary evaluates 30,840 rows and takes 47.0 s where fork-of-fork needs 20,600 rows and 37.9 s (levels 1+2 built once per group); real-agent runs: every prompt has ONE common level (system prompt), 0-1.9 % of rows | measured in the three-level GPU cell; built only if a real workload has two levels |
 | undeclared boundaries / live contexts (b) | census `fresh_lcp - fresh_reused` in real-agent runs (tokens a fresh context shared with any live or parked sequence but did not reuse) | read from the queued real-agent runs; < 2 % of prompt rows = not built (rule of section 6) |
 | partial overlap with a snapshot | same counter | same rule |
 

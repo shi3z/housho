@@ -37,3 +37,6 @@ results/muse-int/**/memory/segments.log
 results/coop/**/serve/s*/session.json
 results/coop/**/memory/segments.log
 results/coop/raw/
+results/muse-int/precision/*
+!results/muse-int/precision/*.md
+results/muse-int/singleflight_agents/*

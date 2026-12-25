@@ -1,4 +1,5 @@
 #include "housho/scheduler.h"
+#include "housho/chat_format.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -148,6 +149,10 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     }
     t0_ = Clock::now();
     st_.kv_free = eng_.kv_free_positions();
+    // Single flight of a declared common prefix. Default ON for Muse Glimmer since 2026-12-25 (checks: results/muse-int/
+    // singleflight/README.md), together with the progress-based bound; HOUSHO_PREFIX_WAIT=0 / HOUSHO_PREFIX_WAIT_PROGRESS=0
+    // switch them off. The old model's default is unchanged (off).
+    pfx_wait_ = pfx_wait_progress_ = std::string(eng_.chat().family()) == "muse";
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT")) pfx_wait_ = std::atoi(e) != 0;
     // Agent tiers. HOUSHO_AGENT_TIERS=1 (default 0; needs a host tier): when a job is held back for memory, contexts
     // WITHOUT a job leave the GPU for host memory ahead of the pass that needs the room, chosen by what they are

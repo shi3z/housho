@@ -357,7 +357,9 @@ int main(int argc, char ** argv) {
         {
             Opt o = on;
             o.max_s = timeout_s;
+            setenv("HOUSHO_PREFIX_WAIT_PROGRESS", "0", 1);        // the fixed bound (the progress-based one is the Muse default)
             const Out r = run(eng, L, o);
+            unsetenv("HOUSHO_PREFIX_WAIT_PROGRESS");
             const Stats & s = r.st;
             std::printf("    evaluated %llu, waits %llu, timeouts %llu, from the snapshot %llu, wait max %.4f s\n", (unsigned long long) s.prefill_tokens, (unsigned long long) s.prefix_waits,
                         (unsigned long long) s.prefix_wait_timeouts, (unsigned long long) s.prefix_wait_hits, s.prefix_wait_max_s);

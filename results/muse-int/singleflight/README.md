@@ -56,3 +56,25 @@ server only knows when a session is created.
 Earlier run `3zza` (prefix 2,415): cases (creator cancelled / released / paused, time-out, no snapshot, one token
 different, offset, nested) pass; 8 and 32 contexts equal to uncached; its 128-context cell is INVALID (the
 switch-off run passed the test's 120 s deadline) and is not in this table.
+
+## Checks for the default (2026-12-25; logs `3zzba`, `3zzbb`, `3zzbc`, `3zzbcc` in `../slot_logs/`)
+
+| check | result |
+|---|---|
+| memory pressure: ring + host tier, waiters present while pages are evicted (`3zzba`, two pool sizes) | pass: 15 waits, 15 hits, 0 takeovers / timeouts, replies equal, engine evictions 142 in the smaller pool |
+| 128 contexts with a FULL uncached run (the cell that was invalid in `3zza`) | pass: 10,860 of 317,565 rows evaluated, 127 waits = 127 hits, all started after 12.2 s (uncached: 285.5 s), replies equal |
+| 256 / 512 / 1,024 contexts, harness prefix 2,415 (`3zzbc`) | pass: 19,309 / 36,204 / 69,997 rows of 0.64 / 1.27 / 2.54 M submitted; every waiter a hit; all started after 13.8 / 26.6 / 55.9 s |
+| 64K common prefix, fixed bound of 60 s (`3zzbb`) | **FAIL**: the creator needs 135 s for 64,000 tokens; after 60 s the 7 waiters gave up and all 8 evaluated the prefix in parallel; the 600 s deadline passed |
+| 64K common prefix with `HOUSHO_PREFIX_WAIT_PROGRESS=1` (`3zzbcc`, binary v23) | pass: 8 contexts 64,525 of 512,525 rows, 7 hits, wait 153 s, all started after 156 s; 64 contexts 68,222 of 4,100,222 rows, 63 hits, all started after 173 s; replies equal to the uncached context; 54.5 GB of global K/V not allocated at 64 |
+| creator evicted while waiters wait | cannot be forced deterministically; covered by the pressure case (evictions while waiting) and the pause / cancel / release cases of `3zza` |
+| sharing scope (CPU, scripted engine) | pass: one construction per scope, a snapshot of another scope refused (`scope_denied`) |
+
+Consequence of the 64K failure: the bound of a wait now counts from the creator's last evaluated pass
+(`HOUSHO_PREFIX_WAIT_PROGRESS`), so a long prefix that is advancing is waited for and only a creator that stands
+still is given up on after `HOUSHO_PREFIX_WAIT_MAX_S` (60).
+
+**Default since 2026-12-25 (tag `muse-singleflight-default-20261225`)**: for Muse Glimmer `HOUSHO_PREFIX_WAIT` and
+`HOUSHO_PREFIX_WAIT_PROGRESS` are ON; `=0` switches each off. The old model's default is unchanged (off). CPU checks
+on the default build: prefix_wait_test (scripted) ALL PASS, agent_tier_test, sched_policy_test, serve_mock_test,
+chat_format_test 106 / 106, agent prompt goldens of both models IDENTICAL. Not yet measured: on / off in real agent
+load at 8 and 16 agents under the official sampling (runs `3zzbd`, `3zzbe` against the queued on-runs).

@@ -81,6 +81,26 @@ Reading it:
 - Not measured here: whether unneeded common material changes SUCCESS (all assignments succeeded in every arm; the
   assignments of this workload are too easy to show it).
 
+## Three-level cell (protocol addendum 3; one run per arm, each its own process from <= 68 C; logs `3zzbca`, `3zzbcb`)
+
+2,048 system + 8,192 project + 2 groups x 4,096 group material, 16 workers per group (32), one assignment each. The
+existing fork mechanism expresses the levels as a fork of a fork of a fork: no new manager was written.
+
+| arm | prompt rows | preload s | all started s | wall s | done p50 / p95 s | global K/V GB | replies |
+|---|---|---|---|---|---|---|---|
+| `uncached3` (every worker evaluates all levels) | 460,920 | 0 | 587.7 | 598.4 | 590.1 / 596.7 | 6.23 | reference |
+| `flat3` (levels 1+2 shared, group level private) | 143,480 | 8.2 | 196.0 | 215.9 | 211.3 / 214.6 | 2.01 | equal |
+| `auto3` (ONE declared boundary, single flight) | 30,840 | 0 | 28.0 | 47.0 | 42.1 / 45.8 | 0.51 | equal |
+| `hier` (three levels shared) | 20,600 | 17.0 | 19.6 | 37.9 | 33.2 / 36.7 | 0.37 | equal |
+
+Official sampling, 6,439 generated tokens in every arm, 32 of 32 succeeded in every arm; the reply hash is equal in
+all four arms under the official sampling and, in a separate greedy run of all four arms, token-identical to the
+uncached arm (7,310 tokens). Measured ratios against uncached: hier 22.4 x fewer rows, 15.8 x less wall; against
+flat: 7.0 x fewer rows, 5.7 x less wall. One run per arm: provisional as a timing, exact as a row count.
+The automatic arm evaluates levels 1+2 once per group (10,240 rows more than `hier`): one declared boundary cannot
+express two levels. Several boundaries per job would close that gap; it is not built, because no real-agent prompt
+measured so far has more than one common level (census section 8).
+
 ## Arms
 
 | arm | prompt | sharing |

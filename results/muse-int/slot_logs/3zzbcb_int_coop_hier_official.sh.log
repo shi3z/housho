@@ -1,0 +1,19 @@
+start 2026-12-25T22:29:45+09:00 gpu 83, 1410 MHz, 427 MiB, 123.80 W
+8cad8d9f291e7479ff4d3df18e54779f56d1ccdb45a500d2bcbf3b468b541b11  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/coop_bench.v20
+cooled: 68, 1410 MHz, 427 MiB, 90.44 W
+COOP arm hier common 2048 children 32 private 0 | logical prompt tokens 460920, dedup ratio 0.955 | prompt rows evaluated 20600 (submitted 2168, by snapshot 481280) repeated 0 | preload 16.97 s, all started 19.60 s, ttft p50 19.60 p95 19.60 max 19.60 | wall 37.9 s, generated 6439 = 169.9 tok/s wall | completed 32 success 32 of 32, 1.18 s wall per completed | kv positions 28032 | assignment complete after (from the start of the cell) mean 33.0 p50 33.2 p95 36.7 s; from the worker's own first pass mean 15.9 p50 16.1 p95 19.6 s | replies hash 3d6e462453034643 | global 0.37 GB in use, 6.41 GB saved, share 0.94 | local 0.71 GB in use, 2.32 GB saved, share 0.77
+exit 0 2026-12-25T22:32:46+09:00 gpu 82, 1410 MHz, 427 MiB, 126.06 W
+cooled: 68, 1410 MHz, 427 MiB, 91.98 W
+COOP arm flat3 common 2048 children 32 private 0 | logical prompt tokens 460920, dedup ratio 0.689 | prompt rows evaluated 143480 (submitted 133240, by snapshot 327680) repeated 0 | preload 8.19 s, all started 196.01 s, ttft p50 140.78 p95 194.41 max 196.01 | wall 215.9 s, generated 6439 = 29.8 tok/s wall | completed 32 success 32 of 32, 6.75 s wall per completed | kv positions 150912 | assignment complete after (from the start of the cell) mean 210.4 p50 211.3 p95 214.6 s; from the worker's own first pass mean 168.4 p50 199.6 p95 205.4 s | replies hash 3d6e462453034643 | global 2.01 GB in use, 4.36 GB saved, share 0.68 | local 2.78 GB in use, 0.00 GB saved, share 0.00
+exit 0 2026-12-25T22:38:14+09:00 gpu 83, 1410 MHz, 427 MiB, 128.30 W
+cooled: 68, 1410 MHz, 427 MiB, 91.40 W
+COOP arm auto3 common 2048 children 32 private 0 | logical prompt tokens 460920, dedup ratio 0.933 | prompt rows evaluated 30840 (submitted 460920, by snapshot 430080) repeated 0 | preload 0.00 s, all started 28.00 s, ttft p50 27.86 p95 28.00 max 28.00 | wall 47.0 s, generated 6439 = 137.1 tok/s wall | completed 32 success 32 of 32, 1.47 s wall per completed | kv positions 38272 | assignment complete after (from the start of the cell) mean 41.8 p50 42.1 p95 45.8 s; from the worker's own first pass mean 17.9 p50 16.7 p95 22.8 s | replies hash 3d6e462453034643 | global 0.51 GB in use, 6.11 GB saved, share 0.92 | local 0.55 GB in use, 2.32 GB saved, share 0.81
+exit 0 2026-12-25T22:41:14+09:00 gpu 83, 1410 MHz, 427 MiB, 127.90 W
+cooled: 68, 1410 MHz, 427 MiB, 92.77 W
+COOP arm uncached3 common 2048 children 32 private 0 | logical prompt tokens 460920, dedup ratio 0.000 | prompt rows evaluated 460920 (submitted 460920, by snapshot 0) repeated 0 | preload 0.00 s, all started 587.74 s, ttft p50 338.28 p95 564.50 max 587.74 | wall 598.4 s, generated 6439 = 10.8 tok/s wall | completed 32 success 32 of 32, 18.70 s wall per completed | kv positions 468352 | assignment complete after (from the start of the cell) mean 527.4 p50 590.1 p95 596.7 s; from the worker's own first pass mean 307.2 p50 339.6 p95 469.2 s | replies hash 3d6e462453034643 | global 6.23 GB in use, 0.00 GB saved, share 0.00 | local 2.70 GB in use, 0.00 GB saved, share 0.00
+exit 0 2026-12-25T22:53:15+09:00 gpu 83, 1410 MHz, 427 MiB, 127.90 W
+HIER auto3: replies EQUAL to the uncached arm
+HIER flat3: replies EQUAL to the uncached arm
+HIER hier: replies EQUAL to the uncached arm
+HIER uncached3: replies EQUAL to the uncached arm
+end 2026-12-25T22:53:15+09:00 gpu 83, 1410 MHz, 427 MiB, 124.97 W
