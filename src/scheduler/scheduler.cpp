@@ -1,4 +1,5 @@
 #include "housho/scheduler.h"
+#include "housho/chat_format.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -82,6 +83,13 @@ struct Scheduler::Ctx {
     Clock::time_point evicted_at, resident_since, mem_since;
     bool ran_since_resident = false;        // in a pass since it was created or came back
     bool mem_held = false;                  // its job is held back for memory right now (mem_since: since when)
+    Clock::time_point pfx_progress;         // creator: when it last advanced (pfx_now(): the pass that carried it, or when it became the creator)
+    bool pfx_deposed = false;               // it stood still and the creation right moved on: it no longer counts as the creator
+    uint64_t pfx_epoch = 0;                 // which creator of its prefix it is (Scheduler::pfx_epoch_)
+    std::set<int> auto_snap;                // HOUSHO_PREFIX_AUTO_LCP, creator: positions before snapshot_at at which to park as well
+    std::map<const void *, int> lcp;        //   waiter: prefixes (pfx_toks.get()) it was compared with -> common beginning
+    bool auto_held = false, auto_off = false;
+    int stall_left = 0;                     // test_stall()
     uint64_t scope = 0;                     // sharing scope (set_scope); snapshots and single flight stay inside it
     uint64_t pfx_key = 0;                   // HOUSHO_PREFIX_WAIT: hash and length of the prefix this context evaluates for a snapshot
     int pfx_len = 0;
@@ -112,6 +120,7 @@ struct Scheduler::Snapshot {
     uint64_t scope = 0;
     uint64_t last_use = 0;
     uint64_t hits = 0;
+    uint64_t auto_pass = 0;                 // HOUSHO_PREFIX_AUTO_LCP: parked at a common beginning nobody declared, in this pass (0: declared)
 };
 
 const double * WaitHist::edges() {
@@ -148,6 +157,10 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     }
     t0_ = Clock::now();
     st_.kv_free = eng_.kv_free_positions();
+    // Single flight of a declared common prefix. Default ON for Muse Glimmer since 2026-12-25 (checks: results/muse-int/
+    // singleflight/README.md), together with the progress-based bound; HOUSHO_PREFIX_WAIT=0 / HOUSHO_PREFIX_WAIT_PROGRESS=0
+    // switch them off. The old model's default is unchanged (off).
+    pfx_wait_ = pfx_wait_progress_ = std::string(eng_.chat().family()) == "muse";
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT")) pfx_wait_ = std::atoi(e) != 0;
     // Agent tiers. HOUSHO_AGENT_TIERS=1 (default 0; needs a host tier): when a job is held back for memory, contexts
     // WITHOUT a job leave the GPU for host memory ahead of the pass that needs the room, chosen by what they are
@@ -168,6 +181,11 @@ Scheduler::Scheduler(Engine & engine, const SchedConfig & cfg) : eng_(engine), c
     if (const char * e = std::getenv("HOUSHO_TIER_MIN_RESIDENT_S")) tier_min_resident_s_ = std::atof(e);
     if (const char * e = std::getenv("HOUSHO_TIER_MAX_WAIT_S")) tier_max_wait_s_ = std::atof(e);
     if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_MAX_S")) pfx_wait_max_s_ = std::atof(e);
+    if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_PROGRESS")) pfx_wait_progress_ = std::atoi(e) != 0;
+    if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_VCLOCK")) pfx_vclock_ = std::atoi(e) != 0;
+    if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_LCP")) pfx_auto_lcp_ = pfx_wait_ && std::atoi(e) != 0;
+    if (const char * e = std::getenv("HOUSHO_PREFIX_AUTO_MIN")) pfx_auto_min_ = std::max(1, std::atoi(e));
+    if (const char * e = std::getenv("HOUSHO_PREFIX_WAIT_TEST_OLD")) pfx_old_takeover_ = std::atoi(e) != 0;
     // HOUSHO_PREFILL_POLICY (unset or "fixed": the rule of SchedConfig, nothing changes). All of them only decide how
     // many prompt rows a step carries and in which order prompts get them; what a context evaluates does not change.
     //   decode_first:<rows>                       with contexts decoding, at most <rows> prompt rows per step (128)
@@ -439,8 +457,13 @@ int Scheduler::alloc_seq() {
 
 bool Scheduler::evict_snapshot() {
     if (snaps_.empty()) return false;
-    auto it = std::min_element(snaps_.begin(), snaps_.end(),
-                               [](const auto & a, const auto & b) { return a->last_use < b->last_use; });
+    // Undeclared common beginnings go first, once the contexts held for them had their pass to start from them: they
+    // must not push out the declared prefixes that contexts still wait for. Then the least recently used.
+    const uint64_t pass = pfx_vtick_;
+    auto it = std::min_element(snaps_.begin(), snaps_.end(), [pass](const auto & a, const auto & b) {
+        const bool ea = a->auto_pass && a->auto_pass < pass, eb = b->auto_pass && b->auto_pass < pass;
+        return ea != eb ? ea : a->last_use < b->last_use;
+    });
     drop_seq((*it)->seq);
     snaps_.erase(it);
     st_.snapshot_evictions++;
@@ -511,6 +534,13 @@ CtxId Scheduler::create(CtxId parent) {
     return id;
 }
 
+void Scheduler::test_stall(CtxId id, int passes) {
+    post([this, id, passes] {
+        auto it = ctxs_.find(id);
+        if (it != ctxs_.end()) it->second->stall_left = passes;
+    });
+}
+
 void Scheduler::set_scope(CtxId id, uint64_t scope) {
     post([this, id, scope] {
         auto it = ctxs_.find(id);
@@ -578,6 +608,10 @@ bool Scheduler::park_snapshot(Ctx & c) {
             if (collect(tmp) == mine) return true;
         }
     }
+    if (free_seqs_.empty() && !park_auto_) {
+        // no sequence is free: an undeclared common beginning that has served its pass makes room for a declared prefix
+        for (const auto & o : snaps_) if (o->auto_pass && o->auto_pass < pfx_vtick_) { evict_snapshot(); break; }
+    }
     if (free_seqs_.empty()) return false;                       // no room: skip, the prompt still runs
     auto s = std::make_unique<Snapshot>();
     s->seq = *free_seqs_.rbegin();                              // far from the contexts, which fill ids from 0
@@ -593,6 +627,7 @@ bool Scheduler::park_snapshot(Ctx & c) {
     s->hash = h;
     s->scope = c.scope;
     s->last_use = ++tick_;
+    s->auto_pass = park_auto_ ? pfx_vtick_ : 0;
     snaps_.push_back(std::move(s));
     ++snap_gen_;
     return true;
@@ -645,7 +680,13 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         if (params.resume_sampler && c.has_rng) job->rng = c.rng_saved;
         const bool fresh = c.len == 0 && c.n_pending() == 0;
         int base = c.len + (int) c.n_pending();
-        if (fresh && !prompt.empty()) {
+        // HOUSHO_PREFIX_AUTO_LCP: a prompt with a declared prefix is not started from a parked snapshot here but in the
+        // scheduler pass, which first looks whether a longer part of it is being created (taking a short snapshot now
+        // would leave the context non-empty: it could not start from the longer one and nobody could wait for it)
+        const bool defer_reuse = pfx_auto_lcp_ && fresh && params.cache_prefix > 0 && (int) prompt.size() > params.cache_prefix;
+        if (defer_reuse) {
+            st_.snapshot_misses++;
+        } else if (fresh && !prompt.empty()) {
             if (try_reuse(c, prompt)) {
                 job->r.n_prompt_cached = c.len;
                 st_.snapshot_hits++;
@@ -656,7 +697,7 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
                 st_.snapshot_misses++;
             }
         }
-        c.pfx_gen = snap_gen_;
+        c.pfx_gen = defer_reuse ? snap_gen_ - 1 : snap_gen_;
         {
             // the tool wait that ends now; a context the tiers sent away is asked for again
             const auto now = Clock::now();
@@ -896,7 +937,7 @@ void Scheduler::tier_place(Clock::time_point now, int64_t submit_need) {
 }
 
 void Scheduler::pfx_wait_end(Ctx & c) {
-    const double w = seconds_since(c.pfx_since);
+    const double w = std::chrono::duration<double>(pfx_now() - c.pfx_since).count();
     st_.prefix_wait_s += w;
     st_.prefix_wait_max_s = std::max(st_.prefix_wait_max_s, w);
     st_.prefix_wait_ended++;
@@ -923,7 +964,8 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     if (cfg_.state_evict_idle && eng_.state_seats() > 0 && st_.parked_now > 0 && eng_.state_free() == 0) { eng_.evict_state(c.seq); st_.idle_state_evictions++; }
     j.promise.set_value(std::move(j.r));
     if (c.pfx_waited && !j.admitted) pfx_wait_end(c);          // cancelled (or failed) while it was held back
-    c.pfx_len = 0, c.pfx_waited = c.pfx_alone = false, c.pfx_toks.reset(), c.pfx_same.reset();
+    c.pfx_len = 0, c.pfx_waited = c.pfx_alone = c.pfx_deposed = c.auto_held = c.auto_off = false, c.stall_left = 0, c.pfx_toks.reset(), c.pfx_same.reset();
+    c.auto_snap.clear(), c.lcp.clear();
     c.job.reset();
 }
 
@@ -1316,6 +1358,8 @@ void Scheduler::rotate() {
 
 bool Scheduler::step() {
     const auto t_enter = Clock::now();                           // time split only (Stats::step_plan_s)
+    ++pfx_vtick_;                                                // the virtual clock of the single-flight bound: one pass, one second
+    test_stalled_ = false;
     // contexts set aside for memory come back when the pool has more room than when they left, or when nothing
     // else is running that could free any
     {
@@ -1365,14 +1409,26 @@ bool Scheduler::step() {
         //             a snapshot could not be parked (no free sequence, max_snapshots 0) the waiters of that prefix all go
         //             at once, as without the switch, and the prefix is not waited for again for 5 s
         //             (prefix_wait_unshared) - otherwise they would evaluate it one after another.
+        // ownership (2026-12-26). All of this runs on the scheduler thread, inside one pass, so every transition is atomic:
+        //   one creator   in_flight has one entry per (scope, tokens, length); a deposed creator is not entered
+        //   takeover      creator ended, paused or out of memory: the OLDEST waiter is not held in the next pass and is
+        //                 entered as the creator in that same pass; every waiter behind it sees it and stays held
+        //   handover      (progress bound) the creator is admitted but did not advance for HOUSHO_PREFIX_WAIT_MAX_S: it
+        //                 is deposed and exactly one waiter - the first that notices - becomes the creator; the others
+        //                 go on waiting, now measured against the new creator (prefix_wait_handovers)
+        //   epoch         pfx_epoch_ counts the creators of a prefix; a park failure reported by a former creator is
+        //                 ignored (prefix_wait_stale_reports). A SNAPSHOT parked by a former creator is not a stale
+        //                 notification: it is the same tokens in the same scope and is reused like any other.
+        //   no waiters    the creator evaluates the prefix for its own job; if it and every waiter are cancelled, no
+        //                 job is left and nothing more is evaluated.
         if (pfx_wait_ && !waiting.empty()) {
-            const auto now = Clock::now();
+            const auto now = pfx_now();
             std::map<std::pair<uint64_t, int>, const Ctx *> in_flight;
             for (auto & kv : ctxs_) {
                 const Ctx & o = *kv.second;
-                if (o.job && o.job->admitted && !o.paused && !o.mem_wait && o.snapshot_at > 0 && o.pfx_len == o.snapshot_at && o.pfx_toks) in_flight.insert({{o.pfx_key, o.pfx_len}, &o});
+                if (o.job && o.job->admitted && !o.paused && !o.mem_wait && !o.pfx_deposed && o.snapshot_at > 0 && o.pfx_len == o.snapshot_at && o.pfx_toks) in_flight.insert({{o.pfx_key, o.pfx_len}, &o});
             }
-            for (auto it = pfx_failed_.begin(); it != pfx_failed_.end();) it = std::chrono::duration<double>(now - it->second).count() > 5.0 ? pfx_failed_.erase(it) : std::next(it);
+            for (auto it = pfx_failed_.begin(); it != pfx_failed_.end();) it = seconds_since(it->second) > 5.0 ? pfx_failed_.erase(it) : std::next(it);
             std::sort(waiting.begin(), waiting.end(), [](const Ctx * a, const Ctx * b) { return a->job->t_submit < b->job->t_submit; });
             std::vector<Ctx *> go;
             for (Ctx * c : waiting) {
@@ -1384,17 +1440,61 @@ bool Scheduler::step() {
                     c->pfx_toks = std::make_shared<const std::vector<Token>>(c->pending.begin(), c->pending.begin() + c->snapshot_at);
                 }
                 const std::pair<uint64_t, int> key{c->pfx_key, c->pfx_len};
-                const auto f = in_flight.find(key);
+                auto f = in_flight.find(key);
                 bool hold = false;
                 if (f != in_flight.end()) {
                     const Ctx & l = *f->second;
                     if (c->pfx_same != l.pfx_toks && *c->pfx_toks == *l.pfx_toks) c->pfx_same = l.pfx_toks;
                     hold = c->pfx_same == l.pfx_toks && c->scope == l.scope;           // same hash, other tokens: not the same prefix, it goes on its own
                 }
-                if (hold && pfx_failed_.count(key)) {
+                // HOUSHO_PREFIX_AUTO_LCP: nobody is creating THIS prefix, but a creator of another prefix in the same scope
+                // has not yet reached the point up to which the two are the same tokens (the longest such point wins).
+                // That creator is asked to park there as well, and this context is held until it has: it then starts
+                // from that snapshot and is the creator of its own prefix for the rest. No boundary was declared there.
+                // The wait is bounded like every other (the other creator's progress); a context is never held for a
+                // creator that is already past the common part.
+                const Ctx * peer = nullptr;
+                int peer_lcp = 0;
+                if (pfx_auto_lcp_ && f == in_flight.end() && !c->auto_off) {
+                    for (const auto & e : in_flight) {
+                        const Ctx & o = *e.second;
+                        if (o.scope != c->scope || !o.pfx_toks || o.pfx_toks == c->pfx_toks) continue;
+                        auto li = c->lcp.find(o.pfx_toks.get());
+                        if (li == c->lcp.end()) {
+                            const auto & a = *c->pfx_toks; const auto & b = *o.pfx_toks;
+                            size_t k = 0;
+                            while (k < a.size() && k < b.size() && a[k] == b[k]) ++k;
+                            li = c->lcp.insert({o.pfx_toks.get(), (int) k}).first;
+                        }
+                        const int l = li->second;
+                        if (l >= pfx_auto_min_ && l < c->pfx_len && o.len < l && l > peer_lcp) peer = &o, peer_lcp = l;
+                    }
+                    if (peer) {
+                        if (peer_lcp != peer->snapshot_at) const_cast<Ctx *>(peer)->auto_snap.insert(peer_lcp);
+                        hold = true;
+                        if (c->pfx_waited && pfx_wait_max_s_ > 0 && std::chrono::duration<double>(now - std::max(c->pfx_since, peer->pfx_progress)).count() > pfx_wait_max_s_) {
+                            hold = false, c->auto_off = true;   // the other creator stands still: this one creates its prefix itself
+                            st_.prefix_auto_giveups++;
+                        } else if (!c->auto_held) c->auto_held = true, st_.prefix_auto_waits++;
+                    }
+                }
+                if (peer) {
+                } else if (hold && pfx_failed_.count(key)) {
                     hold = false, c->pfx_alone = true;
                     st_.prefix_wait_unshared++;
-                } else if (hold && c->pfx_waited && pfx_wait_max_s_ > 0 && std::chrono::duration<double>(now - c->pfx_since).count() > pfx_wait_max_s_) {
+                } else if (hold && c->pfx_waited && pfx_wait_max_s_ > 0 && pfx_wait_progress_ && !pfx_old_takeover_ &&
+                           std::chrono::duration<double>(now - std::max(c->pfx_since, f->second->pfx_progress)).count() > pfx_wait_max_s_) {
+                    // the creator stands still: it loses the creation right, and this waiter - only this one - takes it
+                    // (below it is entered in in_flight, so the waiters behind it in this pass are held for IT)
+                    const_cast<Ctx *>(f->second)->pfx_deposed = true;
+                    in_flight.erase(f);
+                    f = in_flight.end();
+                    hold = false;
+                    st_.prefix_wait_handovers++;
+                } else if (hold && c->pfx_waited && pfx_wait_max_s_ > 0 &&
+                           std::chrono::duration<double>(now - (pfx_wait_progress_ ? std::max(c->pfx_since, f->second->pfx_progress) : c->pfx_since)).count() > pfx_wait_max_s_) {
+                    // (HOUSHO_PREFIX_WAIT_PROGRESS=1: the bound counts from the creator's last evaluated pass, so a long
+                    // prefix that is advancing is waited for and only a creator that stands still is given up on)
                     hold = false, c->pfx_alone = true;
                     st_.prefix_wait_timeouts++;
                 }
@@ -1404,7 +1504,7 @@ bool Scheduler::step() {
                     if (!c->pfx_waited) c->pfx_waited = true, c->pfx_since = now, st_.prefix_waits++;
                     continue;                                   // stays unadmitted; looked at again in the next pass
                 }
-                bool reused = false;
+                bool reused = false, partial = false;
                 if (c->pfx_gen != snap_gen_) {                  // a snapshot was parked since this one was last looked at
                     c->pfx_gen = snap_gen_;
                     if (try_reuse(*c, c->pending)) {
@@ -1416,14 +1516,25 @@ bool Scheduler::step() {
                         if (c->acct) c->acct->cached_tokens += (uint64_t) c->len;
                         c->pending.erase(c->pending.begin(), c->pending.begin() + c->len);
                         if (c->snapshot_at <= c->len) c->snapshot_at = -1;
-                        c->pfx_len = 0, c->pfx_toks.reset();    // (a shorter snapshot: it evaluates the rest itself and parks it, but is not a creator others wait for)
+                        // (a shorter snapshot: it evaluates the rest itself and parks it, but is not a creator others wait
+                        // for - unless HOUSHO_PREFIX_AUTO_LCP: then it stays the creator of its prefix for the rest)
+                        if (pfx_auto_lcp_ && c->snapshot_at > c->len && f == in_flight.end()) reused = false, partial = true;
+                        else c->pfx_len = 0, c->pfx_toks.reset();
                     }
                 }
                 if (c->pfx_waited) {
-                    if (!reused && f == in_flight.end() && !pfx_failed_.count(key)) st_.prefix_wait_takeovers++;
+                    if (!reused && !partial && !c->auto_held && f == in_flight.end() && !pfx_failed_.count(key)) st_.prefix_wait_takeovers++;
                     pfx_wait_end(*c), c->pfx_waited = false;
                 }
-                if (!reused && f == in_flight.end()) in_flight.insert({key, c});   // the creator for the ones behind it in this pass
+                c->auto_held = false;
+                if (!reused && f == in_flight.end()) {
+                    in_flight.insert({key, c});                 // the creator for the ones behind it in this pass
+                    // its progress counts from now: without this the waiters behind a takeover compared their wait with
+                    // the new creator's submission time and all gave up at once (found on the GPU, 2026-12-26)
+                    c->pfx_progress = pfx_old_takeover_ ? c->job->t_submit : now;
+                    c->pfx_deposed = false;
+                    c->pfx_epoch = ++pfx_epoch_[key];
+                }
                 go.push_back(c);
             }
             waiting.swap(go);
@@ -1490,6 +1601,7 @@ bool Scheduler::step() {
             items.push_back({c.pending[c.pend_i], c.len, c.seq, true});
             n_decode++;
         } else if (c.n_pending() > 0) {
+            if (c.stall_left > 0) { --c.stall_left, test_stalled_ = true; continue; }   // test_stall(): stands still, stays admitted
             pre.push_back(&c);
         }
     }
@@ -1655,8 +1767,10 @@ bool Scheduler::step() {
                 for (const Part & p : parts) if (p.c == c) already += p.n;
                 int left = (int) c->n_pending() - already;
                 if (rp_on && c->grant >= 0) left = std::min(left, c->grant - already);
+                for (int a : c->auto_snap) if (a > c->len + already) { left = std::min(left, a - c->len - already); break; }   // stop at a common beginning asked for
                 if (c->snapshot_at > c->len + already) left = std::min(left, c->snapshot_at - c->len - already);
-                else if (c->snapshot_at == c->len + already && already > 0) left = 0;   // stop at the snapshot boundary
+                else if (c->snapshot_at == c->len + already && already > 0) left = 0;
+                if (already > 0 && c->auto_snap.count(c->len + already)) left = 0;   // stop at the snapshot boundary
                 int n = std::min({left, budget, pass == 0 ? share : budget});
                 if (n <= 0) continue;
                 const int first = (int) items.size();
@@ -1681,6 +1795,7 @@ bool Scheduler::step() {
 
     if (items.empty()) {
         st_.step_plan_s += seconds_since(t_enter);
+        if (test_stalled_) return true;                          // a context stands still on purpose: the passes go on
         if (rp_on) {
             for (const Ctx * c : order) if (c->sit_out && c->job && !c->paused) { rp_skip_once_ = true; return true; }
         }
@@ -1827,11 +1942,27 @@ bool Scheduler::step() {
         c.last_served = tick_;
         c.ran_since_resident = true;
         c.touch = t_hist;
+        c.pfx_progress = pfx_now();
+        if (!c.auto_snap.empty()) {
+            while (!c.auto_snap.empty() && *c.auto_snap.begin() < c.len) c.auto_snap.erase(c.auto_snap.begin());
+            if (!c.auto_snap.empty() && *c.auto_snap.begin() == c.len) {
+                c.auto_snap.erase(c.auto_snap.begin());
+                const auto t_snap = Clock::now();
+                park_auto_ = true;
+                if (park_snapshot(c)) st_.prefix_auto_parks++;
+                park_auto_ = false;   // (not parked: the held contexts see that it is past the point and go on)
+                st_.snapshot_copy_s += seconds_since(t_snap);
+            }
+        }
         if (c.snapshot_at == c.len) {
             const auto t_snap = Clock::now();
             const bool parked = park_snapshot(c);
             st_.snapshot_copy_s += seconds_since(t_snap);
-            if (!parked && pfx_wait_ && c.pfx_len == c.snapshot_at) pfx_failed_[{c.pfx_key, c.pfx_len}] = Clock::now(), st_.prefix_wait_park_failed++;
+            if (!parked && pfx_wait_ && c.pfx_len == c.snapshot_at) {
+                const auto ep = pfx_epoch_.find({c.pfx_key, c.pfx_len});
+                if (c.pfx_deposed || (ep != pfx_epoch_.end() && c.pfx_epoch != 0 && c.pfx_epoch != ep->second)) st_.prefix_wait_stale_reports++;   // a former creator: not its prefix to report on
+                else pfx_failed_[{c.pfx_key, c.pfx_len}] = Clock::now(), st_.prefix_wait_park_failed++;
+            }
             c.snapshot_at = -1;
             c.pfx_toks.reset();
         }

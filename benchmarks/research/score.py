@@ -21,7 +21,20 @@ COLS = ["label", "cell", "arm", "N", "rep", "plan", "timed_out", "wall_s", "work
         # dynamic branching cells (PROTOCOL.md addendum 2); empty for earlier cells
         "branches", "branch_inherited_tokens", "pool_global_pages_peak", "pool_local_pages_peak", "pool_global_gib_peak", "pool_local_gib_peak",
         "pool_global_saved_gib_peak", "pool_local_saved_gib_peak", "pool_global_pages_end", "pool_local_pages_end", "group_ended",
-        "cells_before_group_end", "cells_after_group_end", "pool_pages_before_group_end", "pool_pages_after_group_end"]
+        "cells_before_group_end", "cells_after_group_end", "pool_pages_before_group_end", "pool_pages_after_group_end",
+        # automatic hierarchy (addendum 3) and time to the first token of each worker's first model call (driver r6 on)
+        "prefix_waits", "prefix_wait_hits", "snapshot_hits", "prefix_auto_waits", "prefix_auto_parks", "prefix_auto_giveups", "prefix_wait_timeouts", "prefix_wait_handovers",
+        "ttft_mean_s", "ttft_p50_s", "ttft_max_s", "first_token_last_worker_s"]
+
+def ttft(cell):
+    """Per worker: its first model call, submit -> first generated token (a wait for a shared prefix is inside it).
+    first_token_last_worker_s: when the last worker had its first token, from the start of the session."""
+    w = [x for x in cell["workers"] if x.get("ttft_s", -1) is not None and x.get("ttft_s", -1) >= 0]
+    if not w:
+        return {"ttft_mean_s": "", "ttft_p50_s": "", "ttft_max_s": "", "first_token_last_worker_s": ""}
+    v = sorted(x["ttft_s"] for x in w)
+    return {"ttft_mean_s": round(sum(v) / len(v), 2), "ttft_p50_s": round(v[len(v) // 2], 2), "ttft_max_s": round(v[-1], 2), "first_token_last_worker_s": round(max(x["t_start"] + x["ttft_s"] for x in w), 2)}
+
 
 sq = lambda s: re.sub(r"\s+", " ", s or "").strip()
 
@@ -100,6 +113,8 @@ def score(cell, meta):
            **{k: (round(cell[k], 3) if isinstance(cell.get(k), float) else cell.get(k, "")) for k in
               ("branches", "branch_inherited_tokens", "pool_global_pages_peak", "pool_local_pages_peak", "pool_global_gib_peak", "pool_local_gib_peak", "pool_global_saved_gib_peak",
                "pool_local_saved_gib_peak", "pool_global_pages_end", "pool_local_pages_end", "group_ended", "cells_before_group_end", "cells_after_group_end")},
+           **{k: cell.get(k, "") for k in ("prefix_waits", "prefix_wait_hits", "snapshot_hits", "prefix_auto_waits", "prefix_auto_parks", "prefix_auto_giveups", "prefix_wait_timeouts", "prefix_wait_handovers")},
+           **ttft(cell),
            "pool_pages_before_group_end": "/".join(str(x) for x in cell.get("pool_pages_before_group_end", [])), "pool_pages_after_group_end": "/".join(str(x) for x in cell.get("pool_pages_after_group_end", [])),
            "gpu_util_mean": round(g.get("util_mean", -1), 1), "gpu_mem_peak_gib": round(g.get("mem_used_peak", 0) / 2**30, 2), "temp_max": g.get("temp_max", ""), "clock_min": g.get("clock_min", "")}
     return row

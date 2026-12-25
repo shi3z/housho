@@ -240,3 +240,55 @@ NOT RUN (stated in advance): dynamic cells at N=32/64; `--plan model` with branc
 runtime (one level only; the bare-scheduler check covers a second level); an identity comparison of whole research
 sessions between `dyn` and an uncached arm (histories differ by construction; the bare-scheduler check is the
 identity evidence).
+
+## Addendum 3 (registered 2026-12-26 08:25 JST, before any GPU run of it): automatic hierarchical sharing
+
+Question: can the application stop managing the hierarchy (no fork of a fork, no area node) and still get the
+hierarchy's saving, if it only lays its prompts out with the common part first and the scheduler finds the shared
+beginnings by itself?
+
+**Taken from `muse-int`** (files `src/scheduler/scheduler.cpp`, `include/housho/scheduler.h`,
+`tests/prefix_wait_test.cpp` as of commit 46f2b67; this branch had not changed them, so they are taken whole and
+carry the scheduler part of 0bb3dfb, 2cb4292, dc8c967, 8746f33, 25c9dad, 46f2b67): `HOUSHO_PREFIX_AUTO_LCP`
+(default off) and the single-flight ownership fixes. Side effect of 2cb4292: single flight with the progress bound
+is the scheduler's default for Muse; the driver sets `HOUSHO_PREFIX_WAIT` explicitly per arm as before (1 for the
+auto arms, 0 otherwise), so the fork arms are not affected. Nothing else was merged. Its GPU behaviour is unverified
+by `muse-int` at the time of registration; whatever is found here is reported.
+
+**Layout rule** (`AgentConfig::research_area_prefix`, default off, only with `research_share` 1): a worker's prompt is
+
+    system turn | lead's request (goal, shared instructions, material every worker needs) | area message || brief
+
+most widely shared part first, private part last, and ONE boundary (`||`) is declared per job. No part that differs
+between workers (worker id, time, cache state, evidence ids) may precede a part that is common; the area message is
+built with stable page headers for that reason. The application names no hierarchy; with `HOUSHO_PREFIX_AUTO_LCP=1`
+the scheduler holds contexts whose declared prefixes begin with the same >= 512 tokens for the creator of that
+beginning and parks a snapshot there. Sharing is within one sharing scope (the session's); contexts of another scope
+(`Scheduler::set_scope`) never share, and the web cache stays keyed by the fetch conditions (credentials, cookies).
+
+**Arms** (N=16, A=4 main; all give every worker the same token sequence):
+
+| arm | sharing |
+|---|---|
+| `flat_area` | workers forked from the lead; area message evaluated per worker |
+| `hier` | explicit: area node forked from the lead, workers forked from the node |
+| `auto_area` | automatic: independent contexts, layout above, one declared boundary, `HOUSHO_PREFIX_AUTO_LCP=1` |
+| `auto_area_plain` | the same with `HOUSHO_PREFIX_AUTO_LCP=0` (single run: what the discovery adds) |
+
+Arithmetic expected for `auto_area`: the explicit hierarchy's rows plus ONE more evaluation of the common part (the
+lead evaluates its own context; the workers' common beginning is evaluated once more by the first worker, because
+the lead's context is not a parked prefix), independent of N.
+
+**Runs.** All three main arms are run again with the SAME frozen binary (`research_bench.v6`), 3 repetitions, order
+rep 0 `flat_area, hier, auto_area`; rep 1 `hier, auto_area, flat_area`; rep 2 `auto_area, flat_area, hier`; each
+its own process from <= 68 C, GPU sampled every 2 s. Single runs: `auto_area_plain` N=16/A=4; `auto_area` N=64/A=8.
+**Recorded** as in addenda 1 and 2, plus: time to the first token of every worker's first model call (submit ->
+first generated token, waits for a shared prefix included; mean, median, max) and when the last worker had its first
+token; contexts held for a declared prefix / for an undeclared beginning, snapshots parked there, give-ups,
+time-outs, handovers; K/V pools global and local separately.
+**Identity** (greedy, `--stable`, strict K/V checks, N=8/A=2): `auto_area` against `uncached_area` with
+`identity.py`, same reach and same limits as in addendum 1.
+CPU rows (scripted engine) and GPU measurements are reported in separate tables and labelled.
+
+NOT RUN (stated in advance): automatic sharing for dynamic groups (a group's history contains generated tokens; it
+is a fork by construction); `--plan model` with the automatic arm; N=32.

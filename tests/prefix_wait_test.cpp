@@ -59,7 +59,9 @@ struct Opt {
     int max_snapshots = 4;
     int chunk = 64;
     int gen = 12;
-    enum Act { None, Cancel, Release, Pause } act = None;   // applied to context 0 once it has evaluated part of the prefix
+    enum Act { None, Cancel, Release, Pause, Stall, CancelWaiters, CancelAll } act = None;
+    int act_after = 1;                           // ... once context 0 has evaluated this many tokens
+    int stall_passes = 100000;                   // Stall: Scheduler::test_stall(context 0, this many passes)   // applied to context 0 once it has evaluated part of the prefix
     bool keep = false;                           // measure the reference counts before the contexts are released
     double deadline_s = 120;
 };
@@ -108,12 +110,14 @@ static Out run(Engine & eng, const Load & L, const Opt & o) {
         // context 0 was submitted first, so it is the creator; act when it is inside the prefix
         while (since(t0) < o.deadline_s) {
             const CtxInfo i = sched.info(ctx[0]);
-            if (i.evaluated > 0 || !i.has_job) break;
+            if (i.evaluated >= o.act_after || !i.has_job) break;
             std::this_thread::sleep_for(std::chrono::microseconds(200));
         }
         if (o.act == Opt::Cancel) sched.cancel(ctx[0]);
         if (o.act == Opt::Release) sched.release(ctx[0]);
         if (o.act == Opt::Pause) sched.pause(ctx[0]);
+        if (o.act == Opt::Stall) sched.test_stall(ctx[0], o.stall_passes);
+        if (o.act == Opt::CancelWaiters || o.act == Opt::CancelAll) for (int a = o.act == Opt::CancelAll ? 0 : 1; a < n; ++a) sched.cancel(ctx[(size_t) a]);
     }
     auto collect = [&](int a) {
         if (fut[(size_t) a].wait_for(std::chrono::duration<double>(std::max(0.0, o.deadline_s - since(t0)))) != std::future_status::ready) { r.hung = true; return; }
@@ -357,7 +361,9 @@ int main(int argc, char ** argv) {
         {
             Opt o = on;
             o.max_s = timeout_s;
+            setenv("HOUSHO_PREFIX_WAIT_PROGRESS", "0", 1);        // the fixed bound (the progress-based one is the Muse default)
             const Out r = run(eng, L, o);
+            unsetenv("HOUSHO_PREFIX_WAIT_PROGRESS");
             const Stats & s = r.st;
             std::printf("    evaluated %llu, waits %llu, timeouts %llu, from the snapshot %llu, wait max %.4f s\n", (unsigned long long) s.prefill_tokens, (unsigned long long) s.prefix_waits,
                         (unsigned long long) s.prefix_wait_timeouts, (unsigned long long) s.prefix_wait_hits, s.prefix_wait_max_s);
@@ -366,6 +372,114 @@ int main(int argc, char ** argv) {
             check(s.prefix_wait_timeouts >= 1, "waiters went on alone");
             check(s.prefix_wait_timeouts + s.prefix_wait_hits + s.prefix_wait_takeovers == s.prefix_waits, "every wait ended as a timeout, a hit or a takeover");
             check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
+        std::printf("  timeout with HOUSHO_PREFIX_WAIT_PROGRESS=1 (the same short bound, but the creator keeps advancing)\n");
+        {
+            Opt o = on;
+            o.max_s = timeout_s;
+            setenv("HOUSHO_PREFIX_WAIT_PROGRESS", "1", 1);
+            const Out r = run(eng, L, o);
+            unsetenv("HOUSHO_PREFIX_WAIT_PROGRESS");
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu, waits %llu, timeouts %llu, from the snapshot %llu, wait max %.4f s\n", (unsigned long long) s.prefill_tokens, (unsigned long long) s.prefix_waits,
+                        (unsigned long long) s.prefix_wait_timeouts, (unsigned long long) s.prefix_wait_hits, s.prefix_wait_max_s);
+            check(!r.hung, "every context ends");
+            check(same(r, ref), "every reply equal to the reference");
+            check(s.prefix_wait_timeouts == 0 && s.prefix_wait_hits == s.prefix_waits && s.prefix_waits >= 1, "nobody gave up: every waiter started from the snapshot");
+            check(s.prefill_tokens == sum_prompt - (uint64_t) (n - 1) * n_prefix, "the prefix was evaluated exactly once");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
+        // Regression of the progress-based bound (the 64K failure of 2026-12-25): with a bound far shorter than the
+        // prefix takes, a creator that advances is waited for (above); a creator that is cancelled, released or stands
+        // still (paused) must not hold the waiters: one of them takes over, nobody hangs, replies stay equal.
+        for (const auto & ac : {std::make_pair("cancelled", Opt::Cancel), std::make_pair("released", Opt::Release), std::make_pair("stalled (paused)", Opt::Pause)}) {
+            std::printf("  progress bound, creator %s (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)\n", ac.first);
+            Opt o = on;
+            o.max_s = timeout_s, o.act = ac.second;
+            setenv("HOUSHO_PREFIX_WAIT_PROGRESS", "1", 1);
+            const Out r = run(eng, L, o);
+            unsetenv("HOUSHO_PREFIX_WAIT_PROGRESS");
+            const Stats & s = r.st;
+            std::printf("    evaluated %llu, waits %llu, hits %llu, takeovers %llu, timeouts %llu, wait max %.4f s\n", (unsigned long long) s.prefill_tokens, (unsigned long long) s.prefix_waits,
+                        (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers, (unsigned long long) s.prefix_wait_timeouts, s.prefix_wait_max_s);
+            check(!r.hung, "every context ends");
+            check(same(r, ref, ac.second == Opt::Pause ? -1 : 0), "every reply that was produced equals the reference");
+            check(s.prefix_wait_takeovers >= 1, "a waiter took over from the creator that left or stood still");
+            check(s.prefix_wait_timeouts == 0, "nobody gave up behind the new creator (it advances; its progress counts from the takeover)");
+            check(s.prefill_tokens <= sum_prompt - (uint64_t) (n - 3) * n_prefix, "the prefix was evaluated at most three times (the creator's part, the takeover, the resumed creator)");
+            check(s.prefix_wait_timeouts + s.prefix_wait_hits + s.prefix_wait_takeovers + s.prefix_wait_unshared >= s.prefix_waits, "every wait ended");
+            check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+        }
+        // ---- OWNERSHIP, deterministic: virtual clock (1 scheduler pass = 1 s) and an injected stall -----------------
+        // The bound is 5 passes; the prefix takes about n_prefix / chunk passes, so every waiter has waited far longer
+        // than the bound when the creator is acted on (after half of the prefix).
+        {
+            setenv("HOUSHO_PREFIX_WAIT_VCLOCK", "1", 1);
+            setenv("HOUSHO_PREFIX_WAIT_PROGRESS", "1", 1);
+            const bool old = getenv("HOUSHO_PREFIX_WAIT_TEST_OLD") != nullptr;
+            if (old) std::printf("  NOTE: HOUSHO_PREFIX_WAIT_TEST_OLD is set: the behaviour before the fix; the ownership checks below are EXPECTED TO FAIL\n");
+            auto show = [&](const Out & r) {
+                const Stats & s = r.st;
+                std::printf("    evaluated %llu (prefix %d, once = %llu), waits %llu, hits %llu, takeovers %llu, handovers %llu, timeouts %llu, stale reports %llu\n", (unsigned long long) s.prefill_tokens, n_prefix,
+                            (unsigned long long) (sum_prompt - (uint64_t) (n - 1) * n_prefix), (unsigned long long) s.prefix_waits, (unsigned long long) s.prefix_wait_hits, (unsigned long long) s.prefix_wait_takeovers,
+                            (unsigned long long) s.prefix_wait_handovers, (unsigned long long) s.prefix_wait_timeouts, (unsigned long long) s.prefix_wait_stale_reports);
+            };
+            Opt base = on;
+            base.max_s = "5", base.act_after = n_prefix / 2;
+            std::printf("  ownership (virtual clock): creator advances, bound 5 passes\n");
+            {
+                const Out r = run(eng, L, base);
+                show(r);
+                check(!r.hung && same(r, ref), "every reply equal to the reference");
+                check(r.st.prefix_wait_timeouts == 0 && r.st.prefix_wait_handovers == 0 && r.st.prefix_wait_takeovers == 0, "nobody gives up on a creator that advances, and the right does not move");
+                check(r.st.prefill_tokens == sum_prompt - (uint64_t) (n - 1) * n_prefix, "the prefix was evaluated exactly once");
+            }
+            std::printf("  ownership (virtual clock): creator cancelled after the waiters have waited longer than the bound\n");
+            {
+                Opt o = base;
+                o.act = Opt::Cancel;
+                const Out r = run(eng, L, o);
+                show(r);
+                check(!r.hung && same(r, ref, 0), "every other reply equal to the reference");
+                check(r.st.prefix_wait_takeovers == 1, "the creation right moved to exactly one waiter");
+                check(r.st.prefix_wait_timeouts == 0, "no waiter gave up behind the new creator (its progress counts from the takeover)");
+                check(r.st.prefill_tokens <= sum_prompt - (uint64_t) (n - 2) * n_prefix, "the prefix was evaluated at most twice (the cancelled part and the takeover)");
+                check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+            }
+            std::printf("  ownership (virtual clock): creator STANDS STILL (injected stall, stays admitted)\n");
+            {
+                Opt o = base;
+                o.act = Opt::Stall;
+                const Out r = run(eng, L, o);
+                show(r);
+                check(!r.hung && same(r, ref), "every reply equal to the reference (the stalled creator's too, once it goes on)");
+                check(r.st.prefix_wait_handovers == 1, "the creation right was handed over exactly once");
+                check(r.st.prefix_wait_timeouts == 0, "no waiter went on alone: all but the new creator kept waiting");
+                check(r.st.prefix_wait_hits == (uint64_t) n - 2, "every other waiter started from the new creator's snapshot");
+                check(r.st.prefill_tokens <= sum_prompt - (uint64_t) (n - 2) * n_prefix, "the prefix was evaluated at most twice (the stalled creator and the new one)");
+                check(r.st_end.cells_unique == 0 && r.kv_free_end == r.kv_free_start, "nothing is held at the end");
+            }
+            std::printf("  ownership (virtual clock): every waiter cancelled; then creator and every waiter cancelled\n");
+            {
+                Opt o = base;
+                o.act = Opt::CancelWaiters;
+                const Out r = run(eng, L, o);
+                show(r);
+                int cancelled = 0;
+                for (int a = 1; a < n; ++a) cancelled += r.why[(size_t) a] == StopReason::Cancelled;
+                check(!r.hung && cancelled == n - 1 && r.toks[0] == ref.toks[0], "the waiters end as cancelled, the creator finishes its own job with the reference reply");
+                check(r.st.prefill_tokens <= (uint64_t) L.prompt[0].size(), "nothing but the creator's own prompt was evaluated");
+                o.act = Opt::CancelAll;
+                const Out r2 = run(eng, L, o);
+                show(r2);
+                cancelled = 0;
+                for (int a = 0; a < n; ++a) cancelled += r2.why[(size_t) a] == StopReason::Cancelled;
+                check(!r2.hung && cancelled == n, "all cancelled");
+                check(r2.st.prefill_tokens < (uint64_t) n_prefix, "the evaluation of the prefix stopped (fewer rows than the prefix has)");
+                check(r2.st_end.cells_unique == 0 && r2.kv_free_end == r2.kv_free_start, "nothing is held at the end");
+            }
+            unsetenv("HOUSHO_PREFIX_WAIT_VCLOCK");
+            unsetenv("HOUSHO_PREFIX_WAIT_PROGRESS");
         }
         std::printf("  nopark (no snapshot can be parked)\n");
         {
@@ -571,6 +685,72 @@ int main(int argc, char ** argv) {
             sched.drop_snapshots();
         }
         unsetenv("HOUSHO_PREFIX_WAIT");
+    }
+    if (!only_sweep) {
+        // HOUSHO_PREFIX_AUTO_LCP: two groups declare their own prefix (common part + group part); nobody declares where
+        // the common part ends. Off: every group evaluates the common part. On: once per scope.
+        std::printf("case auto lcp: two groups whose declared prefixes begin with the same tokens, two scopes\n");
+        const int G = std::max(64, n_prefix / 2);
+        std::vector<Token> px = P, py = P;
+        for (int i = 0; i < G; ++i) px.push_back(P[(size_t) ((i * 7 + 1) % n_prefix)]), py.push_back(P[(size_t) ((i * 11 + 5) % n_prefix)]);
+        if (px[(size_t) n_prefix] == py[(size_t) n_prefix]) py[(size_t) n_prefix] = P[(size_t) ((n_prefix / 2 + 3) % n_prefix)];
+        int lcp = 0;
+        while (lcp < (int) px.size() && px[(size_t) lcp] == py[(size_t) lcp]) ++lcp;
+        // contexts: 0-2 group X scope 0, 3-5 group Y scope 0, 6-7 group Y scope 11
+        const int grp[8] = {0, 0, 0, 1, 1, 1, 1, 1};
+        const uint64_t scope[8] = {0, 0, 0, 0, 0, 0, 11, 11};
+        std::vector<std::vector<Token>> prompt(8);
+        for (int i = 0; i < 8; ++i) {
+            prompt[(size_t) i] = grp[i] ? py : px;
+            for (int k = 0; k < n_suffix; ++k) prompt[(size_t) i].push_back(P[(size_t) ((k * 13 + i * 17 + 2) % n_prefix)]);
+        }
+        std::vector<std::vector<Token>> ref_toks;
+        for (int mode = 0; mode < 3; ++mode) {                   // 0: no sharing at all (reference), 1: switch off, 2: switch on
+            setenv("HOUSHO_PREFIX_WAIT", mode ? "1" : "0", 1);
+            setenv("HOUSHO_PREFIX_AUTO_LCP", mode == 2 ? "1" : "0", 1);
+            SchedConfig sc;
+            sc.prefill_chunk = chunk;
+            if (!mode) sc.max_snapshots = 0;
+            Scheduler sched(eng, sc);
+            GenParams g;
+            g.max_tokens = gen, g.temperature = 0, g.cache_prefix = mode ? (int) px.size() : 0;
+            std::vector<CtxId> ctx;
+            std::vector<std::shared_future<GenResult>> fut;
+            for (int i = 0; i < 8; ++i) ctx.push_back(sched.create()), sched.set_scope(ctx.back(), scope[i]);
+            sched.test_stall(ctx[0], 1 << 30);                   // the first creator stands still until everything is submitted
+            for (int i = 0; i < 8; ++i) fut.push_back(sched.generate(ctx[(size_t) i], prompt[(size_t) i], g));
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            sched.test_stall(ctx[0], 0);
+            bool eq = true;
+            std::vector<std::vector<Token>> toks;
+            for (int i = 0; i < 8; ++i) {
+                const GenResult r = fut[(size_t) i].get();
+                toks.push_back(r.tokens);
+                eq = eq && r.reason != StopReason::Error && (ref_toks.empty() || r.tokens == ref_toks[(size_t) i]);
+            }
+            if (!mode) ref_toks = toks;
+            const Stats st = sched.stats();
+            const uint64_t sfx = (uint64_t) 8 * n_suffix, full = (uint64_t) px.size();
+            std::printf("    %s: evaluated %llu, auto waits %llu, auto parks %llu, waits %llu, hits %llu, scope denied %llu (common beginning %d of %d)\n",
+                        mode == 0 ? "no sharing" : mode == 1 ? "switch off" : "switch on", (unsigned long long) st.prefill_tokens, (unsigned long long) st.prefix_auto_waits,
+                        (unsigned long long) st.prefix_auto_parks, (unsigned long long) st.prefix_waits, (unsigned long long) st.prefix_wait_hits, (unsigned long long) st.scope_denied, lcp, (int) px.size());
+            if (mode == 0) check(st.prefill_tokens == 8 * full + sfx, "reference: every prompt evaluated in full");
+            if (mode == 1) {
+                check(eq, "switch off: every reply equal to the reference");
+                check(st.prefill_tokens == 3 * full + sfx && st.prefix_auto_waits == 0 && st.prefix_auto_parks == 0, "switch off: each declared prefix once per scope (3 times), nothing automatic");
+            }
+            if (mode == 2) {
+                check(eq, "switch on: every reply equal to the reference");
+                check(st.prefill_tokens == 3 * full - (uint64_t) lcp + sfx, "switch on: the common beginning is evaluated once in scope 0 and once in scope 11, the rest as before");
+                check(st.prefix_auto_parks == 1 && st.prefix_auto_waits == 3, "one undeclared snapshot; the three contexts of the other group were held for it");
+                check(st.prefix_wait_timeouts == 0 && st.prefix_auto_giveups == 0, "nobody gave up");
+            }
+            for (CtxId c : ctx) sched.release(c);
+            sched.drop_snapshots();
+            check(sched.stats().cells_unique == 0, "nothing is held at the end");
+        }
+        unsetenv("HOUSHO_PREFIX_WAIT");
+        unsetenv("HOUSHO_PREFIX_AUTO_LCP");
     }
     std::printf(g_fail ? "PREFIX_WAIT_TEST FAILED (%d)\n" : "PREFIX_WAIT_TEST ALL PASS\n", g_fail);
     return g_fail ? 1 : 0;

@@ -3163,6 +3163,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     std::string pending;
     int n_sys = 0;
     std::vector<Token> head;
+    bool area_in_head = false;
     current_request_ = task;
     if (cfg_.start_ctx >= 0) {
         // fork: the context is a copy of the parent's, taken when the task was posted
@@ -3188,13 +3189,20 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 head.insert(head.end(), pre.begin(), pre.end());
                 if (cfg_.research_share == 1) n_sys = (int) head.size();     // declared as the prefix: evaluated once, by whoever comes first
             }
+            if (cfg_.research_share == 1 && cfg_.research_area_prefix && !cfg_.area_material.empty()) {
+                // automatic hierarchy: the area message belongs to the declared prefix (one boundary, at its end)
+                const std::vector<Token> am = eng.tokenize(fmt.user_message(cfg_.area_material));
+                head.insert(head.end(), am.begin(), am.end());
+                n_sys = (int) head.size();
+                area_in_head = true;
+            }
             if (cfg_.research_share == 2) n_sys = 0;             // independent: nothing is declared, nothing is parked
         } else {
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
         if (cfg_.research && cfg_.research_share == 2) n_sys = 0;
         }
-        pending = (cfg_.research && is_worker && !cfg_.area_material.empty() ? fmt.user_message(cfg_.area_material) : std::string()) + fmt.user_message(task);
+        pending = (cfg_.research && is_worker && !cfg_.area_material.empty() && !area_in_head ? fmt.user_message(cfg_.area_material) : std::string()) + fmt.user_message(task);
         pc_init_ = (long) pending.size();
         if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
         pages_.push_back({"prefix", n_sys, 0, 0, true});
@@ -3669,6 +3677,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         }
         set_state(AgentState::WaitIo);
         res_.llm_s += since(tl);
+        if (res_.first_ttft_s < 0) res_.first_ttft_s = r.ttft;
         res_.turns++;
         turns_this++;
         const double n_gen = (double) ((long) r.tokens.size() - think_forced_);     // the forced closing is prompt, not generation

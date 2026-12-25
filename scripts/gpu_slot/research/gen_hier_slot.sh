@@ -57,7 +57,7 @@ $( [ $DC = 1 ] && echo "run dyncheck --dyncheck" )
 for c in $CELLS; do run \$(echo \$c | tr ':' '_') --cells \$c $( [ $ID = 1 ] && echo "--greedy --stable" ) $EXTRA; done
 kill \$CP 2>/dev/null; wait \$CP 2>/dev/null
 ls \$OUT/*_N*.json > /dev/null 2>&1 && python3 -B \$W/benchmarks/research/score.py --meta \$OUT/meta.json --label $NAME --csv \$S/research/csv/$NAME.csv \$OUT/*_N*.json
-$( [ $ID = 1 ] && echo "for r in \$OUT/uncached_area_N*_greedy.json; do b=\$(basename \$r | sed 's/^uncached_area//'); python3 -B \$W/benchmarks/research/identity.py --ref \$r \$OUT/flat_area\$b \$OUT/hier\$b; done" )
+$( [ $ID = 1 ] && echo "for r in \$OUT/uncached_area_N*_greedy.json; do b=\$(basename \$r | sed 's/^uncached_area//'); python3 -B \$W/benchmarks/research/identity.py --ref \$r \$(ls \$OUT/flat_area\$b \$OUT/hier\$b \$OUT/auto_area\$b \$OUT/auto_area_plain\$b 2>/dev/null); done" )
 echo "end \$(date -Is) gpu \$(\$Q)"
 EOS
 chmod +x "$D/$NAME.sh"

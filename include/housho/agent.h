@@ -259,6 +259,13 @@ struct AgentConfig {
     // Separate from research_hier because a declaration changes the system turn: with a plan given by the caller the
     // hierarchical and the flat arrangement keep the SAME system turn, so their workers hold the same tokens.
     bool  research_area_tools = false;
+    // Automatic hierarchy (default off; docs/parallel-research.md section 10). Only with research_share 1 (workers are
+    // independent contexts that DECLARE a prefix). With this set a worker lays its prompt out as
+    //     system turn | lead's request | area message || brief
+    // and declares the one boundary `||`. Nothing else is told to the scheduler: with HOUSHO_PREFIX_AUTO_LCP=1 it finds
+    // by itself that the prefixes of different areas begin with the same tokens and evaluates that beginning once too.
+    // Layout rule: most widely shared part first, the worker's private part last.
+    bool  research_area_prefix = false;
     // Dynamic knowledge branching (default off; docs/parallel-research.md section 9). A research WORKER may start a
     // group of specialists from its own state with the `branch` tool: each specialist is a fork of the worker's
     // context as it stands at that turn (everything the worker has read by then is inherited, nothing is evaluated
@@ -363,6 +370,7 @@ struct AgentResult {
     double page_build_s = 0;             // time spent building file pages and the working memory at compactions
     long generated_tokens = 0, prompt_tokens = 0, cached_tokens = 0;
     double wall_s = 0, tool_s = 0, mem_s = 0, llm_s = 0;
+    double first_ttft_s = -1;            // first model call of the agent: submit -> first generated token (waits for a shared prefix included)
     double wait_s = 0;                   // blocked waiting for tasks of other agents
     double rebuild_s = 0;                // rebuilding the context after compaction
     std::vector<std::string> files_changed;

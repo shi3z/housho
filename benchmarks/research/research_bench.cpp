@@ -25,7 +25,11 @@
 //   flat_area      flat: every worker is a fork of the lead and evaluates its area's documents itself
 //   hier           goal -> area node (a fork of the lead that evaluates the area's documents once) -> workers (forks of the node)
 //   uncached_area  every worker evaluates everything itself (independent start; the reference of the identity check)
-// flat_area, hier and uncached_area give every worker the same token sequence; all three use the session web cache.
+//   auto_area      automatic hierarchy: no fork at all. Every worker is an independent context whose prompt is laid out
+//                  system | request | area message || brief with ONE declared boundary (||), and the scheduler runs
+//                  with HOUSHO_PREFIX_AUTO_LCP=1: it finds the beginning the areas' prefixes have in common by itself
+//   auto_area_plain  the same layout and boundary with HOUSHO_PREFIX_AUTO_LCP=0 (what the automatic discovery adds)
+// flat_area, hier, auto_area and uncached_area give every worker the same token sequence; all use the session web cache.
 //   --greedy       temperature 0 (identity checks only); --stable: fetched pages are shown without fetch time and cache state
 // Dynamic knowledge branching (PROTOCOL.md addendum 2), cells arm:N:rep:A as above:
 //   dyn            the plan has A scouts (one per district). A scout fetches its district's documents DURING its run and
@@ -527,10 +531,11 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     const std::string dir = out_dir + "/" + name;
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir + "/work");
-    const bool area_arm = cell.arm == "flat_area" || cell.arm == "hier" || cell.arm == "uncached_area";     // the workers hold their area's documents
+    const bool auto_area = cell.arm == "auto_area" || cell.arm == "auto_area_plain";
+    const bool area_arm = cell.arm == "flat_area" || cell.arm == "hier" || cell.arm == "uncached_area" || auto_area;     // the workers hold their area's documents
     const bool dyn = cell.arm == "dyn", dyn_private = cell.arm == "dyn_private";
     const bool dedup = cell.arm == "share_dedup" || cell.arm == "auto_dedup" || area_arm || dyn || dyn_private;
-    const int share = cell.arm == "share" || cell.arm == "share_dedup" || cell.arm == "flat_area" || cell.arm == "hier" || dyn || dyn_private ? 0 : cell.arm == "auto" || cell.arm == "auto_dedup" ? 1 : 2;
+    const int share = cell.arm == "share" || cell.arm == "share_dedup" || cell.arm == "flat_area" || cell.arm == "hier" || dyn || dyn_private ? 0 : cell.arm == "auto" || cell.arm == "auto_dedup" || auto_area ? 1 : 2;
     // the questions of the cell: the first N (as before), or with A areas the first N/A stations of the first A districts
     std::vector<size_t> qidx;
     std::vector<std::vector<size_t>> by_area;
@@ -545,6 +550,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
         for (int k = 0; k < cell.N; ++k) qidx.push_back((size_t) k);
     }
     setenv("HOUSHO_PREFIX_WAIT", share == 1 ? "1" : "0", 1);    // single flight of the declared prefix: the auto arms only
+    setenv("HOUSHO_PREFIX_AUTO_LCP", cell.arm == "auto_area" ? "1" : "0", 1);       // discovery of undeclared common beginnings: this arm only
     // "live": true in the meta file: public pages instead of the fixture corpus (PROTOCOL.md section 7). No private
     // target is permitted, one request per host at a time, at least 2 s between requests to a host, seeded sources.
     const bool live = meta.value("live", false);
@@ -634,6 +640,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     lead.max_tokens = opt.max_tokens;
     lead.research_share = share;
     lead.research_hier = cell.arm == "hier";
+    lead.research_area_prefix = auto_area;                       // layout: the area message is part of the declared prefix
     lead.research_area_tools = cell.arm == "hier" && opt.plan == "model";     // a declaration changes the system turn: only when the lead plans the areas itself
     if (opt.greedy) lead.temperature = 0.0f;                     // identity checks only; every other cell uses the model's official sampling
     lead.research_followups = opt.followups;
@@ -669,7 +676,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
     int64_t kv_used_peak = 0, cells_unique_peak = 0, cells_logical_peak = 0;
     // K/V pools (dynamic cells): pages referenced and bytes in use, global and local pool apart, as the engine counts them
     // now (not Stats::kv_free, which is as of the last step). Sampled as housho-serve's status page does.
-    const bool pools = dyn || dyn_private || getenv("HOUSHO_RESEARCH_POOLS");
+    const bool pools = true;                                      // (earlier driver versions: dynamic cells only)
     long pool_ref_peak[2] = {0, 0}, pool_ref_end[2] = {-1, -1};
     double pool_gib_peak[2] = {0, 0}, pool_saved_gib_peak[2] = {0, 0};
     auto read_pools = [&](long ref[2], double gib[2], double saved[2]) {
@@ -789,7 +796,7 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
             trace.push_back({to_string(sg.kind), research::sha256_hex(sg.text).substr(0, 16), sg.text.size()});
         }
         workers.push_back({{"key", t.key}, {"agent", t.worker}, {"state", to_string(t.state)}, {"status", r.status}, {"fork", t.fork}, {"followup", t.followup},
-                           {"area", t.area}, {"area_inherited", t.area_inherited}, {"trace", trace}, {"branch_of", t.branch_of},
+                           {"area", t.area}, {"area_inherited", t.area_inherited}, {"trace", trace}, {"branch_of", t.branch_of}, {"ttft_s", r.first_ttft_s},
                            {"turns", r.turns}, {"tool_calls", r.tool_calls}, {"generated", r.generated_tokens}, {"prompt_tokens", r.prompt_tokens}, {"cached_tokens", r.cached_tokens},
                            {"t_start", t.t_start - rt_start}, {"t_end", t.t_end - rt_start}, {"instructions", t.instructions}, {"wall_s", r.wall_s}, {"tool_s", r.tool_s}, {"llm_s", r.llm_s}, {"out_refs", r.out_refs},
                            {"state_s", {{"ready", r.state_s[0]}, {"running", r.state_s[1]}, {"wait_io", r.state_s[2]}}}, {"report", r.text}});
@@ -837,6 +844,9 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
                 {"max_agents_waiting_io", max_wait_io}, {"max_agents_running", max_running}, {"max_live_contexts", max_live},
                 {"kv_share_ratio_peak", share_peak}, {"kv_positions_used_peak", kv_used_peak},
                 {"prefix_waits", st.prefix_waits}, {"prefix_wait_hits", st.prefix_wait_hits}, {"snapshot_hits", st.snapshot_hits}, {"forks", st.forks - st0.forks},
+                // automatic hierarchy: contexts held for a common beginning nobody declared, snapshots parked there, contexts that gave up waiting
+                {"prefix_auto_waits", st.prefix_auto_waits}, {"prefix_auto_parks", st.prefix_auto_parks}, {"prefix_auto_giveups", st.prefix_auto_giveups},
+                {"prefix_wait_timeouts", st.prefix_wait_timeouts}, {"prefix_wait_handovers", st.prefix_wait_handovers},
                 {"tier_transitions_running_to_blocked", st.tier_transitions[0][2]}, {"tier_transitions_blocked_to_ready", st.tier_transitions[2][1] + st.tier_transitions[2][0]},
                 {"gpu", {{"util_mean", util_n ? util_sum / (double) util_n : -1.0}, {"mem_used_peak", gpu_mem_peak}, {"temp_max", temp_max}, {"clock_min", clock_min}, {"samples", util_n}}},
                 {"web", web}, {"server_requests", srv_total}, {"server_robots_requests", srv_robots}, {"canary_requests", canary},
@@ -858,6 +868,11 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
                     "pages referenced after every agent ended: global %ld local %ld | device memory peak %.2f GiB | group ended %d: cells %lld -> %lld, pool pages global %ld -> %ld local %ld -> %ld\n",
                     name.c_str(), met.branches, met.branch_inherited_tokens, pool_ref_peak[0], pool_gib_peak[0], pool_ref_peak[1], pool_gib_peak[1], pool_ref_end[0], pool_ref_end[1],
                     (double) gpu_mem_peak / (1024.0 * 1024 * 1024), group_ended, (long long) cells_before_end, (long long) cells_after_end, pool_before_end[0], pool_after_end[0], pool_before_end[1], pool_after_end[1]);
+    std::printf("RESEARCH-PREFIX %s | declared prefix: held %llu, served by the creator %llu, snapshot hits %llu, time-outs %llu, handovers %llu | undeclared common beginning (AUTO_LCP %s): held %llu, snapshots parked %llu, gave up %llu | "
+                "K/V pools, peak of the samples: global %ld pages %.2f GiB, local %ld pages %.2f GiB; referenced after every agent ended: global %ld local %ld\n",
+                name.c_str(), (unsigned long long) st.prefix_waits, (unsigned long long) st.prefix_wait_hits, (unsigned long long) st.snapshot_hits, (unsigned long long) st.prefix_wait_timeouts,
+                (unsigned long long) st.prefix_wait_handovers, getenv("HOUSHO_PREFIX_AUTO_LCP") ? getenv("HOUSHO_PREFIX_AUTO_LCP") : "-", (unsigned long long) st.prefix_auto_waits,
+                (unsigned long long) st.prefix_auto_parks, (unsigned long long) st.prefix_auto_giveups, pool_ref_peak[0], pool_gib_peak[0], pool_ref_peak[1], pool_gib_peak[1], pool_ref_end[0], pool_ref_end[1]);
     if (cell.A > 0)
         std::printf("RESEARCH-AREAS %s | areas %d, nodes %d, leaves forked from a node %d | area messages submitted by the runtime %ld tokens (load %.2f s, node prefill %.2f s) | "
                     "K/V cells peak unique %lld logical %lld | K/V positions used: peak %lld, after every agent ended %lld\n",
@@ -913,7 +928,7 @@ int main(int argc, char ** argv) {
                 while (std::getline(f, part, ':')) v.push_back(part);
                 if (v.size() < 2) { std::fprintf(stderr, "bad cell %s\n", one.c_str()); return 2; }
                 c.arm = v[0], c.N = atoi(v[1].c_str()), c.rep = v.size() > 2 ? atoi(v[2].c_str()) : 0, c.A = v.size() > 3 ? atoi(v[3].c_str()) : 0;
-                const bool area_arm = c.arm == "flat_area" || c.arm == "hier" || c.arm == "uncached_area" || c.arm == "dyn" || c.arm == "dyn_private";
+                const bool area_arm = c.arm == "flat_area" || c.arm == "hier" || c.arm == "uncached_area" || c.arm == "dyn" || c.arm == "dyn_private" || c.arm == "auto_area" || c.arm == "auto_area_plain";
                 if (c.arm != "seq" && c.arm != "indep" && c.arm != "share" && c.arm != "share_dedup" && c.arm != "auto" && c.arm != "auto_dedup" && !area_arm) { std::fprintf(stderr, "unknown arm %s\n", c.arm.c_str()); return 2; }
                 if (area_arm && c.A <= 0) { std::fprintf(stderr, "cell %s: an area arm needs arm:N:rep:A\n", one.c_str()); return 2; }
                 if (c.A > 0 && (c.A > 8 || c.N % c.A != 0 || c.N / c.A > 8)) { std::fprintf(stderr, "cell %s: A areas (at most 8) of N/A stations each (at most 8)\n", one.c_str()); return 2; }

@@ -30,6 +30,12 @@ echo "--- hierarchical prefix sharing: goal -> area nodes -> workers (PROTOCOL.m
 HOUSHO_RESEARCH_MOCK_FAIL=q01 "$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/hfu" --delay 0.02 --deadline 120 --cells hier:8:0:2 | cut -c1-200 || RC=1
 python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/hier/*_N*.json "$O"/hmp/*_N*.json "$O"/hfu/*_N*.json || RC=1
 python3 -B "$W/benchmarks/research/identity.py" --ref "$O/hier/uncached_area_N8_A2_r0.json" "$O/hier/flat_area_N8_A2_r0.json" "$O/hier/hier_N8_A2_r0.json" || RC=1
+echo "--- automatic hierarchy: no fork, prompts laid out common part first, one declared boundary, HOUSHO_PREFIX_AUTO_LCP (PROTOCOL.md addendum 3)"
+"$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/auto" --delay 0.02 --deadline 120 --stable \
+  --cells auto_area_plain:8:0:2,auto_area:8:0:2,auto_area:16:0:4 | grep -E "RESEARCH-PREFIX" | cut -c1-260 || RC=1
+python3 -B "$W/benchmarks/research/score.py" --meta "$O/meta.json" --assert-all "$O"/auto/*_N*.json || RC=1
+python3 -B "$W/benchmarks/research/identity.py" --ref "$O/hier/uncached_area_N8_A2_r0.json" "$O/auto/auto_area_N8_A2_r0.json" || RC=1
+"$W/$B/prefix_wait_test_mock" "$M" | tail -1 || RC=1
 echo "--- dynamic knowledge branching: specialists forked from a worker that read a document mid-run (PROTOCOL.md addendum 2)"
 "$W/$B/research_bench_mock" "$M" --meta "$O/meta.json" --out-dir "$O/dyn" --delay 0.02 --deadline 120 --stable --dyncheck \
   --cells dyn_private:8:0:2,dyn:8:0:2,dyn:16:0:4 | grep -E "DYNCHECK \[|DYNCHECK [AF]|RESEARCH-DYN" | cut -c1-260 || RC=1
@@ -53,6 +59,22 @@ check(d4["server_requests"] < s4["server_requests"] and d4["web"]["cache_hits"] 
 check(all(x["canary_requests"] == 0 for x in c.values()), "no canary page was requested in any cell")
 check(all(x["max_agents_waiting_io"] >= 1 for x in c.values()), "agents were seen waiting on the network (WAIT_IO)")
 check(c["seq_N4_r0"]["max_agents_running"] <= 1 + 1, "sequential arm: one research agent at a time")
+# ---- automatic hierarchy (checked after the hierarchical cells are loaded, below)
+def auto_checks(h):
+    au = {json.load(open(f))["cell"]: json.load(open(f)) for f in glob.glob(o + "/auto/*_N*.json")}
+    a8, p8, a16 = au["auto_area_N8_A2_r0"], au["auto_area_plain_N8_A2_r0"], au["auto_area_N16_A4_r0"]
+    f8, h8, u = h["flat_area_N8_A2_r0"], h["hier_N8_A2_r0"], h["uncached_area_N8_A2_r0"]
+    check(a8["forks"] == 0 and a8["area_nodes"] == 0 and a8["prefix_auto_parks"] >= 1 and a8["prefix_auto_waits"] >= 1 and a8["prefix_auto_giveups"] == 0,
+          "automatic: no fork and no area node; the scheduler parked %d snapshot(s) at a beginning nobody declared and held %d contexts for it" % (a8["prefix_auto_parks"], a8["prefix_auto_waits"]))
+    check(p8["prefix_auto_parks"] == 0 and p8["prefix_auto_waits"] == 0, "switch off (HOUSHO_PREFIX_AUTO_LCP=0): nothing undeclared is shared")
+    check(abs(a8["logical_prompt_tokens"] - u["logical_prompt_tokens"]) <= 0.005 * u["logical_prompt_tokens"], "automatic and uncached workers hold the same context (%d, %d logical prompt tokens)" % (a8["logical_prompt_tokens"], u["logical_prompt_tokens"]))
+    check(h8["prompt_rows_evaluated"] < a8["prompt_rows_evaluated"] < p8["prompt_rows_evaluated"] < f8["prompt_rows_evaluated"],
+          "rows evaluated (scripted engine): explicit hierarchy %d < automatic %d < one declared boundary only %d < flat fork %d" % (h8["prompt_rows_evaluated"], a8["prompt_rows_evaluated"], p8["prompt_rows_evaluated"], f8["prompt_rows_evaluated"]))
+    extra = a8["prompt_rows_evaluated"] - h8["prompt_rows_evaluated"]
+    common = f8["fork_inherited_tokens"] // 8
+    check(abs(extra - common) <= 0.05 * common, "automatic = explicit + one more evaluation of the common part (%d rows more; the common part is %d tokens)" % (extra, common))
+    check(a8["server_requests"] == h8["server_requests"], "the same HTTP requests as the explicit hierarchy (%d)" % a8["server_requests"])
+    check(a16["prefix_auto_parks"] >= 1 and a16["tasks_done"] == 16, "16 workers in 4 areas complete with automatic sharing")
 # ---- dynamic knowledge branching
 d = {json.load(open(f))["cell"]: json.load(open(f)) for f in glob.glob(o + "/dyn/*_N*.json")}
 dc = json.load(open(o + "/dyn/dyncheck.json"))
@@ -78,6 +100,7 @@ check(h8["area_nodes"] == 2 and h8["area_leaves"] == 8 and h16["area_nodes"] == 
 check(f8["area_nodes"] == 0 and u["area_nodes"] == 0 and s8["area_nodes"] == 0 and all(not w["area_inherited"] for w in f8["workers"]), "switch off: no node is built (flat and uncached arms), the existing flat arm has no area at all")
 check(all(abs(x["logical_prompt_tokens"] - u["logical_prompt_tokens"]) <= 0.005 * u["logical_prompt_tokens"] for x in (f8, h8)),
       "flat, hierarchical and uncached workers hold the same context (%d, %d, %d logical prompt tokens)" % (f8["logical_prompt_tokens"], h8["logical_prompt_tokens"], u["logical_prompt_tokens"]))
+auto_checks(h)
 for hh, ff in ((h8, f8), (h16, f16)):
     n, a = hh["N"], hh["areas"]
     want = (n // a - 1) * hh["area_node_tokens"]                 # every area's message once instead of once per worker

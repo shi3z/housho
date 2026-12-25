@@ -31,7 +31,7 @@ def main():
     rows = []
     for path in a.csv:
         for r in csv.DictReader(open(path)):
-            if not r.get("areas") or int(r["areas"]) == 0:
+            if not r.get("areas") or int(r["areas"]) == 0 or r["arm"].startswith("dyn"):      # dynamic cells: summarize_dyn.py
                 continue
             label = "%s_%s_%s_%s" % (r["arm"], r["N"], r["rep"], r["areas"])
             g = gpu.get((r["label"], label), [""] * 8)
@@ -39,7 +39,7 @@ def main():
             rows.append(r)
     rows.sort(key=lambda r: (int(r["greedy"]), r["plan"], int(r["N"]), int(r["areas"]), r["arm"], int(r["rep"])))
     with open(a.out, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()), extrasaction="ignore")
         w.writeheader(); w.writerows(rows)
     main_ = collections.defaultdict(list)
     for r in rows:
