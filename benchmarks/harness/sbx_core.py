@@ -21,7 +21,9 @@ lists them; the caller forbids a parallel fork when there are any.
 
 Operations (JSON on stdout):
   probe  <container pid>
-  create <container pid> <dir> [--net none|shared]
+  create <container pid> <dir> [--net none|shared] [--from <dir of another sandbox>]
+                    --from: the new sandbox starts as a copy of that sandbox's file system (its upper layer is
+                    copied; its processes are not). The other sandbox is not changed and stays usable.
   exec   <dir> [--cwd D] [--timeout S] [--uid N] [--gid N] -- <shell command>
   ps     <dir>
   diff   <container pid> <dir> [--max-bytes N]
@@ -100,9 +102,33 @@ def op_probe(cpid):
     link = os.readlink(f"/proc/{cpid}/ns/pid")
     print(json.dumps({"ok": True, "processes": procs_in_pidns(link)}))
 
-def op_create(cpid, base, net):
+def copy_upper(src, dst):
+    """A sandbox's upper layer copied into the (empty) upper layer of a new one: files, directories, symbolic links,
+    deletions (whiteouts) and OverlayFS's own attributes (opaque directories), with owners, modes and times."""
+    def xattrs(a, b):
+        try:
+            for x in os.listxattr(a, follow_symlinks=False):
+                if x.startswith("trusted.overlay."): os.setxattr(b, x, os.getxattr(a, x, follow_symlinks=False), follow_symlinks=False)
+        except OSError: pass
+    dirs = []
+    for rel, kind in walk_upper(src):
+        a = os.path.join(src, rel); b = os.path.join(dst, rel); st = os.lstat(a)
+        if kind == "deleted": os.mknod(b, stat.S_IFCHR | 0o000, os.makedev(0, 0))
+        elif kind in ("dir", "opaque_dir"): os.mkdir(b); xattrs(a, b); dirs.append((a, b, st)); continue
+        elif kind == "symlink": os.symlink(os.readlink(a), b)
+        elif kind == "file": shutil.copyfile(a, b, follow_symlinks=False); xattrs(a, b)
+        else: continue                                                   # sockets, pipes, device nodes: not carried over
+        copy_meta(a, b, st)
+    for a, b, st in reversed(dirs): copy_meta(a, b, st)                  # after their content: writing into them changed their times
+
+def op_create(cpid, base, net, src=None):
+    if src is not None and not os.path.isdir(os.path.join(src, "upper")): die("no such sandbox to copy from")
     os.makedirs(base, exist_ok=False)
     for d in ("upper", "work", "root"): os.mkdir(os.path.join(base, d))
+    if src is not None:
+        try: copy_upper(os.path.join(src, "upper"), os.path.join(base, "upper"))
+        except OSError as e:
+            shutil.rmtree(base, ignore_errors=True); die(f"copying the sandbox failed: {e}")
     cg = container_cgroup(cpid)
     mounts = []
     for line in open(f"/proc/{cpid}/mountinfo"):
@@ -388,7 +414,7 @@ if __name__ == "__main__":
     try:
         op = a.pop(0)
         if op == "probe": op_probe(int(a[0]))
-        elif op == "create": net = opt("--net", "none"); op_create(int(a[0]), a[1], net)
+        elif op == "create": net = opt("--net", "none"); src = opt("--from"); op_create(int(a[0]), a[1], net, src)
         elif op == "exec":
             i = a.index("--"); head, cmd = a[:i], a[i + 1]; a[:] = head
             cwd = opt("--cwd"); timeout = float(opt("--timeout", "0")); uid = opt("--uid"); gid = opt("--gid")

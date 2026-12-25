@@ -193,6 +193,14 @@ struct AgentConfig {
     long  btf_hard0 = 0, btf_rung0 = 0;  // set by the runtime for a branch: its share and its first checkpoint
     int   sandbox = 0;                   // set by the runtime: this agent's commands run in that sandbox (0: the environment itself)
     int   branch_same_error = 4;         // ... or that meets the same error this many times in a row
+    // Test-time scaling (docs/test-time-scaling.md): several sessions of one task that start from the same request.
+    // Both off by default; with both off not a byte of any prompt and no snapshot boundary changes.
+    std::string attempt_note;            // not empty: a second user message right after the request (what an attempt is told
+                                         // apart from the task: a line of attack, what an earlier attempt failed at). It comes
+                                         // AFTER the request so that system prompt + request stay a common prefix of all attempts.
+    bool  task_snapshot = false;         // the first turn declares its snapshot boundary after the request instead of after the
+                                         // system prompt: the next session with the same system prompt and request (same sharing
+                                         // scope) starts from that snapshot and evaluates only what follows it
     bool  branch_share_state = true;     // false: branches start from an empty context with the request (control:
                                          // independent agents, no inherited inference state)
     float branch_temperature = 0.7f;     // sampling of branches 1..N-1; branch 0 continues as the agent would have

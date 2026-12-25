@@ -291,6 +291,7 @@ json build_ledger(Server & S, Session & s, const std::string & end) {
                              {"probes", c.probes}, {"probe_tokens", c.probe_tokens}, {"probe_prompt_tokens", c.probe_prompt_tokens}, {"probe_fork_s", c.probe_fork_s},
                              {"probe_gen_s", c.probe_gen_s}, {"thought_forks", c.thought_forks}, {"branches", c.branches}, {"cutoffs", c.cutoffs},
                              {"lesson_tokens", c.lesson_tokens}, {"llm_s", c.llm_s}, {"think_closes", c.think_closes},
+                             {"stalls", c.stalls}, {"stall_appends", c.stall_appends},   // the runtime's own stall verdicts so far (a harness may act on them)
                              // from the parsed stream of every turn (chat format): text for the user and tool calls; with a format
                              // without a think block (Muse Glimmer) thinking_tokens is the parsed reasoning and the three are exact
                              {"visible_tokens_parsed", c.visible_tokens}, {"tool_call_tokens_parsed", c.call_tokens}};
@@ -548,6 +549,8 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
         ac.output_ref_files = o.value("output_ref_files", false);
     }
     ac.role = o.value("role", std::string());
+    ac.attempt_note = o.value("attempt_note", std::string());     // test-time scaling (docs/test-time-scaling.md), default off
+    ac.task_snapshot = o.value("task_snapshot", false);
     std::string status;
     try {
         std::filesystem::create_directories(S.data_dir + "/" + s.id + "/memory");

@@ -2840,7 +2840,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
 
     std::string pending;
     int n_sys = 0;
-    std::vector<Token> head;
+    std::vector<Token> head, task_toks;
     if (cfg_.start_ctx >= 0) {
         // fork: the context is a copy of the parent's, taken when the task was posted
         ctx_ = cfg_.start_ctx;
@@ -2857,6 +2857,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
         pending = fmt.user_message(task);
+        if (cfg_.task_snapshot) task_toks = eng.tokenize(pending);       // test-time scaling: the request as its own stretch of tokens
+        if (!cfg_.attempt_note.empty()) pending += fmt.user_message(cfg_.attempt_note);
         pc_init_ = (long) pending.size();
         if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
         pages_.push_back({"prefix", n_sys, 0, 0, true});
@@ -2867,6 +2869,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
     requests_.push_back(last);
     pages_.push_back({"turns", 0, last, last, false});
     publish(0);
+    if (!cfg_.attempt_note.empty() && !head.empty()) task += "\n\n" + cfg_.attempt_note;   // a rebuilt context (compaction) keeps the note with the request
 
     // a new request for a persistent agent, after a final answer or after a stop
     auto take_request = [&](bool append) {
@@ -3040,6 +3043,12 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         p.seed = cfg_.seed != 0 ? cfg_.seed + (uint64_t) res_.turns : (uint64_t) id_ * 7919 + res_.turns;
         p.priority = cfg_.priority;
         p.cache_prefix = n_sys;
+        // task_snapshot: the boundary is the end of the request, if the prompt really is system prompt + request + more
+        // (the request's tokens are compared: a tokenizer that merges across the message boundary keeps the old boundary)
+        if (!task_toks.empty() && n_sys > 0 && !strip && prompt.size() > (size_t) n_sys + task_toks.size() &&
+            std::equal(task_toks.begin(), task_toks.end(), prompt.begin() + n_sys))
+            p.cache_prefix = n_sys + (int) task_toks.size();
+        task_toks.clear();
         // Thinking budget. Tokens are counted until the think block closes.
         //   fixed:    at think_budget the runtime closes the block (appended to the context) and the turn goes on.
         //   adaptive: at each checkpoint the generation is paused. Attention cache, recurrent state and sampler stay

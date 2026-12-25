@@ -3,6 +3,7 @@
     sb = Sandboxes(container_id)        # starts a privileged helper container for this task container
     sb.live_state()                     # processes running in the task container that a branch could not have a copy of
     sb.create(3); sb.exec(3, "make test", cwd="/app", timeout=120); sb.diff(3); sb.adopt(3); sb.drop(3)
+    sb.create(4, base=3)                # a sandbox that starts as a copy of sandbox 3's file system (test-time scaling)
     sb.close()                          # drops every sandbox and removes the helper
 
 The task container is not changed: nothing is installed in it, its limits and capabilities stay as they are, and
@@ -53,8 +54,10 @@ class Sandboxes:
         idle = lambda p: IDLE.match(p["cmdline"] or p["comm"]) or (p["pid"] == 1 and IDLE_PID1.match(p["cmdline"] or p["comm"]))
         return [p for p in ps if not idle(p)]
 
-    def create(self, k):
-        r = self._core("create", self.cpid, f"/sbx/{int(k)}", "--net", self.net, timeout=60); self.ids.add(int(k)); return r
+    def create(self, k, base=None):
+        """base: the number of an existing sandbox; the new one starts as a copy of its file system (not of its processes)."""
+        extra = ["--from", f"/sbx/{int(base)}"] if base is not None else []
+        r = self._core("create", self.cpid, f"/sbx/{int(k)}", "--net", self.net, *extra, timeout=60 if base is None else 600); self.ids.add(int(k)); return r
 
     def exec(self, k, command, cwd=None, timeout=120):
         a = ["exec", f"/sbx/{int(k)}", "--timeout", int(timeout)]
