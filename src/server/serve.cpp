@@ -170,7 +170,7 @@ json result_json(Server & S, Session & s) {
         {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"stall_appends", r.stall_appends}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"out_refs", r.out_refs}, {"out_ref_hidden_chars", r.out_ref_hidden_chars}, {"out_ref_reads", r.out_ref_reads}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
         {"af", {{"same_failure", r.af_same_failure}, {"unknown_cause", r.af_unknown_cause}, {"requested", r.af_requested}, {"decompose", r.af_decompose},
-                {"verify_requested", r.af_verify_requested}, {"due_not_forked", r.af_due_not_forked}, {"plans_from_agent", r.af_plans_from_agent}, {"forks_why", r.af_forks_why}, {"early_stops", r.af_early_stops},
+                {"verify_requested", r.af_verify_requested}, {"due_not_forked", r.af_due_not_forked}, {"plans_from_agent", r.af_plans_from_agent}, {"forks_why", r.af_forks_why}, {"early_stops", r.af_early_stops}, {"fail_seen", r.af_fail_seen}, {"max_same", r.af_max_same}, {"max_streak", r.af_max_streak},
                 {"checks", r.af_checks}, {"check_pass", r.af_check_pass}, {"check_fail", r.af_check_fail}, {"check_unknown", r.af_check_unknown}, {"check_skipped", r.af_check_skipped},
                 {"check_generated", r.af_check_generated}, {"check_prompt", r.af_check_prompt}, {"check_s", r.af_check_s}}},
         {"btf_forks", r.btf_forks}, {"btf_skipped_no_budget", r.btf_skipped_no_budget}, {"btf_skipped_no_plan", r.btf_skipped_no_plan}, {"btf_branches", r.btf_branches},

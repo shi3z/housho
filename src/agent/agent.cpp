@@ -3092,7 +3092,9 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         const std::string pre_tail = sep_ + pending;
         const bool may_branch = (cfg_.thought_branches > 1 || cfg_.thought_branches < 0) && (cfg_.adaptive_fork ? af_can : cfg_.adaptive_runtime ? air_fork_due : !branched_) && cfg_.branch_of == 0 &&
                                 !is_worker && rt_.workers_running() == 0;
-        if (may_branch && cfg_.branch_share_state && head.empty()) pre_ctx = sch.create(ctx_);
+        // adaptive fork: the state is copied only when a fork is due (a harness signal before the turn); a fork the agent asks
+        // for in this turn's message is made from the state after it
+        if (may_branch && cfg_.branch_share_state && head.empty() && (!cfg_.adaptive_fork || !af_why.empty())) pre_ctx = sch.create(ctx_);
         // strip_thinking: the turn's input is evaluated first and the state after it is kept as a checkpoint (a fork:
         // shared attention pages, a copy of the recurrent state). The turn is generated on top. Afterwards the agent
         // goes back to the checkpoint and only the turn's answer is evaluated again, so the deliberation does not
@@ -3464,6 +3466,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 // in a remote environment, only if every branch can have an environment of its own
                 n_branch = 0;
                 std::vector<std::pair<std::string, std::string>> af_preset;
+                bool af_after_turn = false;
                 if (cfg_.adaptive_fork && cfg_.af_marker && cfg_.branch_of == 0) {
                     // the agent's own request: a line `FORK: <kind>` in its message, alternatives as `- <text> || CHECK: <check>` lines
                     const size_t at = content.rfind("FORK:");
@@ -3472,8 +3475,9 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                         const std::string kind = lower(trim(content.substr(at + 5, eol == std::string::npos ? std::string::npos : eol - at - 5)));
                         const std::string want = kind.rfind("approach", 0) == 0 ? "approaches" : kind.rfind("decompos", 0) == 0 ? "decompose" : kind.rfind("verif", 0) == 0 ? "verify" : "";
                         if (want == "verify") { if (!af_verify_wanted_) res_.af_verify_requested++; af_verify_wanted_ = true; }
-                        else if (!want.empty() && af_can) {
+                        else if (!want.empty() && af_can && calls.empty() && closed && af_why.empty() && pre_ctx < 0) {
                             af_why = want;
+                            af_after_turn = true;                // the message stays; the branches start behind it
                             size_t i = eol == std::string::npos ? content.size() : eol + 1;
                             while (i < content.size()) {
                                 size_t j = content.find('\n', i);
@@ -3492,6 +3496,8 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                         }
                     }
                 }
+                if (af_after_turn && may_branch && cfg_.branch_share_state) pre_ctx = sch.create(ctx_);
+                af_fork_after_turn_ = af_after_turn;
                 if (cfg_.adaptive_fork && !af_why.empty())
                     (af_why == "same_failure" ? res_.af_same_failure : af_why == "unknown_cause" ? res_.af_unknown_cause : af_why == "decompose" ? res_.af_decompose : res_.af_requested)++;
                 if (may_branch && (cfg_.adaptive_fork ? !af_why.empty() : air_fork_due) && pre_ctx >= 0 && (cfg_.adaptive_fork || !tests_.empty() || !changes_.empty())) {
@@ -3526,14 +3532,18 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             if (n_branch >= 2) {
                 // This turn is not executed: the request is attempted in branches that start from the state before
                 // it (branch 0 samples as this agent does, so it repeats the turn).
+                const bool kept_turn = cfg_.btf && cfg_.adaptive_fork && af_fork_after_turn_;      // the agent's own request: its message is not dropped
+                const std::string fork_tail = kept_turn ? sep_ : pre_tail;
+                if (!kept_turn) {
                 add(&RuntimeMetrics::tok_discard, &AgentResult::tok_discard, n_gen);
             res_.think_discarded += think_n;
+                }
                 branched_ = true;
                 set_state(AgentState::WaitChild);
                 CtxId won = -1;
                 std::string won_sep;
                 const bool adopt = cfg_.branch_adopt_state && cfg_.branch_share_state;
-                const std::string outcome = cfg_.btf ? rt_.budgeted_fork(*this, pre_ctx, pre_tail, n_branch, &won, &won_sep, af_fork_why_, &af_fork_preset_)
+                const std::string outcome = cfg_.btf ? rt_.budgeted_fork(*this, pre_ctx, fork_tail, n_branch, &won, &won_sep, af_fork_why_, &af_fork_preset_)
                                                      : rt_.thought_fork(*this, pre_ctx, pre_tail, task, n_branch, cfg_.branch_share_state, adopt ? &won : nullptr, adopt ? &won_sep : nullptr);
                 set_state(AgentState::WaitIo);
                 if (won >= 0) {                                  // go on in the adopted branch's own state: nothing is evaluated again
@@ -3551,7 +3561,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     ctx_ = pre_ctx;
                     pre_ctx = -1;
                     sep_.clear();
-                    pending = pre_tail + fmt.user_message(outcome);
+                    pending = fork_tail + fmt.user_message(outcome);
                     pc_fork_ = (long) outcome.size();
                 } else {
                     pending = fmt.user_message(outcome);
@@ -3756,6 +3766,11 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                     const size_t ln = body.rfind('\n');
                     af_fail_sigs_.push_back(cut(out.substr(0, out.find('\n')), 40) + "|" + cut(ln == std::string::npos ? body : body.substr(ln + 1), 160));
                     af_fail_seen_++;
+                    int same = 0;
+                    for (size_t i = af_fail_sigs_.size(); i > 0 && af_fail_sigs_[i - 1] == af_fail_sigs_.back(); --i) same++;
+                    res_.af_fail_seen = (int) af_fail_seen_;
+                    res_.af_max_same = std::max(res_.af_max_same, same);
+                    res_.af_max_streak = std::max(res_.af_max_streak, (int) af_fail_sigs_.size());
                 } else if (is_test) af_fail_sigs_.clear();
             }
             if (cfg_.file_pages || cfg_.working_memory || cfg_.stall_turns > 0) {

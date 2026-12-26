@@ -31,5 +31,10 @@ case $B in
     E2) i=0; for a in 1 C; do i=$((i + 1)); wrap 69${i}_tts_af_E2_W_s2202_arm$a.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "E2_W_s2202_arm$a $a wall 2202"; done ;;
     E3) wrap 693_tts_af_E3_T_s1101_armC.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "E3_T_s1101_armC C token 1101 $5" ;;
     E4) wrap 694_tts_af_E4_G_s1101_armC.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "E4_G_s1101_armC C gpu 1101 ${6:?G*}" ;;
+    # addendum 3c: arm C2 (binary of 3c) and the second seed of arm A; F1..F4 in the order of priority
+    F1) wrap 695_tts_af_F1_W_s2202_arm1.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "F1_W_s2202_arm1 1 wall 2202"; wrap 696_tts_af_F1_W_s2202_armC2.sh "PRE_SET=pilot PRE_WALL_S=$4 PRE_TSTAR=$5" "F1_W_s2202_armC2 C2 wall 2202" ;;
+    F2) wrap 697_tts_af_F2_W_s1101_armC2.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "F2_W_s1101_armC2 C2 wall 1101" ;;
+    F3) wrap 698_tts_af_F3_T_s1101_armC2.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "F3_T_s1101_armC2 C2 token 1101 $5" ;;
+    F4) wrap 699_tts_af_F4_G_s1101_armC2.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "F4_G_s1101_armC2 C2 gpu 1101 ${6:?G*}" ;;
     *) echo "unknown block $B"; exit 2 ;;
 esac

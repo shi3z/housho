@@ -8,12 +8,17 @@
   {
    "check": "off: the same failing task without the option never forks, asks for no sandbox and moves no counter",
    "ok": true,
-   "detail": "('max_turns', {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_ca"
+   "detail": "('max_turns', {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'fail_seen': 0, 'forks_why': '', 'max_same': 0, 'max_streak': 0, 'plans_from_agent': 0"
   },
   {
    "check": "off: the agent's own (wrong) work is what the environment holds",
    "ok": true,
    "detail": "alpha"
+  },
+  {
+   "check": "no trigger: the agent's state is not copied at all while no fork is due (the server's count of context forks does not move)",
+   "ok": true,
+   "detail": "(0, 0)"
   },
   {
    "check": "no trigger: a task that goes well is done by the single agent in its three turns",
@@ -23,7 +28,7 @@
   {
    "check": "no trigger: no fork, no sandbox operation, no plan and no check were paid for",
    "ok": true,
-   "detail": "(0, [], {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_cause': "
+   "detail": "(0, [], {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'fail_seen': 0, 'forks_why': '', 'max_same': 0, 'max_streak': 0, 'plans_from_agent': 0, 'req"
   },
   {
    "check": "trigger: the task the single agent could not finish is finished after the fork",
@@ -33,7 +38,12 @@
   {
    "check": "trigger: exactly one fork, made for the repeated identical failure (a harness signal, no judge call)",
    "ok": true,
-   "detail": "(1, {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 2, 'forks_why': 'same_failure', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 1, 'unknown_"
+   "detail": "(1, {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 2, 'fail_seen': 3, 'forks_why': 'same_failure', 'max_same': 3, 'max_streak': 3, 'plans_from_agent':"
+  },
+  {
+   "check": "trigger: what the signal saw is recorded (failing commands, longest run of identical failures)",
+   "ok": true,
+   "detail": "(3, 3)"
   },
   {
    "check": "trigger: it fired after the third identical failure, not earlier",
@@ -88,7 +98,7 @@
   {
    "check": "accounting: the session's ledger record has the branches, their generated tokens and what they inherited",
    "ok": true,
-   "detail": "{'branches': 3, 'fork_inherited_tokens': 9444, 'generated_tokens': 650, 'gpu_row_share_s': 0.5461891409999999, 'plan_generated_tokens': 54, 'prefill_tokens': 1509}"
+   "detail": "{'branches': 3, 'fork_inherited_tokens': 9444, 'generated_tokens': 650, 'gpu_row_share_s': 0.546316632, 'plan_generated_tokens': 54, 'prefill_tokens': 1509}"
   },
   {
    "check": "accounting: the ledger's generated tokens of the session (lead, plan, branches) equal the session's own total",
@@ -108,7 +118,7 @@
   {
    "check": "cost: a fork that is due but does not fit its budget is not made; it is counted and the agent goes on",
    "ok": true,
-   "detail": "(0, {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 3, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 3, 'unknown_cause': 0, '"
+   "detail": "(0, {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 3, 'early_stops': 0, 'fail_seen': 7, 'forks_why': '', 'max_same': 7, 'max_streak': 7, 'plans_from_agent': 0, 'request"
   },
   {
    "check": "limits: af_max_forks = 0 means no fork and no sandbox",
@@ -123,7 +133,7 @@
   {
    "check": "decompose: the agent's own `FORK: decompose` line makes the fork",
    "ok": true,
-   "detail": "{'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 1, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': 'decompose', 'plans_from_agent': 1, 'requested': 0, 'same_failure': 0, 'unknown_cause':"
+   "detail": "{'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 1, 'due_not_forked': 0, 'early_stops': 0, 'fail_seen': 0, 'forks_why': 'decompose', 'max_same': 0, 'max_streak': 0, 'plans_from_agent': 1, 're"
   },
   {
    "check": "decompose: the parts are taken from the agent's message; no plan is generated (no extra model call)",
@@ -153,7 +163,7 @@
   {
    "check": "verify: the finished work is checked once, in a copy of the environment that is dropped afterwards",
    "ok": true,
-   "detail": "({'check_fail': 1, 'check_generated': 90, 'check_pass': 0, 'check_prompt': 196, 'check_s': 0.859863312, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_caus"
+   "detail": "({'check_fail': 1, 'check_generated': 90, 'check_pass': 0, 'check_prompt': 196, 'check_s': 0.854713493, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'fail_seen': 0, 'forks_why': '', 'max_same': 0, 'max_streak': 0, 'plans_from_agent': 0, "
   },
   {
    "check": "verify: the stated failure came back to the agent and it repaired the work in its own state",
@@ -178,17 +188,17 @@
   {
    "check": "verify: without a sandbox the check is not run (counted) and the session ends as the single agent would",
    "ok": true,
-   "detail": "('done', {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 1, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_cause':"
+   "detail": "('done', {'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 1, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'fail_seen': 0, 'forks_why': '', 'max_same': 0, 'max_streak': 0, 'plans_from_agent': 0, 're"
   },
   {
    "check": "verify: without af_verify (arm C) no check is started by the runtime",
    "ok": true,
-   "detail": "{'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_cause': 0, 'veri"
+   "detail": "{'check_fail': 0, 'check_generated': 0, 'check_pass': 0, 'check_prompt': 0, 'check_s': 0.0, 'check_skipped': 0, 'check_unknown': 0, 'checks': 0, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'fail_seen': 0, 'forks_why': '', 'max_same': 0, 'max_streak': 0, 'plans_from_agent': 0, 'requested':"
   },
   {
    "check": "ask verify: the agent's own `FORK: verify` line gets it one independent check; a PASS ends the request",
    "ok": true,
-   "detail": "{'check_fail': 0, 'check_generated': 75, 'check_pass': 1, 'check_prompt': 197, 'check_s': 0.854958746, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_cause"
+   "detail": "{'check_fail': 0, 'check_generated': 75, 'check_pass': 1, 'check_prompt': 197, 'check_s': 0.849768153, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'fail_seen': 0, 'forks_why': '', 'max_same': 0, 'max_streak': 0, 'plans_from_agent': 0, '"
   },
   {
    "check": "tts: arm A with the options is ONE session that forks inside itself",
@@ -198,12 +208,12 @@
   {
    "check": "tts: the trial record has the fork's reason, counts and branches (numbers and outcome kinds, no text)",
    "ok": true,
-   "detail": "{\"af\": {\"check_fail\": 0, \"check_generated\": 770, \"check_pass\": 0, \"check_prompt\": 533, \"check_s\": 2.948250762, \"check_skipped\": 0, \"check_unknown\": 1, \"checks\": 1, \"decompose\": 0, \"due_not_forked\": 0, \"early_stops\": 2, \"forks_why\": \"same_failure\", \"plans_from_agent\": 0, \"requested\": 0, \"same_failure"
+   "detail": "{\"af\": {\"check_fail\": 0, \"check_generated\": 770, \"check_pass\": 0, \"check_prompt\": 533, \"check_s\": 2.94396327, \"check_skipped\": 0, \"check_unknown\": 1, \"checks\": 1, \"decompose\": 0, \"due_not_forked\": 0, \"early_stops\": 2, \"fail_seen\": 3, \"forks_why\": \"same_failure\", \"max_same\": 3, \"max_streak\": 3, \"plan"
   },
   {
    "check": "tts: the branches' generated tokens and attributed GPU seconds are read per branch from the server's ledger",
    "ok": true,
-   "detail": "({'agents': 3, 'generated_tokens': 663, 'prompt_rows': 1371, 'gpu_row_share_s': 0.293}, 0.242)"
+   "detail": "({'agents': 3, 'generated_tokens': 663, 'prompt_rows': 1371, 'gpu_row_share_s': 0.298}, 0.247)"
   },
   {
    "check": "tts: generated tokens of the branches that were not adopted are recorded as such",
@@ -213,7 +223,7 @@
   {
    "check": "tts: the independent check of the adopted work ran and is in the record by role",
    "ok": true,
-   "detail": "({'check_fail': 0, 'check_generated': 770, 'check_pass': 0, 'check_prompt': 533, 'check_s': 2.948250762, 'check_skipped': 0, 'check_unknown': 1, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 2, 'forks_why': 'same_failure', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 1, "
+   "detail": "({'check_fail': 0, 'check_generated': 770, 'check_pass': 0, 'check_prompt': 533, 'check_s': 2.94396327, 'check_skipped': 0, 'check_unknown': 1, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 2, 'fail_seen': 3, 'forks_why': 'same_failure', 'max_same': 3, 'max_streak': 3, 'plans_from"
   },
   {
    "check": "tts: the trial's token account is the session's ledger total, branches and checker included",
@@ -223,7 +233,7 @@
   {
    "check": "tts: an equal-token budget bounds lead, plan and branches TOGETHER (the session's grant)",
    "ok": true,
-   "detail": "(704, {'wall_budget_s': 0.0, 'wall_used_s': 1.772, 'token_budget': 700, 'tokens_used': 704, 'gpu_budget_s': 0.0, 'gpu_used_s': 0.746263, 'stops': [{'what': 'token_budget', 'role': 'attempt', 'n': 1, 't': 1.772}]})"
+   "detail": "(704, {'wall_budget_s': 0.0, 'wall_used_s': 1.721, 'token_budget': 700, 'tokens_used': 704, 'gpu_budget_s': 0.0, 'gpu_used_s': 0.746482, 'stops': [{'what': 'token_budget', 'role': 'attempt', 'n': 1, 't': 1.721}]})"
   },
   {
    "check": "tts: under a token budget the fork's bound is its share of that budget",
@@ -231,6 +241,6 @@
    "detail": "{'btf_forks': 0, 'btf_branches': 0, 'btf_rungs': 0, 'btf_eliminated': 0, 'btf_hard_stops': 0, 'btf_adopt_solved': 0, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_generated': 0, 'btf_plan_tokens': 0, 'btf_report_tokens': 0, 'btf_cap': 0, 'btf_inherited': 0, 'btf_prompt_evaluated': 0, 'btf_ski"
   }
  ],
- "passed": 46,
+ "passed": 48,
  "failed": 0
 }

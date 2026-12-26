@@ -9,5 +9,6 @@ o.update(btf=True, adaptive_fork=True, thought_branches=3, btf_branches=3, branc
 # under the token budget the session's grant T* bounds lead and forks together and the forks' share of it stays 0.5
 if os.environ.get("AF_MODE", "wall") != "token": o.update(btf_share=1.0)
 if arm == "D": o.update(af_verify=1, af_verify_tokens=5000)
+if arm == "C2": o.update(af_same_error=2, af_fail_streak=3, af_stall=6)      # addendum 3c
 o.update(extra)
 print(json.dumps(o, separators=(",", ":")))

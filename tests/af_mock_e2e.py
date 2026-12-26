@@ -117,7 +117,11 @@ try:
     e.close()
 
     # ---- no trigger ----
+    def ctx_forks():
+        st = _call(BASE, "GET", "/v1/stats"); return (st.get("scheduler") or st).get("forks", st.get("forks"))
+    f0 = ctx_forks()
     e = Env(); res, _ = run(e, T_EASY, **AF)
+    check(f0 is not None and ctx_forks() == f0, "no trigger: the agent's state is not copied at all while no fork is due (the server's count of context forks does not move)", (f0, ctx_forks()))
     check(res["status"] == "done" and res["turns"] == 3 and e.cat() == "beta", "no trigger: a task that goes well is done by the single agent in its three turns", (res["status"], res["turns"], e.cat()))
     check(res.get("btf_forks", 0) == 0 and e.ops == [] and af(res).get("same_failure") == 0 and af(res).get("checks") == 0 and res.get("btf_plan_tokens", 0) == 0,
           "no trigger: no fork, no sandbox operation, no plan and no check were paid for", (res.get("btf_forks"), e.ops, af(res)))
@@ -131,6 +135,7 @@ try:
     check(res.get("btf_forks") == 1 and a.get("same_failure") == 1 and a.get("forks_why") == "same_failure" and a.get("unknown_cause") == 0,
           "trigger: exactly one fork, made for the repeated identical failure (a harness signal, no judge call)", (res.get("btf_forks"), a))
     fails_before = [t for t in trace if t.get("command", "").startswith("sh /app/check.sh") and "sandbox" not in t]
+    check(a.get("fail_seen") == 3 and a.get("max_same") == 3, "trigger: what the signal saw is recorded (failing commands, longest run of identical failures)", (a.get("fail_seen"), a.get("max_same")))
     check(len(fails_before) == 3 and all(t["exit_code"] == 1 for t in fails_before), "trigger: it fired after the third identical failure, not earlier", len(fails_before))
     log = res.get("btf_branch_log") or []
     hyps = [b.get("hypothesis") for b in log]

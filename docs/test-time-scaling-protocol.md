@@ -735,3 +735,43 @@ Also fixed before blocks E (record only, no behaviour): the per-role and per-bra
 now read from the ledger's scheduler accounts (they were written as 0 in X0); `tests/af_mock_e2e.py` 46 of 46.
 
 GPU time used so far by this stage: 4.50 h (plumbing p0 0.29, eight slots of P1 / Q1 3.45, C1 0.52, X0 0.23).
+
+# Addendum 3c (2026-12-26 18:15, after block E1, before any run of arm C2 or of seed 2202)
+
+**Block E1 (measured, W\* = 1,700 s, seed 1101, one run per arm; arm A is the calibration run):** A 4 of 6, B 0 of 6,
+C 2 of 6, D 2 of 6. Arm C made NO fork and saw no trigger in its six trials: it ran as the single agent with one
+more paragraph in the system prompt and a copy of its state kept during every turn. Arm D forked once in six
+trials (`unknown_cause`: 3 branches, 14,999 generated tokens, none adopted) and ran its independent check twice
+(both PASS; 558 s of wall clock for the two together, during which the agent waited). So E1 does not compare
+forking with not forking; it shows that with the registered thresholds a fork is rare on these tasks (1 in 12
+trials), and it cannot say whether 2 of 6 against 4 of 6 is the variation between runs or a cost of the option
+itself (prompt paragraph, per-turn state copy, the checker's wall time in D).
+
+Therefore, for the remaining GPU time (about 3.8 of the 10 hours), in this order of priority:
+
+| Block | Budget | Seed | Arm | Why |
+|---|---|---|---|---|
+| F1 | W\* | 2202 | A, then C2 | how much arm A varies between seeds; C2 beside it |
+| F2 | W\* | 1101 | C2 | beside A, C, D of E1 |
+| F3 | T\* = 15,000 | 1101 | C2 | equal generated tokens (arm A: ARITHMETIC cut, 3 of 6) |
+| F4 | G\* = 280 s | 1101 | C2 | equal attributed GPU seconds (arm A: ARITHMETIC cut, 3 of 6) |
+
+**Arm C2** = arm C with two changes, both made AFTER seeing E1 on these development tasks and therefore
+exploratory (stated as such in every table):
+
+1. The agent's state is copied only when a fork is due. A harness signal is known before the turn; a fork the agent
+   asks for with a `FORK:` line is made from the state AFTER that message (the message is kept; it must be a message
+   without tool calls). In arm C the state before every turn was copied and released again, which is not "fork
+   only when needed" and may cost time. `tests/af_mock_e2e.py` now checks that the server's count of context forks
+   does not move while no fork is due (48 of 48).
+2. More sensitive harness signals: identical failure 2 times (was 3), 3 failures since the last passing check
+   (was 5), 6 turns without progress ending in a failure (was 8). Everything else as arm C (3 branches, first
+   checkpoint 2,000, bound 1.0 x T\* under W and G, 0.5 x T\* under T, at most 2 forks, 6 turns apart).
+
+The record additionally holds what the signals saw (failing commands, longest run of identical failures). Binary
+for F1-F4, both arms: SHA-256 `155323554a5b2fbb24465bbe68ac460ca2eb95ef283eb43c35421d0e0ea9f802` (prompt goldens
+identical with the option off). The registered second seed of arm C (E2) and E3 / E4 with arm C are NOT run: arm
+C2 takes their place; arm D is not repeated. No prompt text was changed.
+
+What this can show: whether forks then happen, what they cost, whether adopted branches occur, and how far arm
+A's own result moves between two seeds. With 6 trials per slot it cannot rank the arms.

@@ -16,6 +16,7 @@
 #   arm 5b as 5 with the leads at low and a critic (rebuttal) between verification and retry (addendum 2)
 #   arm C  Adaptive Fork (addendum 3a): the single agent of arm 1 with the session options of the fork; needs PRE_TSTAR
 #   arm D  C + independent verification of the finished work (af_verify 1)
+#   arm C2 C with the state copied only when a fork is due and more sensitive triggers (addendum 3c; exploratory)
 #   budget gpu <G>: equal attributed GPU seconds (gpu_row_share_s of all sessions of the trial), inside the wall budget
 #
 # The whole script fits in the shared queue's 3,600 s: cool-down (at most 600 s) + server start + budget (1,500 s)
@@ -54,7 +55,7 @@ o = {"1": {"arm": "A"},
      "4b": {"arm": "H", "k": k, "groups": 2, "lead_reasoning": "low", **cheap},
      "5b": {"arm": "H", "k": k, "groups": 2, "lead_reasoning": "low", "select": "verify", "retry": 1, "rebut": True, "scout_share": 0.12, "plan_share": 0.08, "attempt_share": 0.45,
             "verify_share": 0.25, "rebut_share": 0.13, "retry_share": 0.13},
-     "C": {"arm": "A"}, "D": {"arm": "A"}}[arm]
+     "C": {"arm": "A"}, "D": {"arm": "A"}, "C2": {"arm": "A"}}[arm]
 o.update(wall_s=wall, seed=seed)
 if tok and sys.argv[6] == "gpu":
     o["gpu_budget_s"] = tok
@@ -70,7 +71,7 @@ print(json.dumps(o, separators=(",", ":")))
 EOF
 ) || { echo "unknown arm $ARM"; exit 2; }
 ROWS=$N; [ "$ARM" != 1 ] && ROWS=$((N * K))
-case $ARM in C|D)
+case $ARM in C|D|C2)
     # Adaptive Fork: session options on top of the set's (addendum 3a). The fork's bound is a share of T*: of the
     # trial's token grant under budget token, of btf_task_tokens = T* otherwise.
     [ "${PRE_TSTAR:-0}" -gt 0 ] || { echo "arms C and D need PRE_TSTAR (the single agent's generated tokens at W*)"; exit 2; }

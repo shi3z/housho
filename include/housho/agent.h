@@ -336,6 +336,7 @@ struct AgentResult {
     int btf_skipped_no_room = 0;
     // adaptive fork: triggers that fired (a fork was due), by kind; forks not made although due; independent checks
     int af_same_failure = 0, af_unknown_cause = 0, af_requested = 0, af_decompose = 0, af_verify_requested = 0, af_due_not_forked = 0, af_plans_from_agent = 0;
+    int af_fail_seen = 0, af_max_same = 0, af_max_streak = 0;   // what the triggers saw: failing commands, longest run of identical failures, most failures since a passing check
     int af_early_stops = 0;              // branches told to end because another attempt had finished with its check passing
     int af_checks = 0, af_check_pass = 0, af_check_fail = 0, af_check_unknown = 0, af_check_skipped = 0;
     long af_check_generated = 0, af_check_prompt = 0; double af_check_s = 0;
@@ -626,6 +627,7 @@ private:
     std::vector<std::string> af_fail_sigs_;   // signatures of the failing commands since the agent's last passing check
     bool af_acted_ = false;              // the agent ran a command or changed a file in this session
     bool af_verify_wanted_ = false;      // the agent asked for an independent check (FORK: verify)
+    bool af_fork_after_turn_ = false;    // the fork being made was asked for by the agent's message (made from the state after it)
     std::string af_fork_why_;            // the reason of the fork being made
     std::vector<std::pair<std::string, std::string>> af_fork_preset_;   // alternatives the agent named itself (may be empty)
     bool last_fail_ = false, last_simple_ = false;               // what the previous turn's tool calls were like

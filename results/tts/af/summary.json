@@ -1,8 +1,8 @@
 {
  "note": "PRELIMINARY: development tasks (six pilot tasks), 6 trials per slot. Single runs are not conclusions; a small sample that shows no difference is NOT evidence that the arms are equally capable; speed is not ability.",
- "slots": 1,
- "trials": 6,
- "script_hours_total": 0.518,
+ "slots": 4,
+ "trials": 24,
+ "script_hours_total": 2.073,
  "calibration": {
   "schema": "housho-tts-calibration-1",
   "note": "PRELIMINARY, development tasks (pilot set), single agent",
@@ -64,6 +64,205 @@
      "timeout": 2
     },
     "sandbox_ops_failed": 0
+   },
+   "4b": {
+    "slots": [
+     "E1_W_s1101_arm4b"
+    ],
+    "kind": "measured",
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "solved_tasks": [],
+    "by_difficulty": {
+     "medium": [
+      0,
+      3
+     ],
+     "hard": [
+      0,
+      3
+     ]
+    },
+    "device_hours": 0.485,
+    "solved_per_device_hour": 0.0,
+    "attributed_gpu_hours": 0.456,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "wall_used_s_mean": 1594.0,
+    "generated_total": 169194,
+    "generated_per_solved_trial": null,
+    "generated_total_per_solved": null,
+    "prompt_rows_total": 603586,
+    "fallbacks": [],
+    "ended": {
+     "budget": 2,
+     "timeout": 4
+    },
+    "sandbox_ops_failed": 0,
+    "plans_written": [
+     9,
+     12
+    ]
+   },
+   "C": {
+    "slots": [
+     "E1_W_s1101_armC"
+    ],
+    "kind": "measured",
+    "trials": 6,
+    "attempted": 6,
+    "solved": 2,
+    "missing": 0,
+    "missing_trials": [],
+    "solved_tasks": [
+     "custom-memory-heap-crash",
+     "mailman"
+    ],
+    "by_difficulty": {
+     "medium": [
+      2,
+      3
+     ],
+     "hard": [
+      0,
+      3
+     ]
+    },
+    "device_hours": 0.497,
+    "solved_per_device_hour": 4.03,
+    "attributed_gpu_hours": 0.471,
+    "solved_per_attributed_gpu_hour": 4.25,
+    "wall_used_s_mean": 1609.0,
+    "generated_total": 84969,
+    "generated_per_solved_trial": 18509,
+    "generated_total_per_solved": 42484,
+    "prompt_rows_total": 292431,
+    "fallbacks": [],
+    "ended": {
+     "done": 2,
+     "timeout": 4
+    },
+    "sandbox_ops_failed": 0,
+    "failing_commands_seen": null,
+    "max_identical_failures": null,
+    "fork_records": 6,
+    "result_records": 6,
+    "forks": 0,
+    "trials_with_fork": 0,
+    "forks_why": {},
+    "due_not_forked": 0,
+    "triggers": {
+     "same_failure": 0,
+     "unknown_cause": 0,
+     "requested_by_agent": 0,
+     "verify_requested_by_agent": 0
+    },
+    "branches": 0,
+    "adopted": 0,
+    "findings_only": 0,
+    "fork_generated": 0,
+    "wasted_generated": 0,
+    "wasted_gpu_s": 0,
+    "skipped": {
+     "no_budget": 0,
+     "live_state": 0,
+     "no_isolation": 0,
+     "no_plan": 0,
+     "no_room": 0
+    },
+    "checks": {
+     "checks": 0,
+     "check_pass": 0,
+     "check_fail": 0,
+     "check_unknown": 0,
+     "check_skipped": 0,
+     "check_generated": 0,
+     "check_s": 0.0
+    },
+    "solved_with_fork": 0,
+    "solved_without_fork": 2
+   },
+   "D": {
+    "slots": [
+     "E1_W_s1101_armD"
+    ],
+    "kind": "measured",
+    "trials": 6,
+    "attempted": 6,
+    "solved": 2,
+    "missing": 0,
+    "missing_trials": [],
+    "solved_tasks": [
+     "custom-memory-heap-crash",
+     "rstan-to-pystan"
+    ],
+    "by_difficulty": {
+     "medium": [
+      2,
+      3
+     ],
+     "hard": [
+      0,
+      3
+     ]
+    },
+    "device_hours": 0.497,
+    "solved_per_device_hour": 4.02,
+    "attributed_gpu_hours": 0.471,
+    "solved_per_attributed_gpu_hour": 4.24,
+    "wall_used_s_mean": 1648.0,
+    "generated_total": 83526,
+    "generated_per_solved_trial": 20012,
+    "generated_total_per_solved": 41763,
+    "prompt_rows_total": 322565,
+    "fallbacks": [],
+    "ended": {
+     "done": 2,
+     "timeout": 4
+    },
+    "sandbox_ops_failed": 0,
+    "failing_commands_seen": null,
+    "max_identical_failures": null,
+    "fork_records": 6,
+    "result_records": 6,
+    "forks": 1,
+    "trials_with_fork": 1,
+    "forks_why": {
+     "unknown_cause": 1
+    },
+    "due_not_forked": 0,
+    "triggers": {
+     "same_failure": 0,
+     "unknown_cause": 1,
+     "requested_by_agent": 0,
+     "verify_requested_by_agent": 0
+    },
+    "branches": 3,
+    "adopted": 0,
+    "findings_only": 1,
+    "fork_generated": 14999,
+    "wasted_generated": 14747,
+    "wasted_gpu_s": 287.58,
+    "skipped": {
+     "no_budget": 0,
+     "live_state": 0,
+     "no_isolation": 0,
+     "no_plan": 0,
+     "no_room": 0
+    },
+    "checks": {
+     "checks": 2,
+     "check_pass": 2,
+     "check_fail": 0,
+     "check_unknown": 0,
+     "check_skipped": 0,
+     "check_generated": 4358,
+     "check_s": 558.292124711
+    },
+    "solved_with_fork": 1,
+    "solved_without_fork": 1
    }
   }
  }

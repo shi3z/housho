@@ -11,7 +11,7 @@ gpu) are never put in one table. A trial without a recorded reward is MISSING: l
 Rows marked ARITHMETIC are the measured arm A run cut at the budget, not a run of their own."""
 import argparse, csv, glob, json, os, sys, tomllib
 
-ARMS = {"1": "A single agent", "4b": "B fixed hierarchical (4b)", "C": "C Adaptive Fork", "D": "D Adaptive Fork + independent check"}
+ARMS = {"1": "A single agent", "4b": "B fixed hierarchical (4b)", "C": "C Adaptive Fork", "D": "D Adaptive Fork + independent check", "C2": "C2 Adaptive Fork, revised (addendum 3c)"}
 NOTE = ("PRELIMINARY: development tasks (six pilot tasks), 6 trials per slot. Single runs are not conclusions; a small sample that shows no "
         "difference is NOT evidence that the arms are equally capable; speed is not ability.")
 W = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -31,7 +31,7 @@ def difficulty(task):
 
 def load(root):
     slots, trials = [], []
-    for d in sorted(glob.glob(os.path.join(root, "tts_C*")) + glob.glob(os.path.join(root, "tts_E*"))):
+    for d in sorted(glob.glob(os.path.join(root, "tts_C*")) + glob.glob(os.path.join(root, "tts_E*")) + glob.glob(os.path.join(root, "tts_F*"))):
         try:
             slot = json.load(open(os.path.join(d, "slot.json")))
             rows = list(csv.DictReader(open(os.path.join(d, "trials.csv"))))
@@ -61,7 +61,7 @@ def load(root):
                  "sessions": tot.get("sessions"),
                  "forks": btf.get("btf_forks") if btf else (0 if fk else None), "forks_why": af.get("forks_why") if af else None,
                  "due_not_forked": af.get("due_not_forked"), "trig_same_failure": af.get("same_failure"), "trig_unknown_cause": af.get("unknown_cause"),
-                 "trig_requested": (af.get("requested") or 0) + (af.get("decompose") or 0) if af else None, "verify_requested": af.get("verify_requested"),
+                 "trig_requested": (af.get("requested") or 0) + (af.get("decompose") or 0) if af else None, "verify_requested": af.get("verify_requested"), "fail_seen": af.get("fail_seen"), "max_same": af.get("max_same"),
                  "branches": btf.get("btf_branches") if btf else (led.get("branches") if led else None),
                  "adopted": (btf.get("btf_adopt_solved") or 0) + (btf.get("btf_adopt_partial") or 0) if btf else None, "findings_only": btf.get("btf_findings_only"),
                  "fork_generated": btf.get("btf_generated") if btf else led.get("generated_tokens"), "fork_cap": btf.get("btf_cap"),
@@ -110,7 +110,8 @@ def agg(slots, trials, budget, seed):
                     "prompt_rows_total": sm(ts, "prompt_rows"), "fallbacks": [t["task"] + ": " + t["fallback"] for t in ts if t["fallback"]],
                     "ended": {k: sum(1 for t in ts if t["final_status"] == k) for k in sorted({str(t["final_status"]) for t in ts})},
                     "sandbox_ops_failed": sm(ts, "sandbox_ops_failed")}
-        if arm in ("C", "D"):
+        if arm in ("C", "D", "C2"):
+            out[arm].update({"failing_commands_seen": sm(ts, "fail_seen"), "max_identical_failures": max([t["max_same"] for t in ts if t["max_same"] is not None], default=None)})
             out[arm].update({"fork_records": sum(t["fork_record"] for t in ts), "result_records": sum(t["result_record"] for t in ts),
                              "forks": sm(ts, "forks"), "trials_with_fork": sum(1 for t in ts if t["forks"]), "forks_why": why, "due_not_forked": sm(ts, "due_not_forked"),
                              "triggers": {"same_failure": sm(ts, "trig_same_failure"), "unknown_cause": sm(ts, "trig_unknown_cause"), "requested_by_agent": sm(ts, "trig_requested"),
@@ -198,7 +199,8 @@ def main():
             md.append("")
             for arm, v in tab.items():
                 line = f"* {ARMS[arm]}: solved {', '.join(v['solved_tasks']) or 'none'}; missing: {'; '.join(v['missing_trials']) or 'none'}; ended {v['ended']}; fallbacks: {'; '.join(v['fallbacks']) or 'none'}"
-                if arm in ("C", "D"):
+                if arm in ("C", "D", "C2"):
+                    line += f"; failing commands the triggers saw {cell(v['failing_commands_seen'])} (longest run of identical ones {cell(v['max_identical_failures'])})"
                     line += (f"; fork records {v['fork_records']} of {v['trials']} (with the session's own result: {v['result_records']}); forks {cell(v['forks'])} in {v['trials_with_fork']} trials {v['forks_why']}; "
                              f"triggers {v['triggers']}; due but not forked {cell(v['due_not_forked'])} {v['skipped']}; branches {cell(v['branches'])}, adopted {cell(v['adopted'])}, findings only {cell(v['findings_only'])}; "
                              f"generated in forks {cell(v['fork_generated'])}; in branches not adopted {cell(v['wasted_generated'])} tokens, {cell(v['wasted_gpu_s'], '{:.0f}')} GPU s; "
