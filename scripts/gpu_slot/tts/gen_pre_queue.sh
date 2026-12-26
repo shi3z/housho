@@ -22,5 +22,7 @@ case $B in
     Q2) [ "$T" -gt 0 ] || { echo "Q2 needs T"; exit 2; }; i=0; for a in 4b 5b 1; do i=$((i + 1)); wrap 64${i}_tts_pre_Q2_T_s1101_arm$a.sh "" "Q2_T_s1101_arm$a $a token 1101 $T"; done ;;
     Q3) i=0; for a in 5b 1 4b; do i=$((i + 1)); wrap 65${i}_tts_pre_Q3_W_s2202_arm$a.sh "" "Q3_W_s2202_arm$a $a wall 2202"; done ;;
     Q4) [ "$T" -gt 0 ] || { echo "Q4 needs T"; exit 2; }; i=0; for a in 1 4b 5b; do i=$((i + 1)); wrap 66${i}_tts_pre_Q4_T_s2202_arm$a.sh "" "Q4_T_s2202_arm$a $a token 2202 $T"; done ;;
+    # addendum 3 (owner's redesign): calibration of the single agent on the pilot set, then arms A-D there
+    C1) wrap 671_tts_cal_C1_W_s1101_arm1.sh "PRE_SET=pilot" "C1_W_s1101_arm1 1 wall 1101" ;;
     *) echo "unknown block $B"; exit 2 ;;
 esac

@@ -531,3 +531,88 @@ outside the queue's limit is a decision for the owner (A9, items 2 and 4).
 What this can show is unchanged (A7): with the baseline at 0 of 6, the remaining slots measure whether the roles
 function with the real model (plans written, readable verdicts, rebuttals, retries merged), their cost, and
 whether anything at all becomes solvable. They do not rank the arms.
+
+# Addendum 3 (2026-12-26 11:30, before any run on the pilot set by this branch): the comparison is redesigned
+
+**Why, stated plainly.** Every arm of the preliminary stage was at the floor: 0 solved of 6 in each of the eight
+counted slots on the six Terminal-Bench 4.1 development tasks at 1,500 s (48 trials; arm 1, 2, 3, 4, 5, 4b, 5b at
+seed 1101, one superseded slot apart). A comparison at the floor ranks nothing. The owner (2026-12-26) therefore
+redesigned the evaluation: no further large comparison while all arms are at 0 of 6; first find, on development
+tasks only, a budget and difficulty at which the SINGLE agent succeeds at roughly 30-70 %; replace the fixed
+many-agent arms as the main candidate by ADAPTIVE FORK. This redesign FOLLOWS floor results; it was not planned
+before them, and nothing run before it is reinterpreted.
+
+**Cancelled.** The six queued slots of Q2 (T = 16,500, seed 1101: arms 4b, 5b, 1) and Q3 (W, seed 2202: arms 5b,
+1, 4b) were withdrawn from the queue before they started; none ran. Q4 was never queued. T = 16,500 is below what
+the single agent generated while solving nothing, and Q3 would have repeated the floor.
+
+## C1. Existing evidence used (no GPU spent)
+
+The 8 pilot tasks (Terminal-Bench 2.0; `tts_sets.json`: `pilot_tasks_never_used_for_evaluation`; none is a
+Terminal-Bench 4.1 task, none is in the evaluation set) were run before by other branches with the same model, the
+official sampling and the single agent (mode D): 15 runs, 152 trials, 8 or 16 agents at once, Harbor's official
+agent limits (900-3,600 s). From their trial summaries (`trials.csv`: reward, agent seconds, ledger tokens; no
+verifier output, no trace was opened), MEASURED THERE, pooled over runs that differ in engine settings and
+concurrency (so: orientation, not a baseline):
+
+| task | official agent limit s | solved / trials | solved within 1,200 s | 1,500 s | 1,800 s |
+|---|---|---|---|---|---|
+| custom-memory-heap-crash | 1,800 | 13 / 19 | 4 | 10 | 12 |
+| fix-ocaml-gc | 3,600 | 16 / 19 | 2 | 5 | 14 |
+| rstan-to-pystan | 1,800 | 15 / 19 | 5 | 10 | 14 |
+| mailman | 1,800 | 11 / 19 | 0 | 0 | 6 |
+| large-scale-text-editing | 1,200 | 3 / 19 | 1 | 3 | 3 |
+| dna-assembly | 1,800 | 0 / 19 | | | |
+| install-windows-3.11 | 3,600 | 0 / 19 | | | |
+| qemu-startup | 900 | 0 / 19 | | | |
+
+Solved trials generated 6,768-19,153 tokens (medians per task) under a session token budget of 20,000. Solved
+trials end late: half of them after 1,200-1,790 s. A budget of 1,500 s split among roles, as in the five-arm
+stage, was too short for these tasks too; this is consistent with the floor seen there (not a proof of its cause).
+
+## C2. Calibration set and budget (fixed before the run)
+
+* **Set**: the pilot tasks whose official agent limit is at least 1,800 s (a rule on declared metadata, not on
+  results): mailman, dna-assembly, install-windows-3.11, rstan-to-pystan, custom-memory-heap-crash, fix-ocaml-gc.
+  Six tasks at once. Two of them were never solved before (0 / 19 each): they stay in, as the place where "a task
+  becomes solvable" could show. Difficulty strata: the declared `difficulty` (medium: mailman, rstan-to-pystan,
+  custom-memory-heap-crash; hard: dna-assembly, install-windows-3.11, fix-ocaml-gc).
+* **Budget W0 = 1,700 s** per trial: the largest budget that ends 100 s before the smallest official agent limit of
+  the set, so that the arm's own budget, not Harbor's limit, ends the trial. Official limits, resources and
+  verifiers are unchanged. The declared verifier limits (1,800-3,600 s) cannot fit in a queue slot; 600 s are
+  allowed for verification (the earlier runs finished within that). A verification still running when the slot
+  stops itself leaves the reward MISSING, which is reported as missing and never as 0.
+* **Session options**: those of the earlier pilot runs except their token bound: mode D,
+  `context_budget` = `context_budget_max` = 48,000, `compact_target` 0.25, `stable_prefix`. Official sampling, seed
+  1101. Server as in the earlier stages (48 sequences, batch 1,024, K/V 48 GiB, `HOUSHO_PREFIX_WAIT=1`).
+* **Slot C1**: arm 1 (single agent), W0, seed 1101.
+* **Reading it.** The single agent is not told its budget and nothing in arm 1 depends on it, so cutting the run at
+  a smaller budget is exact for arm 1: solved within w = solved AND trial wall <= w (ARITHMETIC from the measured
+  run). Grid w in {1,100, 1,400, 1,700} s. **W\*** = the grid value at which the single agent solves 2, 3 or 4 of
+  the 6 (33-67 %); if several, the one nearest to 3 of 6, ties to the larger. If the run solves 5 or 6 at every
+  grid value: W\* = 1,100 and the ceiling is stated. If it solves 0 or 1 at 1,700 s: the single agent is at or near
+  the floor here as well; no comparison slot is queued and the owner is told (longer budgets do not fit the official
+  limits of four of the six tasks). The same cut gives T\* (generated tokens) and G\* (attributed GPU seconds,
+  `gpu_row_share_s`): the medians over the six trials of what arm 1 had used at W\* (rounded down to 500 tokens,
+  10 s), so that the three budget conditions meet at arm 1's own operating point.
+* Six trials are six trials: the chosen W\* can be off by a grid step, and arm 1's rate in the run that chose W\*
+  is biased toward the band (it was selected on). A second seed of arm 1 is therefore part of the comparison.
+
+## C3. The arms of the redesigned comparison (design level; exact parameters in addendum 3a before any run of C or D)
+
+| Arm | What |
+|---|---|
+| A | single agent (as arm 1) |
+| B | fixed hierarchical cooperation: arm 4b of addendum 2, unchanged |
+| C | Adaptive Fork: the single agent; its inference state is forked only on a trigger |
+| D | C + independent verification of the finished work |
+
+Three budget conditions, never pooled: (W) equal wall clock W\*, (T) equal generated tokens T\*, (G) equal
+attributed GPU seconds G\*. Reported per arm and condition: solved / attempted with missing apart, by stratum,
+solved per GPU-hour, generated tokens of solved trials, total prompt rows evaluated, number of forks, tokens and
+GPU seconds spent in branches that were not adopted. Remaining GPU time of the preliminary stage after C1: about
+5 hours of the 10; what does not fit is listed as not run.
+
+Speed and ability stay apart: the up to ~5x on the synthetic cooperative workload came from large shared prefixes;
+on independent real agents single flight changed nothing that was measured (pair 1: 6 / 16 against 6 / 16 solved,
+rows evaluated again 30.4 % against 24.9 % from compaction, which single flight does not touch).

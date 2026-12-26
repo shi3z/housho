@@ -19,14 +19,25 @@
 # + official verification (at most 1,200 s for these tasks) and is stopped by itself before the queue would kill it.
 set -u
 T_SCRIPT=$(date +%s)
-ID=${1:?slot id}; ARM=${2:?arm 1..5, 4b, 5b}; MODE=${3:?wall|token}; SEED=${4:?seed}; TOK=${5:-0}
+ID=${1:?slot id}; ARM=${2:?arm 1..5, 4b, 5b, C, D}; MODE=${3:?wall|token|gpu}; SEED=${4:?seed}; TOK=${5:-0}
 W=$(cd "$(dirname "$0")/../../.." && pwd); cd "$W" || exit 1
-TASKS=${PRE_TASKS:-layout-config-recreation,bun-sourcemap-leak,wdm-design,roy-polymorph-cn,ks-solver-cpp,coq-block-bound}
-N=$(echo "$TASKS" | tr ',' '\n' | wc -l); WALL=${PRE_WALL_S:-1500}; K=4
+# PRE_SET=pilot (addendum 3): the calibration set, six of the eight pilot tasks (Terminal-Bench 2.0; never evaluation
+# tasks, none is a Terminal-Bench 4.1 task): those whose official agent limit is 1,800 s or more.
+SET=${PRE_SET:-tb41dev}
 TB=${TB:-$HOME/git/housho-ext/terminal-bench-4.1.0}
+if [ "$SET" = pilot ]; then
+    TASKS=${PRE_TASKS:-mailman,dna-assembly,install-windows-3.11,rstan-to-pystan,custom-memory-heap-crash,fix-ocaml-gc}
+    TDIR=${TB2:-$HOME/git/housho-ext/tb2/terminal-bench}; WALL=${PRE_WALL_S:-1700}; MARGIN=100; VALLOW=${PRE_VERIFY_ALLOW_S:-600}
+    OPTIONS=${PRE_OPTIONS:-'{"context_budget":48000,"context_budget_max":48000,"compact_target":0.25,"stable_prefix":true}'}
+else
+    TASKS=${PRE_TASKS:-layout-config-recreation,bun-sourcemap-leak,wdm-design,roy-polymorph-cn,ks-solver-cpp,coq-block-bound}
+    TDIR=$TB/tasks; WALL=${PRE_WALL_S:-1500}; MARGIN=300; VALLOW=0; OPTIONS=${PRE_OPTIONS:-}
+fi
+N=$(echo "$TASKS" | tr ',' '\n' | wc -l); K=4
 OUT=${OUT:-results/tts/gpu}; JOB=tts_$ID; PORT=${PORT:-8191}; BIN=${BIN:-build-native}
 COOL=${COOL_C:-68}; COOL_MAX=${COOL_MAX_C:-72}; LIMIT=${QUEUE_LIMIT_S:-3600}
-case $MODE in wall) TOK=0 ;; token) [ "$TOK" -gt 0 ] || { echo "budget token needs T"; exit 2; } ;; *) echo "budget must be wall or token"; exit 2 ;; esac
+case $MODE in wall) TOK=0 ;; token) [ "$TOK" -gt 0 ] || { echo "budget token needs T"; exit 2; } ;; gpu) [ "$TOK" -gt 0 ] || { echo "budget gpu needs G (attributed GPU seconds)"; exit 2; } ;;
+    *) echo "budget must be wall, token or gpu"; exit 2 ;; esac
 TTS=$(python3 -I - "$ARM" "$WALL" "$SEED" "$TOK" "$K" <<'EOF'
 import json, sys
 arm, wall, seed, tok, k = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
@@ -55,19 +66,23 @@ EOF
 ROWS=$N; [ "$ARM" != 1 ] && ROWS=$((N * K))
 if [ "$ROWS" -gt 26 ]; then echo "refused: $ROWS sessions at once (limit 26)"; exit 2; fi
 python3 -I scripts/tts_select_tasks.py --tasks "$TB/tasks" --check benchmarks/terminal_bench/tts_sets.json || exit 3
-python3 -I - "$TB/tasks" "$TASKS" "$WALL" "$LIMIT" <<'EOF' || exit 3
+python3 -I - "$TDIR" "$TASKS" "$WALL" "$LIMIT" "$SET" "$MARGIN" "$VALLOW" <<'EOF' || exit 3
 import json, os, sys, tomllib
-tb, tasks, wall, limit = sys.argv[1], sys.argv[2].split(","), float(sys.argv[3]), float(sys.argv[4])
+tb, tasks, wall, limit, kind, margin, vallow = sys.argv[1], sys.argv[2].split(","), float(sys.argv[3]), float(sys.argv[4]), sys.argv[5], float(sys.argv[6]), float(sys.argv[7])
 sets = json.load(open("benchmarks/terminal_bench/tts_sets.json"))
-bad = [t for t in tasks if t not in sets["development"]]
+allowed = sets["pilot_tasks_never_used_for_evaluation"] if kind == "pilot" else sets["development"]
+bad = [t for t in tasks if t not in allowed or t in sets["evaluation"]]
 if bad: sys.exit(f"refused: not development tasks: {bad} (the preliminary stage never touches an evaluation task)")
 vmax = 0
 for t in tasks:
     m = tomllib.load(open(os.path.join(tb, t, "task.toml"), "rb"))                               # declared metadata only
-    if wall + 300 > m["agent"]["timeout_sec"]: sys.exit(f"refused: the budget {wall:.0f} s does not fit in the official limit of {t}")
+    if wall + margin > m["agent"]["timeout_sec"]: sys.exit(f"refused: the budget {wall:.0f} s does not fit in the official limit of {t}")
     vmax = max(vmax, m["verifier"]["timeout_sec"])
-if 600 + 150 + wall + vmax > limit: sys.exit(f"refused: cool-down 600 + start 150 + budget {wall:.0f} + longest official verification {vmax:.0f} s does not fit in the queue's {limit:.0f} s")
-print(f"tasks: {len(tasks)} development tasks; budget {wall:.0f} s inside the official limits; longest official verifier limit {vmax:.0f} s")
+# pilot set: the declared verifier limits (1,800-3,600 s) cannot fit; the allowance is what verification took in the earlier
+# runs of these tasks. A verification that is still running when the slot stops itself leaves the reward MISSING (not 0).
+vfit = vallow if vallow else vmax
+if 600 + 150 + wall + vfit > limit: sys.exit(f"refused: cool-down 600 + start 150 + budget {wall:.0f} + verification {vfit:.0f} s does not fit in the queue's {limit:.0f} s")
+print(f"tasks: {len(tasks)} development tasks ({kind}); budget {wall:.0f} s inside the official limits; longest official verifier limit {vmax:.0f} s" + (f"; allowance for verification {vallow:.0f} s" if vallow else ""))
 EOF
 PYTHONPATH=benchmarks/harness python3 -I -c "
 import json, sys; sys.path.insert(0, 'benchmarks/harness'); from housho_tts import Tts
@@ -76,7 +91,7 @@ SNAP=$((3 * N + 2))
 if [ -n "${DRY:-}" ]; then
     echo "DRY RUN (no GPU, no server, no container): slot $ID, arm $ARM, budget $MODE, seed $SEED, $N tasks at once, $ROWS sessions at most"
     echo "  would wait for the GPU to be at $COOL C or below (at most 600 s; not started above $COOL_MAX C), then run:"
-    echo "  HOUSHO_PREFIX_WAIT=1 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=${KV_GIB:-48} BIN=$BIN PORT=$PORT OUT=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=$SNAP TTS='$TTS' SERVE_ARGS='--prefill-chunk 1024' scripts/run_terminal_bench.sh default list:$TASKS D $N 1"
+    echo "  HOUSHO_PREFIX_WAIT=1 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=${KV_GIB:-48} BIN=$BIN PORT=$PORT OUT=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=$SNAP TTS='$TTS' SERVE_ARGS='--prefill-chunk 1024' TASKS_DIR=$TDIR OPTIONS='$OPTIONS' scripts/run_terminal_bench.sh default list:$TASKS D $N 1"
     [ -x "$BIN/housho-serve" ] || echo "  note: $BIN/housho-serve is not built here (BIN=<dir> selects another)"
     exit 0
 fi
@@ -102,7 +117,7 @@ SL=$!
 export HOUSHO_PREFIX_WAIT=1 HOUSHO_NATIVE_BATCH=1024 HOUSHO_NATIVE_KV_GIB=${KV_GIB:-48} HOUSHO_MUSE_STEP_STATS=1
 T0=$(date +%s)
 HARD=$(( LIMIT - (T0 - T_SCRIPT) - 100 ))                          # stops itself 100 s before the queue would kill the script
-BIN=$BIN PORT=$PORT OUT=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=$SNAP EXPERIENCE=$OUT/$JOB/experience TTS="$TTS" SERVE_ARGS="--prefill-chunk 1024" \
+BIN=$BIN PORT=$PORT OUT=$OUT JOB=$JOB SEQS=48 CTX=65536 SNAPSHOTS=$SNAP EXPERIENCE=$OUT/$JOB/experience TTS="$TTS" SERVE_ARGS="--prefill-chunk 1024" TASKS_DIR="$TDIR" OPTIONS="$OPTIONS" \
     timeout -s INT $HARD scripts/run_terminal_bench.sh default "list:$TASKS" D "$N" 1
 RC=$?
 T1=$(date +%s)
@@ -114,7 +129,7 @@ cat "$OUT/$JOB/command.txt" "$OUT/$JOB/binary.txt"
 python3 scripts/summarize_harbor_job.py "$OUT/$JOB" > "$OUT/$JOB/summary.txt" 2>&1; head -c 1800 "$OUT/$JOB/summary.txt"; echo
 echo "server log lines with error/exception/nan/KV cache is full: $(grep -ciE "error|exception|nan|KV cache is full" "$OUT/$JOB/serve.log")"; tail -n 2 "$OUT/$JOB/serve.log" | cut -c1-300
 python3 -I scripts/kv_usage_from_stats.py "$OUT/${JOB}_stats.jsonl" 2>&1 | head -n 12 | cut -c1-300
-python3 -I - "$OUT" "$JOB" "$ID" "$ARM" "$MODE" "$SEED" "$TOK" "$TASKS" "$WALL" "$T_SCRIPT" "$T0" "$T1" "$T0C_BEFORE" "$T0C" "$RC" "$TTS" <<'EOF'
+PRE_SET=$SET PRE_OPTIONS_USED="$OPTIONS" python3 -I - "$OUT" "$JOB" "$ID" "$ARM" "$MODE" "$SEED" "$TOK" "$TASKS" "$WALL" "$T_SCRIPT" "$T0" "$T1" "$T0C_BEFORE" "$T0C" "$RC" "$TTS" <<'EOF'
 import csv, glob, json, os, subprocess, sys
 out, job, sid, arm, mode, seed, tok, tasks, wall, ts, t0, t1, tb, t0c, rc, tts = sys.argv[1:17]
 rows = [r for r in csv.DictReader(open(f"{out}/{job}_gpu.csv")) if r.get("temperature_c", "").isdigit() and int(t0) <= int(r["unix_s"]) <= int(t1)]
@@ -142,7 +157,7 @@ for f in sorted(glob.glob(f"{out}/{job}/harbor/*__*/agent/housho_tts.json")):
                  "sessions": [{k: s.get(k) for k in ("role", "n", "status", "stopped_by", "granted_tokens", "t_start_s", "wall_s", "generated_tokens", "prompt_rows", "cached_tokens", "shared_levels", "shared_chars",
                                                    "note_chars", "gpu_row_share_s", "turns", "tool_calls", "stalls")} for s in r.get("sessions") or []],
                  "sandbox_ops": {"n": len(r.get("sandbox_ops") or []), "failed": sum(not o.get("ok") for o in r.get("sandbox_ops") or []), "seconds": round(sum(o.get("s", 0) for o in r.get("sandbox_ops") or []), 1)}})
-json.dump({"schema": "housho-tts-pre-slot-1", "slot": sid, "arm5": arm, "budget": mode, "seed": int(seed), "token_budget": int(tok), "tasks": tasks.split(","), "tasks_at_once": len(tasks.split(",")),
+json.dump({"schema": "housho-tts-pre-slot-1", "slot": sid, "arm5": arm, "budget": mode, "seed": int(seed), "token_budget": int(tok), "tasks": tasks.split(","), "tasks_at_once": len(tasks.split(",")), "task_set": os.environ.get("PRE_SET", "tb41dev"), "session_options": os.environ.get("PRE_OPTIONS_USED", ""),
            "wall_budget_s": float(wall), "tts": json.loads(tts), "slot_wall_s": int(t1) - int(t0), "script_s": int(t1) - int(ts), "cooldown_s": int(t0) - int(ts), "run_exit": int(rc), "gpu": gpu,
            "source": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip() + ("+local" if subprocess.run(["git", "diff", "--quiet"]).returncode else ""),
            "trials": arms, "note": "PRELIMINARY development measurement on development tasks, not an official score"}, open(f"{out}/{job}/slot.json", "w"), indent=1)

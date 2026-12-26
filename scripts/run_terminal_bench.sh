@@ -23,7 +23,7 @@ TB=${TB:-$HOME/git/housho-ext/terminal-bench-4.1.0}
 BIN=${BIN:-build-native}
 PORT=${PORT:-8088}
 OUT=${OUT:-results/official_benchmarks/terminal_bench}
-TASKS=$TB/tasks
+TASKS=${TASKS_DIR:-$TB/tasks}                   # TASKS_DIR: another task directory for list:a,b,c (development tasks outside Terminal-Bench 4.1)
 EXPERIENCE=${EXPERIENCE:-results/official_benchmarks/experience/store}     # experience store (used by modes E, EW, F*)
 case $SUBSET in ladder|ladder:*|pilot|pilot:*)                 # development pool on Terminal-Bench 2.0 tasks that are never used for experience
     TASKS=${TB2:-$HOME/git/housho-ext/tb2/terminal-bench}; OUT=${OUT_LADDER:-results/official_benchmarks/dev_ladder} ;;

@@ -1,7 +1,8 @@
-# Test-time scaling: what exists, the four arms, what was added
+# Test-time scaling: what exists, the arms, what was added, what was measured so far
 
-Status 2026-12-25, branch `tts-eval`. **Nothing here has run on the GPU.** Everything stated as working was shown on
-the CPU: the scripted engine (`housho-serve-mock`), a scripted server, real branch sandboxes in throw-away
+Status 2026-12-26, branch `tts-eval`. Sections 1-6 are the state of 2026-12-25, **before anything had run on the
+GPU**; sections 7-9 (2026-12-26) add the five-arm comparison asked for by the owner and a PRELIMINARY stage on
+development tasks that did run on the GPU. In sections 1-6 everything stated as working was shown on the CPU: the scripted engine (`housho-serve-mock`), a scripted server, real branch sandboxes in throw-away
 containers. No statement below is about the model's ability. The evaluation is registered separately:
 [test-time-scaling-protocol.md](test-time-scaling-protocol.md).
 
@@ -195,8 +196,8 @@ sandbox operations. No transcript and no diff is stored in it.
 | Test | What ran | Result |
 |---|---|---|
 | `build/agent_prompt_golden` with the Muse file and with the Qwen file | every prompt the runtime builds, byte for byte, options off | identical to both golden files |
-| `tests/tts_test.py` | the orchestration against a scripted server; sandboxes as directory copies; every command really runs where it was routed | 75 of 75 (`results/tts/tts_test.json`) |
-| `tests/tts_mock_e2e.py` | the real server on the scripted engine, the real sandboxes in `python:3.12-slim` containers | 20 of 20 (`results/tts/tts_mock_e2e.json`) |
+| `tests/tts_test.py` | the orchestration against a scripted server; sandboxes as directory copies; every command really runs where it was routed | 75 of 75 on 2026-12-25; 115 of 115 with sections 7-8 (`results/tts/tts_test.json`) |
+| `tests/tts_mock_e2e.py` | the real server on the scripted engine, the real sandboxes in `python:3.12-slim` containers | 20 of 20 on 2026-12-25; 29 of 29 with sections 7-8 (`results/tts/tts_mock_e2e.json`) |
 | `scripts/serve_mock_test.sh`, `tests/sandbox_isolation_test.py` (existing) | after the changes to the server, the client and `sbx_core.py` | 8 of 8 checks, 36 of 36 |
 | `scripts/tts_report.py --selftest`, `DRY=1` of the slot scripts | arithmetic on synthetic rows; the slots' checks | ok |
 
@@ -227,3 +228,43 @@ the server's ledger records, two runs give the same numbers).
 * 16 task containers at once for A16 on this host (24 cores) with the tasks' CPU limits.
 * The stall trigger of D needs a mode with `stall_turns` > 0 (mode D: 12); how often Muse sessions reach two stall
   verdicts inside the budget is not known.
+
+## 7. Five arms: independent, flat sharing, hierarchical (added 2026-12-26)
+
+The owner's comparison has five arms. They are configurations of the same orchestrator; two arms (`F`, `H`) and one
+session option were added, no agent framework.
+
+| Arm of the comparison | `tts` option | What its sessions share |
+|---|---|---|
+| 1 single agent | `A` | - |
+| 2 independent parallel agents | `B`, k = 4, `task_snapshot` off, `select=self` | the system prompt (as every session of the server) |
+| 3 flat sharing | `F`, k = 4 | system prompt + request + ONE scout's report: every attempt starts from the snapshot behind the report |
+| 4 hierarchical cooperation | `H`, k = 4, `groups` = 2 | level 1 as arm 3; level 2 per group: + the group lead's plan; the two workers of a group start from the snapshot behind their plan |
+| 5 hierarchical + independent verification + retry | `H`, `select=verify`, `retry=1` | as 4; each candidate is checked by a verifier session in a COPY of its sandbox (the arm's own check: nothing of the official verifier reaches any session); a failed chosen candidate gets one retry session in a copy, told the failures |
+| 4b | 4 with `lead_reasoning=low` | as 4 (registered after arm 4's leads wrote no plan, see section 8) |
+| 5b | 4b + verification + `rebut` + retry | as 5; plus ONE critic session in a further copy of the chosen candidate, told to argue against the verifier's verdict whichever way it went (`REBUTTAL: HOLDS / DEFECTS`); confirmed defects go to the retry, a rebutted FAIL is accepted without retry |
+
+Mechanism, all existing engine paths: a level is a session option `shared_notes` (list of user messages after the
+request; `AgentConfig::shared_notes`, 4 lines in `agent.cpp`, parsed in `serve.cpp`, announced in
+`session_features`). The first session of a level declares its snapshot boundary after the last shared note; the
+scheduler's existing longest-parked-prefix reuse (`try_reuse`) gives every later session of the level the K/V of
+system prompt + request + notes. With the options off the prompts are byte-identical to both golden files.
+
+Two things found while building it:
+
+* **Single flight does not cover a level.** `HOUSHO_PREFIX_WAIT=1` holds back only sequences whose context starts
+  empty. A session that starts from the system prompt's snapshot is not held, so k sessions of a new level opened
+  together would each evaluate the shared notes themselves. The orchestrator therefore opens the first session of a
+  level alone and the others when its ledger shows generated tokens (`_staggered`; at most `level_wait_s`).
+  The engine was not changed.
+* **A keep-alive shell under `tini` was taken for running state** (found by a GPU slot, see anomalies in section 8):
+  the idle rule of `branch_sandbox.py` now also treats `sh -c sleep ...` / `tail -f /dev/null` as idle.
+
+Roles and where the compute goes in 5b (time shares of the one budget, registered in addendum 2 before its first
+run): scout until 0.12, two leads until 0.20, four explorers until 0.45, up to four verifiers until 0.70, the critic
+until 0.83, the retry until 0.96, merge in the rest.
+
+What sharing saves here, measured in the preliminary stage: see "Prompt rows / trial" in section 8. The shared
+levels are a scout report of at most 6,000 characters and a plan; they are small against trajectories of
+8,000-10,000 generated tokens per explorer. As stated in section 3, extra sessions are paid for by unused rows of
+the batch, not by the shared prefix.
