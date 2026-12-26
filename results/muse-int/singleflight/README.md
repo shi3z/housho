@@ -172,7 +172,9 @@ ended, 6 solved; off 2 at its end, 16 ended, 6 solved; off 3 after 2,128 s, 12 e
 and was wrong.)
 
 No server error, no prefix-wait time-out, no anomaly flag in any run. Off 3 has 304 s after the last step
-(verifier, teardown) against 31-40 s in the others, which is most of its longer wall. The ranges of the arms
+(verifier, teardown) against 31-40 s in the others, which is most of its longer wall: it is the verifier phase of
+`fix-ocaml-gc` (293-357 s whenever that task is solved, read from the harness's phase times), which in off 3 was
+the last trial to end. The ranges of the arms
 overlap in every column (solved 3-6 against 5-7; time-outs 9-11 against 9-10; rows evaluated again 25.0-30.4 % against 23.8-31.0 %): these
 runs do not separate single flight on from off in independent real agents. That is the expected size: every agent
 has one common level, the system prompt, already served by the parked snapshot with single flight off; the

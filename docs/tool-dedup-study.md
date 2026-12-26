@@ -246,3 +246,19 @@ The 3,205-row difference in snapshot starts is inside run-to-run variation (unse
 independent real agents the common prefix is one system prompt, already served by the parked snapshot with single
 flight off. The large factors of the cooperative workload (15.8x on the three-level cell) come from prefixes of
 10K-14K tokens shared by every worker and do not carry over to this load.
+
+## 10. Output-by-reference A/B: run log (kept current as the runs finish)
+
+| run | status | note |
+|---|---|---|
+| A1 (`muse_outref_A1`, 2026-12-26 21:17, slot `3zzbf2d1`) | FAILED RUN, recorded, not in any arm mean | all 8 agents had ended after 30 min (per-trial records exist: 3 trials with reward 1, 3 agent time-outs); then the harness stayed in the verifier phase of one task (`mailman`, after its agent time-out) for 1,432 s until the script's 3,240 s limit interrupted it. `stats_after.json` was never written, so the job-level columns (wall, GPU busy time, prompt rows by kind, tok/s, solved per GPU-hour) are blank - not 0, and not filled in from per-trial data |
+| A1b (`muse_outref_A1b`, slot `3zzbf2d4a`) | queued after B1, B2, A2 | RE-RUN of A1 under the same registered conditions (same binary, options, limit), because A1 has no job-level counters. The limit is not lengthened |
+
+OPEN ISSUE, unresolved: verifier phase of `mailman` that does not end. Read from the harness's own records only
+(`result.json` phase times, `job.log`; no verifier file opened): in 15 other `mailman` trials of 2026-12-25/26 the
+verifier phase took 15-36 s, with or without an agent time-out; in A1 it ran 1,432 s inside the harness's
+`_verify_with_timeout` and was cancelled from outside. What the verifier was waiting for is inside the verifier
+or in the state the agent left in the container, and is not known. One occurrence in 16.
+Separately explained: the "304 s after the last step" of single-flight run off 3 is the verifier phase of
+`fix-ocaml-gc`, which takes 293-357 s in every run where that task is solved (13 of 14 trials above 290 s); in
+off 3 it happened to be the last trial to end. That tail is the task's own verifier time, not a stall.
