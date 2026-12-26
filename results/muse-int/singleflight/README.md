@@ -131,3 +131,29 @@ trials finished by the time the run had generated the smaller of the two arms' t
 30 s statistics samples and the trial end times). Time-outs get a breakdown of where the wall time went
 (`scripts/time_budget.py`). Speed and solved counts are separate axes: a difference in solved tasks between small
 samples is not read as a difference in reasoning ability, and no difference is not evidence of equality.
+
+### Results so far: 1 pair of the 3 planned (2026-12-26 09:30; logs `3zzbe`, `3zzbf1z3`)
+
+DEVELOPMENT measurements, not official scores. One pair is not a conclusion.
+
+(W) equal wall-clock budget, as run:
+
+| run | solved | agent time-outs | wall s | generated | prompt rows | evaluated again | reused from snapshots | solved / GPU-h | tok/s wall | ms/step | agent time mean / p50 s | wait for a pass per trial s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| off (`muse_sf_p16_off`) | 6 / 16 | 10 | 2,418 | 174,038 | 655,841 | 30.4 % | 74,009 | 13.73 | 72.0 | 101.4 | 1,642 / 1,801 | 0.3 |
+| on 1 (`muse_sf_p16_on1`) | 6 / 16 | 9 | 2,478 | 182,590 | 630,641 | 24.9 % | 77,214 | 13.30 | 73.7 | 94.4 | 1,645 / 1,738 | 0.3 |
+
+(T) equal generated-token budget (ARITHMETIC, T = 174,038 tokens): the on run reached T after 2,185 s (88 % of its
+wall) with 14 trials ended, 6 of them solved; the off run at its end, 16 ended, 6 solved.
+
+No server error, no prefix-wait time-out, no anomaly in either run. The task sets solved differ between the runs
+(sampling is not seeded). Nothing here separates the arms: solved are equal, time-outs differ by one, and the
+difference in rows evaluated again (30.4 % against 24.9 %) is compaction rebuilds, which single flight does not
+touch (in these runs every agent has one common level, the system prompt, already served by a parked snapshot).
+
+Where the wall time of the off run went (10 of 16 agents timed out; `scripts/time_budget.py`): decode-only steps
+1,161.7 s = 48.0 % (MEASURED); new prompt rows, almost all tool output, 880.6 s = 36.4 % (DERIVED by row share);
+rows evaluated again after compaction 280.6 s = 11.6 % (DERIVED); GPU idle with every agent waiting for a tool
+27.8 s = 1.2 %; idle blocked by seats or memory 0.0 s; planning 0.2 s. The GPU was busy 96.9 % of the wall, and
+solved trials took 1,699 s on average against the 1,800 s agent limit: at 16 agents the time-outs are a throughput
+limit (decode and tool-output prefill), not waiting, memory or scheduling. On-run: 49.4 % / 35.4 % / 8.9 %.
