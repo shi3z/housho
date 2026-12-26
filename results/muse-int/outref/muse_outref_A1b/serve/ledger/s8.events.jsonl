@@ -1,0 +1,12 @@
+{"unix_ms":1798302224119,"t":46.658,"agent":1,"turn":2,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798302300266,"t":122.805,"agent":1,"turn":5,"event":"progress","kind":"test_outcome","turns_since_progress":3}
+{"unix_ms":1798302314343,"t":136.882,"agent":1,"turn":6,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798302321137,"t":143.676,"agent":1,"turn":7,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798302613721,"t":436.260,"agent":1,"turn":18,"event":"stall","answered":"rebuild","context_len":23077,"pending_chars":1444,"notice_chars":892,"turns_since_progress":12,"context_budget":48000}
+{"unix_ms":1798302626607,"t":449.145,"agent":1,"turn":18,"event":"compaction","reason":"stall","evaluated":9685,"reused":2415,"context_len_before":23077,"context_len_after":12100,"context_budget":48000}
+{"unix_ms":1798302686880,"t":509.418,"agent":1,"turn":20,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798302851212,"t":673.750,"agent":1,"turn":31,"event":"stall","answered":"rebuild","context_len":26072,"pending_chars":2300,"notice_chars":891,"turns_since_progress":12,"context_budget":48000}
+{"unix_ms":1798302868364,"t":690.902,"agent":1,"turn":31,"event":"compaction","reason":"stall","evaluated":10810,"reused":3503,"context_len_before":26072,"context_len_after":14313,"context_budget":48000}
+{"unix_ms":1798302913536,"t":736.074,"agent":1,"turn":33,"event":"progress","kind":"test_outcome","turns_since_progress":1}
+{"unix_ms":1798303133272,"t":955.810,"agent":1,"turn":35,"event":"progress","kind":"file_change","turns_since_progress":2}
+{"unix_ms":1798303439760,"t":1262.298,"agent":1,"turn":43,"event":"end","context_len_max":26072,"turns_since_progress":8}

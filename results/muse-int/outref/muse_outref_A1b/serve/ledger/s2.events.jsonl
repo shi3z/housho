@@ -1,0 +1,3 @@
+{"unix_ms":1798303054843,"t":877.382,"agent":1,"turn":13,"event":"stall","answered":"rebuild","context_len":28846,"pending_chars":169,"notice_chars":896,"turns_since_progress":12,"context_budget":48000}
+{"unix_ms":1798303066763,"t":889.302,"agent":1,"turn":13,"event":"compaction","reason":"stall","evaluated":8377,"reused":2415,"context_len_before":28846,"context_len_after":10792,"context_budget":48000}
+{"unix_ms":1798303614481,"t":1437.020,"agent":1,"turn":20,"event":"end","context_len_max":28846,"turns_since_progress":5}

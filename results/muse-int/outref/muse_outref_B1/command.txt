@@ -1,0 +1,3 @@
+harbor run: pilot, mode D, 8 concurrent tasks, 1 attempts -> results/muse-int/outref/muse_outref_B1 (housho 945fd60, 2026-12-26T22:41:44+09:00)
+harbor exit 0
+model /home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf (architecture muse-glimmer); server args: seqs 48 ctx-per-seq 65536 HOUSHO_NATIVE_BATCH=1024 snapshots 4 --prefill-chunk 1024; session options: {"token_budget":20000,"context_budget":48000,"context_budget_max":48000,"compact_target":0.25,"stable_prefix":true,"output_ref":true,"output_ref_chars":3000}; env HOUSHO_GDN_CHUNK=unset HOUSHO_ATTN_KERNEL=default HOUSHO_MOE_GROUP=default HOUSHO_NATIVE_KV_GIB=48 HOUSHO_KV_HOST_GIB=0

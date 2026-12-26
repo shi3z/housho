@@ -1,0 +1,61 @@
+context budget 48000
+start 2026-12-26T23:50:48+09:00 gpu 49, 1410 MHz, 427 MiB; docker networks 5, containers 1
+4e5144db96f7ba5497902b763cdd5d8d998d1e974831b3b435ef4c00311a5eb7  /tmp/claude-1000/s/361883821474/scratchpad/dedup/bin_serve/housho-serve
+harbor run: pilot, mode D, 8 concurrent tasks, 1 attempts -> results/muse-int/outref/muse_outref_B2 (housho 945fd60, 2026-12-26T23:50:53+09:00)
+harbor exit 0
+run script exit 0 2026-12-27T00:22:07+09:00 gpu 77, 1410 MHz, 59137 MiB
+server still up: stopping it
+docker after: networks 5, containers 1
+harbor run: pilot, mode D, 8 concurrent tasks, 1 attempts -> results/muse-int/outref/muse_outref_B2 (housho 945fd60, 2026-12-26T23:50:53+09:00)
+harbor exit 0
+model /home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf (architecture muse-glimmer); server args: seqs 48 ctx-per-seq 65536 HOUSHO_NATIVE_BATCH=1024 snapshots 4 --prefill-chunk 1024; session options: {"token_budget":20000,"context_budget":48000,"context_budget_max":48000,"compact_target":0.25,"stable_prefix":true,"output_ref":true,"output_ref_chars":3000}; env HOUSHO_GDN_CHUNK=unset HOUSHO_ATTN_KERNEL=default HOUSHO_MOE_GROUP=default HOUSHO_NATIVE_KV_GIB=48 HOUSHO_KV_HOST_GIB=0
+  ## muse_outref_B2
+
+wall 1873.5 s, GPU busy 1823.6 s (idle 2.7 %), 131085 generated + 484645 prefill tokens, 70.0 tok/s wall, 71.9 tok/s busy
+
+| part of the wall time | s | % of wall | kind | how |
+|---|---:|---:|---|---|
+| decode: steps with decoding rows only | 1015.7 | 54.21 | MEASURED | pure_decode_step_s (22230 steps) |
+| decode: decoding rows of mixed steps | 7.2 | 0.38 | DERIVED | decode_row_share_s: mixed step time x decoding rows / rows (attribution by rows; mixed_step_s = 804.1 s MEASURED, 690 steps) |
+| new prefill | 536.5 | 28.63 | DERIVED | prefill_new_row_share_s: step time x new prompt rows / rows (attribution by rows; prefill_only_step_s = 3.9 s MEASURED) |
+| re-prefill after compaction | 264.3 | 14.11 | DERIVED | prefill_again_row_share_s: step time x rows of compaction rebuilds / rows (194799 of 484645 prompt rows) |
+| scheduler: planning a step | 0.1 | 0.01 | MEASURED | step_plan_s (of it rotate_s 0.00, defrag_s 0.09) |
+| after decode: token choice (GPU calls, their readbacks, host sampling) | 5.9 | 0.31 | MEASURED | token_choice_s; inside it: Engine::argmax 0.000 s, Engine::candidates 3.070 s, whole-vocabulary reads 0.000 s, host sampling 0.863 s (the last three summed over sampling threads) |
+| after decode: whole-vocabulary readback and capture at delivery | 0.0 | 0.00 | MEASURED | deliver_logits_s 0.000 + capture_s 0.000 + deliver_sample_s 0.000 (capture_topk and unchosen tokens: tests and probes, not greedy production rows) |
+| after decode: on_token callbacks (agent code) | 0.0 | 0.00 | MEASURED | callback_s (131085 calls) |
+| after decode: scheduler's per-token work and finishing jobs | 0.0 | 0.00 | MEASURED | token_process_s 0.018 (stop conditions, latency records) + finish_s 0.002 (366 jobs ended) |
+| after decode: accounts, histories, snapshots | 0.0 | 0.00 | MEASURED | post_account_s 0.016 + post_history_s 0.013 (of it snapshot_copy_s 0.002) + post_rest_s 0.001; the five rows sum to post_step_s = 5.928 |
+| scheduler: queued commands | 0.0 | 0.00 | MEASURED | cmd_s |
+| GPU idle: jobs exist but none can run | 0.0 | 0.00 | MEASURED | idle_blocked_s: scheduler asleep while jobs exist that cannot run (no seat 0.0 s, KV memory 0.0 s, paused or not admitted 0.0 s) |
+| GPU idle, no job: every live agent waits for a tool | 4.2 | 0.22 | DERIVED | timeline of tool calls (session.json trace t, dur_s) over session lives, inside [first step, last step] (part of idle_no_job_s = 43.8 s MEASURED) |
+| GPU idle, no job: before the first step | 3.5 | 0.19 | DERIVED | first_step_unix_ms - time of stats_before.json (part of idle_no_job_s = 43.8 s MEASURED) |
+| GPU idle, no job: after the last step (verifier, teardown) | 36.6 | 1.95 | DERIVED | time of stats_after.json - last_step_unix_ms (part of idle_no_job_s = 43.8 s MEASURED) |
+| GPU idle, no job: no session alive between steps | 0.0 | 0.00 | DERIVED | timeline: no session between started and ended (part of idle_no_job_s = 43.8 s MEASURED) |
+| GPU idle, no job: an agent is alive and not in a tool, yet no job is queued | -0.5 | -0.03 | DERIVED | idle_no_job_s minus the timeline rows above: tokenising, HTTP, building prompts, tool relay outside the traced time |
+| scheduler loop time under no counter | 0.0 | 0.00 | DERIVED | wall - busy_s - step_plan_s - post_step_s - cmd_s - idle_s (taking the lock, the tail of refused passes, clock skew of the stats reads) |
+| **sum** | 1873.5 | 100.00 | | |
+
+Split source: scheduler counters; the model below is for comparison only (its decode time: 1118.1 s).
+
+Attribution (scheduler counters (step kinds MEASURED, rows inside a step by row share)): decode time by estimate {'E1 rebuild-calibrated': 1118.1, 'E2 pure-decode curve': 1079.3, 'E2 scaled by clock': 1352.9}; error +-136.8 s; rows rule (not used) 387.4 s; c = 1.456 ms per prompt token; telemetry check: 0.268 of samples work without emitting tokens (estimated prefill 42.7 % of wall).
+
+Not in the split (overlapping, per agent, MEASURED): tool wait 792.2 s, model calls 10816.7 s, rebuilds 283.6 s, session queue 3.2 s. mem_waits 0, mem_defers 0.
+
+Decoding rows per step: 5.54 time-weighted (DERIVED), 5.70 per decode step (DERIVED); 79.5 ms per step; decode alone 44.6 ms per decode step and 128.2 tok/s (DERIVED). Histogram: below.
+
+| decoding rows in a step (MEASURED) | steps | share of steps | s | share of step time |
+|---|---:|---:|---:|---:|
+| 0 | 5 | 0.0 | 3.9 | 0.2 |
+| 1 | 1431 | 6.2 | 68.0 | 3.7 |
+| 2-4 | 3399 | 14.8 | 417.6 | 22.9 |
+| 5-8 | 18090 | 78.9 | 1334.1 | 73.2 |
+| 9-16 | 0 | 0.0 | 0.0 | 0.0 |
+| 17-32 | 0 | 0.0 | 0.0 | 0.0 |
+| 33+ | 0 | 0.0 | 0.0 | 0.0 |
+
+| wait per job (MEASURED, log buckets) | n | mean s | p50 < s | p90 < s | p99 < s | max s (server life) |
+OUTREF_COUNTERS {"out_refs": 91, "out_ref_hidden_chars": 658196, "out_ref_reads": 44, "tool_calls": 426, "generated_tokens": 131085, "pf_tool": 275823, "turns": 368}
+0
+housho-serve: 48 sequences x 65536 tokens, 44 places for sessions, listening on 127.0.0.1:8191
+housho-serve: signal 15, ledger written for 0 session(s)
+end 2026-12-27T00:22:12+09:00 gpu 77, 1410 MHz, 427 MiB

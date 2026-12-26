@@ -252,7 +252,37 @@ flight off. The large factors of the cooperative workload (15.8x on the three-le
 | run | status | note |
 |---|---|---|
 | A1 (`muse_outref_A1`, 2026-12-26 21:17, slot `3zzbf2d1`) | FAILED RUN, recorded, not in any arm mean | all 8 agents had ended after 30 min (per-trial records exist: 3 trials with reward 1, 3 agent time-outs); then the harness stayed in the verifier phase of one task (`mailman`, after its agent time-out) for 1,432 s until the script's 3,240 s limit interrupted it. `stats_after.json` was never written, so the job-level columns (wall, GPU busy time, prompt rows by kind, tok/s, solved per GPU-hour) are blank - not 0, and not filled in from per-trial data |
-| A1b (`muse_outref_A1b`, slot `3zzbf2d4a`) | queued after B1, B2, A2 | RE-RUN of A1 under the same registered conditions (same binary, options, limit), because A1 has no job-level counters. The limit is not lengthened |
+| A1b (`muse_outref_A1b`, 2026-12-27 01:21, slot `3zzbf2d4a`) | complete | RE-RUN of A1 under the same registered conditions (same binary, options, limit), because A1 has no job-level counters. The limit was not lengthened. It takes A1's place in pair 1 |
+| B1, B2, A2 (2026-12-26 22:41, 23:50, 2026-12-27 00:52; slots `3zzbf2d2`-`3zzbf2d4`) | complete | order as run: A1 (failed), B1, B2, A2, A1b |
+
+Result (DEVELOPMENT measurements on 8 pilot tasks, 8 agents, not official scores; logs in
+`results/muse-int/slot_logs/`). Tool-output effect and prefix-sharing effect in separate columns:
+
+| run | arm | solved of 8 | agent time-outs | generated | generated / solved | prompt rows evaluated | new rows / session | rows evaluated again | rows not evaluated: snapshot start (prefix sharing) | outputs replaced / read back / bytes hidden (tool-output reduction) | tool calls | wall s | tok/s wall | solved / GPU-h |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A1 (failed run) | off | | | | | | | | | | | | | |
+| A1b | off | 5 | 2 | 109,772 | 21,954 | 367,983 | 30,826 | 116,948 (31.8 %) | 49,635 | 0 / 0 / 0 | 293 | 1,836 | 59.8 | 13.45 |
+| B1 | on | 4 | 2 | 119,787 | 29,947 | 386,033 | 30,536 | 135,969 (35.2 %) | 62,357 | 97 / 51 / 613,920 | 388 | 2,030 | 59.0 | 10.60 |
+| B2 | on | 3 | 2 | 131,085 | 43,695 | 484,645 | 35,445 | 194,799 (40.2 %) | 52,728 | 91 / 44 / 658,196 | 426 | 1,874 | 70.0 | 8.12 |
+| A2 | off | 5 | 2 | 109,386 | 21,877 | 350,394 | 32,136 | 88,681 (25.3 %) | 36,009 | 0 / 0 / 0 | 297 | 1,728 | 63.3 | 14.25 |
+
+The registered rule (section 7), applied as written:
+
+| | pair 1 (A1b, B1) | pair 2 (A2, B2) |
+|---|---|---|
+| (1) solved in B not below A | 4 against 5: NOT met | 3 against 5: NOT met |
+| (2) new-prefill rows per session at least 15 % below A | -0.9 %: NOT met | +10.3 % (more): NOT met |
+| (3) generated tokens per solved task not more than 10 % above A | +36 %: NOT met | +100 %: NOT met |
+| drop: B solves fewer than A by 2 or more | no (1 fewer) | YES (2 fewer) |
+| drop: read back / replaced above 1.0 | 0.53 | 0.48 |
+
+**Output by reference is DROPPED by the registered rule** (pair 2: two tasks fewer). Run C (`output_ref_files`)
+is not run. What the counters show: 614-658 KB of tool output were hidden per run, and about half of the replaced
+outputs were read back; the sessions then made 31-45 % more tool calls (388 and 426 against 293 and 297) and
+generated 9-20 % more tokens, so new prompt rows per session did not fall and the rows evaluated again rose
+(35-40 % against 25-32 %). The reduction is spent on finding the hidden content again. Limits as registered: 8
+tasks, two pairs, unseeded sampling - this rejects the prototype in this form, it does not measure a solved rate;
+pair 1 uses the re-run A1b. The re-prefill share is 25-40 % in these runs against the < 5 % target.
 
 OPEN ISSUE, unresolved: verifier phase of `mailman` that does not end. Read from the harness's own records only
 (`result.json` phase times, `job.log`; no verifier file opened): in 15 other `mailman` trials of 2026-12-25/26 the
