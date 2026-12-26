@@ -268,3 +268,95 @@ What sharing saves here, measured in the preliminary stage: see "Prompt rows / t
 levels are a scout report of at most 6,000 characters and a plan; they are small against trajectories of
 8,000-10,000 generated tokens per explorer. As stated in section 3, extra sessions are paid for by unused rows of
 the batch, not by the shared prefix.
+
+## 8. Preliminary five-arm stage on Terminal-Bench 4.1 development tasks (GPU, 2026-12-26): every arm at the floor
+
+PRELIMINARY development measurements, not official scores; protocol addenda 1, 1a, 1b, 2 (all registered before the
+runs they cover). Six development tasks at once (2 short, 2 medium, 2 long by declared expert hours), ONE budget of
+1,500 s wall clock per trial, seed 1101, official sampling (1.0 / 0.95 / 64), one run per arm. MEASURED:
+
+| Arm | Solved / attempted | Missing | Trial wall s (mean) | Generated tokens / trial | Prompt rows / trial | Device h | Solved / GPU-h |
+|---|---|---|---|---|---|---|---|
+| 1 single | 0 / 6 | 0 | 1,443 | 22,211 | 33,274 | 0.43 | 0 |
+| 2 independent (k 4) | 0 / 6 | 0 | 1,382 | 43,254 | 55,963 | 0.40 | 0 |
+| 3 flat sharing (k 4) | 0 / 6 | 0 | 1,383 | 37,322 | 59,696 | 0.40 | 0 |
+| 4 hierarchical (k 4, 2 groups) | 0 / 6 | 0 | 1,381 | 40,356 | 50,926 | 0.40 | 0 |
+| 5 hierarchical + verify + retry | 0 / 6 | 0 | 1,158 | 34,534 | 47,963 | 0.35 | 0 |
+| 4b (leads at low reasoning) | 0 / 6 | 0 | 1,382 | 39,551 | 56,068 | 0.40 | 0 |
+| 5b (+ critic, shares from the measured verifier cost) | 0 / 6 | 0 | 877 | 27,382 | 46,341 | 0.41 | 0 |
+
+48 trials with the superseded slot, 42 counted: 0 solved. **Nothing can be ranked at a floor**, and 0 of 6 against
+0 of 6 is not evidence that the arms are equally capable. The equal-token comparison of this stage (T = 16,500)
+was registered and then WITHDRAWN before it ran (addendum 3): it would have added floor results.
+
+What the stage did measure (MEASURED, single runs):
+
+* **Throughput is not success.** The four-session arms generated 1.7-1.9 times the single agent's tokens in the
+  same wall time on the same GPU and solved the same number of tasks: none.
+* **Roles as built did not function inside 1,500 s.** Scouts ended with a report in 3-4 of 6 trials. Leads wrote
+  0 plans of 12 in arms 4 and 5 (they spent their cap of 2,500 tokens reasoning), 4 of 12 at low reasoning
+  strength (4b, 5b). Arm 5's 11 verifier sessions were all cut by their time share before a verdict (about 11
+  tokens per second per session with 18 sessions generating); in 5b, with a wider verification share, 1 of 5
+  verdicts was readable, the critic confirmed defects once, one retry ran and was not merged; in 4 of 6 trials of
+  5b no explorer had changed anything in its 375 s and the trial ended after 676 s of its 1,500 s.
+* **Sharing saved little here.** Shared levels are a report of at most 6,000 characters and a plan; trajectories
+  are 8,000-10,000 generated tokens per explorer plus their tool output.
+
+Conditions of every slot (MEASURED): start at 68 C after 61-131 s of cool-down from 75-83 C (cold), 85 C maximum,
+84 C steady; SM clock 1,410 MHz at the start, mean under load 1,062-1,104 MHz, steady 1,057-1,130 MHz, minimum
+525-735 MHz (thermally throttled for nearly the whole slot: 117-148 of 118-149 samples under load at 83 C or
+more); 177-182 W under load; peak VRAM 59,137 MiB; 0 server error lines; 0 sandbox operations failed; no helper
+container left. Figures: `figures/tts_pre_solved.png`, `tts_pre_tokens.png`, `tts_pre_conditions.png`; numbers:
+`results/tts/pre/`.
+
+Anomalies: (1) in arm 2's first slot one task ran as a single attempt in the container because the keep-alive
+shell under `tini` was taken for running state; lane stopped, cause reproduced on the CPU, idle rule fixed, slot
+repeated (the first is in no table); (2) one arm 1 trial ended "stopped (output limit)"; (3) leads without plans
+and verifiers without verdicts, above.
+
+## 9. Redesign after the floor (2026-12-26): calibration, Adaptive Fork
+
+The owner's redesign follows the floor results above (it was not planned before them): no further large comparison
+at 0 of 6; first a budget and difficulty at which the single agent succeeds at 30-70 %; then the single agent as
+the base, forked only when needed. Protocol addenda 3, 3a, 3b.
+
+### 9.1 Calibration (existing evidence, then one slot)
+
+Existing runs of other branches on the 8 pilot tasks (Terminal-Bench 2.0, development only; 152 trials in 15 runs
+with differing engine settings) had the single agent at 32 % within 1,800 s over all 8 tasks, 52 % over the five
+tasks ever solved, and solved trials ended late (most after 1,200 s). The calibration set is the six pilot tasks
+whose official agent limit is at least 1,800 s; budget 1,700 s (100 s inside the smallest official limit); six
+tasks at once; the session options of the earlier pilot runs without their token bound.
+
+MEASURED (slot C1, seed 1101, one run): **4 of 6 solved** (medium 3 of 3, hard 1 of 3); the solved trials ended
+after 1,004-1,374 s having generated 8,394-16,002 tokens. Cuts of the same run (ARITHMETIC, exact for wall clock
+because the agent is not told its budget): 1 of 6 within 1,100 s, 4 of 6 within 1,400 s. By the registered rule
+W\* = 1,700 s, T\* = 15,000 generated tokens, G\* = 280 attributed GPU seconds; arm A cut at T\* or G\*: 3 of 6.
+One run of six trials: the true rate may well lie outside 30-70 %.
+
+### 9.2 Adaptive Fork: what it is
+
+The single agent, with session option `adaptive_fork` (default off; with it off prompts are byte-identical to the
+golden files). On a trigger the runtime forks the agent's inference state at the turn boundary, using the existing
+budgeted fork ([budgeted-thought-fork.md](budgeted-thought-fork.md)):
+
+| Requirement | How it is met | Reused / new |
+|---|---|---|
+| fork the inference state, not the prompt | context fork: shared attention pages, a copy of the recurrent state; branches inherit the agent's tokens without evaluating them | reused (`Scheduler::create(from)`) |
+| triggers without judge calls | identical failure 3 times (exit status + last output line); 5 failures since the last passing check, or 8 turns without progress ending in a failure; the agent's own `FORK: approaches / decompose / verify` line | new (`Agent::run`, about 60 lines) |
+| different hypotheses per branch | plan of `<hypothesis> || CHECK: <check>` lines: one generation of at most 270 tokens from a copy of the agent's state, or the agent's own lines (then no generation); fewer than two usable lines: no fork | reused; agent-supplied lines new |
+| concentrate / prune | checkpoints with successive halving inside a hard token bound; an attempt that ends with its own check passing ends the others at their next turn boundary | reused; early end new |
+| never combine K/V of two histories | ONE branch is adopted (its sandbox becomes the environment, the agent continues in that branch's context) or none (findings and patches return as text); `decompose` never adopts | reused; decompose new |
+| file isolation | every branch in a branch sandbox (OverlayFS copy of the environment, own processes and IPC); no fork without one or with running state | reused |
+| independent verification | a checker agent with an EMPTY context in a sandbox copy of the finished work; only verdict and failure lines return to the agent | new (`Runtime::independent_check`) |
+| budgets tracked apart | wall clock, generated tokens, prompt rows, attributed GPU seconds per trial from the server's ledger; per branch generated tokens and GPU seconds, adopted or not | reused ledger; record new |
+
+Known limits, stated before any result: the triggers see only command failures (a wrong approach that fails
+silently never forks); the marker depends on the model choosing to write it; branch checks are the agent's own
+commands (the rule evaluator cannot tell a meaningful check from `true`); while branches or the checker run, the
+agent itself waits, so a fork costs wall time even when its rows are free; tasks with running state never fork.
+
+CPU tests: `tests/af_mock_e2e.py` 46 of 46 (the real server on the scripted engine, real sandboxes). Plumbing
+check on the GPU (X0, 2 other pilot tasks, 700 s, thresholds lowered, in no table): one fork of 3 branches on the
+native engine, each inheriting 6,179 tokens, 2 checkpoints, 2 eliminated, 10,000 generated tokens in 248 s, none
+adopted; no server error, no failed sandbox operation; the independent check did not get to run there.
