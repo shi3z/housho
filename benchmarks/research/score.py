@@ -24,7 +24,7 @@ COLS = ["label", "cell", "arm", "N", "rep", "plan", "timed_out", "wall_s", "work
         "cells_before_group_end", "cells_after_group_end", "pool_pages_before_group_end", "pool_pages_after_group_end",
         # automatic hierarchy (addendum 3) and time to the first token of each worker's first model call (driver r6 on)
         "prefix_waits", "prefix_wait_hits", "snapshot_hits", "prefix_auto_waits", "prefix_auto_parks", "prefix_auto_giveups", "prefix_wait_timeouts", "prefix_wait_handovers",
-        "ttft_mean_s", "ttft_p50_s", "ttft_max_s", "first_token_last_worker_s"]
+        "ttft_mean_s", "ttft_p50_s", "ttft_max_s", "first_token_last_worker_s", "lead_status"]
 
 def ttft(cell):
     """Per worker: its first model call, submit -> first generated token (a wait for a shared prefix is inside it).
@@ -115,6 +115,7 @@ def score(cell, meta):
                "pool_local_saved_gib_peak", "pool_global_pages_end", "pool_local_pages_end", "group_ended", "cells_before_group_end", "cells_after_group_end")},
            **{k: cell.get(k, "") for k in ("prefix_waits", "prefix_wait_hits", "snapshot_hits", "prefix_auto_waits", "prefix_auto_parks", "prefix_auto_giveups", "prefix_wait_timeouts", "prefix_wait_handovers")},
            **ttft(cell),
+           "lead_status": sq(cell.get("lead_status", ""))[:80],
            "pool_pages_before_group_end": "/".join(str(x) for x in cell.get("pool_pages_before_group_end", [])), "pool_pages_after_group_end": "/".join(str(x) for x in cell.get("pool_pages_after_group_end", [])),
            "gpu_util_mean": round(g.get("util_mean", -1), 1), "gpu_mem_peak_gib": round(g.get("mem_used_peak", 0) / 2**30, 2), "temp_max": g.get("temp_max", ""), "clock_min": g.get("clock_min", "")}
     return row

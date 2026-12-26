@@ -57,17 +57,17 @@ def main():
         if not v:
             return "-"
         return "%.2fx" % (sum(v) / len(v)) + (" (%.2f-%.2f)" % (min(v), max(v)) if len(v) > 1 else "")
-    print("| N | areas | arm | runs | completion s | workers done s | prompt rows evaluated | logical prompt tokens | area messages (tokens, once per node) | generated tokens | generated tok/s (wall) | HTTP at server | flat-area / this | existing flat / this |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| N | areas | arm | runs | completion s | workers done s | prompt rows evaluated | logical prompt tokens | area messages (tokens, once per node) | generated tokens | generated tok/s (wall) | HTTP at server | flat-area / this | existing flat / this | lead's report failed (runs) |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for n, k in conds:
         for arm in ARMS:
             rs = main_.get((n, k, arm))
             if not rs:
                 continue
-            print("| %d | %d | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            print("| %d | %d | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %d |" % (
                 n, k, NAME[arm], len(rs), mr(rs, "wall_s"), mr(rs, "workers_done_s"), mr(rs, "prompt_rows_evaluated", "%.0f"), mr(rs, "logical_prompt_tokens", "%.0f"),
                 mr(rs, "area_node_tokens", "%.0f") if arm == "hier" else "-", mr(rs, "generated", "%.0f"), mr(rs, "generated_tok_s_wall"), mr(rs, "http_server", "%.0f"),
-                ratio(main_.get((n, k, "flat_area"), []), rs) if arm != "flat_area" else "-", ratio(main_.get((n, k, "share_dedup"), []), rs) if arm != "share_dedup" else "-"))
+                ratio(main_.get((n, k, "flat_area"), []), rs) if arm != "flat_area" else "-", ratio(main_.get((n, k, "share_dedup"), []), rs) if arm != "share_dedup" else "-", sum(1 for r in rs if r.get("lead_status", "done") not in ("done", ""))))
     print()
     print("| N | areas | arm | runs | K/V positions in use, peak | K/V cells unique / logical, peak | share ratio, peak | positions held after the session | turns | tool calls | start C | temperature C | clock MHz mean (min) | power W mean (max) |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
