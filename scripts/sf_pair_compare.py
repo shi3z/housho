@@ -92,8 +92,8 @@ for r in runs:
         print(f"| {r['job']} | {r['arm']} | no samples | | | | {r['solved']} |")
         continue
     u0, d0 = sm[0]
-    # the server's first sample is ~30 s after its start; the harness started the agents a little later: both offsets are below one sample
-    tT = next((u - u0 for u, d in sm if d - d0 >= T), None)
+    # (resolution: one 30 s sample; the harness starts the agents a few seconds after the server)
+    tT = next((u for u, d in sm if d >= T), None)     # the server is started for the run: its counters and uptime begin with it
     if tT is None:
         tT = r["wall_s"]
     first_end = min(t["end"] for t in r["_trials"] if t["end"])
