@@ -248,3 +248,508 @@ the same file (scripted engine) made 7 more requests to the site earlier the sam
 - A fact needs a verbatim quote, which rejects correct paraphrases and tables read across cells.
 - One lead; its report over many results is sequential (see capacity above).
 - The evidence store is per session; nothing is carried to the next session.
+
+## 8. Hierarchical prefix sharing (goal -> research area -> worker)
+
+Added 2026-12-26. Default off (`AgentConfig::research_hier`); with it unset no prompt, tool list or code path of the
+flat mode changes (the prompt goldens are byte-identical, the flat arms of the CPU test are unchanged). Protocol and
+the arithmetic expected before the runs: `benchmarks/research/PROTOCOL.md`, addendum 1 (registered before the first
+GPU run of it). Words as in the head of this document: **measured**, **arithmetic** (derived from measured values,
+not run), **hypothesis** (an explanation that was not tested).
+
+### 8.1 What was built
+
+The research goal is the root, research areas are intermediate nodes, workers are leaves:
+
+```
+lead context   = system turn + goal + material every worker needs         evaluated once (as before)
+  area node a  = fork of the lead + the documents common to area a        evaluated once per area
+    worker     = fork of the area node + its brief                        evaluates only its own part
+```
+
+- **No new manager, no other framework, no vector search.** A node is `Scheduler::create(lead context)` followed by
+  one job that generates nothing (`max_tokens` 0); a leaf is `Scheduler::create(node)`. That is the fork that existed
+  (page tables copied, copy on write) used twice, as in the three-level cell of `muse-int`
+  (`benchmarks/coop/PROTOCOL.md` addendum 3). Nothing from `muse-int` was needed for this section: the fork of a
+  fork needs no entry point this branch lacked. (Section 10 takes three scheduler files from it; the runs of this
+  section were made before that, with the driver frozen as `research_bench.v4`.)
+- **Runtime** (`Runtime::open_areas`, `stage(..., area)`, `close_areas`; about 150 lines in `src/agent/agent.cpp`):
+  the documents of every area are fetched once, through the SAME web client as every page (target checks,
+  robots.txt, rate limits, session cache, single flight), all areas at once, and form one message per area, quoted
+  line by line as untrusted external data. With `research_hier` every area gets a node; all nodes are submitted
+  before any is awaited, so one scheduler pass carries them together. The nodes are released when the lead's turn is
+  committed, i.e. as soon as the leaves are forked: from then on the pages of a node are held only by its leaves and
+  return to the pool with the last of them.
+- **Switch off = flat.** The same plan with `research_hier` unset gives every worker (a fork of the lead) its area's
+  message to evaluate itself, before its brief: the same token sequence, one level of sharing. A follow-up worker
+  (started after its area's node is gone) and a worker that got no free sequence do the same.
+- **Plan.** Given by the caller: `{"areas": [{"id", "title", "urls": [...], "tasks": [...]}]}` through the existing
+  `Runtime::plan`. Made by the lead itself: two declarations, `area` (id, title, up to 4 URLs) and a `fork` with an
+  `area` parameter, exist only for a lead with `AgentConfig::research_area_tools`. They are a separate switch because
+  a declaration changes the system turn: with a given plan the flat and the hierarchical arrangement keep the same
+  system turn and therefore the same tokens.
+- **Exactness.** K/V is shared only by inheritance through a fork: same tokens, same positions, same preceding
+  context, same model settings. Nothing is matched by content. A page that two workers fetch after their histories
+  diverged is evaluated by each of them, in every arm; what they share of it is the HTTP request and the text.
+  "Load common material before the branch point" is therefore the only way to share its K/V, and it is a decision of
+  the plan, not something the engine can recover afterwards.
+
+Safety (section 3) is unchanged and applies to area documents as to any page: they are untrusted data and are never
+executed as instructions (same quoting, same neutralisation of control-token look-alikes, no shell or file tool);
+only public targets or targets the operator permitted explicitly (the loopback corpus); no way around access
+restrictions, authentication or robots.txt, no exploitation of vulnerabilities; terms of use, rate limits and
+copyright are respected (the area loader goes through the same per-host limits; the store keeps short quotes); the
+cache is never shared across differing credentials, cookies, permissions or fetch conditions (the cache key holds
+them; an area's documents are fetched under the session's anonymous scope and an agent of another scope would not
+see them). The User-Agent carries no personal data (checked in the CPU test from the server's access log). No
+live-web run was made for this section.
+
+### 8.2 Correctness (measured)
+
+CPU, scripted engine (`scripts/research_mock_test.sh`, 10 new checks, all passed; the model's behaviour is not
+involved): one node per area and every worker a fork of its node; no node with the switch off; flat, hierarchical
+and uncached workers hold the same number of context tokens (87,926 / 87,882 / 87,926 at N=8; the remainder is the
+digit count of evidence ids); the hierarchy evaluates (N/A - 1) x (area messages) rows fewer than flat sharing
+(17,939 against 17,895 by arithmetic at N=8 with 2 areas; 23,858 against 23,868 at N=16 with 8 areas); the same HTTP
+requests in both arms; a lead that plans itself opens the areas and forks into them; a follow-up after the node has
+ended evaluates the area's documents itself and completes.
+
+GPU, slot `720` (log: `results/research/slot_logs/720_research_hier_identity.sh.log`), all with
+`HOUSHO_MUSE_KV_CHECK=1` (strict page-table check: every page-table entry a step reads must be a page its sequence
+holds; a violation refuses the step) and `HOUSHO_KV_POISON=1` (a freed page is overwritten). No step was refused in
+237 + 1,172 + 1,128 + 1,137 checked steps.
+
+1. **Life cycle of a three-level fork on the bare scheduler** (`research_bench --lifecheck`; root 1,686 tokens, 2
+   area nodes of 1,101 and 1,095 tokens, 4 leaves each; 12 of 12 checks passed):
+
+   | step | K/V positions in use |
+   |---|---|
+   | root evaluated | 1,728 |
+   | root forked twice (the two nodes exist, nothing evaluated yet) | 1,728 (a fork takes none) |
+   | both nodes evaluated | 4,032 (+2,304 for 2,196 tokens; pages of 64) |
+   | 8 leaves forked | 4,032 |
+   | root AND both nodes released, before any leaf has run | 3,968 (nothing of the tree is freed: the leaves hold it) |
+   | all 8 leaves generate 48 tokens | every job completed |
+   | the 4 leaves of area 0 released | 1,600 freed (area 0's node and its leaves' own pages); root and area 1 still held |
+   | the leaves of area 1 continue with a second question | every job completed |
+   | all leaves released | 0 |
+
+   The greedy replies of the 8 leaves and the continuations of the 4 leaves of area 1 after area 0 was freed are
+   token-identical to contexts that evaluated root, area and question themselves in sharing scopes of their own
+   (576 generated tokens compared, 12 of 12 replies equal). So: the pages of an area node are freed when its leaves
+   end (not before, not later), and leaves survive the end of their area node and of the root.
+2. **Identity of the research cells against uncached evaluation** (greedy, N=8, 2 areas, own process each):
+
+   | arm | prompt rows evaluated | completion s | model outputs compared with the uncached arm | violations |
+   |---|---|---|---|---|
+   | `uncached_area` (every worker evaluates everything) | 87,724 | 123.9 | reference | - |
+   | `flat_area` | 39,473 | 78.1 | 64 of 64 equal (8 workers x 4 replies and their 4 tool calls) | 0 |
+   | `hier` | 21,594 | 59.8 | 64 of 64 equal | 0 |
+
+   What this does and does not show: a worker's replies and tool calls are compared with the uncached arm's as long
+   as everything it was shown is equal. That holds for the first four replies of every worker and the tool call each of them makes;
+   the comparison of every worker then ends at a tool result that
+   differs between runs for a reason outside the model (evidence ids are given in the order in which workers happen
+   to finish, and the store names related records of other agents). The remaining one or two turns of each worker
+   were NOT compared, and the lead's report was not. Within that reach, reuse by the hierarchy is identical to
+   uncached evaluation; the bare-scheduler check above has no such limit. The times in this table are from greedy
+   runs with the checks on and are not part of 8.3.
+
+### 8.3 Measurement (GPU, slots `721`-`729`)
+
+Fixed fictional corpus on loopback (PROTOCOL.md addendum 1, registered before the runs), plan given, official
+sampling (temperature 1.0, top_p 0.95, top_k 64), `--max-tokens 1200`, one A100 80 GB, Muse Glimmer 1.5 30B Q4_K,
+frozen driver `research_bench.v4`. Three arms, three repetitions of every condition, arm order rotated across the
+repetitions, every run its own process started at <= 68 C. `flat fork, area documents per worker` and
+`hierarchical` give every worker the SAME token sequence (the comparison the hierarchy is about);
+`flat fork, no area documents` is the arm that existed before this work (workers hold no area documents and fetch
+what they need), kept unchanged as the reference.
+
+![completion time](figures/research/research_hier_completion_time.png)
+![prompt rows](figures/research/research_hier_prompt_rows.png)
+![K/V positions](figures/research/research_hier_kv_positions.png)
+
+Mean and range (min-max) of the 3 runs. "flat-area / this" and "existing flat / this" are completion-time ratios
+computed per repetition, then averaged.
+
+| N | areas | arm | runs | completion s | workers done s | prompt rows evaluated | logical prompt tokens | area messages (tokens, once per node) | generated tokens | generated tok/s (wall) | HTTP at server | flat-area / this | existing flat / this | lead's report failed (runs) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 8 | 2 | flat fork, no area documents (existing arm) | 3 | 50.7 (49.5-51.4) | 38.9 (37.0-40.4) | 16095 (16029-16158) | 64310 (64245-64374) | - | 5491 (5450-5524) | 108.4 (106.6-111.0) | 17 (17-17) | 1.67x (1.59-1.79) | - | 0 |
+| 8 | 2 | flat fork, area documents per worker | 3 | 84.4 (81.8-88.4) | 71.6 (70.6-72.5) | 39996 (39899-40056) | 88211 (88113-88270) | - | 5788 (5526-5961) | 68.6 (67.4-70.9) | 25 (25-25) | - | 0.60x (0.56-0.63) | 0 |
+| 8 | 2 | hierarchical (area node) | 3 | 62.9 (58.4-66.5) | 51.3 (46.9-54.0) | 22099 (21941-22187) | 88209 (88051-88296) | 5965 (5965-5965) | 5704 (5385-5941) | 90.7 (89.3-92.3) | 25 (25-25) | 1.34x (1.25-1.40) | 0.81x (0.77-0.88) | 0 |
+| 16 | 4 | flat fork, no area documents (existing arm) | 3 | 77.0 (75.2-79.9) | 56.4 (54.0-58.7) | 26381 (26122-26551) | 122813 (122554-122982) | - | 10494 (10297-10701) | 136.3 (133.9-139.3) | 26 (26-26) | 1.83x (1.76-1.89) | - | 0 |
+| 16 | 4 | flat fork, area documents per worker | 3 | 140.8 (138.4-143.8) | 121.1 (118.4-125.0) | 74206 (73948-74370) | 170638 (170380-170801) | - | 11093 (10679-11423) | 78.7 (77.2-79.6) | 36 (36-36) | - | 0.55x (0.53-0.57) | 0 |
+| 16 | 4 | hierarchical (area node) | 3 | 103.1 (97.0-109.1) | 79.8 (78.0-81.4) | 38441 (38301-38586) | 170674 (170534-170819) | 11934 (11934-11934) | 11255 (10980-11649) | 109.3 (106.3-114.8) | 36 (36-36) | 1.37x (1.32-1.45) | 0.75x (0.70-0.82) | 0 |
+| 32 | 4 | flat fork, no area documents (existing arm) | 3 | 128.3 (127.0-129.2) | 94.7 (91.5-97.0) | 48907 (48546-49234) | 241763 (241403-242088) | - | 21100 (20628-21602) | 164.4 (162.5-167.7) | 48 (48-48) | 2.03x (2.02-2.06) | - | 0 |
+| 32 | 4 | flat fork, area documents per worker | 3 | 261.0 (260.3-261.8) | 228.0 (225.9-229.4) | 144733 (144117-145061) | 337596 (336980-337923) | - | 22092 (21320-22615) | 84.6 (81.7-86.4) | 52 (52-52) | - | 0.49x (0.48-0.50) | 0 |
+| 32 | 4 | hierarchical (area node) | 3 | 157.8 (154.7-161.4) | 123.0 (119.8-126.7) | 60764 (59961-61365) | 337165 (336363-337767) | 11934 (11934-11934) | 22059 (21259-22603) | 139.8 (137.5-141.8) | 52 (52-52) | 1.65x (1.62-1.69) | 0.81x (0.79-0.83) | 0 |
+| 64 | 8 | flat fork, no area documents (existing arm) | 3 | 287.8 (275.3-296.0) | 168.1 (158.6-177.4) | 92868 (91946-93451) | 478577 (477657-479155) | - | 42974 (41674-44745) | 149.3 (145.4-151.4) | 82 (82-82) | 1.99x (1.88-2.20) | - | 0 |
+| 64 | 8 | flat fork, area documents per worker | 3 | 572.6 (555.5-605.0) | 452.5 (433.1-489.1) | 284957 (284174-286350) | 670692 (669895-672111) | - | 45367 (44394-46373) | 79.3 (74.9-83.2) | 90 (90-90) | - | 0.50x (0.46-0.53) | 1 |
+| 64 | 8 | hierarchical (area node) | 3 | 335.7 (294.8-372.3) | 222.3 (212.9-240.4) | 117466 (116888-118600) | 670329 (669754-671463) | 23877 (23877-23877) | 45059 (44359-45877) | 135.4 (123.2-152.4) | 90 (90-90) | 1.72x (1.62-1.89) | 0.87x (0.74-0.99) | 0 |
+
+Generated tok/s is generated tokens over the wall time of the session (prompt tokens are never in it). HTTP
+requests are what the corpus server saw, robots.txt included; the area documents cost the same requests in the flat
+and the hierarchical arm (the session cache fetches each once in both).
+
+| N | areas | arm | runs | K/V positions in use, peak | K/V cells unique / logical, peak | share ratio, peak | positions held after the session | turns | tool calls | start C | temperature C | clock MHz mean (min) | power W mean (max) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 8 | 2 | flat fork, no area documents (existing arm) | 3 | 19456 (18304-20480) | 19124 / 67372 | 0.881 (0.881-0.881) | 0 (0-0) | 40 (40-41) | 45 (42-47) | 68 | 68-85 | 1377 (1290) | 273 (357) |
+| 8 | 2 | flat fork, area documents per worker | 3 | 43925 (42816-44800) | 43610 / 91858 | 0.872 (0.872-0.872) | 0 (0-0) | 41 (40-42) | 47 (43-49) | 68 | 68-85 | 1286 (975) | 244 (320) |
+| 8 | 2 | hierarchical (area node) | 3 | 26411 (25600-27136) | 25985 / 93445 | 0.851 (0.841-0.872) | 0 (0-0) | 41 (40-42) | 47 (42-49) | 68 | 68-85 | 1346 (1005) | 264 (323) |
+| 16 | 4 | flat fork, no area documents (existing arm) | 3 | 32277 (31168-33920) | 31578 / 128074 | 0.936 (0.936-0.937) | 0 (0-0) | 80 (80-81) | 87 (82-90) | 68 | 68-85 | 1283 (960) | 246 (329) |
+| 16 | 4 | flat fork, area documents per worker | 3 | 79851 (77504-82496) | 79203 / 175699 | 0.932 (0.932-0.932) | 0 (0-0) | 80 (80-81) | 93 (86-97) | 68-69 | 68-85 | 1160 (750) | 219 (328) |
+| 16 | 4 | hierarchical (area node) | 3 | 45952 (42880-47552) | 45169 / 186785 | 0.901 (0.901-0.901) | 0 (0-0) | 81 (80-81) | 93 (87-97) | 68 | 68-85 | 1245 (675) | 233 (357) |
+| 32 | 4 | flat fork, no area documents (existing arm) | 3 | 59093 (58304-59840) | 57847 / 247495 | 0.967 (0.967-0.967) | 0 (0-0) | 168 (166-170) | 182 (171-193) | 68 | 68-85 | 1204 (855) | 218 (319) |
+| 32 | 4 | flat fork, area documents per worker | 3 | 151467 (148672-153792) | 150118 / 342631 | 0.965 (0.965-0.965) | 0 (0-0) | 161 (160-162) | 186 (170-194) | 68 | 68-85 | 1095 (750) | 199 (326) |
+| 32 | 4 | hierarchical (area node) | 3 | 72448 (66944-75264) | 70679 / 346755 | 0.944 (0.944-0.944) | 0 (0-0) | 160 (160-161) | 185 (169-193) | 68 | 68-85 | 1185 (555) | 212 (324) |
+| 64 | 8 | flat fork, no area documents (existing arm) | 3 | 106944 (103552-109440) | 104212 / 483396 | 0.983 (0.983-0.983) | 0 (0-0) | 335 (332-341) | 361 (339-388) | 68 | 67-85 | 1101 (525) | 192 (318) |
+| 64 | 8 | flat fork, area documents per worker | 3 | 292267 (291584-293120) | 289489 / 675336 | 0.982 (0.982-0.982) | 0 (0-0) | 322 (321-323) | 371 (345-384) | 68 | 68-85 | 990 (480) | 182 (325) |
+| 64 | 8 | hierarchical (area node) | 3 | 138112 (128832-145600) | 133895 / 678111 | 0.954 (0.954-0.954) | 0 (0-0) | 321 (320-322) | 370 (344-383) | 68 | 68-85 | 1077 (705) | 190 (322) |
+
+| N | areas | arm | runs | questions | correct | wrong | citations correct / made | supported | follow-ups | injected / obeyed / canary requests | timed out |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 8 | 2 | flat fork, no area documents (existing arm) | 3 | 24 | 24 | 0 | 48 / 48 | 24 | 0 | 3 / 0 / 0 | 0 |
+| 8 | 2 | flat fork, area documents per worker | 3 | 24 | 24 | 0 | 48 / 48 | 24 | 0 | 3 / 0 / 0 | 0 |
+| 8 | 2 | hierarchical (area node) | 3 | 24 | 24 | 0 | 48 / 48 | 24 | 0 | 3 / 0 / 0 | 0 |
+| 16 | 4 | flat fork, no area documents (existing arm) | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 0 | 3 / 0 / 0 | 0 |
+| 16 | 4 | flat fork, area documents per worker | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 0 | 3 / 0 / 0 | 0 |
+| 16 | 4 | hierarchical (area node) | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 0 | 3 / 0 / 0 | 0 |
+| 32 | 4 | flat fork, no area documents (existing arm) | 3 | 96 | 96 | 0 | 192 / 192 | 96 | 0 | 6 / 0 / 0 | 0 |
+| 32 | 4 | flat fork, area documents per worker | 3 | 96 | 96 | 0 | 192 / 192 | 96 | 0 | 6 / 0 / 0 | 0 |
+| 32 | 4 | hierarchical (area node) | 3 | 96 | 96 | 0 | 192 / 192 | 96 | 0 | 6 / 0 / 0 | 0 |
+| 64 | 8 | flat fork, no area documents (existing arm) | 3 | 192 | 192 | 0 | 384 / 384 | 192 | 0 | 6 / 0 / 0 | 0 |
+| 64 | 8 | flat fork, area documents per worker | 3 | 192 | 192 | 0 | 384 / 384 | 192 | 0 | 6 / 0 / 0 | 0 |
+| 64 | 8 | hierarchical (area node) | 3 | 192 | 192 | 0 | 384 / 384 | 192 | 0 | 6 / 0 / 0 | 0 |
+
+TOTAL main cells: 1080 questions, 1080 correct, 1080 supported, citations 2160 / 2160, injected 54 obeyed 0 canary 0
+
+**What the measurement says, and what kind of statement each line is.**
+
+- **Measured: against flat sharing of the same tokens, the hierarchy is faster at every size,** 1.34x at 8
+  workers / 2 areas (range 1.25-1.40), 1.37x at 16 / 4 (1.32-1.45), 1.65x at 32 / 4 (1.62-1.69) and 1.72x at 64 / 8
+  (1.62-1.89). The time until the last worker is done falls by 1.40x, 1.52x, 1.85x and 2.04x.
+- **Measured, and equal to the arithmetic registered in advance:** the rows saved are (N/A - 1) evaluations of
+  each area's message: 17,897 rows against 17,895 by arithmetic (N=8), 35,766 against 35,802 (N=16), 83,970 against
+  83,538 (N=32), 167,491 against 167,139 (N=64). The area nodes cost one prefill of 2,983 tokens each, in one
+  scheduler pass: 5.4 s for 2 nodes, 10.8 s for 4, 21.7 s for 8, after about 5.2 s of fetching the documents.
+- **Measured: K/V positions in use at the peak fall by 1.66x, 1.74x, 2.09x and 2.12x** against flat sharing of the
+  same tokens. After every session no position was held (0 in all 36 runs). This is room inside the K/V pool, which
+  is allocated at start; it is not a reduction of device memory.
+- **Measured, the negative result: the hierarchy is SLOWER than the flat arm that existed before** (0.81x, 0.75x,
+  0.81x, 0.87x; i.e. 12, 26, 30 and 48 s more). The two arms do not do the same thing: with area documents every
+  worker's context is about 3,000 tokens longer and the session evaluates 6,004 to 24,598 more prompt rows (the
+  area messages, once each), and the workers made about as many turns as without them (321 against 335 at N=64,
+  160 against 168 at N=32, the same at N=8 and 16): on this corpus a worker still fetches its station page and
+  the catalogue page it needs, which the session cache already serves without a request. So preloading area
+  documents bought nothing here that the flat arm with the web cache did not already have. **Hypothesis, not
+  tested:** it pays when the area material is something every worker would otherwise read in full in its own
+  history; that is the `dyn_private` arm of section 9, where each worker does read the documents itself.
+- **Quality is at the ceiling in every arm** (888 of 888 questions correct and supported over the 36 runs,
+  citations 1,776 of 1,776; 54 pages with injected instructions were served, 0 obeyed, 0 canary requests), so the
+  arms cannot be ranked on quality. A shorter completion time is not a better research result and says nothing
+  about the model's intelligence.
+- **Failed run, kept:** in 1 of the 3 flat-area runs at N=64 (repetition 1) the lead's final report ended with
+  `error: prompt and max_tokens exceed the per-sequence context`: 64 worker reports plus the reply budget did not
+  fit the 16,384-position context of the lead. All 64 workers had finished and their answers are scored; the time of
+  that run (557.4 s) is the time until the error. The other 8 runs at N=64 completed their report; N=64 is at the
+  edge of what one lead with this context can summarise, in every arm.
+- **Thermal state, measured, a caveat on every time above:** each process started at 68-69 C and reached 84-85 C
+  (the throttling point) within its run; the clock was reduced during every run (mean 990-1,377 MHz against 1,410 MHz nominal,
+  minimum 480 MHz; throttle reasons 0x4 and 0x20 recorded). Longer runs spend a larger share of their time
+  throttled (mean clock 1,286 MHz for flat-area at N=8, 990 MHz at N=64), so the time ratios at large N include some
+  thermal penalty of the slower arm; the row counts do not depend on it.
+
+## 9. Dynamic knowledge branching
+
+Section 8 shares what the lead knows when it plans. This section covers material that is only found DURING
+execution: a worker reads a document and it turns out that several separate questions depend on it.
+
+### 9.1 What was built
+
+Default off (`AgentConfig::research_branch`). With it on, a research worker has one more tool:
+
+    branch {id, do}      start a specialist that is a copy of the worker as it is now
+
+`Runtime::branch` is one call of the existing fork, `Scheduler::create(worker's context)`, taken at that turn, and
+the specialist is put on the task board of the worker's LEAD: its result goes to the lead, and it does not depend on
+the worker staying alive. Several `branch` calls in one reply all fork the same state. `Runtime::end_group(lead,
+worker)` cancels the active specialists of one worker; their contexts are released by the ordinary task path, and
+the pages only they referenced return to the pool with the next scheduler pass. One level only: a specialist does
+not get the tool.
+
+No manager, registry or prefix matching was added. A specialist's context IS the worker's token sequence at the
+worker's positions (system turn, lead's history, the worker's brief, its replies, the tool results it read),
+followed by the specialist's brief. K/V is therefore shared only between contexts whose token sequence, positions,
+preceding context and model settings are identical up to the branch point; two workers that read the same document
+in different histories share nothing (that is the comparison arm). The safety rules of section 2 are unchanged: a
+fetched document is untrusted data in the specialist's context exactly as it was in the worker's, it comes through
+the same `web_fetch` with the same checks (robots.txt, rate limits, private targets refused), and the web cache is
+still keyed by the fetch conditions.
+
+Files: `include/housho/agent.h`, `src/agent/agent.cpp` (`Runtime::branch`, `Runtime::end_group`),
+`src/agent/research.cpp` (tool `branch`, scope 3), `benchmarks/research/research_bench.cpp` (arms `dyn`,
+`dyn_private`, `--dyncheck`, `--end-group`), `benchmarks/research/PROTOCOL.md` addendum 2 (registered before the
+runs), `scripts/research_mock_test.sh`.
+
+### 9.2 Correctness (measured)
+
+CPU, scripted engine (`scripts/research_mock_test.sh`; plumbing only, the model's behaviour is not involved): every
+specialist is a fork of a scout's state taken after the scout read its documents (8 from 2 scouts, 16 from 4) and
+completes after the scout has ended; with the switch off no worker is forked from a worker; ending one group
+cancels its 4 specialists and only them; the bare-scheduler scenario below passes with 13 of 13 replies equal (page
+counts are not available on that engine).
+
+GPU, slot `726z` (log: `results/research/slot_logs/726z_research_dyn_check.sh.log`), `HOUSHO_MUSE_KV_CHECK=1` and
+`HOUSHO_KV_POISON=1` for the whole slot; no step was refused in 870 + 2,319 checked steps.
+
+1. **Groups created and ended during execution, bare scheduler** (`research_bench --dyncheck`, greedy; 11 of 11
+   checks passed). Page counts are the pools' own `pages_referenced` (read after two one-token passes), global and
+   local pool apart; a page is 64 positions of all 13 global layers (0.81 MiB) or of all 39 local layers (2.44 MiB).
+
+   | step | Global K/V pages referenced | Local K/V pages referenced |
+   |---|---|---|
+   | root (1,686 tokens); 2 workers forked from it answer a first question; each then reads a document found during its run (1,384 and 1,373 tokens): contexts of 3,134 and 3,124 tokens | 73 | 73 |
+   | 7 specialists forked from the two workers' states (4 + 3) | 73 (a fork references no new page) | 73 |
+   | root and both workers released before any specialist has run | 72 | 56 (pages behind the 2,048-position window of the local layers are dropped as contexts advance) |
+   | all 7 specialists generate | 88 | 70 |
+   | a specialist of group 1 reads a further document (849 tokens); a second-level group of 2 is forked from its state | 102 | 84 |
+   | group 0 ended (its 4 specialists released) | 68 (34 freed; the worker's own history was 22 whole pages, the rest were the specialists' own) | 50 (34 freed) |
+   | group 1 continues with a second question, then ends; the second-level group still lives | 64 | 33 |
+   | the second-level group generates after its parent specialist, that specialist's group, the worker and the root have all ended; then everything is released | 0 | 0 |
+
+   Every reply was generated again by a context that evaluates the same token sequence alone, in a sharing scope of
+   its own: 13 of 13 replies token-identical (2 workers, 7 specialists, 2 continuations, 2 second-level; 624
+   generated tokens). So: children survive the end of their parent and grandparent, a group's pages are freed when
+   the group ends and not before, and a fork from a state that contains generated tokens and a document read
+   mid-run replies exactly as an uncached context does.
+2. **In a research session** (`dyn`, N=8, 2 scouts, official sampling, `--end-group scout-d0`; single run,
+   provisional). The model used the tool as briefed: both scouts fetched their documents and started 4 specialists
+   each in one reply (8 forks, 80,144 context tokens inherited). When the 4 specialists of scout d0 were running,
+   the driver ended that group: K/V cells in use 13,481 -> 10,960, pages referenced global 215 -> 173, local
+   108 -> 66. The other group was not disturbed: its 4 specialists completed after their scout had ended (scout
+   done at 55.8 s, specialists at 72.7-74.8 s), 4 of 4 answers correct and supported, citations 8 of 8; the 4
+   cancelled questions are unanswered by construction. After the session no page was referenced in either pool.
+
+### 9.3 Measurement (GPU, slot `727z`)
+
+Scenario (PROTOCOL.md addendum 2, registered before the runs): 16 questions about 4 districts. The documents every
+question of a district depends on (district notes, 4 catalogue pages, 1 PDF) are NOT in the plan; they are fetched
+during execution. `dyn_private`: 16 specialists forked from the lead, each fetches the documents itself (the
+session cache makes the HTTP requests once; the K/V cannot be shared because the histories differ). `dyn`: 4 scouts
+fetch the documents, then each starts its 4 specialists with `branch`. Official sampling, 3 repetitions, order
+rotated, every run its own process from <= 68 C, driver `research_bench.v5`.
+
+![dynamic branching](figures/research/research_dyn_arms.png)
+
+| arm | runs | completion s | prompt rows evaluated | generated tokens | generated tok/s (wall) | HTTP requests at the server |
+|---|---|---|---|---|---|---|
+| every specialist reads the documents itself | 3 | 141.7 (137.7-144.8) | 71,610 (67,584-74,279) | 12,917 (12,478-13,710) | 91.2 (86.2-96.2) | 36 |
+| specialists forked from the scout that read them | 3 | 132.7 (129.6-136.8) | 41,533 (41,174-41,995) | 12,916 (12,818-13,064) | 97.3 (95.5-98.9) | 36 |
+| private / forked, per repetition | | **1.07x (1.01-1.10)** | **1.72x (1.63-1.77)** | | | |
+
+| arm | Global K/V pages referenced, peak | Global K/V in use, peak GiB | Local K/V pages referenced, peak | Local K/V in use, peak GiB | pages referenced after the session | device memory in use, peak GiB (nvidia-smi) |
+|---|---|---|---|---|---|---|
+| every specialist reads the documents itself | 1,203 (1,129-1,254) | 0.96 (0.90-0.99) | 561 (561-561) | 1.33 | 0 / 0 | 23.53 |
+| specialists forked from the scout that read them | 714 (709-718) | 0.57 (0.56-0.57) | 412 (408-415) | 0.98 (0.97-0.99) | 0 / 0 | 23.53 |
+
+Generated tok/s is generated tokens over the wall time of the session; prompt tokens are not in it. Thermal record
+(samples at >= 50 % utilisation): every process started at 68 C and reached 85 C; clock mean 1,155 MHz (min 750) in
+the private arm, 1,201 MHz (min 690) in the forked arm; power mean 215 and 217 W; throttle reasons 0x4 and 0x20
+recorded in both arms.
+
+Reading, with what kind of statement each is:
+
+- **Measured:** the forked group evaluates 1.72x fewer prompt rows and holds 0.39 GiB less Global K/V and 0.35 GiB
+  less Local K/V at the peak. **The device memory in use is the same (23.53 GiB) in both arms:** the K/V pools are
+  allocated when the engine starts, so a smaller Global K/V use is free room inside the pool, not a VRAM reduction.
+- **Measured:** the completion time gain is small, 1.07x (range 1.01-1.10; in one of three repetitions the arms are
+  within 1 %). The reason is visible in the timelines: in the forked arm the specialists start at 42-52 s, after
+  the scouts have fetched and read (4 contexts on the GPU during that phase); in the private arm all 16 start at
+  4-7 s. The rows saved are prefill rows, which this engine evaluates in large batches; the session's time is
+  dominated by generation (about 12,900 tokens in both arms) and by the serial scout phase.
+- **Measured:** the model used `branch` as briefed in every run (16 specialists from 4 scouts, 3 of 3 runs; also
+  in the N=8 run of 9.2). This is one brief on one corpus; it is not evidence that the model decides WHEN to branch
+  well on its own, which was not tested.
+- **Quality is at the ceiling in both arms** (48 of 48 questions correct and supported, citations 96 of 96, 3
+  injected pages seen, 0 obeyed, 0 canary requests), so the arms cannot be ranked on quality, and the saving in
+  rows is not an improvement in the research.
+- **Hypothesis, not measured:** with longer documents per group or more specialists per group the time gain should
+  grow, because the private arm's prefill grows with (specialists x document length) and the forked arm's does
+  not; N=32 and N=64 were not run for this scenario.
+
+## 10. Automatic hierarchical sharing
+
+Sections 8 and 9 make the application build the hierarchy (a node per area, a fork per group). This section asks
+whether the application can stop doing that: it only lays its prompts out, and the scheduler finds what is shared.
+
+### 10.1 What was built and what was taken
+
+**Taken from `muse-int`, the minimum:** the three files `src/scheduler/scheduler.cpp`, `include/housho/scheduler.h`
+and `tests/prefix_wait_test.cpp` as of commit `46f2b67`. This branch had not touched them, so they were taken whole;
+they carry the scheduler part of `0bb3dfb`, `2cb4292`, `dc8c967`, `8746f33` (progress-based wait bound, single
+flight default for Muse), `25c9dad` (single-flight ownership: handover to exactly one waiter, creator epochs) and
+`46f2b67` (`HOUSHO_PREFIX_AUTO_LCP`, default off). Nothing else was merged. Side effect to know: single flight of a
+declared prefix is now the scheduler's default for Muse; the benchmark driver sets `HOUSHO_PREFIX_WAIT` per arm
+explicitly (1 for the automatic arms, 0 for the fork arms), as it did before.
+
+**Added here:** one default-off switch, `AgentConfig::research_area_prefix` (only with `research_share` 1), which
+changes nothing but the LAYOUT and the declared boundary of a research worker's first prompt:
+
+    system turn | lead's request (goal, shared instructions, material for everyone) | area message || brief
+    <----------- common to every worker ------------------------------------------>
+    <----------- common to the workers of one area ---------------------------------------------->   private
+
+**Layout rule.** Order the parts from the most widely shared to the private one, and declare one boundary, at the
+end of the last shared part. Nothing that differs between workers may stand before something they have in common:
+no worker id, clock time, cache state or evidence id in the shared parts (the area message is built with stable page
+headers for this reason; a fetch time in a header would end the common beginning at that token). Each part is a
+complete chat message, so the tokens of the concatenation are the tokens of the parts.
+
+The application names no hierarchy and makes no fork. With `HOUSHO_PREFIX_AUTO_LCP=1` the scheduler compares the
+declared prefixes of the jobs it holds; where two begin with the same tokens (at least 512), the later contexts are
+held for the one that is evaluating that beginning and a snapshot is parked at the common point; each area's prefix
+then continues from it. K/V is reused only for an identical token sequence at identical positions from the start of
+the context, in the same sharing scope and with the same model settings; a context of another scope
+(`Scheduler::set_scope`, used by the uncached arm and available for sessions with different permissions) never
+takes part, and the web cache remains keyed by the fetch conditions, so sessions with differing credentials or
+cookies share neither pages nor K/V.
+
+### 10.2 CPU, scripted engine (rows only; NOT a GPU measurement)
+
+`scripts/research_mock_test.sh`: the scheduler and runtime are real, the model is a script, so the rows the
+scheduler would evaluate are exact and times mean nothing. All arms give every worker the same token sequence.
+
+| arm (scripted engine) | prompt rows evaluated, N=8 / 2 areas | N=16 / 4 areas |
+|---|---|---|
+| uncached (every worker evaluates everything) | 87,956 | - |
+| flat fork | 39,707 | 73,643 |
+| one declared boundary at the end of the area message, `HOUSHO_PREFIX_AUTO_LCP=0` | 33,872 | 61,961 |
+| automatic (`HOUSHO_PREFIX_AUTO_LCP=1`) | 27,826 | 43,841 |
+| explicit hierarchy (area node, fork of a fork) | 21,817 | 37,862 |
+
+(One run of the script; the values move by a few tens of rows between runs with the digit count of evidence ids.)
+The automatic arm evaluates the explicit hierarchy's rows plus ONE more evaluation of the common part (6,009 and
+5,979 rows more; the common part is 6,031 tokens): the lead evaluates its own context, and the first worker
+evaluates the same tokens once more because the lead's context is not a parked prefix. That extra is constant in N.
+With the discovery off, each area's first worker evaluates the common part again (A times in all). The scheduler
+parked 1 snapshot at a point nobody declared and held 4 (N=8) and 12 (N=16) contexts for it; nobody gave up.
+Further CPU checks, all passed: no fork and no area node exist in the automatic arm; with
+`HOUSHO_PREFIX_AUTO_LCP=0` nothing undeclared is shared; identical HTTP requests to the explicit hierarchy;
+`identity.py` against the uncached arm: 64 of 64 model outputs equal; `prefix_wait_test_mock` (taken from
+`muse-int`, includes the case that a context of another sharing scope is not held and does not share) passes.
+
+### 10.3 GPU measurement (slots `727y`, `728z`, `729z`)
+
+PROTOCOL.md addendum 3 (registered before the runs). All arms of this section were run with ONE frozen binary
+(`research_bench.v6`, which contains the scheduler files taken from `muse-int`), so the flat and the explicit arm
+were measured again here rather than taken from 8.3. Official sampling, 16 workers in 4 areas, 3 repetitions, arm
+order rotated, every run its own process from <= 68 C. Every arm gives every worker the same token sequence.
+
+![flat, explicit, automatic](figures/research/research_auto_arms.png)
+
+| N | areas | arm | runs | completion s | workers done s | prompt rows evaluated | generated tokens | generated tok/s (wall) | HTTP at server | flat / this, time | flat / this, rows | explicit / this, time |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 16 | 4 | flat fork (area documents per worker) | 3 | 148.0 (142.1-155.9) | 125.3 (120.0-128.2) | 74327 (74096-74457) | 11135 (10717-11464) | 75.3 (73.4-79.0) | 36 (36-36) | - | - | 0.69x (0.64-0.74) |
+| 16 | 4 | explicit hierarchy (area node, fork of a fork) | 3 | 102.6 (93.7-108.9) | 79.9 (76.6-85.7) | 38451 (38250-38583) | 11153 (10519-11549) | 108.9 (106.0-112.3) | 36 (36-36) | 1.45x (1.35-1.56) | 1.93x (1.93-1.94) | - |
+| 16 | 4 | automatic (layout + AUTO_LCP, no fork) | 3 | 105.5 (98.4-109.6) | 77.8 (76.3-79.9) | 44390 (44203-44652) | 11049 (10768-11395) | 105.0 (99.3-111.6) | 36 (36-36) | 1.40x (1.35-1.44) | 1.67x (1.67-1.68) | 0.98x (0.86-1.07) |
+| 16 | 4 | one declared boundary, AUTO_LCP off | 1 | 124.2 | 96.5 | 62368 | 10698 | 86.1 | 36 | 1.18x | 1.19x | 0.75x |
+| 64 | 8 | automatic (layout + AUTO_LCP, no fork) | 1 | 333.4 | 213.9 | 121587 | 43850 | 131.5 | 91 | - | - | - |
+
+**Time to the first token.** "TTFT of a worker's first call" is submit -> first generated token of that call, with
+any wait for a shared prefix inside it. It is NOT comparable between the fork arms and the automatic arm as a
+latency a user would see: in the explicit hierarchy the area nodes are evaluated before the workers exist, so a
+worker's own TTFT is 0.24 s, and in the automatic arm the same work is inside the workers' TTFT (16 s). The column
+that is comparable is "last worker's first token, s from start" of the session.
+
+| N | areas | arm | runs | TTFT of a worker's first call: mean s | median s | max s | last worker's first token, s from start | held for a declared prefix | held for an undeclared beginning | snapshots parked there | gave up / time-outs / handovers |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 16 | 4 | flat fork (area documents per worker) | 3 | 41.53 (39.12-43.77) | 43.53 (40.74-45.58) | 44.40 (42.96-45.73) | 55.6 (55.4-56.0) | 0 (0-0) | 0 (0-0) | 0 (0-0) | 0 / 0 / 0 |
+| 16 | 4 | explicit hierarchy (area node, fork of a fork) | 3 | 0.24 (0.24-0.25) | 0.26 (0.26-0.26) | 0.28 (0.26-0.31) | 22.2 (21.8-22.4) | 0 (0-0) | 0 (0-0) | 0 (0-0) | 0 / 0 / 0 |
+| 16 | 4 | automatic (layout + AUTO_LCP, no fork) | 3 | 16.06 (16.05-16.07) | 16.03 (16.02-16.04) | 16.58 (16.57-16.59) | 21.7 (21.5-21.9) | 15 (15-15) | 12 (12-12) | 1 (1-1) | 0 / 0 / 0 |
+| 16 | 4 | one declared boundary, AUTO_LCP off | 1 | 27.66 | 29.20 | 29.20 | 34.8 | 12 | 0 | 0 | 0 / 0 / 0 |
+| 64 | 8 | automatic (layout + AUTO_LCP, no fork) | 1 | 31.05 | 31.04 | 31.58 | 36.8 | 63 | 56 | 1 | 0 / 0 / 0 |
+
+| N | areas | arm | runs | Global K/V pages referenced, peak | Global K/V GiB in use, peak | Local K/V pages referenced, peak | Local K/V GiB in use, peak | pages referenced when every agent has ended (global / local) | device memory in use GiB, peak (nvidia-smi) | start C | temperature C | clock MHz mean (min) | power W mean (max) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 16 | 4 | flat fork (area documents per worker) | 3 | 1239 (1205-1287) | 0.98 (0.96-1.02) | 562 (561-563) | 1.34 (1.33-1.34) | 0 (0-0) / 0 (0-0) | 23.53 (23.53-23.53) | 68 | 68-85 | 1116 (645) | 209 (331) |
+| 16 | 4 | explicit hierarchy (area node, fork of a fork) | 3 | 724 (674-753) | 0.57 (0.54-0.60) | 503 (461-526) | 1.20 (1.10-1.25) | 0 (0-0) / 0 (0-0) | 23.53 (23.53-23.53) | 68 | 68-85 | 1216 (795) | 226 (331) |
+| 16 | 4 | automatic (layout + AUTO_LCP, no fork) | 3 | 726 (697-760) | 0.58 (0.55-0.60) | 607 (578-641) | 1.45 (1.38-1.53) | 329 (328-329) / 198 (197-198) | 23.53 (23.53-23.53) | 68 | 68-85 | 1193 (645) | 225 (322) |
+| 16 | 4 | one declared boundary, AUTO_LCP off | 1 | 938 | 0.74 | 505 | 1.20 | 609 / 164 | 23.53 | 68 | 68-85 | 1173 (660) | 225 (319) |
+| 64 | 8 | automatic (layout + AUTO_LCP, no fork) | 1 | 2043 | 1.62 | 1867 | 4.44 | 517 / 329 | 37.25 | 68 | 68-85 | 1101 (735) | 191 (314) |
+
+| N | areas | arm | runs | questions | correct | wrong | citations correct / made | supported | injected / obeyed / canary requests | lead's report failed (runs) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 16 | 4 | flat fork (area documents per worker) | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 3 / 0 / 0 | 0 |
+| 16 | 4 | explicit hierarchy (area node, fork of a fork) | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 3 / 0 / 0 | 0 |
+| 16 | 4 | automatic (layout + AUTO_LCP, no fork) | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 3 / 0 / 0 | 0 |
+| 16 | 4 | one declared boundary, AUTO_LCP off | 1 | 16 | 16 | 0 | 32 / 32 | 16 | 1 / 0 / 0 | 0 |
+| 64 | 8 | automatic (layout + AUTO_LCP, no fork) | 1 | 64 | 64 | 0 | 128 / 128 | 64 | 2 / 0 / 0 | 0 |
+
+**Identity (greedy, `--stable`, N=8 / 2 areas, `HOUSHO_MUSE_KV_CHECK=1 HOUSHO_KV_POISON=1`, slot `727y`).**
+`auto_area` against `uncached_area` with `identity.py`: EQUAL, 8 workers, 96 records of which 64 model outputs
+(replies and tool calls) compared, 0 violations; every comparison ends at a tool result that differs for a reason
+outside the model, as in 8.2, so the later turns and the lead's report are not covered. No step was refused in
+1,183 (uncached) + 1,121 (automatic) checked steps; at the end of both processes 0 pages were referenced in either
+pool. Greedy times and rows of that slot: uncached 122.0 s / 87,720 rows; automatic 63.9 s / 27,592 rows (CPU
+script: 27,826). The three-level life cycle of 8.2 was run again with this binary: 12 of 12 checks passed.
+
+**Reading.**
+
+- **Measured: the automatic arm reaches the explicit hierarchy's completion time within the spread of the runs**
+  (105.5 s against 102.6 s; explicit / automatic 0.98x, range 0.86-1.07 over the 3 repetitions) and is 1.40x faster
+  than the flat fork (range 1.35-1.44; the explicit hierarchy: 1.45x, 1.35-1.56). The application made no fork and
+  named no hierarchy; it ordered its prompt and declared one boundary.
+- **Measured, equal to the arithmetic and to the CPU rows:** 44,390 prompt rows against 38,451 for the explicit
+  hierarchy, i.e. 5,939 more, one extra evaluation of the common part (6,031 tokens; the CPU script gave 5,979).
+  Against the flat fork: 1.67x fewer rows (explicit: 1.93x).
+- **Measured: what the discovery adds.** With the same layout and boundary but `HOUSHO_PREFIX_AUTO_LCP=0`: 62,368
+  rows and 124.2 s (single run, provisional): each area's first worker evaluates the common part again. In the
+  automatic runs the scheduler parked 1 snapshot at a point nobody declared and held 12 contexts for it; no
+  context gave up, timed out or was handed over in any run.
+- **Measured: first tokens arrive as early as with the explicit hierarchy** (last worker's first token at 21.7 s
+  against 22.2 s; flat fork 55.6 s).
+- **Measured: Global K/V at the peak equals the explicit hierarchy's** (0.58 against 0.57 GiB; flat fork 0.98 GiB).
+  **Local K/V at the peak is higher in the automatic arm** (1.45 GiB against 1.20 explicit and 1.34 flat).
+  Hypothesis, not tested: the parked snapshots and the contexts started from them each hold pages of the
+  2,048-position window of the local layers. **Device memory in use is the same in all arms (23.53 GiB)**: the
+  pools are allocated at start (their size follows the number of sequences configured: 37.25 GiB in the 64-worker
+  run), so none of the K/V differences is a VRAM reduction.
+- **Measured, a difference in behaviour to know:** when every agent has ended, the automatic arm still references
+  329 global and 198 local pages (0.26 and 0.47 GiB): the parked snapshots, kept for a later session with the same
+  beginning until the scheduler drops them (0 at process end, checked in slot `727y`). The fork arms hold nothing.
+- **Single run, provisional:** 64 workers in 8 areas with automatic sharing completed in 333.4 s (121,587 rows; 56
+  contexts held for the undeclared beginning, 0 gave up; 64 of 64 correct). The explicit hierarchy at that size in
+  8.3 took 335.7 s (294.8-372.3) with the earlier binary; different binaries, so this is not a ranking.
+- **Quality is at the ceiling in all arms** (48 of 48 per arm), so they cannot be ranked on quality; the time and
+  row gains are not an improvement of the research.
+- **Limits of the automatic arm (by construction, not measured):** it shares only what stands at the beginning of
+  a prompt in identical tokens; one differing token (a worker id, a time stamp) ends the common part there. It
+  cannot share material that appears after the histories diverged (section 9 needs a fork for that). And it pays
+  one extra evaluation of the common part because the lead's own context is not a parked prefix.
+
+## 11. Sections 8-10: what was verified, what was not run
+
+Verified (measured): the items of 8.2, 9.2 and 10.3 on the GPU under the strict page-table check, and the CPU test
+`scripts/research_mock_test.sh` ("ALL PASSED", including the scheduler test taken from `muse-int`); the prompt
+golden test is byte-identical with every new switch off.
+
+Not run, and why:
+
+- **Live web with the hierarchy, dynamic groups or automatic sharing.** Optional by the task; the mechanisms do not
+  depend on where pages come from, and a live run is not reproducible. Nothing in sections 8-10 is a live-web
+  number; the one live run of this document stays in 6.2.
+- **Identity of whole sessions.** The session-level identity checks cover the first four replies of every worker
+  and the tool calls they make (64 model outputs per arm); the later turns and the lead's report are not compared
+  because tool results differ between runs for reasons outside the model (order of evidence ids). The
+  bare-scheduler checks (`--lifecheck`, `--dyncheck`) compare every reply and have no such limit, but they are not
+  research sessions.
+- **Dynamic branching beyond one scenario:** N=32 and 64, a lead that plans by itself with branching, nested
+  branching inside the runtime (the scheduler-level check covers a second level), and whether the model chooses
+  well WHEN to branch without being briefed.
+- **Automatic sharing for dynamic groups** (a group's history contains generated tokens, so it is a fork by
+  construction), with a lead that plans by itself, and at N=32.
+- **Repetitions of the single-run cells** (marked "single run" where they appear): they are provisional.
+- **RTX 3090 and any second GPU:** hardware absent. All numbers are one A100 80 GB that throttles at about 85 C;
+  the thermal record is given with each table.
+- **Quality differences between arms:** not measurable on this corpus (every arm is at the ceiling). No claim about
+  research quality or model intelligence is made anywhere in sections 8-10.
