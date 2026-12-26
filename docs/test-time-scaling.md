@@ -442,7 +442,7 @@ all C2 `15532355...` (prompts byte-identical with the option off, but three bina
   with 1.9 times the generated tokens and 1.6 times the prompt rows. No Adaptive Fork run solved more than the
   single agent under any budget; no task was solved by an Adaptive Fork arm that the single agent did not solve;
   the two hardest tasks (dna-assembly, install-windows-3.11) were solved by nobody (0 of 9 slots).
-* MEASURED: at these settings forks are rare, and when they happen 60-100 % of their tokens go to branches that
+* MEASURED: at these settings forks are rare, and when they happen 84-100 % of their tokens go to branches that
   are not adopted or whose outcome is unknown.
 * NOT shown: that Adaptive Fork is worse than the single agent. C never forked and still solved 2 of 6 where A
   solved 4 of 6, and C2 gave 2 of 6 and 4 of 6 at two seeds: runs of six trials differ by this much without any
