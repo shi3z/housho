@@ -260,5 +260,5 @@ verifier phase took 15-36 s, with or without an agent time-out; in A1 it ran 1,4
 `_verify_with_timeout` and was cancelled from outside. What the verifier was waiting for is inside the verifier
 or in the state the agent left in the container, and is not known. One occurrence in 16.
 Separately explained: the "304 s after the last step" of single-flight run off 3 is the verifier phase of
-`fix-ocaml-gc`, which takes 293-357 s in every run where that task is solved (13 of 14 trials above 290 s); in
+`fix-ocaml-gc`, which took 293-357 s in all 14 trials where that task was solved (69 s in the one unsolved trial that reached it); in
 off 3 it happened to be the last trial to end. That tail is the task's own verifier time, not a stall.
