@@ -824,6 +824,8 @@ static int run_cell(Engine & eng, const json & meta, const Cell & cell, const Op
                 // hierarchy: nodes built, leaves forked from a node, prompt tokens of the area messages submitted by the runtime (once per node)
                 {"area_nodes", met.areas}, {"area_leaves", met.area_leaves}, {"area_node_tokens", met.area_node_tokens}, {"area_load_s", met.area_load_s}, {"area_prefill_s", met.area_prefill_s},
                 {"kv_positions_used_end", kv_used_end}, {"cells_unique_peak", cells_unique_peak}, {"cells_logical_peak", cells_logical_peak},
+                // what is still held when every agent has ended and before the driver drops the snapshots: parked prefix snapshots and the K/V cells they hold
+                {"parked_snapshots_end", st.parked_snapshots}, {"cells_unique_end", st.cells_unique}, {"live_contexts_end", st.live_contexts},
                 // dynamic branching: specialists forked from a worker's state, the tokens they inherited by it; K/V pools apart (peak of the samples; pages referenced at the end)
                 {"branches", met.branches}, {"branch_inherited_tokens", met.branch_inherited_tokens},
                 {"pool_global_pages_peak", pool_ref_peak[0]}, {"pool_local_pages_peak", pool_ref_peak[1]}, {"pool_global_gib_peak", pool_gib_peak[0]}, {"pool_local_gib_peak", pool_gib_peak[1]},

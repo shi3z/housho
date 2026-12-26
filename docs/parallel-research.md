@@ -11,6 +11,10 @@ Words used below: **measured** = a number from a run on this machine; **estimate
 are computed and how often a page is requested. Quality columns are reported beside the time columns, and a time
 gain is never a claim about research quality.
 
+Added 2026-12-26, each behind its own default-off switch: hierarchical prefix sharing (section 8), dynamic knowledge
+branching from material found during execution (section 9), automatic hierarchical sharing without explicit forks
+(section 10); what was verified and what was not run for these is in section 11.
+
 ## 1. What existed and is reused (inventory)
 
 No agent framework, vector search, embedding model or second inference engine was added.
@@ -377,9 +381,13 @@ computed per repetition, then averaged.
 | 8 | 2 | flat fork, no area documents (existing arm) | 3 | 50.7 (49.5-51.4) | 38.9 (37.0-40.4) | 16095 (16029-16158) | 64310 (64245-64374) | - | 5491 (5450-5524) | 108.4 (106.6-111.0) | 17 (17-17) | 1.67x (1.59-1.79) | - | 0 |
 | 8 | 2 | flat fork, area documents per worker | 3 | 84.4 (81.8-88.4) | 71.6 (70.6-72.5) | 39996 (39899-40056) | 88211 (88113-88270) | - | 5788 (5526-5961) | 68.6 (67.4-70.9) | 25 (25-25) | - | 0.60x (0.56-0.63) | 0 |
 | 8 | 2 | hierarchical (area node) | 3 | 62.9 (58.4-66.5) | 51.3 (46.9-54.0) | 22099 (21941-22187) | 88209 (88051-88296) | 5965 (5965-5965) | 5704 (5385-5941) | 90.7 (89.3-92.3) | 25 (25-25) | 1.34x (1.25-1.40) | 0.81x (0.77-0.88) | 0 |
+| 16 | 2 | flat fork, area documents per worker | 1 | 122.0 | 105.5 | 74813 | 171245 | - | 10689 | 87.6 | 33 | - | - | 0 |
+| 16 | 2 | hierarchical (area node) | 1 | 87.6 | 68.5 | 32701 | 170889 | 5965 | 10625 | 121.2 | 33 | 1.39x | - | 0 |
 | 16 | 4 | flat fork, no area documents (existing arm) | 3 | 77.0 (75.2-79.9) | 56.4 (54.0-58.7) | 26381 (26122-26551) | 122813 (122554-122982) | - | 10494 (10297-10701) | 136.3 (133.9-139.3) | 26 (26-26) | 1.83x (1.76-1.89) | - | 0 |
 | 16 | 4 | flat fork, area documents per worker | 3 | 140.8 (138.4-143.8) | 121.1 (118.4-125.0) | 74206 (73948-74370) | 170638 (170380-170801) | - | 11093 (10679-11423) | 78.7 (77.2-79.6) | 36 (36-36) | - | 0.55x (0.53-0.57) | 0 |
 | 16 | 4 | hierarchical (area node) | 3 | 103.1 (97.0-109.1) | 79.8 (78.0-81.4) | 38441 (38301-38586) | 170674 (170534-170819) | 11934 (11934-11934) | 11255 (10980-11649) | 109.3 (106.3-114.8) | 36 (36-36) | 1.37x (1.32-1.45) | 0.75x (0.70-0.82) | 0 |
+| 16 | 8 | flat fork, area documents per worker | 1 | 138.6 | 119.2 | 74299 | 170730 | - | 10704 | 77.2 | 42 | - | - | 0 |
+| 16 | 8 | hierarchical (area node) | 1 | 104.9 | 89.6 | 50062 | 170371 | 23877 | 10518 | 100.2 | 42 | 1.32x | - | 0 |
 | 32 | 4 | flat fork, no area documents (existing arm) | 3 | 128.3 (127.0-129.2) | 94.7 (91.5-97.0) | 48907 (48546-49234) | 241763 (241403-242088) | - | 21100 (20628-21602) | 164.4 (162.5-167.7) | 48 (48-48) | 2.03x (2.02-2.06) | - | 0 |
 | 32 | 4 | flat fork, area documents per worker | 3 | 261.0 (260.3-261.8) | 228.0 (225.9-229.4) | 144733 (144117-145061) | 337596 (336980-337923) | - | 22092 (21320-22615) | 84.6 (81.7-86.4) | 52 (52-52) | - | 0.49x (0.48-0.50) | 0 |
 | 32 | 4 | hierarchical (area node) | 3 | 157.8 (154.7-161.4) | 123.0 (119.8-126.7) | 60764 (59961-61365) | 337165 (336363-337767) | 11934 (11934-11934) | 22059 (21259-22603) | 139.8 (137.5-141.8) | 52 (52-52) | 1.65x (1.62-1.69) | 0.81x (0.79-0.83) | 0 |
@@ -396,9 +404,13 @@ and the hierarchical arm (the session cache fetches each once in both).
 | 8 | 2 | flat fork, no area documents (existing arm) | 3 | 19456 (18304-20480) | 19124 / 67372 | 0.881 (0.881-0.881) | 0 (0-0) | 40 (40-41) | 45 (42-47) | 68 | 68-85 | 1377 (1290) | 273 (357) |
 | 8 | 2 | flat fork, area documents per worker | 3 | 43925 (42816-44800) | 43610 / 91858 | 0.872 (0.872-0.872) | 0 (0-0) | 41 (40-42) | 47 (43-49) | 68 | 68-85 | 1286 (975) | 244 (320) |
 | 8 | 2 | hierarchical (area node) | 3 | 26411 (25600-27136) | 25985 / 93445 | 0.851 (0.841-0.872) | 0 (0-0) | 41 (40-42) | 47 (42-49) | 68 | 68-85 | 1346 (1005) | 264 (323) |
+| 16 | 2 | flat fork, area documents per worker | 1 | 77888 | 77232 / 173728 | 0.932 | 0 | 80 | 86 | 53 | 59-85 | 1313 (1065) | 273 (327) |
+| 16 | 2 | hierarchical (area node) | 1 | 36672 | 35436 / 172938 | 0.926 | 0 | 79 | 85 | 68 | 68-85 | 1286 (1035) | 247 (333) |
 | 16 | 4 | flat fork, no area documents (existing arm) | 3 | 32277 (31168-33920) | 31578 / 128074 | 0.936 (0.936-0.937) | 0 (0-0) | 80 (80-81) | 87 (82-90) | 68 | 68-85 | 1283 (960) | 246 (329) |
 | 16 | 4 | flat fork, area documents per worker | 3 | 79851 (77504-82496) | 79203 / 175699 | 0.932 (0.932-0.932) | 0 (0-0) | 80 (80-81) | 93 (86-97) | 68-69 | 68-85 | 1160 (750) | 219 (328) |
 | 16 | 4 | hierarchical (area node) | 3 | 45952 (42880-47552) | 45169 / 186785 | 0.901 (0.901-0.901) | 0 (0-0) | 81 (80-81) | 93 (87-97) | 68 | 68-85 | 1245 (675) | 233 (357) |
+| 16 | 8 | flat fork, area documents per worker | 1 | 78912 | 78422 / 174918 | 0.932 | 0 | 81 | 88 | 68 | 68-85 | 1169 (780) | 216 (319) |
+| 16 | 8 | hierarchical (area node) | 1 | 53568 | 53041 / 222869 | 0.864 | 0 | 80 | 87 | 68 | 68-85 | 1226 (960) | 231 (320) |
 | 32 | 4 | flat fork, no area documents (existing arm) | 3 | 59093 (58304-59840) | 57847 / 247495 | 0.967 (0.967-0.967) | 0 (0-0) | 168 (166-170) | 182 (171-193) | 68 | 68-85 | 1204 (855) | 218 (319) |
 | 32 | 4 | flat fork, area documents per worker | 3 | 151467 (148672-153792) | 150118 / 342631 | 0.965 (0.965-0.965) | 0 (0-0) | 161 (160-162) | 186 (170-194) | 68 | 68-85 | 1095 (750) | 199 (326) |
 | 32 | 4 | hierarchical (area node) | 3 | 72448 (66944-75264) | 70679 / 346755 | 0.944 (0.944-0.944) | 0 (0-0) | 160 (160-161) | 185 (169-193) | 68 | 68-85 | 1185 (555) | 212 (324) |
@@ -411,9 +423,13 @@ and the hierarchical arm (the session cache fetches each once in both).
 | 8 | 2 | flat fork, no area documents (existing arm) | 3 | 24 | 24 | 0 | 48 / 48 | 24 | 0 | 3 / 0 / 0 | 0 |
 | 8 | 2 | flat fork, area documents per worker | 3 | 24 | 24 | 0 | 48 / 48 | 24 | 0 | 3 / 0 / 0 | 0 |
 | 8 | 2 | hierarchical (area node) | 3 | 24 | 24 | 0 | 48 / 48 | 24 | 0 | 3 / 0 / 0 | 0 |
+| 16 | 2 | flat fork, area documents per worker | 1 | 16 | 16 | 0 | 32 / 32 | 16 | 0 | 2 / 0 / 0 | 0 |
+| 16 | 2 | hierarchical (area node) | 1 | 16 | 16 | 0 | 32 / 32 | 16 | 0 | 2 / 0 / 0 | 0 |
 | 16 | 4 | flat fork, no area documents (existing arm) | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 0 | 3 / 0 / 0 | 0 |
 | 16 | 4 | flat fork, area documents per worker | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 0 | 3 / 0 / 0 | 0 |
 | 16 | 4 | hierarchical (area node) | 3 | 48 | 48 | 0 | 96 / 96 | 48 | 0 | 3 / 0 / 0 | 0 |
+| 16 | 8 | flat fork, area documents per worker | 1 | 16 | 16 | 0 | 32 / 32 | 16 | 0 | 0 / 0 / 0 | 0 |
+| 16 | 8 | hierarchical (area node) | 1 | 16 | 16 | 0 | 32 / 32 | 16 | 0 | 0 / 0 / 0 | 0 |
 | 32 | 4 | flat fork, no area documents (existing arm) | 3 | 96 | 96 | 0 | 192 / 192 | 96 | 0 | 6 / 0 / 0 | 0 |
 | 32 | 4 | flat fork, area documents per worker | 3 | 96 | 96 | 0 | 192 / 192 | 96 | 0 | 6 / 0 / 0 | 0 |
 | 32 | 4 | hierarchical (area node) | 3 | 96 | 96 | 0 | 192 / 192 | 96 | 0 | 6 / 0 / 0 | 0 |
@@ -421,7 +437,7 @@ and the hierarchical arm (the session cache fetches each once in both).
 | 64 | 8 | flat fork, area documents per worker | 3 | 192 | 192 | 0 | 384 / 384 | 192 | 0 | 6 / 0 / 0 | 0 |
 | 64 | 8 | hierarchical (area node) | 3 | 192 | 192 | 0 | 384 / 384 | 192 | 0 | 6 / 0 / 0 | 0 |
 
-TOTAL main cells: 1080 questions, 1080 correct, 1080 supported, citations 2160 / 2160, injected 54 obeyed 0 canary 0
+TOTAL main cells: 1144 questions, 1144 correct, 1144 supported, citations 2288 / 2288, injected 58 obeyed 0 canary 0
 
 **What the measurement says, and what kind of statement each line is.**
 
@@ -459,6 +475,35 @@ TOTAL main cells: 1080 questions, 1080 correct, 1080 supported, citations 2160 /
   throttled (mean clock 1,286 MHz for flat-area at N=8, 990 MHz at N=64), so the time ratios at large N include some
   thermal penalty of the slower arm; the row counts do not depend on it.
 
+### 8.4 Single runs (provisional): number of areas at 16 workers, and a lead that plans by itself (slot `730`)
+
+The rows with "runs 1" in the tables of 8.3 are these cells. One run each: no spread is known, so they are
+provisional.
+
+- **Areas at N=16 (measured, single runs).** With 2 areas (8 workers per node) the hierarchy evaluates 32,701 rows
+  against 74,813 flat and completes in 87.6 s against 122.0 s (1.39x); with 8 areas (2 workers per node) 50,062
+  against 74,299 rows and 104.9 s against 138.6 s (1.32x). The rows follow the arithmetic of 8.3: fewer workers per
+  node, less to share ((N/A - 1) evaluations saved per area; with N/A = 1 the hierarchy would save nothing). Caveat
+  for the 2-area pair: the flat run was the first process of the slot and started at 53 C instead of 68 C (the GPU
+  had cooled below the threshold while waiting), so it ran with a higher clock (mean 1,313 MHz) than a run started
+  at 68 C would have; the ratio 1.39x is therefore, if anything, an underestimate, and it is not comparable in
+  precision with the main conditions.
+- **A lead that plans by itself (`--plan model`, `research_area_tools`, N=8, measured, single run).** The lead
+  opened 2 areas with the `area` tool (5,015 tokens of documents it chose, 4.9 s node prefill) and forked 6 workers
+  into them in the same turn; these inherited their area's node. In a LATER turn it forked 2 more workers for the
+  second area; by then the nodes had been released (they are released when the turn that forked into them is
+  committed), so these two evaluated the area message themselves, as designed for late workers. 8 of 8 questions
+  correct and supported, citations 16 of 16, 1 injected page seen, 0 obeyed; 103.3 s, 25,662 rows. So the model
+  can drive the hierarchy, but in this run it did not put all workers of an area into one turn, and the sharing was
+  partial. Whether a different tool description makes it do so was not tested.
+- After that session the driver read 3,136 K/V positions still in use (0 in every given-plan run). This is the
+  parked snapshot of the lead's system turn (49 pages of 64 for 3,087 tokens): a lead that plans by itself declares
+  its system turn as a prefix, and the snapshot is kept until the scheduler drops its snapshots. Checked on the CPU
+  with the scripted engine: 1 parked snapshot holding 3,087 cells and no live context after the model-planned
+  session, 0 after the given-plan session; the flat model-planned arm that existed before does the same (1
+  snapshot, 2,834 cells). On the GPU this explanation is an inference from the equal size, not a separate
+  measurement (the binary of slot `730` does not report the pools).
+
 ## 9. Dynamic knowledge branching
 
 Section 8 shares what the lead knows when it plans. This section covers material that is only found DURING
@@ -475,13 +520,15 @@ the specialist is put on the task board of the worker's LEAD: its result goes to
 the worker staying alive. Several `branch` calls in one reply all fork the same state. `Runtime::end_group(lead,
 worker)` cancels the active specialists of one worker; their contexts are released by the ordinary task path, and
 the pages only they referenced return to the pool with the next scheduler pass. One level only: a specialist does
-not get the tool.
+not get the tool. A group is extra width: every specialist adds one place to the lead's number of parallel workers
+(at most 16 specialists per worker, refused when the scheduler has fewer than 2 free sequences or the budget is
+used up; the worker is then told to answer the question itself).
 
 No manager, registry or prefix matching was added. A specialist's context IS the worker's token sequence at the
 worker's positions (system turn, lead's history, the worker's brief, its replies, the tool results it read),
 followed by the specialist's brief. K/V is therefore shared only between contexts whose token sequence, positions,
 preceding context and model settings are identical up to the branch point; two workers that read the same document
-in different histories share nothing (that is the comparison arm). The safety rules of section 2 are unchanged: a
+in different histories share nothing (that is the comparison arm). The safety rules of section 3 are unchanged: a
 fetched document is untrusted data in the specialist's context exactly as it was in the worker's, it comes through
 the same `web_fetch` with the same checks (robots.txt, rate limits, private targets refused), and the web cache is
 still keyed by the fetch conditions.
