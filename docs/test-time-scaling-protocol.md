@@ -775,3 +775,15 @@ C2 takes their place; arm D is not repeated. No prompt text was changed.
 
 What this can show: whether forks then happen, what they cost, whether adopted branches occur, and how far arm
 A's own result moves between two seeds. With 6 trials per slot it cannot rank the arms.
+
+# Addendum 3d (2026-12-27, after blocks F1-F4; a record of deviations, no new runs)
+
+* Blocks F1-F4 ran as registered in 3c (five slots, exit 0, no anomaly by the automatic checks).
+* Found afterwards: the result counters of sessions stopped from outside (wall clock, GPU budget) are not recorded
+  (the harness reads the session while it still runs). They are treated as MISSING; fork counts, branches, tokens
+  and GPU seconds come from the server's ledger, which is complete. The aggregate script was corrected after the
+  runs; no measured value changed, three forks moved from "0 forks" to "fork, outcome not recorded". The E1
+  statement "arm C saw no trigger" holds only as "arm C made no fork" (ledger: 0 branches in all six trials).
+* One slot (F4) reached 86 C for at least one sample (others 85 C). Slots E1 arm B and F2 started below 68 C,
+  F3 at 68 C without waiting: start temperatures are not equal across slots; all ran throttled at 84 C steady.
+* Three binaries appear in the wall-clock table (A seed 1101; B, C, D; A seed 2202 and C2).

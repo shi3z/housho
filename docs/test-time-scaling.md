@@ -1,6 +1,6 @@
 # Test-time scaling: what exists, the arms, what was added, what was measured so far
 
-Status 2026-12-26, branch `tts-eval`. Sections 1-6 are the state of 2026-12-25, **before anything had run on the
+Status 2026-12-27, branch `tts-eval`. Section 9.3 holds the results of the redesigned comparison (arms A-D and the revised arm C2, PRELIMINARY). Sections 1-6 are the state of 2026-12-25, **before anything had run on the
 GPU**; sections 7-9 (2026-12-26) add the five-arm comparison asked for by the owner and a PRELIMINARY stage on
 development tasks that did run on the GPU. In sections 1-6 everything stated as working was shown on the CPU: the scripted engine (`housho-serve-mock`), a scripted server, real branch sandboxes in throw-away
 containers. No statement below is about the model's ability. The evaluation is registered separately:
@@ -356,7 +356,118 @@ silently never forks); the marker depends on the model choosing to write it; bra
 commands (the rule evaluator cannot tell a meaningful check from `true`); while branches or the checker run, the
 agent itself waits, so a fork costs wall time even when its rows are free; tasks with running state never fork.
 
-CPU tests: `tests/af_mock_e2e.py` 46 of 46 (the real server on the scripted engine, real sandboxes). Plumbing
+CPU tests: `tests/af_mock_e2e.py` 48 of 48 (46 of 46 for the binary of arms C and D) (the real server on the scripted engine, real sandboxes). Plumbing
 check on the GPU (X0, 2 other pilot tasks, 700 s, thresholds lowered, in no table): one fork of 3 branches on the
 native engine, each inheriting 6,179 tokens, 2 checkpoints, 2 eliminated, 10,000 generated tokens in 248 s, none
 adopted; no server error, no failed sandbox operation; the independent check did not get to run there.
+
+### 9.3 Results of the redesigned comparison (GPU, 2026-12-26/27, PRELIMINARY)
+
+Six pilot development tasks (3 medium, 3 hard), six trials at once, official sampling, one run of six trials per
+row. MEASURED unless marked. Rewards come from the official verifier after the agent has ended; nothing of it
+reaches an agent. The three budget conditions are separate tables and must not be merged. Full aggregates:
+[results/tts/af/summary.md](../results/tts/af/summary.md), figure `figures/tts_af_solved.png`.
+
+**Equal wall clock, W\* = 1,700 s**
+
+| Arm | Seed | Solved / attempted | medium | hard | Trial wall s (mean) | Generated tokens | Generated per solved trial | Prompt rows | Device h | Solved / device h | Attributed GPU h | Solved / attributed GPU h |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A single agent | 1101 | 4 / 6 | 3 / 3 | 1 / 3 | 1,377 | 90,389 | 12,416 | 375,893 | 0.48 | 8.25 | 0.471 | 8.5 |
+| A single agent | 2202 | 4 / 6 | 3 / 3 | 1 / 3 | 1,470 | 98,521 | 14,412 | 396,778 | 0.57 | 7.06 | 0.471 | 8.5 |
+| B fixed hierarchy (4b) | 1101 | 0 / 6 | 0 / 3 | 0 / 3 | 1,594 | 169,194 | n/a | 603,586 | 0.48 | 0.00 | 0.456 | 0.0 |
+| C Adaptive Fork | 1101 | 2 / 6 | 2 / 3 | 0 / 3 | 1,609 | 84,969 | 18,509 | 292,431 | 0.50 | 4.03 | 0.471 | 4.2 |
+| D Adaptive Fork + independent check | 1101 | 2 / 6 | 2 / 3 | 0 / 3 | 1,648 | 83,526 | 20,012 | 322,565 | 0.50 | 4.02 | 0.471 | 4.2 |
+| C2 Adaptive Fork, revised (exploratory) | 1101 | 2 / 6 | 2 / 3 | 0 / 3 | 1,498 | 95,524 | 17,232 | 350,052 | 0.50 | 4.02 | 0.471 | 4.2 |
+| C2 Adaptive Fork, revised (exploratory) | 2202 | 4 / 6 | 3 / 3 | 1 / 3 | 1,398 | 86,965 | 12,619 | 343,196 | 0.59 | 6.75 | 0.471 | 8.5 |
+
+Device hours include the time until the last container ended and differ between slots for that reason; attributed
+GPU hours are equal because six trials share the device for the same 1,700 s. ARITHMETIC over the two seeds:
+A 8 of 12, C2 6 of 12.
+
+**Equal generated tokens, T\* = 15,000 (seed 1101)**
+
+| Arm | Solved / attempted | medium | hard | Trial wall s (mean) | Generated tokens | Generated per solved trial | Prompt rows | Solved / device h | Solved / attributed GPU h |
+|---|---|---|---|---|---|---|---|---|---|
+| A single agent: ARITHMETIC, the measured W\* run cut at 15,000 | 3 / 6 | | | | | | | | |
+| C2 (fork bound 0.5 x T\*) | 3 / 6 | 2 / 3 | 1 / 3 | 1,206 | 82,094 | 13,440 | 297,177 | 5.13 | 6.5 |
+
+**Equal attributed GPU seconds, G\* = 280 s (seed 1101)**
+
+| Arm | Solved / attempted | medium | hard | Trial wall s (mean) | Generated tokens | Generated per solved trial | Prompt rows | Solved / device h | Solved / attributed GPU h |
+|---|---|---|---|---|---|---|---|---|---|
+| A single agent: ARITHMETIC, the measured W\* run cut at 280 s | 3 / 6 | | | | | | | | |
+| C2 | 2 / 6 | 1 / 3 | 1 / 3 | 1,272 | 76,938 | 10,086 | 335,941 | 4.20 | 4.5 |
+
+Arm A was not run under T\* or G\*; its rows are cuts of another run and are not a like-for-like measurement.
+
+**Forks, and what they cost**
+
+| Slot | Forks (trials) | Trigger | Branches | Adopted | Findings only | Outcome not recorded | Generated in forks | Not adopted: tokens / GPU s | Outcome not recorded: tokens / GPU s | Solved with / without a fork |
+|---|---|---|---|---|---|---|---|---|---|---|
+| C, W\*, 1101 | 0 | - | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 0 / 0 | 0 / 2 |
+| D, W\*, 1101 | 1 (1) | unknown_cause | 3 | 0 | 1 | 0 | 14,999 | 14,747 / 288 | 0 / 0 | 1 / 1 |
+| C2, W\*, 1101 | 2 (2) | unknown_cause 1, not recorded 1 | 6 | 1 | 0 | 1 | 14,669 | 5,137 / 80 | 7,130 / 110 | 1 / 1 |
+| C2, W\*, 2202 | 0 | - | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 0 / 0 | 0 / 4 |
+| C2, T\*, 1101 | 3 (3) | unknown_cause 2, not recorded 1 | 9 | 1 | 1 | 1 | 16,318 | 7,237 / 120 | 7,498 / 156 | 2 / 1 |
+| C2, G\*, 1101 | 1 (1) | not recorded | 3 | 0 | 0 | 1 | 9,426 | 0 / 0 | 9,426 / 106 | 0 / 2 |
+
+Seven forks in 36 Adaptive Fork trials (0 of 6 with the registered thresholds of arm C, 1 of 6 in D, 6 of 24 with
+the lower thresholds of C2); two branches adopted, both in rstan-to-pystan, a task arm A also solved in both of its
+runs. No fork was asked for by the agent (`FORK:` line: 0 in every session whose counters exist), no identical
+failure repeated (longest run 1), no fork was refused for budget, isolation or running state in the sessions whose
+counters exist. Independent checks (arm D only): 2, both PASS, 4,358 generated tokens, 558 s of wall clock during
+which the agent waited; neither changed an outcome (both trials were solved).
+
+**Missing counters (found after the runs; a defect of the record, not of the runs).** A session stopped from
+outside (wall clock, GPU budget: 23 of the 36 Adaptive Fork trials) is read by the harness while it still runs,
+and its result then holds no counters. Triggers, failing commands seen, refusals, adoption and checks are
+therefore MISSING for those trials, not zero; the first version of the aggregate printed them as zeros and has
+been corrected (`scripts/tts_af_report.py`). The server's ledger is complete for every trial, so the number of
+forks, their branches, tokens and GPU seconds above are complete; for three forks (column "outcome not recorded")
+it is not known whether a branch was adopted or whether the fork was cut by the stop. Consequence: "failing
+commands the triggers saw" (1 to 6 per slot) covers only the 13 sessions that ended by themselves or by the token
+budget, and a trigger that was due and refused in a stopped session would not be visible. The fix (the harness
+asks for the result after the stop) is not made here because no GPU time is left to use it.
+
+**Conditions.** Every slot: 0 server log lines with an error, no failed sandbox operation, no fallback, no missing
+reward, exit 0. GPU: start at 68 C after cool-down (two slots started colder: 56 C and 40 C; one at 68 C without
+waiting), maximum 85 C (86 C in the G\* slot), steady 84 C, 155-168 of 159-170 samples under load at or above
+83 C, i.e. the whole comparison ran in the throttled steady state; clock under load 1,032-1,160 MHz of 1,410; about
+180 W; peak memory 59,137 MiB. Binaries: arm A seed 1101 `2b71f414...`; B, C, D `faa9ea9a...`; arm A seed 2202 and
+all C2 `15532355...` (prompts byte-identical with the option off, but three binaries are in the wall-clock table).
+
+**What this shows, and what it does not.**
+
+* MEASURED: the single agent solved 4 of 6 at both seeds (the same four tasks). The fixed hierarchy solved 0 of 6
+  with 1.9 times the generated tokens and 1.6 times the prompt rows. No Adaptive Fork run solved more than the
+  single agent under any budget; no task was solved by an Adaptive Fork arm that the single agent did not solve;
+  the two hardest tasks (dna-assembly, install-windows-3.11) were solved by nobody (0 of 9 slots).
+* MEASURED: at these settings forks are rare, and when they happen 60-100 % of their tokens go to branches that
+  are not adopted or whose outcome is unknown.
+* NOT shown: that Adaptive Fork is worse than the single agent. C never forked and still solved 2 of 6 where A
+  solved 4 of 6, and C2 gave 2 of 6 and 4 of 6 at two seeds: runs of six trials differ by this much without any
+  fork, so no ordering of A, C, D, C2 follows. Equally NOT shown: that they are equal.
+* NOT shown: any gain in what can be solved from spending shared-prefix savings on forks. HYPOTHESES for why: the
+  harness signals rarely fire because the agent's failures are mostly not failing commands with a visible exit
+  status (unverified: the counters are missing for most sessions); the agent never writes the marker; on the two
+  unsolved tasks the limit is not the choice among approaches; a fork makes the agent wait (200 s for 7,539 tokens
+  in the one fork with a full record) inside a 1,700 s budget.
+* Speed is not ability: on the synthetic cooperative workload shared prefixes cut wall time per assignment several
+  times over; on independent real agents the measured effect of sharing was small (single flight on/off, pair 1:
+  6 of 16 against 6 of 16 solved), and here the system that shares most (B) solved least.
+
+**GPU time used by this work:** about 8.8 of the 10 hours (script time, cool-down included): five-arm stage 3.7,
+calibration 0.52, plumbing 0.23, E1 1.55, F1-F4 2.79.
+
+**Not run:** the 51 evaluation tasks; stages 0-3 of the original protocol; P2-P4; Q2-Q4 (withdrawn); arms A, B, D
+under T\* and G\*; arm B, C, D at a second seed (E2-E4 replaced by F1-F4, addendum 3c); arm 5/5b on the pilot
+set; any run with the counters of stopped sessions recorded.
+
+**Decisions left to the owner:** GPU hours and number of seeds for a comparison that can rank arms (with 6 trials
+and 4 of 6 against 2 of 6 between identical-behaving runs, several tens of trials per arm are needed); whether to
+pursue Adaptive Fork at all before the trigger problem is understood (first step: record counters for stopped
+sessions and measure how often each signal is near its threshold, CPU and one slot); trigger thresholds and the
+fork bound; whether the marker paragraph in the system prompt is acceptable given that it was never used; budget
+per task against the 60-minute slot limit; source of harder development tasks on which the single agent is at
+30-70 % for reasons a fork could address; a strict equal-GPU variant in which arm A is actually run under G\*;
+network of branch sandboxes.

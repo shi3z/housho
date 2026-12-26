@@ -47,6 +47,12 @@ def load(root):
             fk = next((s.get("fork") for s in ss if s.get("fork")), None) or {}
             af, btf, roles = fk.get("af") or {}, fk.get("btf") or {}, fk.get("roles") or {}
             led = fk.get("ledger") or {}
+            # A session stopped from outside (wall clock, GPU budget) is read while it still runs: its result holds no
+            # counters yet (they would read as zeros). They are MISSING for such a trial; the server's ledger, written
+            # when the session is closed, still says how many branches were made and what they generated.
+            if any(s.get("stopped_by") in ("wall", "gpu_budget") for s in ss):
+                af, btf = {}, {}
+            nb = int(led.get("branches") or 0)
             br = fk.get("branches") or []
             reward = fnum(r.get("reward"))
             bgen = (roles.get("branch") or {}).get("generated_tokens")
@@ -59,7 +65,9 @@ def load(root):
                  "prompt_rows": tot.get("prompt_rows") if tot.get("prompt_rows") is not None else fnum(r.get("led_prefill")),
                  "gpu_row_share_s": tot.get("gpu_row_share_s") if tot.get("gpu_row_share_s") is not None else fnum(r.get("led_gpu_row_share_s")),
                  "sessions": tot.get("sessions"),
-                 "forks": btf.get("btf_forks") if btf else (0 if fk else None), "forks_why": af.get("forks_why") if af else None,
+                 "forks": btf.get("btf_forks") if btf else ((nb + 2) // 3 if fk else None),
+                 "forks_unrecorded": (nb + 2) // 3 if fk and not btf else 0, "unrecorded_generated": led.get("generated_tokens") if fk and not btf and nb else 0,
+                 "unrecorded_gpu_s": led.get("gpu_row_share_s") if fk and not btf and nb else 0, "forks_why": af.get("forks_why") if af else None,
                  "due_not_forked": af.get("due_not_forked"), "trig_same_failure": af.get("same_failure"), "trig_unknown_cause": af.get("unknown_cause"),
                  "trig_requested": (af.get("requested") or 0) + (af.get("decompose") or 0) if af else None, "verify_requested": af.get("verify_requested"), "fail_seen": af.get("fail_seen"), "max_same": af.get("max_same"),
                  "branches": btf.get("btf_branches") if btf else (led.get("branches") if led else None),
@@ -118,6 +126,7 @@ def agg(slots, trials, budget, seed):
                                           "verify_requested_by_agent": sm(ts, "verify_requested")},
                              "branches": sm(ts, "branches"), "adopted": sm(ts, "adopted"), "findings_only": sm(ts, "findings_only"), "fork_generated": sm(ts, "fork_generated"),
                              "wasted_generated": sm(ts, "wasted_generated"), "wasted_gpu_s": sm(ts, "wasted_gpu_s"),
+                             "forks_outcome_not_recorded": sm(ts, "forks_unrecorded"), "outcome_not_recorded_generated": sm(ts, "unrecorded_generated"), "outcome_not_recorded_gpu_s": round(sm(ts, "unrecorded_gpu_s") or 0, 1),
                              "skipped": {k: sm(ts, "skipped_" + k) for k in ("no_budget", "live_state", "no_isolation", "no_plan", "no_room")},
                              "checks": {k: sm(ts, k) for k in ("checks", "check_pass", "check_fail", "check_unknown", "check_skipped", "check_generated", "check_s")},
                              "solved_with_fork": sum(1 for t in sol if t["forks"]), "solved_without_fork": sum(1 for t in sol if not t["forks"])})
@@ -201,9 +210,10 @@ def main():
                 line = f"* {ARMS[arm]}: solved {', '.join(v['solved_tasks']) or 'none'}; missing: {'; '.join(v['missing_trials']) or 'none'}; ended {v['ended']}; fallbacks: {'; '.join(v['fallbacks']) or 'none'}"
                 if arm in ("C", "D", "C2"):
                     line += f"; failing commands the triggers saw {cell(v['failing_commands_seen'])} (longest run of identical ones {cell(v['max_identical_failures'])})"
-                    line += (f"; fork records {v['fork_records']} of {v['trials']} (with the session's own result: {v['result_records']}); forks {cell(v['forks'])} in {v['trials_with_fork']} trials {v['forks_why']}; "
+                    line += (f"; fork records {v['fork_records']} of {v['trials']}; counters of the session's own result (triggers, failing commands, adoption, checks) exist for {v['result_records']} of {v['trials']} trials, MISSING for sessions stopped from outside; forks {cell(v['forks'])} in {v['trials_with_fork']} trials {v['forks_why']}; "
                              f"triggers {v['triggers']}; due but not forked {cell(v['due_not_forked'])} {v['skipped']}; branches {cell(v['branches'])}, adopted {cell(v['adopted'])}, findings only {cell(v['findings_only'])}; "
                              f"generated in forks {cell(v['fork_generated'])}; in branches not adopted {cell(v['wasted_generated'])} tokens, {cell(v['wasted_gpu_s'], '{:.0f}')} GPU s; "
+                             f"forks seen only in the ledger (session stopped; outcome not recorded) {cell(v['forks_outcome_not_recorded'])}: {cell(v['outcome_not_recorded_generated'])} tokens, {cell(v['outcome_not_recorded_gpu_s'], '{:.0f}')} GPU s; "
                              f"solved with / without a fork {v['solved_with_fork']} / {v['solved_without_fork']}; independent checks {v['checks']}")
                 if arm == "4b":
                     line += f"; plans written {v['plans_written'][0]} of {v['plans_written'][1]}"
