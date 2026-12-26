@@ -65,13 +65,19 @@ def fork_numbers(res, led):
                                 "rungs": b.get("rungs"), "verdict": b.get("verdict"), "status": b.get("status"), "adopted": o.startswith("adopted"), "outcome": o.split(":")[0][:40]})
     if out["branches"]:
         out["wasted_generated"] = sum(int(b["generated"] or 0) for b in out["branches"] if not b["adopted"])
+    per = []                                                 # the branches of the ledger, in the order they were made
     for e in (led or {}).get("branches") or []:
         r = out["roles"].setdefault(e.get("role", "?"), {"agents": 0, "generated_tokens": 0, "prompt_rows": 0, "gpu_row_share_s": 0.0})
         r["agents"] += 1
-        for a in (e.get("accounts") or {}).values():
-            r["generated_tokens"] += int(a.get("generated_tokens", a.get("generated", 0)) or 0)
-            r["prompt_rows"] += int(a.get("prefill_tokens", a.get("prefill", 0)) or 0)
-            r["gpu_row_share_s"] = round(r["gpu_row_share_s"] + float(a.get("gpu_row_share_s", a.get("row_share_s", 0)) or 0), 3)
+        g = p_ = 0; q = 0.0
+        for a in (e.get("scheduler") or {}).values():          # conversation, probe, fork plan
+            if not isinstance(a, dict): continue
+            g += int(a.get("generated_tokens") or 0); p_ += int(a.get("prefill_tokens") or 0); q += float(a.get("gpu_row_share_s") or 0)
+        r["generated_tokens"] += g; r["prompt_rows"] += p_; r["gpu_row_share_s"] = round(r["gpu_row_share_s"] + q, 3)
+        if e.get("role") == "branch": per.append(round(q, 3))
+    if out["branches"] and len(per) == len(out["branches"]):   # measured per branch: attributed GPU seconds of those not adopted
+        for b, q in zip(out["branches"], per): b["gpu_row_share_s"] = q
+        out["wasted_gpu_s"] = round(sum(b["gpu_row_share_s"] for b in out["branches"] if not b["adopted"]), 3)
     return out
 DEFAULTS = dict(
     arm="A",

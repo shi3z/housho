@@ -94,6 +94,7 @@ def run(e, task, relay=True, **o):
     res, trace = run_session(BASE, task, e.execute, deadline_s=120, sandbox_op=e.op if relay and e.sb else None, **o)
     return res, trace
 def af(res): return res.get("af") or {}
+def wasted_min(fk): return sum(int(b["generated"] or 0) for b in fk.get("branches") or [])
 def last_ledger():
     recs = _call(BASE, "GET", "/v1/ledger")
     recs = recs.get("sessions", recs) if isinstance(recs, dict) else recs
@@ -231,6 +232,9 @@ try:
     check((fk.get("af") or {}).get("forks_why") == "same_failure" and (fk.get("btf") or {}).get("btf_forks") == 1 and len(fk.get("branches") or []) == 3,
           "tts: the trial record has the fork's reason, counts and branches (numbers and outcome kinds, no text)", json.dumps(fk)[:300])
     wasted = fk.get("wasted_generated")
+    rb = (fk.get("roles") or {}).get("branch") or {}
+    check(rb.get("agents") == 3 and rb.get("generated_tokens", 0) >= wasted_min(fk) and "wasted_gpu_s" in fk and all("gpu_row_share_s" in b for b in fk["branches"]),
+          "tts: the branches' generated tokens and attributed GPU seconds are read per branch from the server's ledger", (rb, fk.get("wasted_gpu_s")))
     check(wasted is not None and 0 < wasted < s0["generated_tokens"] and sum(1 for b in fk["branches"] if b["adopted"]) == 1,
           "tts: generated tokens of the branches that were not adopted are recorded as such", (wasted, s0["generated_tokens"]))
     check((fk.get("af") or {}).get("checks") == 1 and "verifier" in (fk.get("roles") or {}) and "branch" in (fk.get("roles") or {}),

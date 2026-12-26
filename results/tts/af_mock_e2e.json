@@ -53,7 +53,7 @@
   {
    "check": "isolation: the three branches wrote three different contents to the same path, each in its own sandbox",
    "ok": true,
-   "detail": "{1: 1, 2: 1, 3: 1}"
+   "detail": "{3: 2, 1: 1, 2: 1}"
   },
   {
    "check": "isolation: while the branches worked and when their changes were read, the environment still held the agent's own file",
@@ -83,17 +83,17 @@
   {
    "check": "budget: the fork's generated tokens (plan, branches, findings) are inside its bound",
    "ok": true,
-   "detail": "(583, 10000)"
+   "detail": "(650, 10000)"
   },
   {
    "check": "accounting: the session's ledger record has the branches, their generated tokens and what they inherited",
    "ok": true,
-   "detail": "{'branches': 3, 'fork_inherited_tokens': 9444, 'generated_tokens': 583, 'gpu_row_share_s': 0.47596590699999997, 'plan_generated_tokens': 54, 'prefill_tokens': 1480}"
+   "detail": "{'branches': 3, 'fork_inherited_tokens': 9444, 'generated_tokens': 650, 'gpu_row_share_s': 0.5461891409999999, 'plan_generated_tokens': 54, 'prefill_tokens': 1509}"
   },
   {
    "check": "accounting: the ledger's generated tokens of the session (lead, plan, branches) equal the session's own total",
    "ok": true,
-   "detail": "(1039, 1039)"
+   "detail": "(1106, 1106)"
   },
   {
    "check": "cleanup: no sandbox is left",
@@ -153,7 +153,7 @@
   {
    "check": "verify: the finished work is checked once, in a copy of the environment that is dropped afterwards",
    "ok": true,
-   "detail": "({'check_fail': 1, 'check_generated': 90, 'check_pass': 0, 'check_prompt': 196, 'check_s': 0.871609511, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_caus"
+   "detail": "({'check_fail': 1, 'check_generated': 90, 'check_pass': 0, 'check_prompt': 196, 'check_s': 0.859863312, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_caus"
   },
   {
    "check": "verify: the stated failure came back to the agent and it repaired the work in its own state",
@@ -188,7 +188,7 @@
   {
    "check": "ask verify: the agent's own `FORK: verify` line gets it one independent check; a PASS ends the request",
    "ok": true,
-   "detail": "{'check_fail': 0, 'check_generated': 75, 'check_pass': 1, 'check_prompt': 197, 'check_s': 0.846112443, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_cause"
+   "detail": "{'check_fail': 0, 'check_generated': 75, 'check_pass': 1, 'check_prompt': 197, 'check_s': 0.854958746, 'check_skipped': 0, 'check_unknown': 0, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 0, 'forks_why': '', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 0, 'unknown_cause"
   },
   {
    "check": "tts: arm A with the options is ONE session that forks inside itself",
@@ -198,7 +198,12 @@
   {
    "check": "tts: the trial record has the fork's reason, counts and branches (numbers and outcome kinds, no text)",
    "ok": true,
-   "detail": "{\"af\": {\"check_fail\": 0, \"check_generated\": 770, \"check_pass\": 0, \"check_prompt\": 533, \"check_s\": 2.953531849, \"check_skipped\": 0, \"check_unknown\": 1, \"checks\": 1, \"decompose\": 0, \"due_not_forked\": 0, \"early_stops\": 2, \"forks_why\": \"same_failure\", \"plans_from_agent\": 0, \"requested\": 0, \"same_failure"
+   "detail": "{\"af\": {\"check_fail\": 0, \"check_generated\": 770, \"check_pass\": 0, \"check_prompt\": 533, \"check_s\": 2.948250762, \"check_skipped\": 0, \"check_unknown\": 1, \"checks\": 1, \"decompose\": 0, \"due_not_forked\": 0, \"early_stops\": 2, \"forks_why\": \"same_failure\", \"plans_from_agent\": 0, \"requested\": 0, \"same_failure"
+  },
+  {
+   "check": "tts: the branches' generated tokens and attributed GPU seconds are read per branch from the server's ledger",
+   "ok": true,
+   "detail": "({'agents': 3, 'generated_tokens': 663, 'prompt_rows': 1371, 'gpu_row_share_s': 0.293}, 0.242)"
   },
   {
    "check": "tts: generated tokens of the branches that were not adopted are recorded as such",
@@ -208,7 +213,7 @@
   {
    "check": "tts: the independent check of the adopted work ran and is in the record by role",
    "ok": true,
-   "detail": "({'check_fail': 0, 'check_generated': 770, 'check_pass': 0, 'check_prompt': 533, 'check_s': 2.953531849, 'check_skipped': 0, 'check_unknown': 1, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 2, 'forks_why': 'same_failure', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 1, "
+   "detail": "({'check_fail': 0, 'check_generated': 770, 'check_pass': 0, 'check_prompt': 533, 'check_s': 2.948250762, 'check_skipped': 0, 'check_unknown': 1, 'checks': 1, 'decompose': 0, 'due_not_forked': 0, 'early_stops': 2, 'forks_why': 'same_failure', 'plans_from_agent': 0, 'requested': 0, 'same_failure': 1, "
   },
   {
    "check": "tts: the trial's token account is the session's ledger total, branches and checker included",
@@ -218,7 +223,7 @@
   {
    "check": "tts: an equal-token budget bounds lead, plan and branches TOGETHER (the session's grant)",
    "ok": true,
-   "detail": "(704, {'wall_budget_s': 0.0, 'wall_used_s': 1.735, 'token_budget': 700, 'tokens_used': 704, 'gpu_budget_s': 0.0, 'gpu_used_s': 0.745943, 'stops': [{'what': 'token_budget', 'role': 'attempt', 'n': 1, 't': 1.734}]})"
+   "detail": "(704, {'wall_budget_s': 0.0, 'wall_used_s': 1.772, 'token_budget': 700, 'tokens_used': 704, 'gpu_budget_s': 0.0, 'gpu_used_s': 0.746263, 'stops': [{'what': 'token_budget', 'role': 'attempt', 'n': 1, 't': 1.772}]})"
   },
   {
    "check": "tts: under a token budget the fork's bound is its share of that budget",
@@ -226,6 +231,6 @@
    "detail": "{'btf_forks': 0, 'btf_branches': 0, 'btf_rungs': 0, 'btf_eliminated': 0, 'btf_hard_stops': 0, 'btf_adopt_solved': 0, 'btf_adopt_partial': 0, 'btf_findings_only': 0, 'btf_generated': 0, 'btf_plan_tokens': 0, 'btf_report_tokens': 0, 'btf_cap': 0, 'btf_inherited': 0, 'btf_prompt_evaluated': 0, 'btf_ski"
   }
  ],
- "passed": 45,
+ "passed": 46,
  "failed": 0
 }

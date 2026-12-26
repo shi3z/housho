@@ -66,8 +66,8 @@ def load(root):
                  "adopted": (btf.get("btf_adopt_solved") or 0) + (btf.get("btf_adopt_partial") or 0) if btf else None, "findings_only": btf.get("btf_findings_only"),
                  "fork_generated": btf.get("btf_generated") if btf else led.get("generated_tokens"), "fork_cap": btf.get("btf_cap"),
                  "branch_generated": bgen, "branch_gpu_s": bgpu, "wasted_generated": wasted if br else (0 if fk and not (led.get("branches") or 0) else None),
-                 # attributed GPU seconds of branches that were not adopted: the branches' GPU seconds by their share of generated tokens (ARITHMETIC)
-                 "wasted_gpu_s": round(bgpu * wasted / bgen, 2) if br and bgen and bgpu is not None and wasted is not None else (0 if fk and not (led.get("branches") or 0) else None),
+                 # attributed GPU seconds of the branches that were not adopted (measured per branch in the server's ledger)
+                 "wasted_gpu_s": fk.get("wasted_gpu_s") if fk.get("wasted_gpu_s") is not None else (0 if fk and not (led.get("branches") or 0) else None),
                  "skipped_no_budget": btf.get("btf_skipped_no_budget"), "skipped_live_state": btf.get("btf_skipped_live_state"), "skipped_no_isolation": btf.get("btf_skipped_no_isolation"),
                  "skipped_no_plan": btf.get("btf_skipped_no_plan"), "skipped_no_room": btf.get("btf_skipped_no_room"),
                  "checks": af.get("checks"), "check_pass": af.get("check_pass"), "check_fail": af.get("check_fail"), "check_unknown": af.get("check_unknown"),
@@ -201,7 +201,7 @@ def main():
                 if arm in ("C", "D"):
                     line += (f"; fork records {v['fork_records']} of {v['trials']} (with the session's own result: {v['result_records']}); forks {cell(v['forks'])} in {v['trials_with_fork']} trials {v['forks_why']}; "
                              f"triggers {v['triggers']}; due but not forked {cell(v['due_not_forked'])} {v['skipped']}; branches {cell(v['branches'])}, adopted {cell(v['adopted'])}, findings only {cell(v['findings_only'])}; "
-                             f"generated in forks {cell(v['fork_generated'])}; in branches not adopted {cell(v['wasted_generated'])} tokens, {cell(v['wasted_gpu_s'], '{:.0f}')} GPU s (ARITHMETIC share); "
+                             f"generated in forks {cell(v['fork_generated'])}; in branches not adopted {cell(v['wasted_generated'])} tokens, {cell(v['wasted_gpu_s'], '{:.0f}')} GPU s; "
                              f"solved with / without a fork {v['solved_with_fork']} / {v['solved_without_fork']}; independent checks {v['checks']}")
                 if arm == "4b":
                     line += f"; plans written {v['plans_written'][0]} of {v['plans_written'][1]}"

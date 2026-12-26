@@ -708,3 +708,30 @@ with running state makes it fall back to one attempt (recorded). What is not rea
 tasks per slot and at most 2 seeds, a difference of one or two solved tasks between arms is within what seeds
 alone produce; the blocks can show whether forks happen, what they cost and whether anything changes, not a
 ranking.
+
+# Addendum 3b (2026-12-26 13:05, after the calibration and the plumbing check, before any slot of blocks E)
+
+**Calibration (C1, measured, one run, seed 1101):** the single agent solved 4 of 6 at 1,700 s (within 1,100 s: 1,
+within 1,400 s: 4; ARITHMETIC cuts of the same run). By the rule of C2: W\* = 1,700 s, T\* = 15,000 generated
+tokens, G\* = 280 attributed GPU seconds; arm A cut at T\* or at G\*: 3 of 6 (ARITHMETIC).
+
+**Plumbing check X0 (measured; in no table):** 2 tasks, 700 s, thresholds lowered. No server error line, no sandbox
+operation failed, no helper left. One trial forked once (`same_failure`): 3 branches, each inheriting 6,179 tokens
+of the agent's state without evaluating them, 2 checkpoints, 2 branches eliminated, bound of 10,000 generated
+tokens used completely in 248 s, no branch adopted (findings returned); a second trigger was refused for lack of
+budget (counted). The other trial met no failing command and did not fork. Neither session reached its end inside
+700 s, so the independent check did NOT run on the GPU in X0: its first run on the GPU is arm D's slot itself.
+Both rewards 0 (not a result of the comparison).
+
+**One change before blocks E, with its reason.** Addendum 3a set the forks' bound to 0.5 x T\*. With T\* = 15,000
+that is 7,500 tokens: after the plan and the reports each of 3 branches would get about 2,000 tokens, exactly one
+checkpoint, so that successive halving could never concentrate anything. Under the wall-clock and GPU budgets the
+bound is therefore **1.0 x T\* = 15,000** generated tokens for all forks of a trial together; under the token
+budget it stays 0.5 x T\* (there the trial's grant T\* bounds lead and forks together), and it is stated in advance
+that (T) leaves the fork one checkpoint per branch. Nothing else changes. The reason is arithmetic on T\* and the
+plumbing tasks, which are not in the comparison set; no task of the comparison has been run with a fork.
+
+Also fixed before blocks E (record only, no behaviour): the per-role and per-branch costs in the trial record are
+now read from the ledger's scheduler accounts (they were written as 0 in X0); `tests/af_mock_e2e.py` 46 of 46.
+
+GPU time used so far by this stage: 4.50 h (plumbing p0 0.29, eight slots of P1 / Q1 3.45, C1 0.52, X0 0.23).

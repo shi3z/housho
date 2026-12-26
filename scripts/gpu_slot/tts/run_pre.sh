@@ -74,7 +74,7 @@ case $ARM in C|D)
     # Adaptive Fork: session options on top of the set's (addendum 3a). The fork's bound is a share of T*: of the
     # trial's token grant under budget token, of btf_task_tokens = T* otherwise.
     [ "${PRE_TSTAR:-0}" -gt 0 ] || { echo "arms C and D need PRE_TSTAR (the single agent's generated tokens at W*)"; exit 2; }
-    OPTIONS=$(python3 -I scripts/gpu_slot/tts/af_options.py "${OPTIONS:-}" "$ARM" "$PRE_TSTAR" "${PRE_AF_EXTRA:-}") || exit 2 ;;
+    OPTIONS=$(AF_MODE=$MODE python3 -I scripts/gpu_slot/tts/af_options.py "${OPTIONS:-}" "$ARM" "$PRE_TSTAR" "${PRE_AF_EXTRA:-}") || exit 2 ;;
 esac
 if [ "$ROWS" -gt 26 ]; then echo "refused: $ROWS sessions at once (limit 26)"; exit 2; fi
 python3 -I scripts/tts_select_tasks.py --tasks "$TB/tasks" --check benchmarks/terminal_bench/tts_sets.json || exit 3
