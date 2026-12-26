@@ -1,0 +1,5 @@
+bin /tmp/claude-1000/s/361883821474/scratchpad/dedup/bin_serve
+sha256 4e5144db96f7ba5497902b763cdd5d8d998d1e974831b3b435ef4c00311a5eb7
+built 2026-12-25T08:03:17+09:00
+source e168631dc3f1d468709cebff94da33076355ba2b
+started_here yes

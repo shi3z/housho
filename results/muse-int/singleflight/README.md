@@ -148,9 +148,9 @@ trials finished by the time the run had generated the smaller of the two arms' t
 (`scripts/time_budget.py`). Speed and solved counts are separate axes: a difference in solved tasks between small
 samples is not read as a difference in reasoning ability, and no difference is not evidence of equality.
 
-### Results so far: 5 of the 6 planned runs (3 off, 2 on; 2026-12-26 19:25; logs `3zzbe`, `3zzbf1z3`, `3zzbf2c1`-`3zzbf2c3`)
+### Results: all 6 planned runs = 3 pairs (2026-12-26 22:25; logs `3zzbe`, `3zzbf1z3`, `3zzbf2c`, `3zzbf2c1`-`3zzbf2c3`)
 
-DEVELOPMENT measurements, not official scores. Run on2 is still queued.
+DEVELOPMENT measurements, not official scores. Order as run: off 1, on 1, off 2, off 3, on 3, on 2.
 
 (W) equal wall-clock budget, as run:
 
@@ -161,18 +161,19 @@ DEVELOPMENT measurements, not official scores. Run on2 is still queued.
 | off 2 | 6 / 16 | 9 | 2,548 | 171,731 | 633,122 | 25.0 % | 72,963 | 13.39 | 67.4 | 106.3 | 1,714 / 1,802 | 0.2 |
 | off 3 | 3 / 16 | 11 | 3,042 | 193,003 | 727,842 | 27.7 % | 82,961 | 6.24 | 63.4 | 108.5 | 1,822 / 1,800 | 0.3 |
 | on 3 | 5 / 16 | 10 | 2,431 | 183,976 | 674,953 | 31.0 % | 87,481 | 11.28 | 75.7 | 99.5 | 1,600 / 1,800 | 0.3 |
+| on 2 | 7 / 16 | 9 | 2,289 | 189,119 | 593,045 | 23.8 % | 71,145 | 15.99 | 82.6 | 94.5 | 1,608 / 1,773 | 0.2 |
 | off, mean (range) of 3 | 5.0 (3-6) | 10.0 (9-11) | 2,670 (2,418-3,042) | 179,591 | | 27.7 % (25.0-30.4) | | 11.1 (6.2-13.7) | | | | |
-| on, mean (range) of 2 | 5.5 (5-6) | 9.5 (9-10) | 2,455 (2,431-2,478) | 183,283 | | 28.0 % (24.9-31.0) | | 12.3 (11.3-13.3) | | | | |
+| on, mean (range) of 3 | 6.0 (5-7) | 9.3 (9-10) | 2,399 (2,289-2,478) | 185,228 | | 26.6 % (23.8-31.0) | | 13.5 (11.3-16.0) | | | | |
 
 (T) equal generated-token budget (ARITHMETIC from the 30 s samples, T = 171,731 tokens, the smallest total; a
 trial counts when its agent had ended by then): off 1 after 2,312 s, 15 ended, 6 solved; on 1 after 1,971 s, 14
 ended, 6 solved; off 2 at its end, 16 ended, 6 solved; off 3 after 2,128 s, 12 ended, 2 solved; on 3 after 1,950 s,
-14 ended, 5 solved. (The figure first written here for on 1, 2,185 s, subtracted the first sample from the counter
+14 ended, 5 solved; on 2 after 1,760 s, 8 ended, 4 solved (7 by its end). (The figure first written here for on 1, 2,185 s, subtracted the first sample from the counter
 and was wrong.)
 
 No server error, no prefix-wait time-out, no anomaly flag in any run. Off 3 has 304 s after the last step
 (verifier, teardown) against 31-40 s in the others, which is most of its longer wall. The ranges of the arms
-overlap in every column (solved 3-6 against 5-6; rows evaluated again 25.0-30.4 % against 24.9-31.0 %): these
+overlap in every column (solved 3-6 against 5-7; time-outs 9-11 against 9-10; rows evaluated again 25.0-30.4 % against 23.8-31.0 %): these
 runs do not separate single flight on from off in independent real agents. That is the expected size: every agent
 has one common level, the system prompt, already served by the parked snapshot with single flight off; the
 unseeded sampling moves solved counts by more than the switch could. A small sample showing no difference is not

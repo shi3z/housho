@@ -1,0 +1,12 @@
+context budget 48000
+start 2026-12-26T21:17:22+09:00 gpu 49, 1410 MHz, 427 MiB; docker networks 5, containers 1
+4e5144db96f7ba5497902b763cdd5d8d998d1e974831b3b435ef4c00311a5eb7  /tmp/claude-1000/s/361883821474/scratchpad/dedup/bin_serve/housho-serve
+harbor run: pilot, mode D, 8 concurrent tasks, 1 attempts -> results/muse-int/outref/muse_outref_A1 (housho e168631, 2026-12-26T21:17:27+09:00)
+harbor exit 130
+scripts/run_terminal_bench.sh: line 70: kill: (3980882) - No such process
+run script exit 124 2026-12-26T22:11:33+09:00 gpu 40, 1410 MHz, 427 MiB
+docker after: networks 5, containers 1
+harbor run: pilot, mode D, 8 concurrent tasks, 1 attempts -> results/muse-int/outref/muse_outref_A1 (housho e168631, 2026-12-26T21:17:27+09:00)
+harbor exit 130
+model /home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf (architecture muse-glimmer); server args: seqs 48 ctx-per-seq 65536 HOUSHO_NATIVE_BATCH=1024 snapshots 4 --prefill-chunk 1024; session options: {"token_budget":20000,"context_budget":48000,"context_budget_max":48000,"compact_target":0.25,"stable_prefix":true}; env HOUSHO_GDN_CHUNK=unset HOUSHO_ATTN_KERNEL=default HOUSHO_MOE_GROUP=default HOUSHO_NATIVE_KV_GIB=48 HOUSHO_KV_HOST_GIB=0
+{
