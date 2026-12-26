@@ -616,3 +616,95 @@ GPU seconds spent in branches that were not adopted. Remaining GPU time of the p
 Speed and ability stay apart: the up to ~5x on the synthetic cooperative workload came from large shared prefixes;
 on independent real agents single flight changed nothing that was measured (pair 1: 6 / 16 against 6 / 16 solved,
 rows evaluated again 30.4 % against 24.9 % from compaction, which single flight does not touch).
+
+# Addendum 3a (2026-12-26 11:30, before any GPU run of Adaptive Fork): arms C and D exactly, plumbing check, blocks
+
+## What Adaptive Fork is here
+
+The single agent of arm A, unchanged, with session options that let the runtime fork its INFERENCE STATE at a turn
+boundary when a trigger fires. Everything after the trigger is the existing budgeted thought fork
+([budgeted-thought-fork.md](budgeted-thought-fork.md); never run on the GPU with this model before): a context fork
+per branch (shared attention pages, a copy of the recurrent state; nothing is evaluated again), one hypothesis with
+its check per branch, each branch in a branch sandbox of its own (`branch_sandbox.py`: file system, processes,
+IPC), checkpoints with successive halving inside a hard token bound, adoption of ONE branch (its sandbox becomes
+the environment and the agent continues in THAT branch's context) or findings only. K/V of two histories are never
+combined: there is no such operation in the engine; what returns from a branch that is not adopted is text
+(findings) and a patch.
+
+Added for this arm (session option `adaptive_fork`, off by default; prompts byte-identical to both golden files
+with it off):
+
+| Trigger | Signal (no model call) | Owner's case |
+|---|---|---|
+| `same_failure` | the last 3 failing commands failed identically (exit status and last output line) | the same failure repeats |
+| `unknown_cause` | 5 commands failed since the agent's last passing check, or 8 turns without progress ended in a failure | the cause cannot be identified |
+| `approaches` | the agent ends a message with the line `FORK: approaches` | several promising approaches |
+| `decompose` | `FORK: decompose` | independent sub-problems |
+| `verify` | `FORK: verify`; in arm D also by the runtime when the agent declares the work finished | independent verification |
+
+* The marker is explained to the agent in ONE paragraph of the system prompt (generic; it names no task, tool or
+  language). Whether this model ever writes it is not known; the two harness signals do not depend on it.
+* Extra model calls for the decision: none. After a harness trigger the fork's plan is one short generation from a
+  copy of the agent's state (at most 270 tokens: 3 lines `<hypothesis> || CHECK: <check>`); when the agent names two
+  or more alternatives itself, no plan is generated.
+* Different hypotheses, never copies: a fork needs at least two usable plan lines, one per branch; otherwise no fork.
+* `decompose`: one part per branch, no branch is adopted; every part returns as a patch for the agent to apply.
+* Concentration and pruning: successive halving at checkpoints (rule evaluator: own check passed, files changed,
+  checks run, repeated errors; never the amount of text); new here: when one attempt ends with its own check
+  passing, the others are told to end at their next turn boundary.
+* Cost gates: at most 2 forks per session, at least 6 turns and one new failure apart; no fork unless the bound
+  has room for a first checkpoint and a report for two branches, the server has free contexts, every branch can
+  have a sandbox, and the environment has no running state a copy would lack (each refusal is counted).
+* Independent verification (arm D, `af_verify` = 1): when the agent ends the request, ONE checker agent with an
+  EMPTY context (system prompt + request; nothing of the agent's reasoning or state) checks the work in a sandbox
+  made from the environment as it then is; at most 5,000 generated tokens. Only `VERDICT` and `FAILURES` lines
+  return, as a message to the agent, which continues in its own state; a PASS or an unreadable verdict ends the
+  request. The official verifier is not involved and none of its output is visible to any agent.
+
+Parameters (fixed): 3 branches, first checkpoint 2,000 generated tokens, evaluator `rule`, fork bound = 0.5 x T\*
+generated tokens for all forks of a trial together (plan, branches, reports), branch sandboxes with the
+environment's network (as the arms of addendum 1), `af_same_error` 3, `af_fail_streak` 5, `af_stall` 8,
+`af_max_forks` 2, `af_gap_turns` 6. Everything else as arm A on the calibration set.
+
+Budgets tracked separately per trial, from the server's ledger: wall clock, generated tokens (lead, plan,
+branches, checker), prompt rows evaluated, attributed GPU seconds (`gpu_row_share_s`); per fork: reason, branches,
+tokens and GPU seconds of branches that were not adopted ("wasted": their findings may still have been used).
+
+CPU checks before this addendum: `tests/af_mock_e2e.py` 45 of 45 (real server on the scripted engine, real
+sandboxes: off / no trigger / trigger after the third identical failure / three different hypotheses in three
+sandboxes / environment untouched while branches run / one adoption with the branch's own state / pruning / cost
+gate / limits / decompose without adoption / empty-context checker / token grant bounds lead and branches
+together); `tests/tts_test.py` 115 of 115; `tests/tts_mock_e2e.py` 29 of 29; `agent_prompt_golden` identical for
+both models; `serve_mock_test.sh` all passed; `sandbox_isolation_test.py` 36 of 36. The scripted engine says
+nothing about what the model does with a fork.
+
+## Binary
+
+Arms A, B, C, D of blocks E run on ONE binary: built from this commit, SHA-256
+`faa9ea9ac89ce4e8b95ba8ea821fccbf777a7d5f36b0fb5e897b7b30a429441e`. The calibration slot C1 (queued before the
+fork existed) runs on the earlier binary `2b71f414...`; for arm A the two differ only in code behind options that
+are off (prompt goldens identical). The harness files of C1 carried the uncommitted, tested pass-through for forks
+inside a session (unused by arm A).
+
+## X0: plumbing check (in no table)
+
+Arm D on the two pilot tasks that are NOT in the calibration set (large-scale-text-editing, qemu-startup), 700 s,
+seed 7, with the trigger thresholds lowered so that the first failing command forks (`af_same_error` 1,
+`af_fail_streak` 1, `af_gap_turns` 1) and T\* = 20,000 as a stand-in. Purpose: does a context fork, a branch in a
+sandbox, an adoption and an empty-context checker work on the native engine with the real model, without server
+errors or leftovers. Nothing is tuned on it; a defect found is fixed and X0 repeated before any block E.
+
+## Blocks E (after C1 has fixed W\*, T\*, G\*; in this order, until the 10 GPU-hours of the preliminary stage are used)
+
+| Block | Budget | Seed | Arms, in this order |
+|---|---|---|---|
+| E1 | W\* | 1101 | C, D, B (arm A: the calibration run, cut at W\* if W\* < 1,700 s, ARITHMETIC then) |
+| E2 | W\* | 2202 | A, C |
+| E3 | T\* | 1101 | C (arm A at T\*: the calibration run cut at T\* generated tokens, ARITHMETIC) |
+| E4 | G\* | 1101 | C (arm A at G\*: cut at G\* attributed GPU seconds, ARITHMETIC) |
+
+Arm B is arm 4b of addendum 2 with its registered shares, on the calibration set and its session options; a task
+with running state makes it fall back to one attempt (recorded). What is not reached is listed as not run. With 6
+tasks per slot and at most 2 seeds, a difference of one or two solved tasks between arms is within what seeds
+alone produce; the blocks can show whether forks happen, what they cost and whether anything changes, not a
+ranking.

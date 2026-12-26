@@ -14,6 +14,9 @@
 #   arm 5  hierarchical + verification + retry        tts arm H, k 4 in 2 groups, select=verify, retry 1
 #   arm 4b as 4, the leads at reasoning strength low (addendum 2)
 #   arm 5b as 5 with the leads at low and a critic (rebuttal) between verification and retry (addendum 2)
+#   arm C  Adaptive Fork (addendum 3a): the single agent of arm 1 with the session options of the fork; needs PRE_TSTAR
+#   arm D  C + independent verification of the finished work (af_verify 1)
+#   budget gpu <G>: equal attributed GPU seconds (gpu_row_share_s of all sessions of the trial), inside the wall budget
 #
 # The whole script fits in the shared queue's 3,600 s: cool-down (at most 600 s) + server start + budget (1,500 s)
 # + official verification (at most 1,200 s for these tasks) and is stopped by itself before the queue would kill it.
@@ -38,7 +41,7 @@ OUT=${OUT:-results/tts/gpu}; JOB=tts_$ID; PORT=${PORT:-8191}; BIN=${BIN:-build-n
 COOL=${COOL_C:-68}; COOL_MAX=${COOL_MAX_C:-72}; LIMIT=${QUEUE_LIMIT_S:-3600}
 case $MODE in wall) TOK=0 ;; token) [ "$TOK" -gt 0 ] || { echo "budget token needs T"; exit 2; } ;; gpu) [ "$TOK" -gt 0 ] || { echo "budget gpu needs G (attributed GPU seconds)"; exit 2; } ;;
     *) echo "budget must be wall, token or gpu"; exit 2 ;; esac
-TTS=$(python3 -I - "$ARM" "$WALL" "$SEED" "$TOK" "$K" <<'EOF'
+TTS=$(python3 -I - "$ARM" "$WALL" "$SEED" "$TOK" "$K" "$MODE" <<'EOF'
 import json, sys
 arm, wall, seed, tok, k = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
 cheap = {"select": "self", "attempt_share": 0.92, "verify_share": 0.03}
@@ -50,9 +53,12 @@ o = {"1": {"arm": "A"},
      # addendum 2: the leads write their plan at reasoning strength low; 5b adds the critic between verification and retry
      "4b": {"arm": "H", "k": k, "groups": 2, "lead_reasoning": "low", **cheap},
      "5b": {"arm": "H", "k": k, "groups": 2, "lead_reasoning": "low", "select": "verify", "retry": 1, "rebut": True, "scout_share": 0.12, "plan_share": 0.08, "attempt_share": 0.45,
-            "verify_share": 0.25, "rebut_share": 0.13, "retry_share": 0.13}}[arm]
+            "verify_share": 0.25, "rebut_share": 0.13, "retry_share": 0.13},
+     "C": {"arm": "A"}, "D": {"arm": "A"}}[arm]
 o.update(wall_s=wall, seed=seed)
-if tok:
+if tok and sys.argv[6] == "gpu":
+    o["gpu_budget_s"] = tok
+elif tok:
     o["token_budget"] = tok
     if o["arm"] in ("F", "H"):
         o["scout_tokens"] = int(0.15 * tok)
@@ -64,6 +70,12 @@ print(json.dumps(o, separators=(",", ":")))
 EOF
 ) || { echo "unknown arm $ARM"; exit 2; }
 ROWS=$N; [ "$ARM" != 1 ] && ROWS=$((N * K))
+case $ARM in C|D)
+    # Adaptive Fork: session options on top of the set's (addendum 3a). The fork's bound is a share of T*: of the
+    # trial's token grant under budget token, of btf_task_tokens = T* otherwise.
+    [ "${PRE_TSTAR:-0}" -gt 0 ] || { echo "arms C and D need PRE_TSTAR (the single agent's generated tokens at W*)"; exit 2; }
+    OPTIONS=$(python3 -I scripts/gpu_slot/tts/af_options.py "${OPTIONS:-}" "$ARM" "$PRE_TSTAR" "${PRE_AF_EXTRA:-}") || exit 2 ;;
+esac
 if [ "$ROWS" -gt 26 ]; then echo "refused: $ROWS sessions at once (limit 26)"; exit 2; fi
 python3 -I scripts/tts_select_tasks.py --tasks "$TB/tasks" --check benchmarks/terminal_bench/tts_sets.json || exit 3
 python3 -I - "$TDIR" "$TASKS" "$WALL" "$LIMIT" "$SET" "$MARGIN" "$VALLOW" <<'EOF' || exit 3
@@ -155,7 +167,7 @@ for f in sorted(glob.glob(f"{out}/{job}/harbor/*__*/agent/housho_tts.json")):
                      "candidates": [{k: c.get(k) for k in ("n", "status", "n_changes", "agreement", "verdict", "cross_pass", "cross_fail", "suite_on_own", "generated_tokens", "signature")} for c in sel.get("candidates") or []],
                      "rounds": sel.get("rounds"), "attempts": sel.get("attempts")},
                  "sessions": [{k: s.get(k) for k in ("role", "n", "status", "stopped_by", "granted_tokens", "t_start_s", "wall_s", "generated_tokens", "prompt_rows", "cached_tokens", "shared_levels", "shared_chars",
-                                                   "note_chars", "gpu_row_share_s", "turns", "tool_calls", "stalls")} for s in r.get("sessions") or []],
+                                                   "note_chars", "gpu_row_share_s", "turns", "tool_calls", "stalls", "fork")} for s in r.get("sessions") or []],
                  "sandbox_ops": {"n": len(r.get("sandbox_ops") or []), "failed": sum(not o.get("ok") for o in r.get("sandbox_ops") or []), "seconds": round(sum(o.get("s", 0) for o in r.get("sandbox_ops") or []), 1)}})
 json.dump({"schema": "housho-tts-pre-slot-1", "slot": sid, "arm5": arm, "budget": mode, "seed": int(seed), "token_budget": int(tok), "tasks": tasks.split(","), "tasks_at_once": len(tasks.split(",")), "task_set": os.environ.get("PRE_SET", "tb41dev"), "session_options": os.environ.get("PRE_OPTIONS_USED", ""),
            "wall_budget_s": float(wall), "tts": json.loads(tts), "slot_wall_s": int(t1) - int(t0), "script_s": int(t1) - int(ts), "cooldown_s": int(t0) - int(ts), "run_exit": int(rc), "gpu": gpu,

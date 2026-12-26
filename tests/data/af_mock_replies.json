@@ -1,0 +1,137 @@
+[
+ {
+  "match": "AF-MOCK-REPEAT:",
+  "text": " to=self<|message|>Write it.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">alpha</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "AF-MOCK-EASY:",
+  "text": " to=self<|message|>Write it.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">beta</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote out.txt",
+  "text": " to=self<|message|>Check it.<|eom|><|start|>assistant to=run<|message|><atem:function_calls>\n<atem:invoke name=\"run\">\n<atem:parameter name=\"command\">sh /app/check.sh # test</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "CHECK-BAD",
+  "text": " to=self<|message|>Again.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">alpha</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "CHECK-OK",
+  "text": " to=user<|message|>Done: the check passes.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "materially different hypotheses",
+  "text": "1. the file must hold beta || CHECK: sh /app/check.sh # test\n2. the file must hold gamma || CHECK: sh /app/check.sh # test\n3. the file must hold delta || CHECK: sh /app/check.sh # test",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Your hypothesis: the file must hold beta",
+  "text": " to=self<|message|>Try beta.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">beta</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Your hypothesis: the file must hold gamma",
+  "text": " to=self<|message|>Try gamma.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">gamma</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Your hypothesis: the file must hold delta",
+  "text": " to=self<|message|>Try delta.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">out.txt</atem:parameter>\n<atem:parameter name=\"content\">delta</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "State your findings for the main agent",
+  "text": "VERDICT: refuted\nFACTS:\n- the check still fails with this value [evidence: sh /app/check.sh # test]\nREFUTED:\n- this value is not the wanted one\nFAILED:\n- none\nFILES:\n- out.txt\nREPRODUCE:\n- sh /app/check.sh # test\nNEXT:\n- none",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "your attempt was the one kept",
+  "text": " to=user<|message|>Done after the fork: the kept attempt's check passes.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "No attempt was adopted",
+  "text": " to=user<|message|>Stopping: no attempt passed.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "AF-MOCK-SPLIT:",
+  "text": " to=self<|message|>Start.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">c.txt</atem:parameter>\n<atem:parameter name=\"content\">start</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote c.txt",
+  "text": " to=user<|message|>Two independent parts.\nFORK: decompose\n- write part one into the file a.txt || CHECK: cat /app/a.txt\n- write part two into the file b.txt || CHECK: cat /app/b.txt",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Your part: write part one into the file a.txt",
+  "text": " to=self<|message|>Part one.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">a.txt</atem:parameter>\n<atem:parameter name=\"content\">one</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "Your part: write part two into the file b.txt",
+  "text": " to=self<|message|>Part two.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">b.txt</atem:parameter>\n<atem:parameter name=\"content\">two</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote a.txt",
+  "text": " to=user<|message|>Part one is done: a.txt holds one.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote b.txt",
+  "text": " to=user<|message|>Part two is done: b.txt holds two.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "every part's changes are kept as a patch",
+  "text": " to=user<|message|>Done: the parts came back as patches.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "AF-MOCK-VERIFY:",
+  "text": " to=self<|message|>Write it.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">v.txt</atem:parameter>\n<atem:parameter name=\"content\">alpha</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "wrote v.txt",
+  "text": " to=user<|message|>Done: v.txt is written.",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "you are an independent checker",
+  "text": " to=self<|message|>Read the output.<|eom|><|start|>assistant to=read_file<|message|><atem:function_calls>\n<atem:invoke name=\"read_file\">\n<atem:parameter name=\"path\">v.txt</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "<tool_output name=\"read_file\">\nalpha",
+  "text": " to=user<|message|>I read v.txt.\nVERDICT: FAIL\nFAILURES:\n- v.txt holds alpha but the request asks for beta (read_file v.txt)",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "<tool_output name=\"read_file\">\nbeta",
+  "text": " to=user<|message|>I read v.txt.\nVERDICT: PASS\nFAILURES:\n- none",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "reports these requirements as not met",
+  "text": " to=self<|message|>The check is right.<|eom|><|start|>assistant to=write_file<|message|><atem:function_calls>\n<atem:invoke name=\"write_file\">\n<atem:parameter name=\"path\">v.txt</atem:parameter>\n<atem:parameter name=\"content\">beta</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "AF-MOCK-ASKVERIFY:",
+  "text": " to=self<|message|>Write it.<|eom|><|start|>assistant to=run<|message|><atem:function_calls>\n<atem:invoke name=\"run\">\n<atem:parameter name=\"command\">echo beta > /app/v.txt; echo WROTE-BY-RUN</atem:parameter>\n</atem:invoke>\n</atem:function_calls>",
+  "end": "<|eot|>"
+ },
+ {
+  "match": "WROTE-BY-RUN",
+  "text": " to=user<|message|>The file is written; this needs an independent look.\nFORK: verify",
+  "end": "<|eot|>"
+ }
+]

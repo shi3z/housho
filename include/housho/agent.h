@@ -193,6 +193,25 @@ struct AgentConfig {
     long  btf_hard0 = 0, btf_rung0 = 0;  // set by the runtime for a branch: its share and its first checkpoint
     int   sandbox = 0;                   // set by the runtime: this agent's commands run in that sandbox (0: the environment itself)
     int   branch_same_error = 4;         // ... or that meets the same error this many times in a row
+    // Adaptive fork (docs/test-time-scaling.md, section 9). Off by default; needs btf (its budget, branches, checkpoints,
+    // adoption and findings are the budgeted fork's, unchanged). The single agent is the base: its inference state is
+    // forked only on a trigger, and the triggers are cheap signals, not model calls:
+    //   same_failure   the last af_same_error failing commands failed identically (same exit status and last output line)
+    //   unknown_cause  af_fail_streak commands failed since the agent's last passing check (in different ways), or
+    //                  af_stall turns without progress ended in a failure
+    //   requested      the agent's own message ends with a line `FORK: approaches|decompose|verify` (af_marker); with two or
+    //                  more `- <alternative> || CHECK: <check>` lines the branches are taken from it and no plan is generated
+    // At most af_max_forks forks per session, at least af_gap_turns turns and one new failure apart. `decompose` branches
+    // return their work as findings and patches (never adopted: two histories are not combined). `verify`, and
+    // af_verify > 0 at the end of a request, run an independent check: an agent with an EMPTY context (it inherits no
+    // reasoning) in a copy of the environment, whose verdict comes back to the agent as a message.
+    bool  adaptive_fork = false;
+    int   af_same_error = 3, af_fail_streak = 5, af_stall = 8, af_max_forks = 2, af_gap_turns = 6;
+    bool  af_marker = true;
+    int   af_verify = 0;                 // independent checks of the finished work the runtime starts by itself (per session)
+    long  af_verify_tokens = 5000;       // generated tokens one independent check may spend
+    bool  af_net_shared = false;         // the harness gives branch sandboxes the environment's network (said so to a branch)
+    std::string role_label;              // set by the runtime: the role of a spawned agent in the ledger (empty: by its kind)
     // Test-time scaling (docs/test-time-scaling.md): several sessions of one task that start from the same request.
     // Both off by default; with both off not a byte of any prompt and no snapshot boundary changes.
     std::string attempt_note;            // not empty: a second user message right after the request (what an attempt is told
@@ -315,6 +334,12 @@ struct AgentResult {
     std::vector<BtfBranch> btf_branch_log;
     int btf_forks = 0, btf_skipped_no_budget = 0, btf_skipped_no_plan = 0, btf_branches = 0, btf_rungs = 0, btf_eliminated = 0;
     int btf_skipped_no_room = 0;
+    // adaptive fork: triggers that fired (a fork was due), by kind; forks not made although due; independent checks
+    int af_same_failure = 0, af_unknown_cause = 0, af_requested = 0, af_decompose = 0, af_verify_requested = 0, af_due_not_forked = 0, af_plans_from_agent = 0;
+    int af_early_stops = 0;              // branches told to end because another attempt had finished with its check passing
+    int af_checks = 0, af_check_pass = 0, af_check_fail = 0, af_check_unknown = 0, af_check_skipped = 0;
+    long af_check_generated = 0, af_check_prompt = 0; double af_check_s = 0;
+    std::string af_forks_why;            // the reason of each fork made, in order, separated by commas
     int btf_skipped_live_state = 0, btf_skipped_no_isolation = 0, btf_hard_stops = 0, btf_isolated_branches = 0;
     int fork_skipped_live_state = 0, fork_skipped_no_isolation = 0;   // thought fork with branch_isolate
     int btf_eval_checkpoints = 0, btf_eval_changed = 0;   // checkpoints decided with at least one read evaluation; of which the set kept differs from the fixed rule's
@@ -596,6 +621,13 @@ private:
     int access_seq_ = 0, turns_since_progress_ = 0;
     bool branched_ = false;
     int air_stage_ = 0;
+    int af_last_fork_turn_ = -1000, af_checks_done_ = 0;   // adaptive fork: when the last fork was made; independent checks so far
+    size_t af_failed_at_fork_ = 0, af_fail_seen_ = 0;   // failing commands seen at the last fork decision / so far: the next fork needs a new one
+    std::vector<std::string> af_fail_sigs_;   // signatures of the failing commands since the agent's last passing check
+    bool af_acted_ = false;              // the agent ran a command or changed a file in this session
+    bool af_verify_wanted_ = false;      // the agent asked for an independent check (FORK: verify)
+    std::string af_fork_why_;            // the reason of the fork being made
+    std::vector<std::pair<std::string, std::string>> af_fork_preset_;   // alternatives the agent named itself (may be empty)
     bool last_fail_ = false, last_simple_ = false;               // what the previous turn's tool calls were like
     Token think_end_ = -1;
     long pc_tool_ = 0, pc_mem_ = 0, pc_fork_ = 0, pc_init_ = 0;   // characters of the pending prompt by kind
@@ -702,7 +734,11 @@ public:
     Experience experience_record(AgentId id);    // what the runtime observed of this agent's work, as a record
     std::string thought_fork(Agent & lead, CtxId from, const std::string & history_tail, const std::string & request, int n, bool share,
                              CtxId * adopted_ctx = nullptr, std::string * adopted_sep = nullptr);
-    std::string budgeted_fork(Agent & lead, CtxId from, const std::string & history_tail, int n, CtxId * adopted_ctx, std::string * adopted_sep);
+    std::string budgeted_fork(Agent & lead, CtxId from, const std::string & history_tail, int n, CtxId * adopted_ctx, std::string * adopted_sep,
+                              const std::string & why = std::string(), const std::vector<std::pair<std::string, std::string>> * preset = nullptr);
+    // adaptive fork: an agent with an empty context checks the work in a copy of the environment. 1 PASS, 0 FAIL, -1 no
+    // readable verdict, -2 not run (no sandbox, running state, no budget). `failures`: its lines, for the agent.
+    int independent_check(Agent & lead, const std::string & request, std::string * failures);
     long btf_cap(const AgentConfig & c) const;   // generated tokens all budgeted forks of this runtime may spend (0: no budget known, no fork)
     std::atomic<long> btf_used_{0};
     std::atomic<int> next_sandbox_{1};

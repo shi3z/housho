@@ -169,6 +169,10 @@ json result_json(Server & S, Session & s) {
         {"tasks_failed", m.tasks_failed}, {"workers_peak", m.workers_peak}, {"compactions", r.compactions}, {"rereads", r.rereads},
         {"budget_grows", r.budget_grows}, {"stalls", r.stalls}, {"stall_appends", r.stall_appends}, {"pages_used", r.pages_used}, {"pages_unused", r.pages_unused},
         {"files_kept", r.files_kept}, {"avoided_read_chars", r.avoided_read_chars}, {"out_refs", r.out_refs}, {"out_ref_hidden_chars", r.out_ref_hidden_chars}, {"out_ref_reads", r.out_ref_reads}, {"page_build_s", r.page_build_s}, {"rebuild_s", r.rebuild_s},
+        {"af", {{"same_failure", r.af_same_failure}, {"unknown_cause", r.af_unknown_cause}, {"requested", r.af_requested}, {"decompose", r.af_decompose},
+                {"verify_requested", r.af_verify_requested}, {"due_not_forked", r.af_due_not_forked}, {"plans_from_agent", r.af_plans_from_agent}, {"forks_why", r.af_forks_why}, {"early_stops", r.af_early_stops},
+                {"checks", r.af_checks}, {"check_pass", r.af_check_pass}, {"check_fail", r.af_check_fail}, {"check_unknown", r.af_check_unknown}, {"check_skipped", r.af_check_skipped},
+                {"check_generated", r.af_check_generated}, {"check_prompt", r.af_check_prompt}, {"check_s", r.af_check_s}}},
         {"btf_forks", r.btf_forks}, {"btf_skipped_no_budget", r.btf_skipped_no_budget}, {"btf_skipped_no_plan", r.btf_skipped_no_plan}, {"btf_branches", r.btf_branches},
         {"btf_rungs", r.btf_rungs}, {"btf_eliminated", r.btf_eliminated}, {"btf_adopt_solved", r.btf_adopt_solved}, {"btf_adopt_partial", r.btf_adopt_partial},
         {"btf_findings_only", r.btf_findings_only}, {"btf_generated", r.btf_generated}, {"btf_plan_tokens", r.btf_plan_tokens}, {"btf_report_tokens", r.btf_report_tokens},
@@ -479,6 +483,10 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     ac.btf_branches = o.value("btf_branches", 3);
     ac.btf_share = o.value("btf_share", 0.2);
     ac.btf_task_tokens = o.value("btf_task_tokens", 0L);
+    ac.adaptive_fork = o.value("adaptive_fork", false);
+    ac.af_same_error = o.value("af_same_error", 3); ac.af_fail_streak = o.value("af_fail_streak", 5); ac.af_stall = o.value("af_stall", 8);
+    ac.af_max_forks = o.value("af_max_forks", 2); ac.af_gap_turns = o.value("af_gap_turns", 6); ac.af_marker = o.value("af_marker", true);
+    ac.af_verify = o.value("af_verify", 0); ac.af_verify_tokens = o.value("af_verify_tokens", 5000L); ac.af_net_shared = o.value("af_net_shared", false);
     ac.btf_rung_tokens = o.value("btf_rung_tokens", 3000L);
     ac.btf_think_budget = o.value("btf_think_budget", 0);
     ac.btf_report_max = o.value("btf_report_max", 1200);
@@ -1130,7 +1138,7 @@ int main(int argc, char ** argv) {
         out["chat_format"] = eng.chat().family();
         out["default_sampling"] = {{"temperature", eng.default_sampling().temperature}, {"top_p", eng.default_sampling().top_p}, {"top_k", eng.default_sampling().top_k}};
         out["default_context_budget"] = default_context_budget(eng.chat().family(), eng.n_ctx_seq());   // agent sessions that name none
-        out["session_features"] = {"attempt_note", "task_snapshot", "shared_notes"};   // session options a harness must not send to a server that would ignore them
+        out["session_features"] = {"attempt_note", "task_snapshot", "shared_notes", "adaptive_fork"};   // session options a harness must not send to a server that would ignore them
         out["default_reasoning"] = std::string(eng.chat().family()) == "chatml" ? "low" : "xhigh";
         out["state_seats"] = eng.state_seats();                  // 0: no recurrent state is moved between GPU and host
         out["seat_state_evictions"] = st.seat_state_evictions;

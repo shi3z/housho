@@ -278,7 +278,7 @@
   {
    "check": "wall budget: attempts are stopped at attempt_share of it (5.6 s of 8 s)",
    "ok": true,
-   "detail": "[('budget', 5.626), ('budget', 5.626)]"
+   "detail": "[('budget', 5.636), ('budget', 5.636)]"
   },
   {
    "check": "wall budget: selection and merge fit in the rest; unfinished work is still merged",
@@ -288,7 +288,7 @@
   {
    "check": "GPU budget: all sessions stop when their GPU seconds together reach it (overshoot bounded by one polling period per session)",
    "ok": true,
-   "detail": "4.5"
+   "detail": "4.25"
   },
   {
    "check": "budgets: every stop is recorded with its cause",
@@ -358,7 +358,7 @@
   {
    "check": "D: an attempt that neither stalls nor ends is stopped at its share of the time (slice)",
    "ok": true,
-   "detail": "[('budget', 4.419), ('budget', 4.318)]"
+   "detail": "[('budget', 4.427), ('budget', 4.325)]"
   },
   {
    "check": "D: when no attempt ends by itself the latest attempt with changes is merged",

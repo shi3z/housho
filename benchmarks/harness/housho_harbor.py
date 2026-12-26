@@ -194,7 +194,7 @@ class HoushoAgent(BaseAgent):
                         cid = (r.stdout or "").strip().splitlines()[-1] if r.return_code == 0 and (r.stdout or "").strip() else ""
                         if not re.fullmatch(r"[0-9a-f]{12,64}", cid):
                             raise RuntimeError("the environment is not a Docker container this harness can address")
-                        boxes["sb"] = await asyncio.to_thread(Sandboxes, cid)
+                        boxes["sb"] = await asyncio.to_thread(Sandboxes, cid, *([self.tts.get("net", "shared")] if self.tts else []))   # with tts: the arms' network rule
                     except Exception as e:
                         boxes["failed"] = str(e)[:300]
                 sb = boxes["sb"]
@@ -235,7 +235,7 @@ class HoushoAgent(BaseAgent):
             cfg = dict(self.tts)
             if not cfg.get("seed"):                  # a different random stream for every trial (repeat) of a task, recorded
                 cfg["seed"] = int(hashlib.sha256(trial.encode()).hexdigest()[:8], 16) | 1
-            t = Tts(self.server, instruction, execute, workdir, opts, cfg, make_sandboxes=make_sandboxes)
+            t = Tts(self.server, instruction, execute, workdir, opts, cfg, make_sandboxes=make_sandboxes, sandbox_op=sandbox_op)
             result, trace = None, []
             try:
                 result, trace, rec = await t.run()
@@ -245,6 +245,10 @@ class HoushoAgent(BaseAgent):
                     result["status"] = "cancelled"
                 account(result)
                 (Path(self.logs_dir) / "housho_tts.json").write_text(json.dumps(result["tts"], indent=1))
+                if boxes["sb"] is not None:
+                    await asyncio.shield(asyncio.to_thread(boxes["sb"].close))
+                if boxes["log"] or boxes["failed"]:
+                    (Path(self.logs_dir) / "housho_sandboxes.json").write_text(json.dumps({"failed": boxes["failed"], "ops": boxes["log"]}, indent=1))
             (Path(self.logs_dir) / "housho_session.json").write_text(json.dumps({"mode": self.mode, "options": self.session_options, "tts": self.tts,
                                                                                  "result": {k: v for k, v in result.items() if k != "tts"}, "trace": trace}, indent=1))
             return

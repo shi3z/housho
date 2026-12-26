@@ -49,6 +49,30 @@ import time
 from housho_client import _call, run_session_async
 
 SCHEMA = "housho-tts-1"
+
+BTF_KEYS = ("btf_forks", "btf_branches", "btf_rungs", "btf_eliminated", "btf_hard_stops", "btf_adopt_solved", "btf_adopt_partial", "btf_findings_only", "btf_generated", "btf_plan_tokens",
+            "btf_report_tokens", "btf_cap", "btf_inherited", "btf_prompt_evaluated", "btf_skipped_no_budget", "btf_skipped_no_plan", "btf_skipped_no_room", "btf_skipped_live_state",
+            "btf_skipped_no_isolation", "btf_s", "branch_state_adopted")
+
+def fork_numbers(res, led):
+    """Forks inside one session (adaptive fork / budgeted fork): what the session's result and its ledger record say,
+    numbers and outcome kinds only. `wasted_*`: generated tokens and attributed GPU seconds of branches whose state was
+    not adopted (their findings may still have been used). The ledger part exists also for a session that was stopped."""
+    out = {"af": (res or {}).get("af"), "btf": {k: res.get(k) for k in BTF_KEYS if k in (res or {})}, "ledger": (led or {}).get("thought_fork"), "branches": [], "roles": {}}
+    for b in (res or {}).get("btf_branch_log") or []:
+        o = str(b.get("outcome", ""))
+        out["branches"].append({"fork": b.get("fork"), "branch": b.get("branch"), "generated": b.get("generated"), "prompt_evaluated": b.get("prompt_evaluated"), "inherited": b.get("inherited"),
+                                "rungs": b.get("rungs"), "verdict": b.get("verdict"), "status": b.get("status"), "adopted": o.startswith("adopted"), "outcome": o.split(":")[0][:40]})
+    if out["branches"]:
+        out["wasted_generated"] = sum(int(b["generated"] or 0) for b in out["branches"] if not b["adopted"])
+    for e in (led or {}).get("branches") or []:
+        r = out["roles"].setdefault(e.get("role", "?"), {"agents": 0, "generated_tokens": 0, "prompt_rows": 0, "gpu_row_share_s": 0.0})
+        r["agents"] += 1
+        for a in (e.get("accounts") or {}).values():
+            r["generated_tokens"] += int(a.get("generated_tokens", a.get("generated", 0)) or 0)
+            r["prompt_rows"] += int(a.get("prefill_tokens", a.get("prefill", 0)) or 0)
+            r["gpu_row_share_s"] = round(r["gpu_row_share_s"] + float(a.get("gpu_row_share_s", a.get("row_share_s", 0)) or 0), 3)
+    return out
 DEFAULTS = dict(
     arm="A",
     k=4,                    # B: attempts
@@ -364,7 +388,7 @@ def trace_digest(trace, max_chars=3000):
 
 
 class Tts:
-    def __init__(self, server, instruction, execute, workdir, options, cfg, make_sandboxes=None, clock=time.monotonic, log=None):
+    def __init__(self, server, instruction, execute, workdir, options, cfg, make_sandboxes=None, clock=time.monotonic, log=None, sandbox_op=None):
         """execute: `async def (command, timeout_s) -> (exit_code, output)` in the task's environment.
         options: the session options of the condition (HoushoAgent's), used unchanged for every session.
         make_sandboxes: `async def () -> sandboxes` (branch_sandbox.Sandboxes or the same interface); None or an
@@ -392,6 +416,9 @@ class Tts:
             raise ValueError("attempt_share + verify_share + retry_share must leave room for the merge")
         self.budget = Budget(c["wall_s"], c["token_budget"], c["gpu_budget_s"], clock)
         self.make_sandboxes, self.sb = make_sandboxes, None
+        # sandbox_op: the harness's relay for forks INSIDE a session (session option branch_isolation: adaptive fork,
+        # budgeted fork). Given only to a session that runs in the environment itself; the arms' own sandboxes are apart.
+        self.sandbox_op = sandbox_op
         self.sessions, self.traces, self.ops, self.selection = [], [], [], None
         self.fallback, self.next_box, self.live = None, 1, set()
         self.log = log or (lambda *a: None)
@@ -508,7 +535,7 @@ class Tts:
         try:
             res, trace = await run_session_async(self.server, self.instruction, self._exec_in(box), deadline_s=None if left == float("inf") else left,
                                                  on_open=lambda sid: sid_box.setdefault("sid", sid), watch=watch, poll_wait=2 if started is not None else int(c["poll_s"]),
-                                                 workspace=self.workdir, **opts)
+                                                 sandbox_op=self.sandbox_op if (not box and opts.get("branch_isolation")) else None, workspace=self.workdir, **opts)
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -517,10 +544,11 @@ class Tts:
             self.live.discard(role + str(n))
             go()
         sid = sid_box.get("sid")
-        num = {}
+        num, led = {}, {}
         if sid:
             try:
-                num = ledger_numbers(await asyncio.to_thread(_call, self.server, "GET", f"/v1/ledger/{sid}"))
+                led = await asyncio.to_thread(_call, self.server, "GET", f"/v1/ledger/{sid}")
+                num = ledger_numbers(led)
             except Exception:
                 num = {}
         if not num:                                # a server without a ledger record: the session's own result
@@ -528,6 +556,8 @@ class Tts:
                    "cached_tokens": int(res.get("lead_cached_tokens", 0) or 0), "rows": 0, "gpu_row_share_s": 0.0, "gpu_step_s": 0.0,
                    "turns": int(res.get("turns", 0) or 0), "tool_calls": int(res.get("tool_calls", 0) or 0), "stalls": int(res.get("stalls", 0) or 0)}
         rec.update(num)
+        if opts.get("btf") or opts.get("adaptive_fork"):       # forks inside the session: counts and costs, no text
+            rec["fork"] = fork_numbers(res, led)
         rec.update(sid=sid, status=res.get("status") or "unknown", wall_s=round(b.clock() - t0, 3), result=res, trace=trace)
         if rec["status"] in ("timeout", "gpu_budget", "stalled", "budget"):
             # the server's own stop ("budget") is the token grant when that was reached, otherwise the time it was given
@@ -1000,6 +1030,8 @@ class Tts:
             raise RuntimeError("this housho-serve does not report the session option attempt_note (/v1/stats session_features): arms B, C and D need it")
         if self.cfg["arm"] in ("F", "H") and "shared_notes" not in feats:
             raise RuntimeError("this housho-serve does not report the session option shared_notes (/v1/stats session_features): arms F and H need it")
+        if self.options.get("adaptive_fork") and "adaptive_fork" not in feats:
+            raise RuntimeError("this housho-serve does not report the session option adaptive_fork (/v1/stats session_features): it would run as the plain single agent")
         if "task_snapshot" not in feats:
             self.cfg["task_snapshot"] = False
         final = None

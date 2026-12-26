@@ -332,6 +332,14 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
              "have failed the same way; then change the approach instead of repeating it.";
         if (cfg.experience_tools && cfg_.experience) s += " When stuck, search the experience archive for a strategy that fits the kind of problem.";
     }
+    if (cfg.adaptive_fork && cfg.af_marker && cfg.branch_of == 0) {
+        s += "\nThe runtime can fork your state into parallel attempts, each in its own copy of the environment, or have your work checked by an "
+             "independent agent. It does so by itself when the same failure repeats. You may ask for it when it would pay: end a message with one "
+             "line `FORK: approaches` (several promising approaches and no cheap way to tell which is right), `FORK: decompose` (the problem "
+             "splits into independent parts) or `FORK: verify` (your implementation needs an independent check), and for the first two add one "
+             "line per alternative or part: `- <alternative> || CHECK: <a command or observation that would confirm or refute it>`. A fork costs "
+             "budget and your time: do not ask when one way is clearly best.";
+    }
     if (cfg.experience_tools && cfg_.experience) {
         s += "\nThere is an experience archive from earlier, different tasks: strategies (what transfers to a kind of problem: principles, "
              "procedure, pitfalls, verification) and the records behind them (what was tried, what failed and why, how results were checked). When the task or an error resembles something that may have been met before, look there (exp_search, then exp_read). "
@@ -900,7 +908,56 @@ std::string field(const std::string & text, const std::string & key) {
 }
 }  // namespace
 
-std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string & history_tail, int n, CtxId * adopted_ctx, std::string * adopted_sep) {
+// Adaptive fork: an independent check of the work as it stands. The checker starts from an EMPTY context (system
+// prompt and request only: nothing of the agent's reasoning is inherited, no state of two histories is combined) and
+// works in a sandbox made from the environment as it is now. Only its verdict and failure lines return.
+int Runtime::independent_check(Agent & lead, const std::string & request, std::string * failures) {
+    const AgentConfig & lc = lead.cfg_;
+    const auto t0 = Clock::now();
+    const bool remote = (bool) cfg_.remote_exec;
+    if (!remote || !lc.branch_isolate || !cfg_.remote_sandbox) { lead.res_.af_check_skipped++; return -2; }
+    if (gen_budget_ > 0 && budget_tokens_left() < 600) { lead.res_.af_check_skipped++; return -2; }
+    if (fork_isolation(lc) != 0) { lead.res_.af_check_skipped++; return -2; }      // no sandboxes, or running state a copy would not have
+    const int box = next_sandbox_.fetch_add(1);
+    if (cfg_.remote_sandbox("create", box, "", 120).first != 0) { lead.res_.af_check_skipped++; return -2; }
+    AgentConfig c = lc;
+    c.can_spawn = false; c.persistent = false; c.thought_branches = 0; c.btf = false; c.adaptive_fork = false; c.af_verify = 0; c.adaptive_runtime = false;
+    c.stall_turns = 0; c.keep_ctx = false; c.start_ctx = -1; c.branch_of = 0; c.sandbox = box; c.role_label = "verifier"; c.task_snapshot = false;
+    c.attempt_note.clear(); c.shared_notes.clear();
+    c.token_budget = gen_budget_ > 0 ? std::min<long>(lc.af_verify_tokens, budget_tokens_left()) : lc.af_verify_tokens;
+    const std::string task = request + "\n\n[Runtime: you are an independent checker. Another agent has worked on the request above; you have not seen how. Its "
+                             "work is in place in your private copy of the environment (the same paths; nothing you do reaches it). Do NOT fix or complete "
+                             "anything. From the request alone, work out what must hold when it is fulfilled, and test each requirement by running commands; "
+                             "a requirement you did not test is not a failure. You have about " + std::to_string(c.token_budget) + " tokens: test the most "
+                             "important requirements first. End with a message of exactly this form:\nVERDICT: PASS or VERDICT: FAIL\nFAILURES:\n"
+                             "- <requirement that is not met, and the command and output that show it>   (write `- none` after PASS)]";
+    const AgentId id = spawn(lead.id_, task, c);
+    auto f = future(id);
+    while (f.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+        if (lead.cancel_ || over_budget()) { cancel(id); break; }
+    const AgentResult r = f.get();
+    cfg_.remote_sandbox("drop", box, "", 120);
+    lead.res_.af_checks++;
+    lead.res_.af_check_generated += r.generated_tokens;
+    lead.res_.af_check_prompt += r.prompt_tokens - r.cached_tokens;
+    lead.res_.af_check_s += seconds_since(t0);
+    const size_t v = r.text.rfind("VERDICT:");
+    if (v == std::string::npos || r.status.rfind("done", 0) != 0) { lead.res_.af_check_unknown++; return -1; }
+    const std::string tail = r.text.substr(v + 8);
+    const std::string head = lower(trim(tail.substr(0, tail.find('\n'))));
+    if (head.rfind("pass", 0) == 0) { lead.res_.af_check_pass++; return 1; }
+    if (head.rfind("fail", 0) != 0) { lead.res_.af_check_unknown++; return -1; }
+    std::string lines;
+    for (const std::string & l : section(tail, "FAILURES:")) if (lower(trim(l)).rfind("none", 0) != 0 && l.size() > 6) lines += "- " + cut(l, 500) + "\n";
+    if (lines.empty()) { lead.res_.af_check_unknown++; return -1; }               // FAIL without a stated failure: nothing the agent could act on
+    lead.res_.af_check_fail++;
+    if (failures) *failures = cut(lines, 3000);
+    return 0;
+}
+
+std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string & history_tail, int n, CtxId * adopted_ctx, std::string * adopted_sep,
+                                   const std::string & why, const std::vector<std::pair<std::string, std::string>> * preset) {
+    const bool parts = why == "decompose";                       // adaptive fork: independent parts; their work comes back as patches, no branch is adopted
     const auto t0 = Clock::now();
     const AgentConfig & lc = lead.cfg_;
     const long cap = btf_cap(lc);
@@ -919,13 +976,24 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
     struct Plan { std::string hyp, check; };
     std::vector<Plan> plans;
     long plan_tokens = 0;
-    {
+    if (preset && preset->size() >= 2) {                         // the agent named the alternatives itself: no plan is generated
+        for (const auto & pl : *preset) if ((int) plans.size() < n) plans.push_back({cut(pl.first, 360), cut(pl.second, 360)});
+        lead.res_.af_plans_from_agent++;
+    } else {
         const CtxId tmp = sched_.create(from);
         if (lead.led_) sched_.set_account(tmp, lead.led_->fork_plan);
         std::string known;
         { std::lock_guard<std::recursive_mutex> lk(mu_); known = knowledge_text(3000); }
         const ChatFormat & fmt = eng.chat();
-        const std::string ask = history_tail + fmt.user_message("[Runtime: the work is not moving. Before acting, name " + std::to_string(n) +
+        const std::string lead_in = why == "same_failure" ? "the same failure has now come several times in a row; repeating the step will not change it" :
+                                    why == "unknown_cause" ? "your checks keep failing and the cause is not identified" :
+                                    why == "approaches" ? "you asked for a fork over several approaches" : "the work is not moving";
+        const std::string ask = history_tail + fmt.user_message(parts ?
+                                "[Runtime: you asked to split the problem. Name " + std::to_string(n) + " parts that can be done independently of each other (no part "
+                                "needs another's result, no two parts change the same file), and for each one a concrete check (a command to run or an observation to "
+                                "make in this environment) that shows the part is done." + known + "\nOne line each, numbered 1 to " + std::to_string(n) +
+                                ", in the form: <part> || CHECK: <check>. At most 45 words per line. No tool call.]" :
+                                "[Runtime: " + lead_in + ". Before acting, name " + std::to_string(n) +
                                 " materially different hypotheses about what is wrong or about how to carry out the next step, and for each one a concrete check "
                                 "(a command to run or an observation to make in this environment) whose outcome would confirm or refute it. Do not name a "
                                 "hypothesis that what you have already seen rules out." + known + "\nOne line each, numbered 1 to " + std::to_string(n) +
@@ -1018,6 +1086,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         c.thought_branches = 0;
         c.stall_turns = 0;
         c.adaptive_runtime = false;                              // a branch does not escalate; the runtime compares the branches from outside
+        c.adaptive_fork = false; c.af_verify = 0;                // ... and does not fork or start checks itself
         if (lc.btf_think_budget > 0) {                           // otherwise it thinks as the lead does (dynamic tiers, probe)
             c.think_dynamic = false;
             c.think_adaptive = false;
@@ -1032,11 +1101,17 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         c.fork_sep = history_tail;
         const std::string where = iso ? " You work in a private copy of the whole environment: the same paths as before (the workspace is still " + ws +
                                         "), your own processes, your own /tmp. Nothing you do there reaches the main agent or the other attempts, and nothing they do reaches "
-                                        "you. Processes that were running before are not running in your copy, and there is no outside network in it."
+                                        "you. Processes that were running before are not running in your copy" + std::string(lc.af_net_shared ? ", and network ports are shared with the other attempts." : ", and there is no outside network in it.")
                                       : " Your copy is " + br[k].dir + " (commands start there; use relative paths).";
         std::string known;
         { std::lock_guard<std::recursive_mutex> lk(mu_); known = knowledge_text(2000); }
-        const std::string note = "[Runtime: the current request is split into " + std::to_string(n) + " attempts. Each tests one hypothesis." + where +
+        const std::string note = parts ?
+                                 "[Runtime: the current request is split into " + std::to_string(n) + " independent parts, done in parallel." + where +
+                                 "\nYour part: " + plans[k].hyp + "\nIt is done when: " + plans[k].check + known +
+                                 "\nDo only this part and do not touch what belongs to another part. Work in small steps and run the check. Your allotment is limited. "
+                                 "Your changes go back to the main agent as a patch, which it applies; when your part is done and its check passes, give your final "
+                                 "report: what you changed and how to check it.]" :
+                                 "[Runtime: the current request is split into " + std::to_string(n) + " attempts. Each tests one hypothesis." + where +
                                  "\nYour hypothesis: " + plans[k].hyp + "\nCheck it first, this way: " + plans[k].check + known +
                                  "\nWork in small steps: run the check; change files only as far as the hypothesis needs; run your own test after each change. Your allotment is "
                                  "limited. The runtime compares the attempts by what they established, not by how much they wrote. If the facts refute the "
@@ -1153,7 +1228,7 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         a.wrap_up_ = true;
     };
     int winner = -1, rung = 0;
-    bool aborted = false;
+    bool aborted = false, early_stop = false;
     for (;;) {
         // wait until every live branch has ended or waits at a checkpoint (or at its share)
         for (;;) {
@@ -1161,7 +1236,16 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
             for (Branch & b : br) {
                 if (b.done) continue;
                 auto f = future(b.id);
-                if (f.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) { b.res = f.get(); b.done = true; continue; }
+                if (f.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
+                    b.res = f.get(); b.done = true;
+                    // adaptive fork: an attempt that finished with its own check passing ends the search at once; the
+                    // others state their findings at their next turn boundary instead of running on to a checkpoint
+                    if (lc.adaptive_fork && !parts && !early_stop && b.res.status.rfind("done", 0) == 0 && own_check_passed(b.res)) {
+                        early_stop = true;
+                        for (Branch & o : br) if (!o.done && o.alive) { stop_branch(o, reserve); lead.res_.af_early_stops++; }
+                    }
+                    continue;
+                }
                 bool paused;
                 { std::lock_guard<std::recursive_mutex> lk(mu_); paused = agents_[b.id]->paused_.load(); }
                 if (!b.alive || !paused) waiting = true;         // running, or told to wrap up: wait for it
@@ -1270,8 +1354,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
 
     // 3. what is adopted: the state and environment of a branch that finished with its own test passing; of the best
     // remaining branch only if its last own check passed after it changed something; otherwise findings only.
-    int best = winner;
-    if (best < 0 && !aborted) {
+    int best = parts ? -1 : winner;
+    if (best < 0 && !aborted && !parts) {
         for (int k = 0; k < n; ++k) {
             const AgentResult::BtfEval & e = br[k].last;
             if (e.last_check_exit != 0 || e.changes == 0) continue;
@@ -1309,7 +1393,9 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         for (const auto & t : a.tests_) cj.push_back({{"command", cut(t.command, 600)}, {"exit", t.exit}, {"summary", cut(t.summary, 400)}});
         found[k].checks = cj.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
-    std::string out = "[Runtime: the request was attempted in " + std::to_string(n) + " branches, one hypothesis each, within a bounded budget" +
+    std::string out = parts ? "[Runtime: the request was split into " + std::to_string(n) + " parts, done in parallel within a bounded budget" +
+                              std::string(iso ? ", each in an isolated copy of the environment." : ".") :
+                      "[Runtime: the request was attempted in " + std::to_string(n) + " branches, one hypothesis each, within a bounded budget" +
                       (iso ? ", each in an isolated copy of the environment." : ".");
     std::string adopt_note;
     if (best >= 0) {
@@ -1351,7 +1437,8 @@ std::string Runtime::budgeted_fork(Agent & lead, CtxId from, const std::string &
         out += " Attempt " + std::to_string(best + 1) + " was adopted: its environment is now the environment and you continue in its state." + adopt_note;
     } else {
         lead.res_.btf_findings_only++;
-        out += " No attempt was adopted: the environment is as you left it. Use what the attempts found; their changes are kept as patches you can read.";
+        out += parts ? " The environment is as you left it: every part's changes are kept as a patch. Read each patch, apply the ones that are right (they may overlap), then check the whole."
+                     : " No attempt was adopted: the environment is as you left it. Use what the attempts found; their changes are kept as patches you can read.";
     }
     long spent = 0;
     for (int k = 0; k < n; ++k) {
@@ -1465,7 +1552,7 @@ AgentId Runtime::spawn(AgentId parent, const std::string & task, const AgentConf
     a->led_->parent = parent;
     a->led_->branch_of = cfg.branch_of;
     a->led_->task = cfg.task;
-    a->led_->role = cfg.branch_of ? "branch" : cfg.task >= 0 ? "worker" : parent == 0 ? "lead" : "subagent";
+    a->led_->role = !cfg.role_label.empty() ? cfg.role_label : cfg.branch_of ? "branch" : cfg.task >= 0 ? "worker" : parent == 0 ? "lead" : "subagent";
     a->led_->t_start = now();
     a->led_->main->group = a->led_->probe->group = a->led_->fork_plan->group = session_acct_;
     CtxId fork_from = -1;
@@ -2990,8 +3077,20 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 }
             }
         }
+        // adaptive fork: may this turn fork at all (then the state before it is kept), and is a harness signal due
+        bool af_can = false;
+        std::string af_why;
+        if (cfg_.adaptive_fork && cfg_.btf && cfg_.branch_of == 0 && !is_worker && res_.btf_forks < cfg_.af_max_forks && res_.turns - af_last_fork_turn_ >= cfg_.af_gap_turns) {
+            af_can = true;
+            if (af_fail_seen_ > af_failed_at_fork_ && !af_fail_sigs_.empty()) {
+                int same = 0;
+                for (size_t i = af_fail_sigs_.size(); i > 0 && af_fail_sigs_[i - 1] == af_fail_sigs_.back(); --i) same++;
+                if (same >= cfg_.af_same_error) af_why = "same_failure";
+                else if ((int) af_fail_sigs_.size() >= cfg_.af_fail_streak || (turns_since_progress_ >= cfg_.af_stall && last_fail_)) af_why = "unknown_cause";
+            }
+        }
         const std::string pre_tail = sep_ + pending;
-        const bool may_branch = (cfg_.thought_branches > 1 || cfg_.thought_branches < 0) && (cfg_.adaptive_runtime ? air_fork_due : !branched_) && cfg_.branch_of == 0 &&
+        const bool may_branch = (cfg_.thought_branches > 1 || cfg_.thought_branches < 0) && (cfg_.adaptive_fork ? af_can : cfg_.adaptive_runtime ? air_fork_due : !branched_) && cfg_.branch_of == 0 &&
                                 !is_worker && rt_.workers_running() == 0;
         if (may_branch && cfg_.branch_share_state && head.empty()) pre_ctx = sch.create(ctx_);
         // strip_thinking: the turn's input is evaluated first and the state after it is kept as a checkpoint (a fork:
@@ -3364,7 +3463,38 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 // only while the session's fork budget has room for a first checkpoint and a report per branch, and,
                 // in a remote environment, only if every branch can have an environment of its own
                 n_branch = 0;
-                if (may_branch && air_fork_due && pre_ctx >= 0 && (!tests_.empty() || !changes_.empty())) {
+                std::vector<std::pair<std::string, std::string>> af_preset;
+                if (cfg_.adaptive_fork && cfg_.af_marker && cfg_.branch_of == 0) {
+                    // the agent's own request: a line `FORK: <kind>` in its message, alternatives as `- <text> || CHECK: <check>` lines
+                    const size_t at = content.rfind("FORK:");
+                    if (at != std::string::npos && (at == 0 || content[at - 1] == '\n')) {
+                        const size_t eol = content.find('\n', at);
+                        const std::string kind = lower(trim(content.substr(at + 5, eol == std::string::npos ? std::string::npos : eol - at - 5)));
+                        const std::string want = kind.rfind("approach", 0) == 0 ? "approaches" : kind.rfind("decompos", 0) == 0 ? "decompose" : kind.rfind("verif", 0) == 0 ? "verify" : "";
+                        if (want == "verify") { if (!af_verify_wanted_) res_.af_verify_requested++; af_verify_wanted_ = true; }
+                        else if (!want.empty() && af_can) {
+                            af_why = want;
+                            size_t i = eol == std::string::npos ? content.size() : eol + 1;
+                            while (i < content.size()) {
+                                size_t j = content.find('\n', i);
+                                if (j == std::string::npos) j = content.size();
+                                std::string l = trim(content.substr(i, j - i));
+                                while (!l.empty() && (l[0] == '-' || l[0] == '*' || l[0] == ' ' || isdigit((unsigned char) l[0]) || l[0] == '.' || l[0] == ')')) l.erase(0, 1);
+                                const size_t c = l.find("CHECK:");
+                                if (c != std::string::npos && c > 8) {
+                                    std::string h = trim(l.substr(0, c));
+                                    while (!h.empty() && (h.back() == '|' || h.back() == ' ')) h.pop_back();
+                                    const std::string chk = trim(l.substr(c + 6));
+                                    if (h.size() > 8 && chk.size() > 4 && af_preset.size() < 4) af_preset.push_back({h, chk});
+                                }
+                                i = j + 1;
+                            }
+                        }
+                    }
+                }
+                if (cfg_.adaptive_fork && !af_why.empty())
+                    (af_why == "same_failure" ? res_.af_same_failure : af_why == "unknown_cause" ? res_.af_unknown_cause : af_why == "decompose" ? res_.af_decompose : res_.af_requested)++;
+                if (may_branch && (cfg_.adaptive_fork ? !af_why.empty() : air_fork_due) && pre_ctx >= 0 && (cfg_.adaptive_fork || !tests_.empty() || !changes_.empty())) {
                     const long room = rt_.btf_cap(cfg_) - rt_.btf_used_.load();
                     const long per = std::max(500L, cfg_.btf_rung_tokens) + std::max(60, std::min(cfg_.btf_report_reserve, cfg_.btf_report_max)) + 90;
                     n_branch = (int) std::min<long>(std::max(2, std::min(4, cfg_.btf_branches)), room / per);
@@ -3380,6 +3510,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                         else if (live > 0) { n_branch = 0; res_.btf_skipped_live_state++; }   // running state cannot be given to each branch: no parallel fork
                     }
                 }
+                if (cfg_.adaptive_fork && !af_why.empty()) {
+                    // one decision per signal: made or not, the next fork needs a new failure and af_gap_turns turns
+                    af_last_fork_turn_ = res_.turns;
+                    af_failed_at_fork_ = af_fail_seen_;
+                    if (n_branch >= 2) res_.af_forks_why += (res_.af_forks_why.empty() ? "" : ",") + af_why; else res_.af_due_not_forked++;
+                }
+                if (n_branch >= 2) af_fork_why_ = af_why, af_fork_preset_ = af_preset;
             } else if (n_branch >= 2 && cfg_.branch_isolate && rt_.remote()) {
                 const int live = rt_.fork_isolation(cfg_);
                 if (live < 0) { n_branch = 0; res_.fork_skipped_no_isolation++; }
@@ -3396,7 +3533,7 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 CtxId won = -1;
                 std::string won_sep;
                 const bool adopt = cfg_.branch_adopt_state && cfg_.branch_share_state;
-                const std::string outcome = cfg_.btf ? rt_.budgeted_fork(*this, pre_ctx, pre_tail, n_branch, &won, &won_sep)
+                const std::string outcome = cfg_.btf ? rt_.budgeted_fork(*this, pre_ctx, pre_tail, n_branch, &won, &won_sep, af_fork_why_, &af_fork_preset_)
                                                      : rt_.thought_fork(*this, pre_ctx, pre_tail, task, n_branch, cfg_.branch_share_state, adopt ? &won : nullptr, adopt ? &won_sep : nullptr);
                 set_state(AgentState::WaitIo);
                 if (won >= 0) {                                  // go on in the adopted branch's own state: nothing is evaluated again
@@ -3478,6 +3615,26 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             rt_.wait_event(*this);
             inbox = rt_.take_inbox(*this) + rt_.collect_finished(id_);
             if (inbox.empty()) inbox = "[your workers were stopped]\n";
+        }
+        if (calls.empty() && inbox.empty() && closed && cfg_.adaptive_fork && cfg_.branch_of == 0 && !is_worker && !cancel_ && af_acted_ &&
+            af_checks_done_ < std::min(2, cfg_.af_verify + (af_verify_wanted_ ? 1 : 0))) {
+            // adaptive fork: the finished work is checked by an agent that has not seen this one's reasoning; only its
+            // verdict comes back. A stated failure is given to the agent, which goes on in its own state.
+            af_checks_done_++;
+            std::string failures;
+            set_state(AgentState::WaitChild);
+            const int verdict = rt_.independent_check(*this, task, &failures);
+            set_state(AgentState::WaitIo);
+            if (verdict == 0 && !cancel_ && !rt_.over_budget()) {
+                pending = fmt.user_message("[Runtime: an independent check of your work, done by another agent in a copy of the environment without knowing your "
+                                           "reasoning, reports these requirements as not met:\n" + failures + "It may be wrong. For each line: show with a command that "
+                                           "the requirement is met, or fix it. Then give your final report again.]");
+                const Addr a_c = mem.write(Kind::AgentMessage, id_, cfg_.task, last, failures);
+                turns_.push_back(a_c);
+                last = a_c;
+                note_progress("independent_check");
+                continue;
+            }
         }
         if (calls.empty() && inbox.empty()) {
             res_.text = content;
@@ -3588,6 +3745,18 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
                 recent_calls_.clear();
             } else if (!failed) {
                 recent_calls_[key] = a_res;
+            }
+            if (cfg_.adaptive_fork && !repeat && !failed && (c.name == "run" || is_write)) af_acted_ = true;   // there is work an independent check could look at
+            if (cfg_.adaptive_fork && cfg_.branch_of == 0 && c.name == "run" && !repeat) {
+                // adaptive fork: the signature of a failing command is its exit status and its last line of output; a
+                // passing check of the agent's own ends the streak
+                const bool bad = failed || (out.rfind("exit status ", 0) == 0 && atoi(out.c_str() + 12) != 0);
+                if (bad) {
+                    const std::string body = trim(out);
+                    const size_t ln = body.rfind('\n');
+                    af_fail_sigs_.push_back(cut(out.substr(0, out.find('\n')), 40) + "|" + cut(ln == std::string::npos ? body : body.substr(ln + 1), 160));
+                    af_fail_seen_++;
+                } else if (is_test) af_fail_sigs_.clear();
             }
             if (cfg_.file_pages || cfg_.working_memory || cfg_.stall_turns > 0) {
                 const bool file_tool = c.name == "read_file" || is_write;

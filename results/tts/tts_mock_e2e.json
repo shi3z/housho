@@ -64,7 +64,7 @@
   {
    "check": "accounting: the record's sums are the server's ledger records of the four sessions",
    "ok": true,
-   "detail": "{'generated_tokens': 326, 'prompt_rows': 761, 'cached_tokens': 6684, 'rows': 1079, 'turns': 8, 'tool_calls': 4, 'gpu_row_share_s': 0.379769, 'gpu_step_s': 0.674237, 'attempts': 2, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 4}"
+   "detail": "{'generated_tokens': 326, 'prompt_rows': 761, 'cached_tokens': 6684, 'rows': 1079, 'turns': 8, 'tool_calls': 4, 'gpu_row_share_s': 0.377901, 'gpu_step_s': 0.674559, 'attempts': 2, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 4}"
   },
   {
    "check": "accounting: attempts, verification rounds and per-role sums",
@@ -134,7 +134,7 @@
   {
    "check": "accounting (H): scout, leads, workers and verifiers add up to the server's ledger records",
    "ok": true,
-   "detail": "{'generated_tokens': 566, 'prompt_rows': 1393, 'cached_tokens': 15612, 'rows': 1944, 'turns': 15, 'tool_calls': 6, 'gpu_row_share_s': 0.693902, 'gpu_step_s': 1.174819, 'attempts': 4, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 9}"
+   "detail": "{'generated_tokens': 566, 'prompt_rows': 1393, 'cached_tokens': 15612, 'rows': 1944, 'turns': 15, 'tool_calls': 6, 'gpu_row_share_s': 0.695953, 'gpu_step_s': 1.175085, 'attempts': 4, 'verification_rounds': 2, 'switches': 0, 'retries': 0, 'rebuttals': 0, 'sessions': 9}"
   },
   {
    "check": "retry: both attempts wrote alpha, the verifier said FAIL with the failure, a further session in a COPY of the chosen candidate repaired it, and the repaired copy is in the container",
