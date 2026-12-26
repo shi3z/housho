@@ -1,0 +1,2 @@
+slot,arm5,budget,seed,token_budget,wall_budget_s,tasks_at_once,slot_wall_s,script_s,cooldown_s,run_exit,source,temperature_c_before_cooldown,temperature_c_start,temperature_c_max,temperature_c_mean_steady,clock_mhz_min,clock_mhz_mean_load,clock_mhz_mean_steady,power_w_mean_load,vram_peak_mib,samples_at_or_above_83c,samples_under_load
+C1_W_s1101_arm1,1,wall,1101,0,1700.0,6,1746,1866,120,0,bb548ad49d86b1996e81bdf3b88ea8a974baaa5f+local,83,68,85,84.0,630.0,1116.3,1160.1,182.6,59137.0,167,170

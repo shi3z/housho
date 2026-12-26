@@ -1,0 +1,92 @@
+{
+ "schema": "housho-tts-calibration-1",
+ "note": "PRELIMINARY, development tasks (pilot set), single agent",
+ "trials": 6,
+ "missing_rewards": 0,
+ "grid_solved": {
+  "1100": 1,
+  "1400": 4,
+  "1700": 4
+ },
+ "solved_total": 4,
+ "w_star": 1700,
+ "rule": "in the band; nearest to half, ties to the larger budget",
+ "rows": [
+  {
+   "slot": "C1_W_s1101_arm1",
+   "seed": 1101,
+   "task": "custom-memory-heap-crash",
+   "reward": 1.0,
+   "wall_s": 1266.026,
+   "generated": 14794,
+   "gpu_s": 259.572547855,
+   "prompt_rows": 65531,
+   "status": "done",
+   "exception": ""
+  },
+  {
+   "slot": "C1_W_s1101_arm1",
+   "seed": 1101,
+   "task": "dna-assembly",
+   "reward": 0.0,
+   "wall_s": 1700.857,
+   "generated": 22243,
+   "gpu_s": 370.791046258,
+   "prompt_rows": 33267,
+   "status": "timeout",
+   "exception": ""
+  },
+  {
+   "slot": "C1_W_s1101_arm1",
+   "seed": 1101,
+   "task": "fix-ocaml-gc",
+   "reward": 1.0,
+   "wall_s": 1214.99,
+   "generated": 10475,
+   "gpu_s": 250.809612783,
+   "prompt_rows": 95373,
+   "status": "done",
+   "exception": ""
+  },
+  {
+   "slot": "C1_W_s1101_arm1",
+   "seed": 1101,
+   "task": "install-windows-3.11",
+   "reward": 0.0,
+   "wall_s": 1700.859,
+   "generated": 18481,
+   "gpu_s": 371.982488416,
+   "prompt_rows": 63968,
+   "status": "timeout",
+   "exception": ""
+  },
+  {
+   "slot": "C1_W_s1101_arm1",
+   "seed": 1101,
+   "task": "mailman",
+   "reward": 1.0,
+   "wall_s": 1373.801,
+   "generated": 16002,
+   "gpu_s": 318.504601009,
+   "prompt_rows": 79254,
+   "status": "done",
+   "exception": ""
+  },
+  {
+   "slot": "C1_W_s1101_arm1",
+   "seed": 1101,
+   "task": "rstan-to-pystan",
+   "reward": 1.0,
+   "wall_s": 1004.173,
+   "generated": 8394,
+   "gpu_s": 124.549248643,
+   "prompt_rows": 38500,
+   "status": "done",
+   "exception": ""
+  }
+ ],
+ "t_star": 15000,
+ "g_star": 280,
+ "solved_within_t_star": 3,
+ "solved_within_g_star": 3
+}

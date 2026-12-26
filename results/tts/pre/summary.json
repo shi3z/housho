@@ -1,0 +1,1077 @@
+{
+ "note": "PRELIMINARY: development tasks, at most 12 trials per arm and budget definition. No conclusion from single runs. A small sample that shows no difference is NOT evidence that the arms are equally capable. Speed is not ability.",
+ "slots": 7,
+ "trials": 42,
+ "script_hours_total": 3.448,
+ "device_hours_total": 3.191,
+ "superseded": [
+  {
+   "slot": "P1_W_s1101_arm2",
+   "why": "one trial (wdm-design) ran as a fallback because the keep-alive shell under tini was taken for running state (addendum 1b); repeated as P1_W_s1101_arm2r",
+   "solved": 0,
+   "attempted": 6,
+   "script_s": 1650
+  }
+ ],
+ "token_budget": [],
+ "all_seeds": {
+  "wall": {
+   "1": {
+    "slots": 1,
+    "seeds": [
+     1101
+    ],
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "by_stratum": {
+     "short": [
+      0,
+      2
+     ],
+     "medium": [
+      0,
+      2
+     ],
+     "long": [
+      0,
+      2
+     ]
+    },
+    "wall_used_s_mean": 1443.0,
+    "generated_total": 133268.0,
+    "generated_trials_counted": 6,
+    "generated_per_trial": 22211.333333333332,
+    "prompt_rows_per_trial": 33274.5,
+    "cached_tokens_per_trial": 1207.5,
+    "by_role_per_trial": {
+     "scout": 0.0,
+     "lead": 0.0,
+     "attempt": 22211.333333333332,
+     "verifier": 0.0,
+     "judge": 0.0,
+     "critic": 0.0,
+     "retry": 0.0,
+     "finalize": 0.0
+    },
+    "device_hours": 0.431,
+    "script_hours": 0.468,
+    "attributed_gpu_hours": 0.415,
+    "solved_per_device_hour": 0.0,
+    "solved_per_script_hour": 0.0,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "solved_per_million_generated": 0.0,
+    "ended": {
+     "by itself": 1,
+     "stopped (output limit)": 1,
+     "wall clock": 4
+    },
+    "fallbacks": [],
+    "solved_tasks": [],
+    "max_expert_hours_solved": null,
+    "solved_never_by_arm1": [],
+    "solved_by_arm1_never_here": [],
+    "root_reports": null,
+    "plans_written": null,
+    "trials_with_candidate": null,
+    "verdicts": null,
+    "solved_by_chosen_verdict": null,
+    "retries": null,
+    "retries_merged": null,
+    "rebuttals": null,
+    "sandbox_ops_failed": 0,
+    "sandbox_s_per_trial": 0.0
+   },
+   "2": {
+    "slots": 1,
+    "seeds": [
+     1101
+    ],
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "by_stratum": {
+     "short": [
+      0,
+      2
+     ],
+     "medium": [
+      0,
+      2
+     ],
+     "long": [
+      0,
+      2
+     ]
+    },
+    "wall_used_s_mean": 1381.5281666666667,
+    "generated_total": 259523.0,
+    "generated_trials_counted": 6,
+    "generated_per_trial": 43253.833333333336,
+    "prompt_rows_per_trial": 55963.0,
+    "cached_tokens_per_trial": 12075.0,
+    "by_role_per_trial": {
+     "scout": 0.0,
+     "lead": 0.0,
+     "attempt": 43253.833333333336,
+     "verifier": 0.0,
+     "judge": 0.0,
+     "critic": 0.0,
+     "retry": 0.0,
+     "finalize": 0.0
+    },
+    "device_hours": 0.395,
+    "script_hours": 0.429,
+    "attributed_gpu_hours": 0.382,
+    "solved_per_device_hour": 0.0,
+    "solved_per_script_hour": 0.0,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "solved_per_million_generated": 0.0,
+    "ended": {
+     "wall clock": 6
+    },
+    "fallbacks": [],
+    "solved_tasks": [],
+    "max_expert_hours_solved": null,
+    "solved_never_by_arm1": [],
+    "solved_by_arm1_never_here": [],
+    "root_reports": null,
+    "plans_written": null,
+    "trials_with_candidate": 4,
+    "verdicts": null,
+    "solved_by_chosen_verdict": null,
+    "retries": null,
+    "retries_merged": null,
+    "rebuttals": null,
+    "sandbox_ops_failed": 0,
+    "sandbox_s_per_trial": 2.066666666666667
+   },
+   "3": {
+    "slots": 1,
+    "seeds": [
+     1101
+    ],
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "by_stratum": {
+     "short": [
+      0,
+      2
+     ],
+     "medium": [
+      0,
+      2
+     ],
+     "long": [
+      0,
+      2
+     ]
+    },
+    "wall_used_s_mean": 1382.5535,
+    "generated_total": 223930.0,
+    "generated_trials_counted": 6,
+    "generated_per_trial": 37321.666666666664,
+    "prompt_rows_per_trial": 59695.5,
+    "cached_tokens_per_trial": 17612.5,
+    "by_role_per_trial": {
+     "scout": 3605.1666666666665,
+     "lead": 0.0,
+     "attempt": 33716.5,
+     "verifier": 0.0,
+     "judge": 0.0,
+     "critic": 0.0,
+     "retry": 0.0,
+     "finalize": 0.0
+    },
+    "device_hours": 0.396,
+    "script_hours": 0.432,
+    "attributed_gpu_hours": 0.382,
+    "solved_per_device_hour": 0.0,
+    "solved_per_script_hour": 0.0,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "solved_per_million_generated": 0.0,
+    "ended": {
+     "wall clock": 6
+    },
+    "fallbacks": [],
+    "solved_tasks": [],
+    "max_expert_hours_solved": null,
+    "solved_never_by_arm1": [],
+    "solved_by_arm1_never_here": [],
+    "root_reports": {
+     "report": 3,
+     "commands": 3
+    },
+    "plans_written": null,
+    "trials_with_candidate": 3,
+    "verdicts": null,
+    "solved_by_chosen_verdict": null,
+    "retries": null,
+    "retries_merged": null,
+    "rebuttals": null,
+    "sandbox_ops_failed": 0,
+    "sandbox_s_per_trial": 2.5833333333333335
+   },
+   "4": {
+    "slots": 1,
+    "seeds": [
+     1101
+    ],
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "by_stratum": {
+     "short": [
+      0,
+      2
+     ],
+     "medium": [
+      0,
+      2
+     ],
+     "long": [
+      0,
+      2
+     ]
+    },
+    "wall_used_s_mean": 1381.2765,
+    "generated_total": 242136.0,
+    "generated_trials_counted": 6,
+    "generated_per_trial": 40356.0,
+    "prompt_rows_per_trial": 50926.333333333336,
+    "cached_tokens_per_trial": 25752.5,
+    "by_role_per_trial": {
+     "scout": 3967.1666666666665,
+     "lead": 4772.333333333333,
+     "attempt": 31616.5,
+     "verifier": 0.0,
+     "judge": 0.0,
+     "critic": 0.0,
+     "retry": 0.0,
+     "finalize": 0.0
+    },
+    "device_hours": 0.395,
+    "script_hours": 0.431,
+    "attributed_gpu_hours": 0.382,
+    "solved_per_device_hour": 0.0,
+    "solved_per_script_hour": 0.0,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "solved_per_million_generated": 0.0,
+    "ended": {
+     "wall clock": 6
+    },
+    "fallbacks": [],
+    "solved_tasks": [],
+    "max_expert_hours_solved": null,
+    "solved_never_by_arm1": [],
+    "solved_by_arm1_never_here": [],
+    "root_reports": {
+     "report": 3,
+     "commands": 3
+    },
+    "plans_written": [
+     0,
+     12
+    ],
+    "trials_with_candidate": 6,
+    "verdicts": null,
+    "solved_by_chosen_verdict": null,
+    "retries": null,
+    "retries_merged": null,
+    "rebuttals": null,
+    "sandbox_ops_failed": 0,
+    "sandbox_s_per_trial": 3.6
+   },
+   "5": {
+    "slots": 1,
+    "seeds": [
+     1101
+    ],
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "by_stratum": {
+     "short": [
+      0,
+      2
+     ],
+     "medium": [
+      0,
+      2
+     ],
+     "long": [
+      0,
+      2
+     ]
+    },
+    "wall_used_s_mean": 1157.6158333333333,
+    "generated_total": 207203.0,
+    "generated_trials_counted": 6,
+    "generated_per_trial": 34533.833333333336,
+    "prompt_rows_per_trial": 47962.666666666664,
+    "cached_tokens_per_trial": 31608.0,
+    "by_role_per_trial": {
+     "scout": 4023.6666666666665,
+     "lead": 4804.0,
+     "attempt": 20276.333333333332,
+     "verifier": 5429.833333333333,
+     "judge": 0.0,
+     "critic": 0.0,
+     "retry": 0.0,
+     "finalize": 0.0
+    },
+    "device_hours": 0.346,
+    "script_hours": 0.382,
+    "attributed_gpu_hours": 0.332,
+    "solved_per_device_hour": 0.0,
+    "solved_per_script_hour": 0.0,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "solved_per_million_generated": 0.0,
+    "ended": {
+     "wall clock": 6
+    },
+    "fallbacks": [],
+    "solved_tasks": [],
+    "max_expert_hours_solved": null,
+    "solved_never_by_arm1": [],
+    "solved_by_arm1_never_here": [],
+    "root_reports": {
+     "report": 3,
+     "commands": 3
+    },
+    "plans_written": [
+     0,
+     12
+    ],
+    "trials_with_candidate": 5,
+    "verdicts": {
+     "PASS": 0,
+     "FAIL": 0,
+     "unknown": 11,
+     "inconsistent": 0
+    },
+    "solved_by_chosen_verdict": {
+     "None": [
+      0,
+      1
+     ],
+     "unknown": [
+      0,
+      5
+     ]
+    },
+    "retries": 0,
+    "retries_merged": 0,
+    "rebuttals": null,
+    "sandbox_ops_failed": 0,
+    "sandbox_s_per_trial": 4.9
+   },
+   "4b": {
+    "slots": 1,
+    "seeds": [
+     1101
+    ],
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "by_stratum": {
+     "short": [
+      0,
+      2
+     ],
+     "medium": [
+      0,
+      2
+     ],
+     "long": [
+      0,
+      2
+     ]
+    },
+    "wall_used_s_mean": 1382.2169999999999,
+    "generated_total": 237307.0,
+    "generated_trials_counted": 6,
+    "generated_per_trial": 39551.166666666664,
+    "prompt_rows_per_trial": 56068.0,
+    "cached_tokens_per_trial": 21423.166666666668,
+    "by_role_per_trial": {
+     "scout": 3483.5,
+     "lead": 4377.5,
+     "attempt": 31690.166666666668,
+     "verifier": 0.0,
+     "judge": 0.0,
+     "critic": 0.0,
+     "retry": 0.0,
+     "finalize": 0.0
+    },
+    "device_hours": 0.396,
+    "script_hours": 0.421,
+    "attributed_gpu_hours": 0.382,
+    "solved_per_device_hour": 0.0,
+    "solved_per_script_hour": 0.0,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "solved_per_million_generated": 0.0,
+    "ended": {
+     "wall clock": 6
+    },
+    "fallbacks": [],
+    "solved_tasks": [],
+    "max_expert_hours_solved": null,
+    "solved_never_by_arm1": [],
+    "solved_by_arm1_never_here": [],
+    "root_reports": {
+     "report": 4,
+     "commands": 2
+    },
+    "plans_written": [
+     4,
+     12
+    ],
+    "trials_with_candidate": 4,
+    "verdicts": null,
+    "solved_by_chosen_verdict": null,
+    "retries": null,
+    "retries_merged": null,
+    "rebuttals": null,
+    "sandbox_ops_failed": 0,
+    "sandbox_s_per_trial": 3.65
+   },
+   "5b": {
+    "slots": 1,
+    "seeds": [
+     1101
+    ],
+    "trials": 6,
+    "attempted": 6,
+    "solved": 0,
+    "missing": 0,
+    "missing_trials": [],
+    "by_stratum": {
+     "short": [
+      0,
+      2
+     ],
+     "medium": [
+      0,
+      2
+     ],
+     "long": [
+      0,
+      2
+     ]
+    },
+    "wall_used_s_mean": 877.1256666666667,
+    "generated_total": 164290.0,
+    "generated_trials_counted": 6,
+    "generated_per_trial": 27381.666666666668,
+    "prompt_rows_per_trial": 46341.166666666664,
+    "cached_tokens_per_trial": 24168.0,
+    "by_role_per_trial": {
+     "scout": 3281.3333333333335,
+     "lead": 4145.5,
+     "attempt": 13327.333333333334,
+     "verifier": 4968.666666666667,
+     "judge": 0.0,
+     "critic": 367.8333333333333,
+     "retry": 1291.0,
+     "finalize": 0.0
+    },
+    "device_hours": 0.411,
+    "script_hours": 0.428,
+    "attributed_gpu_hours": 0.395,
+    "solved_per_device_hour": 0.0,
+    "solved_per_script_hour": 0.0,
+    "solved_per_attributed_gpu_hour": 0.0,
+    "solved_per_million_generated": 0.0,
+    "ended": {
+     "wall clock": 6
+    },
+    "fallbacks": [],
+    "solved_tasks": [],
+    "max_expert_hours_solved": null,
+    "solved_never_by_arm1": [],
+    "solved_by_arm1_never_here": [],
+    "root_reports": {
+     "report": 3,
+     "commands": 3
+    },
+    "plans_written": [
+     4,
+     12
+    ],
+    "trials_with_candidate": 2,
+    "verdicts": {
+     "PASS": 0,
+     "FAIL": 1,
+     "unknown": 4,
+     "inconsistent": 0
+    },
+    "solved_by_chosen_verdict": {
+     "None": [
+      0,
+      4
+     ],
+     "unknown": [
+      0,
+      2
+     ]
+    },
+    "retries": 1,
+    "retries_merged": 0,
+    "rebuttals": {
+     "HOLDS": 0,
+     "DEFECTS": 1,
+     "unknown": 1,
+     "overruled_verifier": 1
+    },
+    "sandbox_ops_failed": 0,
+    "sandbox_s_per_trial": 4.466666666666667
+   }
+  },
+  "token": {}
+ },
+ "by_seed": {
+  "wall": {
+   "1101": {
+    "1": {
+     "slots": 1,
+     "seeds": [
+      1101
+     ],
+     "trials": 6,
+     "attempted": 6,
+     "solved": 0,
+     "missing": 0,
+     "missing_trials": [],
+     "by_stratum": {
+      "short": [
+       0,
+       2
+      ],
+      "medium": [
+       0,
+       2
+      ],
+      "long": [
+       0,
+       2
+      ]
+     },
+     "wall_used_s_mean": 1443.0,
+     "generated_total": 133268.0,
+     "generated_trials_counted": 6,
+     "generated_per_trial": 22211.333333333332,
+     "prompt_rows_per_trial": 33274.5,
+     "cached_tokens_per_trial": 1207.5,
+     "by_role_per_trial": {
+      "scout": 0.0,
+      "lead": 0.0,
+      "attempt": 22211.333333333332,
+      "verifier": 0.0,
+      "judge": 0.0,
+      "critic": 0.0,
+      "retry": 0.0,
+      "finalize": 0.0
+     },
+     "device_hours": 0.431,
+     "script_hours": 0.468,
+     "attributed_gpu_hours": 0.415,
+     "solved_per_device_hour": 0.0,
+     "solved_per_script_hour": 0.0,
+     "solved_per_attributed_gpu_hour": 0.0,
+     "solved_per_million_generated": 0.0,
+     "ended": {
+      "by itself": 1,
+      "stopped (output limit)": 1,
+      "wall clock": 4
+     },
+     "fallbacks": [],
+     "solved_tasks": [],
+     "max_expert_hours_solved": null,
+     "solved_never_by_arm1": [],
+     "solved_by_arm1_never_here": [],
+     "root_reports": null,
+     "plans_written": null,
+     "trials_with_candidate": null,
+     "verdicts": null,
+     "solved_by_chosen_verdict": null,
+     "retries": null,
+     "retries_merged": null,
+     "rebuttals": null,
+     "sandbox_ops_failed": 0,
+     "sandbox_s_per_trial": 0.0
+    },
+    "2": {
+     "slots": 1,
+     "seeds": [
+      1101
+     ],
+     "trials": 6,
+     "attempted": 6,
+     "solved": 0,
+     "missing": 0,
+     "missing_trials": [],
+     "by_stratum": {
+      "short": [
+       0,
+       2
+      ],
+      "medium": [
+       0,
+       2
+      ],
+      "long": [
+       0,
+       2
+      ]
+     },
+     "wall_used_s_mean": 1381.5281666666667,
+     "generated_total": 259523.0,
+     "generated_trials_counted": 6,
+     "generated_per_trial": 43253.833333333336,
+     "prompt_rows_per_trial": 55963.0,
+     "cached_tokens_per_trial": 12075.0,
+     "by_role_per_trial": {
+      "scout": 0.0,
+      "lead": 0.0,
+      "attempt": 43253.833333333336,
+      "verifier": 0.0,
+      "judge": 0.0,
+      "critic": 0.0,
+      "retry": 0.0,
+      "finalize": 0.0
+     },
+     "device_hours": 0.395,
+     "script_hours": 0.429,
+     "attributed_gpu_hours": 0.382,
+     "solved_per_device_hour": 0.0,
+     "solved_per_script_hour": 0.0,
+     "solved_per_attributed_gpu_hour": 0.0,
+     "solved_per_million_generated": 0.0,
+     "ended": {
+      "wall clock": 6
+     },
+     "fallbacks": [],
+     "solved_tasks": [],
+     "max_expert_hours_solved": null,
+     "solved_never_by_arm1": [],
+     "solved_by_arm1_never_here": [],
+     "root_reports": null,
+     "plans_written": null,
+     "trials_with_candidate": 4,
+     "verdicts": null,
+     "solved_by_chosen_verdict": null,
+     "retries": null,
+     "retries_merged": null,
+     "rebuttals": null,
+     "sandbox_ops_failed": 0,
+     "sandbox_s_per_trial": 2.066666666666667
+    },
+    "3": {
+     "slots": 1,
+     "seeds": [
+      1101
+     ],
+     "trials": 6,
+     "attempted": 6,
+     "solved": 0,
+     "missing": 0,
+     "missing_trials": [],
+     "by_stratum": {
+      "short": [
+       0,
+       2
+      ],
+      "medium": [
+       0,
+       2
+      ],
+      "long": [
+       0,
+       2
+      ]
+     },
+     "wall_used_s_mean": 1382.5535,
+     "generated_total": 223930.0,
+     "generated_trials_counted": 6,
+     "generated_per_trial": 37321.666666666664,
+     "prompt_rows_per_trial": 59695.5,
+     "cached_tokens_per_trial": 17612.5,
+     "by_role_per_trial": {
+      "scout": 3605.1666666666665,
+      "lead": 0.0,
+      "attempt": 33716.5,
+      "verifier": 0.0,
+      "judge": 0.0,
+      "critic": 0.0,
+      "retry": 0.0,
+      "finalize": 0.0
+     },
+     "device_hours": 0.396,
+     "script_hours": 0.432,
+     "attributed_gpu_hours": 0.382,
+     "solved_per_device_hour": 0.0,
+     "solved_per_script_hour": 0.0,
+     "solved_per_attributed_gpu_hour": 0.0,
+     "solved_per_million_generated": 0.0,
+     "ended": {
+      "wall clock": 6
+     },
+     "fallbacks": [],
+     "solved_tasks": [],
+     "max_expert_hours_solved": null,
+     "solved_never_by_arm1": [],
+     "solved_by_arm1_never_here": [],
+     "root_reports": {
+      "report": 3,
+      "commands": 3
+     },
+     "plans_written": null,
+     "trials_with_candidate": 3,
+     "verdicts": null,
+     "solved_by_chosen_verdict": null,
+     "retries": null,
+     "retries_merged": null,
+     "rebuttals": null,
+     "sandbox_ops_failed": 0,
+     "sandbox_s_per_trial": 2.5833333333333335
+    },
+    "4": {
+     "slots": 1,
+     "seeds": [
+      1101
+     ],
+     "trials": 6,
+     "attempted": 6,
+     "solved": 0,
+     "missing": 0,
+     "missing_trials": [],
+     "by_stratum": {
+      "short": [
+       0,
+       2
+      ],
+      "medium": [
+       0,
+       2
+      ],
+      "long": [
+       0,
+       2
+      ]
+     },
+     "wall_used_s_mean": 1381.2765,
+     "generated_total": 242136.0,
+     "generated_trials_counted": 6,
+     "generated_per_trial": 40356.0,
+     "prompt_rows_per_trial": 50926.333333333336,
+     "cached_tokens_per_trial": 25752.5,
+     "by_role_per_trial": {
+      "scout": 3967.1666666666665,
+      "lead": 4772.333333333333,
+      "attempt": 31616.5,
+      "verifier": 0.0,
+      "judge": 0.0,
+      "critic": 0.0,
+      "retry": 0.0,
+      "finalize": 0.0
+     },
+     "device_hours": 0.395,
+     "script_hours": 0.431,
+     "attributed_gpu_hours": 0.382,
+     "solved_per_device_hour": 0.0,
+     "solved_per_script_hour": 0.0,
+     "solved_per_attributed_gpu_hour": 0.0,
+     "solved_per_million_generated": 0.0,
+     "ended": {
+      "wall clock": 6
+     },
+     "fallbacks": [],
+     "solved_tasks": [],
+     "max_expert_hours_solved": null,
+     "solved_never_by_arm1": [],
+     "solved_by_arm1_never_here": [],
+     "root_reports": {
+      "report": 3,
+      "commands": 3
+     },
+     "plans_written": [
+      0,
+      12
+     ],
+     "trials_with_candidate": 6,
+     "verdicts": null,
+     "solved_by_chosen_verdict": null,
+     "retries": null,
+     "retries_merged": null,
+     "rebuttals": null,
+     "sandbox_ops_failed": 0,
+     "sandbox_s_per_trial": 3.6
+    },
+    "5": {
+     "slots": 1,
+     "seeds": [
+      1101
+     ],
+     "trials": 6,
+     "attempted": 6,
+     "solved": 0,
+     "missing": 0,
+     "missing_trials": [],
+     "by_stratum": {
+      "short": [
+       0,
+       2
+      ],
+      "medium": [
+       0,
+       2
+      ],
+      "long": [
+       0,
+       2
+      ]
+     },
+     "wall_used_s_mean": 1157.6158333333333,
+     "generated_total": 207203.0,
+     "generated_trials_counted": 6,
+     "generated_per_trial": 34533.833333333336,
+     "prompt_rows_per_trial": 47962.666666666664,
+     "cached_tokens_per_trial": 31608.0,
+     "by_role_per_trial": {
+      "scout": 4023.6666666666665,
+      "lead": 4804.0,
+      "attempt": 20276.333333333332,
+      "verifier": 5429.833333333333,
+      "judge": 0.0,
+      "critic": 0.0,
+      "retry": 0.0,
+      "finalize": 0.0
+     },
+     "device_hours": 0.346,
+     "script_hours": 0.382,
+     "attributed_gpu_hours": 0.332,
+     "solved_per_device_hour": 0.0,
+     "solved_per_script_hour": 0.0,
+     "solved_per_attributed_gpu_hour": 0.0,
+     "solved_per_million_generated": 0.0,
+     "ended": {
+      "wall clock": 6
+     },
+     "fallbacks": [],
+     "solved_tasks": [],
+     "max_expert_hours_solved": null,
+     "solved_never_by_arm1": [],
+     "solved_by_arm1_never_here": [],
+     "root_reports": {
+      "report": 3,
+      "commands": 3
+     },
+     "plans_written": [
+      0,
+      12
+     ],
+     "trials_with_candidate": 5,
+     "verdicts": {
+      "PASS": 0,
+      "FAIL": 0,
+      "unknown": 11,
+      "inconsistent": 0
+     },
+     "solved_by_chosen_verdict": {
+      "None": [
+       0,
+       1
+      ],
+      "unknown": [
+       0,
+       5
+      ]
+     },
+     "retries": 0,
+     "retries_merged": 0,
+     "rebuttals": null,
+     "sandbox_ops_failed": 0,
+     "sandbox_s_per_trial": 4.9
+    },
+    "4b": {
+     "slots": 1,
+     "seeds": [
+      1101
+     ],
+     "trials": 6,
+     "attempted": 6,
+     "solved": 0,
+     "missing": 0,
+     "missing_trials": [],
+     "by_stratum": {
+      "short": [
+       0,
+       2
+      ],
+      "medium": [
+       0,
+       2
+      ],
+      "long": [
+       0,
+       2
+      ]
+     },
+     "wall_used_s_mean": 1382.2169999999999,
+     "generated_total": 237307.0,
+     "generated_trials_counted": 6,
+     "generated_per_trial": 39551.166666666664,
+     "prompt_rows_per_trial": 56068.0,
+     "cached_tokens_per_trial": 21423.166666666668,
+     "by_role_per_trial": {
+      "scout": 3483.5,
+      "lead": 4377.5,
+      "attempt": 31690.166666666668,
+      "verifier": 0.0,
+      "judge": 0.0,
+      "critic": 0.0,
+      "retry": 0.0,
+      "finalize": 0.0
+     },
+     "device_hours": 0.396,
+     "script_hours": 0.421,
+     "attributed_gpu_hours": 0.382,
+     "solved_per_device_hour": 0.0,
+     "solved_per_script_hour": 0.0,
+     "solved_per_attributed_gpu_hour": 0.0,
+     "solved_per_million_generated": 0.0,
+     "ended": {
+      "wall clock": 6
+     },
+     "fallbacks": [],
+     "solved_tasks": [],
+     "max_expert_hours_solved": null,
+     "solved_never_by_arm1": [],
+     "solved_by_arm1_never_here": [],
+     "root_reports": {
+      "report": 4,
+      "commands": 2
+     },
+     "plans_written": [
+      4,
+      12
+     ],
+     "trials_with_candidate": 4,
+     "verdicts": null,
+     "solved_by_chosen_verdict": null,
+     "retries": null,
+     "retries_merged": null,
+     "rebuttals": null,
+     "sandbox_ops_failed": 0,
+     "sandbox_s_per_trial": 3.65
+    },
+    "5b": {
+     "slots": 1,
+     "seeds": [
+      1101
+     ],
+     "trials": 6,
+     "attempted": 6,
+     "solved": 0,
+     "missing": 0,
+     "missing_trials": [],
+     "by_stratum": {
+      "short": [
+       0,
+       2
+      ],
+      "medium": [
+       0,
+       2
+      ],
+      "long": [
+       0,
+       2
+      ]
+     },
+     "wall_used_s_mean": 877.1256666666667,
+     "generated_total": 164290.0,
+     "generated_trials_counted": 6,
+     "generated_per_trial": 27381.666666666668,
+     "prompt_rows_per_trial": 46341.166666666664,
+     "cached_tokens_per_trial": 24168.0,
+     "by_role_per_trial": {
+      "scout": 3281.3333333333335,
+      "lead": 4145.5,
+      "attempt": 13327.333333333334,
+      "verifier": 4968.666666666667,
+      "judge": 0.0,
+      "critic": 367.8333333333333,
+      "retry": 1291.0,
+      "finalize": 0.0
+     },
+     "device_hours": 0.411,
+     "script_hours": 0.428,
+     "attributed_gpu_hours": 0.395,
+     "solved_per_device_hour": 0.0,
+     "solved_per_script_hour": 0.0,
+     "solved_per_attributed_gpu_hour": 0.0,
+     "solved_per_million_generated": 0.0,
+     "ended": {
+      "wall clock": 6
+     },
+     "fallbacks": [],
+     "solved_tasks": [],
+     "max_expert_hours_solved": null,
+     "solved_never_by_arm1": [],
+     "solved_by_arm1_never_here": [],
+     "root_reports": {
+      "report": 3,
+      "commands": 3
+     },
+     "plans_written": [
+      4,
+      12
+     ],
+     "trials_with_candidate": 2,
+     "verdicts": {
+      "PASS": 0,
+      "FAIL": 1,
+      "unknown": 4,
+      "inconsistent": 0
+     },
+     "solved_by_chosen_verdict": {
+      "None": [
+       0,
+       4
+      ],
+      "unknown": [
+       0,
+       2
+      ]
+     },
+     "retries": 1,
+     "retries_merged": 0,
+     "rebuttals": {
+      "HOLDS": 0,
+      "DEFECTS": 1,
+      "unknown": 1,
+      "overruled_verifier": 1
+     },
+     "sandbox_ops_failed": 0,
+     "sandbox_s_per_trial": 4.466666666666667
+    }
+   }
+  },
+  "token": {}
+ }
+}

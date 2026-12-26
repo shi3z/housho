@@ -1,0 +1,7 @@
+slot,budget,seed,arm,task,difficulty,reward,solved,exception,final_status,fallback,wall_used_s,generated,prompt_rows,gpu_row_share_s,sessions,forks,forks_why,due_not_forked,trig_same_failure,trig_unknown_cause,trig_requested,verify_requested,branches,adopted,findings_only,fork_generated,fork_cap,branch_generated,branch_gpu_s,wasted_generated,wasted_gpu_s,skipped_no_budget,skipped_live_state,skipped_no_isolation,skipped_no_plan,skipped_no_room,checks,check_pass,check_fail,check_unknown,check_skipped,check_generated,check_s,fork_record,result_record,sandbox_ops_failed,plans
+C1_W_s1101_arm1,wall,1101,1,custom-memory-heap-crash,medium,1.0,1,,done,,1266.032,14794,65531,259.572548,1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,False,False,0,
+C1_W_s1101_arm1,wall,1101,1,dna-assembly,hard,0.0,0,,timeout,,1701.344,22243,33267,370.791046,1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,False,False,0,
+C1_W_s1101_arm1,wall,1101,1,fix-ocaml-gc,hard,1.0,1,,done,,1215.477,10475,95373,250.809613,1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,False,False,0,
+C1_W_s1101_arm1,wall,1101,1,install-windows-3.11,hard,0.0,0,,timeout,,1701.338,18481,63968,371.982488,1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,False,False,0,
+C1_W_s1101_arm1,wall,1101,1,mailman,medium,1.0,1,,done,,1374.271,16002,79254,318.504601,1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,False,False,0,
+C1_W_s1101_arm1,wall,1101,1,rstan-to-pystan,medium,1.0,1,,done,,1004.587,8394,38500,124.549249,1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,False,False,0,
