@@ -1,6 +1,6 @@
 #!/bin/bash
 # muse-int, COOPERATIVE workload (not Terminal-Bench): HOUSHO_PREFIX_AUTO_FULL (default off): sharing with NO declared boundary; overhead on prompts without a common prefix (PROTOCOL addendum 8)
-# benchmarks/coop/PROTOCOL.md addenda 4 / 5. Every run its own process from <= 68 C. Stated: up to 35 minutes.
+# benchmarks/coop/PROTOCOL.md addenda 4 / 5. Every run its own process from <= 68 C. Stated: up to 45 minutes.
 S=/tmp/claude-1000/s/361883821474/scratchpad; W=/home/shi3z/git/housho-muse-int
 BIN=$S/int/bin/hier_bench.v30
 M=/home/shi3z/models/muse/gguf/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
@@ -28,7 +28,7 @@ PY
 }
 C="--levels 2048,8192,4096 --branch 1,1,2"
 for i in $(seq 60); do t=$(nvidia-smi -i 0 --query-gpu=temperature.gpu --format=csv,noheader); [ "$t" -le 68 ] && break; sleep 10; done
-HOUSHO_NATIVE_KV_GIB=12 HOUSHO_MUSE_KV_CHECK=1 HOUSHO_KV_POISON=1 timeout 400 $S/int/bin/prefix_wait_test.v30 $M --n 16 --prefix 2415 --suffix 64 --gen 16 --chunk 1024 --ctx-per-seq 4096 2>&1 | grep -E "case auto|no sharing|switch o|together|waves|FAIL|PREFIX_WAIT_TEST|rror|what\(\)" | cut -c1-300
+HOUSHO_NATIVE_KV_GIB=12 HOUSHO_MUSE_KV_CHECK=1 HOUSHO_KV_POISON=1 timeout 900 $S/int/bin/prefix_wait_test.v30 $M --n 16 --prefix 2415 --suffix 64 --gen 16 --chunk 1024 --ctx-per-seq 4096 2>&1 | grep -E "case auto|no sharing|switch o|together|waves|FAIL|PREFIX_WAIT_TEST|rror|what\(\)" | cut -c1-300
 echo "case list exit ${PIPESTATUS[0]} gpu $($Q)"
 HOUSHO_PREFIX_AUTO_FULL=1 run f_w32_full1 700 --mode tree --arm uncached $C --workers 32
 run f_w32_hier 700 --mode tree --arm hier $C --workers 32

@@ -48,10 +48,7 @@ for f in sorted(glob.glob(raw + "/*.json")):
     q = sorted(w.get("queue_s", 0.0) for w in j.get("workers_detail", []))
     if q:
         r.update(queue_mean_s=sum(q) / len(q), queue_p50_s=q[len(q) // 2], queue_p95_s=q[min(len(q) - 1, int(0.95 * len(q)))], queue_max_s=q[-1])
-    # first token of a worker counted from the start of the run (its submission time + its own time to the first token)
-    t = sorted(w["done_s"] - w["own_s"] + w["ttft_s"] for w in j.get("workers_detail", []) if "ttft_s" in w)
-    if t:
-        r.update(ttft_from_start_mean_s=sum(t) / len(t), ttft_from_start_p50_s=t[len(t) // 2], ttft_from_start_p95_s=t[min(len(t) - 1, int(0.95 * len(t)))])
+    # (first token: all_started_s = the last worker's first token counted from the start of the run, as the benchmark measures it)
     # management cost: time spent on forks, releases, parking snapshots and planning passes (scheduler thread, host side)
     for k in ("snapshot_copy_s", "step_plan_s", "prefix_miss_late_rows", "prefix_miss_concurrent_rows", "prefix_miss_overlap_rows", "prefix_miss_evicted_rows", "prefix_miss_gaveup_rows", "prefix_miss_short_rows"):
         r[k] = j.get(k, "")

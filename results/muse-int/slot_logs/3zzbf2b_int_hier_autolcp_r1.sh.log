@@ -1,0 +1,37 @@
+start 2026-12-26T13:17:39+09:00 gpu 83, 1410 MHz, 427 MiB, 123.31 W
+6d56fe99f795ab80dff7d7bf54b88eb2db3e00878415f7a6165fe095663a1bfd  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/hier_bench.v29
+  reference (switch off): prompt tokens evaluated 39694 of 39694 submitted, wall 24.968 s
+case list exit 124 gpu 83, 1410 MHz, 427 MiB, 124.97 W
+a1_w32_autolcp: cooled: 68, 1410 MHz, 427 MiB, 95.59 W
+HIER tree arm auto levels [2048,8192,4096] branch [1,1,2] workers 32 private 0 | rows 19455 of 464704 logical (dedup 0.958) | preload 0.00 s, fork 0.0001 s, release 0.0002 s, all started 18.28 s, wall 37.3 s | generated 8192, completed 32 of 32, errors 0 | done p50 37.3 p95 37.3 s, own p50 20.1 p95 20.1 s | kv positions 28992 | replies hash 700a90b3ecca5a02 | released: cells 0, pool back yes | global 0.386 GB in use, 6.44 GB saved, share 0.943 | local 0.662 GB in use, 2.29 GB saved, share 0.776
+a1_w32_autolcp: exit 0 2026-12-26T13:29:29+09:00 gpu 82, 1410 MHz, 427 MiB, 127.32 W
+a1_w32_autolcp: GPU under load (7 samples of 5 s): temperature 74-84 C, clock min 1305 mean 1350 MHz, power mean 301 max 337 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+a1_w32_hier: cooled: 68, 1410 MHz, 427 MiB, 91.30 W
+HIER tree arm hier levels [2048,8192,4096] branch [1,1,2] workers 32 private 0 | rows 19455 of 464704 logical (dedup 0.958) | preload 17.23 s, fork 0.0104 s, release 0.0001 s, all started 18.33 s, wall 37.2 s | generated 8192, completed 32 of 32, errors 0 | done p50 37.2 p95 37.2 s, own p50 19.9 p95 19.9 s | kv positions 29056 | replies hash 700a90b3ecca5a02 | released: cells 0, pool back yes | global 0.387 GB in use, 6.47 GB saved, share 0.944 | local 0.746 GB in use, 2.29 GB saved, share 0.754
+a1_w32_hier: exit 0 2026-12-26T13:32:09+09:00 gpu 82, 1410 MHz, 427 MiB, 125.45 W
+a1_w32_hier: GPU under load (7 samples of 5 s): temperature 74-84 C, clock min 1290 mean 1356 MHz, power mean 295 max 322 W, throttle reasons 0x0000000000000000 0x0000000000000004
+a1_w32_auto: cooled: 68, 1410 MHz, 427 MiB, 93.17 W
+HIER tree arm auto levels [2048,8192,4096] branch [1,1,2] workers 32 private 0 | rows 29854 of 464704 logical (dedup 0.936) | preload 0.00 s, fork 0.0001 s, release 0.0002 s, all started 26.82 s, wall 46.8 s | generated 8192, completed 32 of 32, errors 0 | done p50 46.8 p95 46.8 s, own p50 21.4 p95 21.4 s | kv positions 39296 | replies hash 700a90b3ecca5a02 | released: cells 0, pool back yes | global 0.523 GB in use, 6.16 GB saved, share 0.922 | local 0.578 GB in use, 2.29 GB saved, share 0.799
+a1_w32_auto: exit 0 2026-12-26T13:34:49+09:00 gpu 83, 1410 MHz, 427 MiB, 128.16 W
+a1_w32_auto: GPU under load (9 samples of 5 s): temperature 74-84 C, clock min 1245 mean 1317 MHz, power mean 268 max 315 W, throttle reasons 0x0000000000000000 0x0000000000000004 0x0000000000000020
+a1_w128_hier: cooled: 68, 1410 MHz, 427 MiB, 91.21 W
+HIER tree arm hier levels [2048,8192,4096] branch [1,1,2] workers 128 private 0 | rows 22047 of 1858816 logical (dedup 0.988) | preload 17.23 s, fork 0.0447 s, release 0.0004 s, all started 21.37 s, wall 70.3 s | generated 32768, completed 128 of 128, errors 0 | done p50 70.3 p95 70.3 s, own p50 52.9 p95 52.9 s | kv positions 59776 | replies hash 40d13cabc1361b30 | released: cells 0, pool back yes | global 0.796 GB in use, 24.95 GB saved, share 0.969 | local 1.973 GB in use, 9.16 GB saved, share 0.823
+a1_w128_hier: exit 0 2026-12-26T13:38:12+09:00 gpu 83, 1410 MHz, 427 MiB, 128.37 W
+a1_w128_hier: GPU under load (14 samples of 5 s): temperature 74-84 C, clock min 990 mean 1211 MHz, power mean 243 max 321 W, throttle reasons 0x0000000000000004 0x0000000000000020
+a1_w128_auto: cooled: 68, 1410 MHz, 427 MiB, 92.37 W
+HIER tree arm auto levels [2048,8192,4096] branch [1,1,2] workers 128 private 0 | rows 32446 of 1858816 logical (dedup 0.983) | preload 0.00 s, fork 0.0003 s, release 0.0007 s, all started 30.12 s, wall 81.7 s | generated 32768, completed 128 of 128, errors 0 | done p50 81.6 p95 81.7 s, own p50 55.7 p95 55.9 s | kv positions 70016 | replies hash 40d13cabc1361b30 | released: cells 0, pool back yes | global 0.932 GB in use, 24.65 GB saved, share 0.964 | local 1.804 GB in use, 9.16 GB saved, share 0.835
+a1_w128_auto: exit 0 2026-12-26T13:41:56+09:00 gpu 83, 1410 MHz, 427 MiB, 127.23 W
+a1_w128_auto: GPU under load (16 samples of 5 s): temperature 74-84 C, clock min 1005 mean 1183 MHz, power mean 234 max 319 W, throttle reasons 0x0000000000000004 0x0000000000000020 0x0000000000000024
+a1_w128_autolcp: cooled: 68, 1410 MHz, 427 MiB, 92.88 W
+HIER tree arm auto levels [2048,8192,4096] branch [1,1,2] workers 128 private 0 | rows 22047 of 1858816 logical (dedup 0.988) | preload 0.00 s, fork 0.0003 s, release 0.0004 s, all started 21.35 s, wall 70.7 s | generated 32768, completed 128 of 128, errors 0 | done p50 70.7 p95 70.7 s, own p50 53.4 p95 53.4 s | kv positions 59712 | replies hash 40d13cabc1361b30 | released: cells 0, pool back yes | global 0.795 GB in use, 24.92 GB saved, share 0.969 | local 1.889 GB in use, 9.16 GB saved, share 0.829
+a1_w128_autolcp: exit 0 2026-12-26T13:45:29+09:00 gpu 83, 1410 MHz, 427 MiB, 126.60 W
+a1_w128_autolcp: GPU under load (14 samples of 5 s): temperature 74-84 C, clock min 1050 mean 1212 MHz, power mean 241 max 322 W, throttle reasons 0x0000000000000004 0x0000000000000020
+a1_w32_autolcp_diag: cooled: 68, 1410 MHz, 427 MiB, 92.67 W
+HIER tree arm auto levels [2048,8192,4096] branch [1,1,2] workers 32 private 0 | rows 19455 of 464704 logical (dedup 0.958) | preload 0.00 s, fork 0.0001 s, release 0.0001 s, all started 18.26 s, wall 37.3 s | generated 8192, completed 32 of 32, errors 0 | done p50 37.3 p95 37.3 s, own p50 20.0 p95 20.0 s | kv positions 28992 | replies hash 700a90b3ecca5a02 | released: cells 0, pool back yes | global 0.386 GB in use, 6.44 GB saved, share 0.943 | local 0.662 GB in use, 2.29 GB saved, share 0.776
+a1_w32_autolcp_diag: exit 0 2026-12-26T13:48:39+09:00 gpu 82, 1410 MHz, 427 MiB, 126.35 W
+a1_w32_autolcp_diag: GPU under load (7 samples of 5 s): temperature 74-84 C, clock min 1290 mean 1350 MHz, power mean 302 max 320 W, throttle reasons 0x0000000000000000 0x0000000000000004
+a1_w32_auto_diag: cooled: 68, 1410 MHz, 427 MiB, 93.36 W
+HIER tree arm auto levels [2048,8192,4096] branch [1,1,2] workers 32 private 0 | rows 29854 of 464704 logical (dedup 0.936) | preload 0.00 s, fork 0.0001 s, release 0.0002 s, all started 26.82 s, wall 46.9 s | generated 8192, completed 32 of 32, errors 0 | done p50 46.9 p95 46.9 s, own p50 21.4 p95 21.4 s | kv positions 39296 | replies hash 700a90b3ecca5a02 | released: cells 0, pool back yes | global 0.523 GB in use, 6.16 GB saved, share 0.922 | local 0.578 GB in use, 2.29 GB saved, share 0.799
+a1_w32_auto_diag: exit 0 2026-12-26T13:51:29+09:00 gpu 83, 1410 MHz, 427 MiB, 127.61 W
+a1_w32_auto_diag: GPU under load (9 samples of 5 s): temperature 74-84 C, clock min 1245 mean 1320 MHz, power mean 279 max 328 W, throttle reasons 0x0000000000000004 0x0000000000000020
+end 2026-12-26T13:51:29+09:00 gpu 83, 1410 MHz, 427 MiB, 127.61 W
