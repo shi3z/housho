@@ -121,7 +121,7 @@ DEVELOPMENT measurements, not official scores. 16 agents, the 8 pilot tasks x 2,
 launcher command, options and hard wall limit (3,240 s) as `muse_sf_p16_off` (run 2026-12-25, 6 / 16 solved, 10
 agent time-outs). The launcher has no seed option: the sampler seeds are whatever the server draws, so "same seed"
 is NOT controlled and run-to-run variation is part of every difference. Three pairs planned, order off1 (done),
-on1, on2, off2, off3, on3 (slots `3zzbf1z3`, `3zzbf2c`, `3zzbf2d`, `3zzbf3a`, `3zzbf3b`); the number actually run
+on1, on2, off2, off3, on3 (slots `3zzbf1z3`, `3zzbf2c`, `3zzbf2c1`, `3zzbf2c2`, `3zzbf2c3`; queue order after renaming on1, off2, off3, on3, on2); the number actually run
 is stated with the result.
 
 Reported per run and per arm (mean and range): solved, agent time-outs, completion time of the trials, share of

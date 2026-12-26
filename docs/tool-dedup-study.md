@@ -190,3 +190,59 @@ The switch changes what the model sees, so adoption needs task success, not toke
 - `old_forks` is the old model; no Muse run with thought forks exists, so scope (ii) is not measured for Muse.
 - GPU cost uses the fitted 1.06-1.21 ms per prompt row (hot, trace replay); real-agent runs measured 1.4-1.9 ms per charged row (status document, section 5), which would raise every GPU-seconds figure here by roughly 20-80 %.
 
+
+## 9. Tool output over time in one agent: measured upper bound (2026-12-26, before building anything)
+
+Owner's priority (fourth set, 2026-12-26): prefill is about half of the real load; deduplicate tool output over
+time first. Census of what a tool result shows the model against what the SAME agent was shown before, from three
+finished development runs on `muse-int` (16 agents single flight off, 16 agents on, 8 agents off;
+`scripts/tool_overlap_census.py`, aggregates only, tokens ESTIMATED as bytes / 3). "In context" = no compaction
+(budget or stall rebuild) lies between the two showings; after a compaction the earlier copy is gone and nothing
+may be assumed available.
+
+| share of shown tool tokens | 16 agents off | 16 agents on | 8 agents off |
+|---|---|---|---|
+| shown tool tokens | 504,790 | 501,539 | 273,810 |
+| whole result identical to an earlier one, still in context | 0.0 % | 0.0 % | 0.0 % |
+| whole result identical, earlier copy removed by a compaction | 1.6 % | 3.1 % | 1.9 % |
+| line shown before, still in context | 9.7 % | 10.3 % | 8.1 % |
+| - of it in runs of >= 8 consecutive such lines (what a "lines as in result N" reference could reach) | 6.3 % | 6.8 % | 4.2 % |
+| line shown before, earlier copy removed by a compaction | 11.5 % | 12.9 % | 16.2 % |
+| line repeated inside one result | 5.5 % | 4.0 % | 4.8 % |
+| - of it consecutive identical lines (lossless folding) | 0.2 % | 0.1 % | 0.2 % |
+| short lines (< 12 bytes) | 2.8 % | 2.8 % | 2.9 % |
+| first time | 68.9 % | 66.9 % | 66.1 % |
+
+By kind of call (16 agents off, tokens): file reads 126,293 (first time 61,003; shown before and still in context
+16,233; shown before a compaction 30,495 + 8,176 whole results); read-only commands 145,170 (first time 105,322);
+side-effecting commands 224,254 (first time 180,494; these always run, only what is shown could be folded).
+
+Reading (ARITHMETIC on the measured shares; tool results are 66 % of evaluated prompt rows and new prompt rows are
+36.4 % of the wall in the 16-agent off run):
+
+- A re-run of the same command or a re-read of an unchanged file while the earlier result is still in the context
+  does not occur (0 results in 1,351). The repeats that exist (1.6-3.1 %) all follow a compaction: they are a cost
+  of compaction, not something a cache may answer with "unchanged".
+- The safe upper bound of deduplication over time - block references to results still in the context plus
+  lossless folding - is 4.4-6.9 % of tool tokens = about 3-4.5 % of prompt rows = about 1.5-2.5 % of the wall,
+  before the cost of the reference text and of any follow-up read. NOT BUILT: below the 5 % line, with a risk to
+  solving ability (the model has to find the referred lines).
+- 13-18 % of tool tokens show again what a compaction removed, and compaction rebuilds are 24.9-30.4 % of prompt
+  rows (target < 5 %). The larger terms are therefore (a) compaction itself (append-only step A, budget sweep) and
+  (b) the size of results: results of 1,025-2,048 tokens are 78 % of tool tokens, the registered
+  output-by-reference prototype (section 6: 34.4 % of prompt rows by replay). Their registered A/B runs were moved
+  forward in the queue (slots `3zzbf2d1`-`3zzbf2d8`), solved count as the guard.
+
+Two effects, kept in separate columns from here on (16-agent pair 1, MEASURED rows):
+
+| | single flight off | single flight on |
+|---|---|---|
+| prompt rows evaluated | 655,841 | 630,641 |
+| rows not evaluated: start from a parked prefix snapshot (initial prefix sharing) | 74,009 | 77,214 |
+| rows not evaluated: tool-output reduction (none active in these runs) | 0 | 0 |
+| rows evaluated again after compaction (share; target < 5 %) | 199,565 (30.4 %) | 157,254 (24.9 %) |
+
+The 3,205-row difference in snapshot starts is inside run-to-run variation (unseeded sampling, one pair): in
+independent real agents the common prefix is one system prompt, already served by the parked snapshot with single
+flight off. The large factors of the cooperative workload (15.8x on the three-level cell) come from prefixes of
+10K-14K tokens shared by every worker and do not carry over to this load.
