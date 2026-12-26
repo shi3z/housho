@@ -1,0 +1,148 @@
+start 2026-12-26T10:43:29+09:00 gpu 83, 1410 MHz, 427 MiB
+b364fd865174c54a54509eac8516872c21f4e8ce4aa4182f43c69e93fd69dc78  /tmp/claude-1000/s/361883821474/scratchpad/int/bin/prefix_wait_test.v27
+cooled: 68, 1410 MHz, 427 MiB
+=== (a) case list
+  reference (switch off): prompt tokens evaluated 39694 of 39694 submitted, wall 24.906 s
+  share
+    evaluated 3469 (once: 3469), waits 15, from the snapshot 15, takeovers 0, wait mean 1.5142 s max 1.5146 s, wall 2.904 s
+  cancel (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.7518 s, creator: cancelled, 0 tokens
+  release (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.7825 s, creator: cancelled, 0 tokens
+  pause (the creator, inside the prefix)
+    evaluated 5884, waits 15, from the snapshot 14, takeovers 1, wait max 2.9804 s, creator: max_tokens, 16 tokens
+  timeout (HOUSHO_PREFIX_WAIT_MAX_S shorter than the prefix takes)
+  timeout with HOUSHO_PREFIX_WAIT_PROGRESS=1 (the same short bound, but the creator keeps advancing)
+  progress bound, creator cancelled (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 5453, waits 15, hits 14, takeovers 1, timeouts 0, wait max 3.8225 s
+    ok   nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+  progress bound, creator released (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 5453, waits 15, hits 14, takeovers 1, timeouts 0, wait max 3.9327 s
+    ok   nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+  progress bound, creator stalled (paused) (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 5884, waits 15, hits 14, takeovers 1, timeouts 0, wait max 3.9397 s
+    ok   nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+  ownership (virtual clock): creator advances, bound 5 passesscheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+    evaluated 3469 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+  ownership (virtual clock): creator cancelled after the waiters have waited longer than the bound
+    evaluated 3405 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the creation right moved to exactly one waiter
+    ok   no waiter gave up behind the new creator (its progress counts from the takeover)
+  ownership (virtual clock): creator STANDS STILL (injected stall, stays admitted)
+    evaluated 3469 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the creation right was handed over exactly once
+    FAIL every other waiter started from the new creator's snapshot
+  ownership (virtual clock): every waiter cancelled; then creator and every waiter cancelled
+    evaluated 2479 (prefix 2415, once = 3469), waits 15, hits 0, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    evaluated 2415 (prefix 2415, once = 3469), waits 15, hits 0, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the evaluation of the prefix stopped (fewer rows than the prefix has)
+  nopark (no snapshot can be parked)
+    evaluated 39694, waits 15, park failed 16, went on unshared 14, takeovers 0, wall 37.567 s (switch off 39.121 s)
+  tokens (same length, one token different)
+  offset (the same tokens, not at position 0)
+  nested (one group snapshots the prefix, the other its first half)
+    evaluated 14336 of 39690 submitted (switch off 39690), waits 14, from a snapshot 14, takeovers 0
+case scope: two scopes, the same prompts
+PREFIX_WAIT_TEST FAILED (4)
+exit 1 gpu 83, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== (a2) case list, prefill chunk 128 (the prefix takes 19 passes, the bound of the ownership cases is 5)
+  reference (switch off): prompt tokens evaluated 39694 of 39694 submitted, wall 24.919 s
+  share
+    evaluated 3469 (once: 3469), waits 15, from the snapshot 15, takeovers 0, wait mean 1.5144 s max 1.5148 s, wall 2.909 s
+  cancel (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.7541 s, creator: cancelled, 0 tokens
+  release (the creator, inside the prefix)
+    evaluated 5453, waits 15, from the snapshot 14, takeovers 1, wait max 2.8494 s, creator: cancelled, 0 tokens
+  pause (the creator, inside the prefix)
+    evaluated 5884, waits 15, from the snapshot 14, takeovers 1, wait max 3.0319 s, creator: max_tokens, 16 tokens
+  timeout (HOUSHO_PREFIX_WAIT_MAX_S shorter than the prefix takes)
+  timeout with HOUSHO_PREFIX_WAIT_PROGRESS=1 (the same short bound, but the creator keeps advancing)
+  progress bound, creator cancelled (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 5453, waits 15, hits 14, takeovers 1, timeouts 0, wait max 3.9871 s
+    ok   nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+  progress bound, creator released (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 5453, waits 15, hits 14, takeovers 1, timeouts 0, wait max 4.0150 s
+    ok   nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+  progress bound, creator stalled (paused) (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    evaluated 5884, waits 15, hits 14, takeovers 1, timeouts 0, wait max 4.0018 s
+    ok   nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+  ownership (virtual clock): creator advances, bound 5 passes
+    evaluated 3469 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+  ownership (virtual clock): creator cancelled after the waiters have waited longer than the bound
+    evaluated 3405 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the creation right moved to exactly one waiter
+    ok   no waiter gave up behind the new creator (its progress counts from the takeover)
+  ownership (virtual clock): creator STANDS STILL (injected stall, stays admitted)
+    evaluated 3469 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the creation right was handed over exactly once
+    FAIL every other waiter started from the new creator's snapshot
+  ownership (virtual clock): every waiter cancelled; then creator and every waiter cancelled
+    evaluated 2479 (prefix 2415, once = 3469), waits 15, hits 0, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    evaluated 2415 (prefix 2415, once = 3469), waits 15, hits 0, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the evaluation of the prefix stopped (fewer rows than the prefix has)
+  nopark (no snapshot can be parked)
+    evaluated 39694, waits 15, park failed 16, went on unshared 14, takeovers 0, wall 43.041 s (switch off 37.367 s)
+  tokens (same length, one token different)
+  offset (the same tokens, not at position 0)
+  nested (one group snapshots the prefix, the other its first half)
+    evaluated 14336 of 39690 submitted (switch off 39690), waits 14, from a snapshot 14, takeovers 0
+case scope: two scopes, the same prompts
+PREFIX_WAIT_TEST FAILED (4)
+exit 1 gpu 83, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== (a-old) case list, behaviour before the fix (ownership checks expected to FAIL)
+  timeout (HOUSHO_PREFIX_WAIT_MAX_S shorter than the prefix takes)
+  timeout with HOUSHO_PREFIX_WAIT_PROGRESS=1 (the same short bound, but the creator keeps advancing)
+  progress bound, creator cancelled (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    FAIL nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+    FAIL the prefix was evaluated at most three times (the creator's part, the takeover, the resumed creator)
+  progress bound, creator released (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    FAIL nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+    FAIL the prefix was evaluated at most three times (the creator's part, the takeover, the resumed creator)
+  progress bound, creator stalled (paused) (HOUSHO_PREFIX_WAIT_PROGRESS=1, the short bound)
+    FAIL nobody gave up behind the new creator (it advances; its progress counts from the takeover)
+    FAIL the prefix was evaluated at most three times (the creator's part, the takeover, the resumed creator)
+  NOTE: HOUSHO_PREFIX_WAIT_TEST_OLD is set: the behaviour before the fix; the ownership checkscheduler: row selection: decode batch 128, step budget 0 ms, max wait 10 s, cost 26 + 0.61 * rows + 0.036 * kpos
+s below are EXPECTED TO FAIL
+  ownership (virtual clock): creator advances, bound 5 passes
+    evaluated 3469 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+  ownership (virtual clock): creator cancelled after the waiters have waited longer than the bound
+    evaluated 3405 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the creation right moved to exactly one waiter
+  ownership (virtual clock): creator STANDS STILL (injected stall, stays admitted)
+    evaluated 3469 (prefix 2415, once = 3469), waits 15, hits 15, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the creation right was handed over exactly once
+    FAIL every other waiter started from the new creator's snapshot
+  ownership (virtual clock): every waiter cancelled; then creator and every waiter cancelled
+    evaluated 2479 (prefix 2415, once = 3469), waits 15, hits 0, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    evaluated 2415 (prefix 2415, once = 3469), waits 15, hits 0, takeovers 0, handovers 0, timeouts 0, stale reports 0
+    FAIL the evaluation of the prefix stopped (fewer rows than the prefix has)
+PREFIX_WAIT_TEST FAILED (10)
+exit 1 (1 expected) gpu 83, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== (b) memory pressure, host tier
+  pressure (24 other contexts holding 2415 tokens each; 16 contexts with the common prefix)
+    switch off: evaluated 99214, wall 37.49 s, mem_waits 0, engine evictions 96, bytes to host 3982098432, to gpu 2308833280
+    switch on:  evaluated 62989, wall 7.00 s, mem_waits 0, engine evictions 135 (counters run on from the first run), waits 15 hits 15 takeovers 0 timeouts 0 unshared 0, wait max 3.24 s
+    ok   pressure: every context ends in both runs
+    ok   pressure: no context ends with an error
+    ok   pressure: every reply equal to the switch-off run
+    ok   pressure: contexts waited for the prefix
+    ok   pressure: every wait ended
+    ok   pressure: fewer prompt rows than with the switch off
+    ok   pressure: nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 gpu 83, 1410 MHz, 427 MiB
+cooled: 68, 1410 MHz, 427 MiB
+=== (c) 64K x 8, defaults
+SWEEP n 8 submitted 512525 | wait: evaluated 64525 (87.4 % fewer than arithmetic base 512525) waits 7 hits 7 takeovers 0 timeouts 0 wait_mean_s 149.249 wait_max_s 149.931 ttft_p50 151.868 p95 151.868 max 151.868 wall 152.945 kv_positions_used_live 3072 | base of the first 1: evaluated 64064 ttft_p50 133.670 max 133.670 wall 134.491 equal_replies yes
+SWEEP n 8 prefix 64000: evaluations of the common prefix 1.00 (switch off: 8), prompt tokens not evaluated 448000, all started after 151.868 s
+    ok   sweep: replies equal to the switch-off run of the first contexts
+SWEEP n 8 pool global: gpu_bytes_in_use 865599488 pages_shared 1000 references 9016 bytes_saved_by_sharing 6815744000 (base gpu_bytes_in_use -)
+SWEEP n 8 pool local: gpu_bytes_in_use 122683392 pages_shared 31 references 296 bytes_saved_by_sharing 633864192 (base gpu_bytes_in_use -)
+    ok   sweep: every context ends
+    ok   sweep: nothing is held at the end
+PREFIX_WAIT_TEST ALL PASS
+exit 0 gpu 83, 1410 MHz, 427 MiB
+end 2026-12-26T11:21:15+09:00 gpu 83, 1410 MHz, 427 MiB
