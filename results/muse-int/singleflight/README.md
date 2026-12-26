@@ -112,7 +112,23 @@ Deterministic CPU reproduction (`build/prefix_wait_test_mock <gguf> --n 16`, thr
 | creator stands still | hand-overs 0, time-outs 15, 17,182 rows: FAIL | hand-overs 1, time-outs 0, 14 from the new creator's snapshot: pass |
 | whole list | FAILED (6 checks) | ALL PASS |
 
-GPU regression of this build: slot `3zzbf2a` (result below when it has run).
+GPU regression of this build (binary v27 = 25c9dad, 2026-12-26; logs `3zzbf2a`, `3zzbf2a1` in `../slot_logs/`):
+
+| part | result |
+|---|---|
+| case list, defaults, strict page table + poison, 128 rows per pass (`3zzbf2a1`) | ALL PASS. Creator cancelled after the bound: takeovers 1, time-outs 0, 14 of 15 from the new creator's snapshot, 4,813 rows. Creator stands still: hand-overs 1, time-outs 0, 14 from the snapshot. All cancelled: evaluation stopped at 1,408 of 2,415 prefix rows |
+| the same with the old behaviour (`HOUSHO_PREFIX_WAIT_TEST_OLD=1`) | FAILED (11 checks) as expected: creator cancelled - takeovers 1, time-outs 14, 38,623 rows; creator stands still - hand-overs 0, time-outs 15, 39,694 rows |
+| memory pressure, ring + host tier, 2 GiB pool (`3zzbf2a`) | pass: 62,989 rows against 99,214, wall 7.0 s against 37.5 s, 15 waits / 15 hits, no time-out, replies equal |
+| 64K common prefix x 8, nothing set (`3zzbf2a`) | pass: prefix evaluated once (64,525 of 512,525 rows), 7 waits / 7 hits, no time-out, replies equal, all started after 151.9 s |
+| CPU on the same tree | prefix_wait_test ALL PASS, chat_format_test 106 / 106, prompt goldens of both models IDENTICAL (281,788 and 365,662 bytes), agent_tier_test, sched_policy_test, serve_mock_test |
+
+Note on `3zzbf2a`: its first two parts ran with 1,024 rows per pass, where the creator finishes the 2,415-token prefix
+in 3 passes (the prefill chunk only applies when decoding rows are present), so the cancel and the stall arrived
+after the prefix was parked and 4 virtual-clock checks failed without exercising a hand-over; `3zzbf2a1` repeats
+them with 128 rows per pass. A set-up flaw of the test, not a wrong result.
+
+**Tag `muse-singleflight-ownership-20261226`** = 25c9dad (new; `muse-singleflight-default-20261225` is not moved and
+still names the commit with the takeover fault).
 
 ## Real agents, single flight on against off: pair design (registered 2026-12-26 08:16, before the on-runs)
 
