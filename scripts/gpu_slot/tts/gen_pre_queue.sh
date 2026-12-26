@@ -24,5 +24,12 @@ case $B in
     Q4) [ "$T" -gt 0 ] || { echo "Q4 needs T"; exit 2; }; i=0; for a in 1 4b 5b; do i=$((i + 1)); wrap 66${i}_tts_pre_Q4_T_s2202_arm$a.sh "" "Q4_T_s2202_arm$a $a token 2202 $T"; done ;;
     # addendum 3 (owner's redesign): calibration of the single agent on the pilot set, then arms A-D there
     C1) wrap 671_tts_cal_C1_W_s1101_arm1.sh "PRE_SET=pilot" "C1_W_s1101_arm1 1 wall 1101" ;;
+    # addendum 3a: plumbing check of the adaptive fork (two pilot tasks outside the calibration set; triggers lowered so that a fork happens)
+    X0) wrap 672_tts_af_X0_plumbing.sh "PRE_SET=pilot PRE_TASKS=large-scale-text-editing,qemu-startup PRE_WALL_S=700 PRE_TSTAR=20000 PRE_AF_EXTRA='{\"af_same_error\":1,\"af_fail_streak\":1,\"af_gap_turns\":1}'" "${X0_ID:-X0} D wall 7" ;;
+    # blocks E: W* T* G* from the calibration (arguments 4-6); E1..E4 as registered
+    E1) i=0; for a in C D 4b; do i=$((i + 1)); wrap 68${i}_tts_af_E1_W_s1101_arm$a.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "E1_W_s1101_arm$a $a wall 1101"; done ;;
+    E2) i=0; for a in 1 C; do i=$((i + 1)); wrap 69${i}_tts_af_E2_W_s2202_arm$a.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "E2_W_s2202_arm$a $a wall 2202"; done ;;
+    E3) wrap 693_tts_af_E3_T_s1101_armC.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "E3_T_s1101_armC C token 1101 $5" ;;
+    E4) wrap 694_tts_af_E4_G_s1101_armC.sh "PRE_SET=pilot PRE_WALL_S=${4:?W*} PRE_TSTAR=${5:?T*}" "E4_G_s1101_armC C gpu 1101 ${6:?G*}" ;;
     *) echo "unknown block $B"; exit 2 ;;
 esac
