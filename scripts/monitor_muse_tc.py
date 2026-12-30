@@ -459,12 +459,34 @@ def self_test() -> int:
         sent2, m2 = send_alert_mail("subj", "body", "stale", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=5100.0)
         sent3, m3 = send_alert_mail("subj", "body", "stale", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=8700.0)
         assert sent1 and (not sent2) and sent3, f"cooldown mismatch: {m1} / {m2} / {m3}"
+
+        # 4. End-to-end corrupt-JSON recovery MUST NOT re-send duplicate port alert when independent notify cooldown is active
+        # Simulate prior alert already sent at t=10000 for "new_alerts"
+        s_init, _ = send_alert_mail("prior", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=10000.0)
+        assert s_init
+        # Corrupt the main state file while notify state file remains intact
+        tmp_st.write_text('{"last_poll_epoch": 10000, "ports": {TRUNCATED', encoding="utf-8")
+        rec_state, creason = load_state_checked(tmp_st, quarantine_on_corrupt=True)
+        assert rec_state == {} and creason is not None
+        # Recovery poll #1 sees existing mem_waits=5 and kv=90%: port new_alerts fires internally,
+        # but independent notify-state.json suppresses duplicate "new_alerts" notification within cooldown!
+        r1 = {"uptime_h": 18.0, "kv_global_util_pct": 90.0, "mem_waits": 5, "evictions": 0, "kv_compute_stalls": 0, "gpu": {"mem_free_mib": 25000}}
+        _, new1, p_after1 = evaluate_alerts_with_state(r1, rec_state)
+        assert new1  # mem_waits=5 re-evaluated on blank state
+        s_dup1, m_dup1 = send_alert_mail("dup1", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=10300.0)
+        assert not s_dup1 and "NOTIFY_COOLDOWN" in m_dup1, f"expected cooldown suppression after corrupt recovery: {m_dup1}"
+        # Recovery poll #2 (next 5-min tick): mem_waits delta=0 (quiet), KV re-latches on streak=2 -> STILL suppressed by cooldown!
+        r2 = {"uptime_h": 18.1, "kv_global_util_pct": 90.0, "mem_waits": 5, "evictions": 0, "kv_compute_stalls": 0, "gpu": {"mem_free_mib": 25000}}
+        _, new2, _ = evaluate_alerts_with_state(r2, p_after1)
+        assert r2["mem_waits_delta"] == 0 and any(a.startswith("KV_GLOBAL_UTIL:") for a in new2)
+        s_dup2, m_dup2 = send_alert_mail("dup2", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=10600.0)
+        assert not s_dup2 and "NOTIFY_COOLDOWN" in m_dup2, f"expected cooldown suppression on poll#2 after corrupt recovery: {m_dup2}"
     finally:
         for p in tmp_dir.glob("*"):
             p.unlink(missing_ok=True)
         tmp_dir.rmdir()
 
-    print("SELF-TEST PASS: hysteresis, restart reset, atomic write, corrupt-JSON quarantine/exit3, freshness, and notify cooldown all verified")
+    print("SELF-TEST PASS: hysteresis, restart reset, atomic write, corrupt-JSON quarantine/exit3 + post-recovery cooldown suppression, freshness, and notify cooldown all verified")
     return 0
 
 
@@ -529,11 +551,11 @@ def main() -> int:
     new_state = {"last_poll_utc": ts_utc, "last_poll_epoch": round(now_ep, 2), "ports": new_ports_state}
     atomic_write_json(state_path, new_state)
 
-    any_new = bool(global_new)
-    alert_lines = list(global_new)
+    any_port_new = False
+    alert_lines = []
     for p in snap["ports"]:
         if p.get("new_alerts"):
-            any_new = True
+            any_port_new = True
             alert_lines.append(f":{p['port']} ({p['role']}) new={p['new_alerts']} kv={p.get('kv_global_util_pct')}% fires={p.get('alert_fire_counts')}")
         g = p.get("gpu", {})
         tc_str = (
@@ -555,7 +577,17 @@ def main() -> int:
             f"active={p.get('active_alerts')} new={p.get('new_alerts')} fires={p.get('alert_fire_counts')}"
         )
 
-    if any_new and (args.notify or args.notify_dry_run):
+    if global_new and (args.notify or args.notify_dry_run):
+        _, cmsg = send_alert_mail(
+            f"[housho-monitor] 状態ファイル破損復旧 ({ts_utc})",
+            "状態ファイルが破損していたため退避・再構築しました。\n\n" + "\n".join(global_new) + "\n",
+            "state_corrupt",
+            notify_state_path,
+            cooldown_sec=args.notify_cooldown_sec,
+            dry_run=args.notify_dry_run,
+        )
+        print(cmsg)
+    if any_port_new and (args.notify or args.notify_dry_run):
         _, nmsg = send_alert_mail(
             f"[housho-monitor] 新規アラート検知 ({ts_utc})",
             "tsuginosuke の housho-serve (:8400/:8402) 監視で新規アラートを検知しました。\n\n" + "\n".join(alert_lines) + "\n",
@@ -565,7 +597,7 @@ def main() -> int:
             dry_run=args.notify_dry_run,
         )
         print(nmsg)
-    return 2 if any_new else 0
+    return 2 if (any_port_new or bool(global_new)) else 0
 
 
 if __name__ == "__main__":
