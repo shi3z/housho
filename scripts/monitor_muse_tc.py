@@ -88,18 +88,24 @@ def send_alert_mail(
     dry_run: bool = False,
     now_epoch: float | None = None,
 ) -> tuple[bool, str]:
-    """Send alert via cf-mail with independent cooldown state. Returns (sent, status_msg)."""
+    """Send alert via cf-mail with independent cooldown state.
+    Dual-corruption policy (Fail-Open): if notify_state_path itself is missing or corrupt,
+    quarantine the corrupt file, allow at most ONE alert emission (preferring a single duplicate
+    over silent failure), and atomically recreate notify_state_path so subsequent polls are
+    rate-limited again for cooldown_sec.
+    """
     now = time.time() if now_epoch is None else float(now_epoch)
-    nst, _ = load_state_checked(notify_state_path, quarantine_on_corrupt=False)
+    nst, n_corrupt = load_state_checked(notify_state_path, quarantine_on_corrupt=True)
     last_sent = float(nst.get(notify_key, 0.0))
     if last_sent > 0.0 and (now - last_sent) < cooldown_sec:
         rem = int(cooldown_sec - (now - last_sent))
         return False, f"NOTIFY_COOLDOWN({notify_key}, {rem}s remaining)"
+    note = f", notify_state_recovered={n_corrupt}" if n_corrupt else ""
 
     if dry_run:
         nst[notify_key] = round(now, 2)
         atomic_write_json(notify_state_path, nst)
-        return True, f"NOTIFY_DRY_RUN(to={CFMAIL_TO}, cc={CFMAIL_CC}, subject={subject})"
+        return True, f"NOTIFY_DRY_RUN(to={CFMAIL_TO}, cc={CFMAIL_CC}, subject={subject}{note})"
 
     env = os.environ.copy()
     env["PATH"] = f"/home/shi3z/.nvm/versions/node/v20.19.6/bin:{env.get('PATH', '')}"
@@ -117,7 +123,7 @@ def send_alert_mail(
         return False, f"NOTIFY_FAILED(rc={r.returncode}, err={r.stderr.strip()[:160]})"
     nst[notify_key] = round(now, 2)
     atomic_write_json(notify_state_path, nst)
-    return True, f"NOTIFY_SENT({r.stdout.strip()})"
+    return True, f"NOTIFY_SENT({r.stdout.strip()}{note})"
 
 
 def fetch_json(url: str) -> dict:
@@ -481,12 +487,32 @@ def self_test() -> int:
         assert r2["mem_waits_delta"] == 0 and any(a.startswith("KV_GLOBAL_UTIL:") for a in new2)
         s_dup2, m_dup2 = send_alert_mail("dup2", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=10600.0)
         assert not s_dup2 and "NOTIFY_COOLDOWN" in m_dup2, f"expected cooldown suppression on poll#2 after corrupt recovery: {m_dup2}"
+
+        # 5. Dual corruption / simultaneous loss (BOTH state.json AND notify-state.json corrupt or missing):
+        #    Fail-Open policy: quarantine corrupt notify-state, permit ONE re-emission (no silent failure),
+        #    atomically recreate notify-state, and immediately re-engage cooldown on the next poll!
+        tmp_st.write_text("{CORRUPT_MAIN", encoding="utf-8")
+        tmp_nst.write_text("{CORRUPT_NOTIFY", encoding="utf-8")
+        rec_dual, reason_dual = load_state_checked(tmp_st, quarantine_on_corrupt=True)
+        assert rec_dual == {} and reason_dual is not None
+        s_dual1, m_dual1 = send_alert_mail("dual1", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=20000.0)
+        assert s_dual1 and "notify_state_recovered=" in m_dual1, f"expected fail-open single emit on dual corrupt: {m_dual1}"
+        assert list(tmp_dir.glob("notify.json.corrupt.*")), "corrupt notify-state was not quarantined"
+        # Next poll 5 min later: cooldown is immediately re-engaged!
+        s_dual2, m_dual2 = send_alert_mail("dual2", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=20300.0)
+        assert (not s_dual2) and "NOTIFY_COOLDOWN" in m_dual2, f"expected cooldown re-engaged after dual corrupt: {m_dual2}"
+        # Dual missing (both files wiped): identical Fail-Open 1 emit then cooldown
+        tmp_st.unlink(missing_ok=True)
+        tmp_nst.unlink(missing_ok=True)
+        s_wipe1, _ = send_alert_mail("wipe1", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=30000.0)
+        s_wipe2, m_wipe2 = send_alert_mail("wipe2", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=30300.0)
+        assert s_wipe1 and (not s_wipe2) and "NOTIFY_COOLDOWN" in m_wipe2
     finally:
         for p in tmp_dir.glob("*"):
             p.unlink(missing_ok=True)
         tmp_dir.rmdir()
 
-    print("SELF-TEST PASS: hysteresis, restart reset, atomic write, corrupt-JSON quarantine/exit3 + post-recovery cooldown suppression, freshness, and notify cooldown all verified")
+    print("SELF-TEST PASS: hysteresis, restart reset, atomic write, single & dual corrupt/wipe (fail-open + cooldown re-engage), freshness, and notify cooldown all verified")
     return 0
 
 

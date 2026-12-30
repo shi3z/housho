@@ -334,6 +334,13 @@ struct Stats {
     // Waits per job: submit -> first batch that carried it; one stay without a seat (recorded when the seat is given);
     // submit -> first generated token.
     WaitHist queue_wait, park_wait, ttft;
+    // Weighted / adaptive SJF (policy 2/3) split & transition observability
+    int64_t wsjf_split_steps        = 0;
+    int64_t wsjf_nfresh_transitions = 0;
+    int64_t wsjf_fb_transitions     = 0;
+    int64_t wsjf_fb_hist[4]         = {};  // [<=512, 640, 768, other]
+    int     wsjf_prev_nfresh        = -1;
+    int     wsjf_prev_fb            = -1;
 };
 
 // Measured cost of the contexts of one owner (an agent, a branch, a probe). The scheduler is the only writer; any

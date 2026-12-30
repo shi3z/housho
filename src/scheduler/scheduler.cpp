@@ -1677,16 +1677,14 @@ bool Scheduler::step() {
             }
             if (n_aged > 0 && n_fresh > 0) {
                 if (cfg_.prefill_policy == 3) {
-                    // Adaptive: guarantee fresh at least 512 tok/step (when budget>=1024), expand with fresh queue length
-                    // up to 768 tok/step while preserving at least 256 tok/step for aged prompts (all 64-tok tile aligned).
+                    // Adaptive: keep fresh_budget strictly on 64-tok FA2 tiles {512, 640, 768} even when n_decode>0
+                    // lowers budget from 1024 to 1024-n_decode (fixing integer-division floor drop to 448/831).
                     if (budget >= 256) {
-                        const int min_fresh = std::min(budget - 64, std::max(64, (budget / 2) / 64 * 64));
-                        const int min_aged  = std::max(64, std::min(256, (budget / 4) / 64 * 64));
-                        const int max_fresh = std::max(min_fresh, budget - min_aged);
+                        const int min_fresh = (budget >= 768) ? 512 : std::max(64, (budget / 2) / 64 * 64);
+                        const int max_fresh = (budget >= 960) ? 768 : std::max(min_fresh, ((budget - 192) / 64) * 64);
                         int fb = min_fresh;
                         if (n_fresh >= 2) fb += (n_fresh - 1) * 128;
                         else if (fresh_pending_tot > (size_t) min_fresh * 8) fb += 128;
-                        // Slightly nudge aged share up if many aged prompts wait and fresh queue is tiny (still >= min_fresh)
                         fb = std::max(min_fresh, std::min(max_fresh, (fb + 32) / 64 * 64));
                         fresh_budget = fb;
                         aged_budget = budget - fb;
@@ -1703,6 +1701,18 @@ bool Scheduler::step() {
                     fresh_budget = budget - ab;
                 }
                 use_weighted_split = true;
+                st_.wsjf_split_steps++;
+                if (st_.wsjf_prev_nfresh >= 0 && st_.wsjf_prev_nfresh != n_fresh) st_.wsjf_nfresh_transitions++;
+                if (st_.wsjf_prev_fb >= 0 && st_.wsjf_prev_fb != fresh_budget) st_.wsjf_fb_transitions++;
+                st_.wsjf_prev_nfresh = n_fresh;
+                st_.wsjf_prev_fb = fresh_budget;
+                if (fresh_budget <= 512) st_.wsjf_fb_hist[0]++;
+                else if (fresh_budget == 640) st_.wsjf_fb_hist[1]++;
+                else if (fresh_budget == 768) st_.wsjf_fb_hist[2]++;
+                else st_.wsjf_fb_hist[3]++;
+            } else if (weighted_sjf && st_.wsjf_prev_nfresh != n_fresh) {
+                if (st_.wsjf_prev_nfresh >= 0) st_.wsjf_nfresh_transitions++;
+                st_.wsjf_prev_nfresh = n_fresh;
             }
         }
         int share = (cfg_.prefill_policy >= 1 || pol_in_order) ? budget : std::max(1, budget / (int) pre.size());

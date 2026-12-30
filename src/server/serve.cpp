@@ -1134,6 +1134,10 @@ int main(int argc, char ** argv) {
             hist("queue_wait", st.queue_wait);       // submit -> first batch that carried the job
             hist("park_wait", st.park_wait);         // one stay without a seat (recorded when the seat is given)
             hist("ttft", st.ttft);                   // submit -> first generated token
+            out["wsjf_split_steps"] = st.wsjf_split_steps;
+            out["wsjf_nfresh_transitions"] = st.wsjf_nfresh_transitions;
+            out["wsjf_fb_transitions"] = st.wsjf_fb_transitions;
+            out["wsjf_fb_hist"] = json::array({st.wsjf_fb_hist[0], st.wsjf_fb_hist[1], st.wsjf_fb_hist[2], st.wsjf_fb_hist[3]});
         }
         {   // Waits on transfers, from the engine's own timers (no synchronisation is added for them); they lie inside busy_s.
             //   kv_xfer_wait_s    KV pages: the calling thread blocked until a GPU page came free (host_wait_s) plus the
