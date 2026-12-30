@@ -88,11 +88,14 @@ def send_alert_mail(
     dry_run: bool = False,
     now_epoch: float | None = None,
 ) -> tuple[bool, str]:
-    """Send alert via cf-mail with independent cooldown state.
-    Dual-corruption policy (Fail-Open): if notify_state_path itself is missing or corrupt,
-    quarantine the corrupt file, allow at most ONE alert emission (preferring a single duplicate
-    over silent failure), and atomically recreate notify_state_path so subsequent polls are
-    rate-limited again for cooldown_sec.
+    """Send alert via cf-mail with write-ahead atomic cooldown state.
+    - Dual-corruption policy (Fail-Open): if notify_state_path is missing or corrupt,
+      quarantine the corrupt file, allow at most ONE alert emission, and atomically write
+      the new cooldown timestamp BEFORE invoking mail transport (write-ahead).
+    - Crash-safety: if the process crashes right after mail emission (or before main state
+      is updated), the write-ahead cooldown is already fsynced on disk so the next poll
+      will NOT emit a second duplicate. If mail transport fails cleanly (rc!=0), the
+      previous timestamp is restored so the next poll can retry.
     """
     now = time.time() if now_epoch is None else float(now_epoch)
     nst, n_corrupt = load_state_checked(notify_state_path, quarantine_on_corrupt=True)
@@ -102,9 +105,12 @@ def send_alert_mail(
         return False, f"NOTIFY_COOLDOWN({notify_key}, {rem}s remaining)"
     note = f", notify_state_recovered={n_corrupt}" if n_corrupt else ""
 
+    # Write-ahead atomic persistence BEFORE sending so a post-send crash cannot cause duplicate storms
+    prev_val = nst.get(notify_key)
+    nst[notify_key] = round(now, 2)
+    atomic_write_json(notify_state_path, nst)
+
     if dry_run:
-        nst[notify_key] = round(now, 2)
-        atomic_write_json(notify_state_path, nst)
         return True, f"NOTIFY_DRY_RUN(to={CFMAIL_TO}, cc={CFMAIL_CC}, subject={subject}{note})"
 
     env = os.environ.copy()
@@ -118,11 +124,19 @@ def send_alert_mail(
             env[k.strip()] = v.strip().strip('"').strip("'")
 
     cmd = [NODE_BIN, CFMAIL_BRIDGE, "send", CFMAIL_FROM, CFMAIL_TO, subject, "--cc", CFMAIL_CC]
-    r = subprocess.run(cmd, input=body, text=True, env=env, capture_output=True, timeout=30)
+    try:
+        r = subprocess.run(cmd, input=body, text=True, env=env, capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        # Mail server may already have queued the message -> keep write-ahead cooldown to prevent duplicate storms
+        return False, f"NOTIFY_TIMEOUT(cooldown_kept=True{note})"
     if r.returncode != 0:
+        # Transport failed cleanly (mail not sent) -> roll back write-ahead timestamp so next poll retries
+        if prev_val is None:
+            nst.pop(notify_key, None)
+        else:
+            nst[notify_key] = prev_val
+        atomic_write_json(notify_state_path, nst)
         return False, f"NOTIFY_FAILED(rc={r.returncode}, err={r.stderr.strip()[:160]})"
-    nst[notify_key] = round(now, 2)
-    atomic_write_json(notify_state_path, nst)
     return True, f"NOTIFY_SENT({r.stdout.strip()}{note})"
 
 
@@ -507,12 +521,41 @@ def self_test() -> int:
         s_wipe1, _ = send_alert_mail("wipe1", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=30000.0)
         s_wipe2, m_wipe2 = send_alert_mail("wipe2", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=30300.0)
         assert s_wipe1 and (not s_wipe2) and "NOTIFY_COOLDOWN" in m_wipe2
+
+        # 6. Post-regeneration crash simulation (both files wiped -> Fail-Open regenerates notify.json
+        #    via write-ahead atomic write + emits alert, then process crashes BEFORE state.json is
+        #    committed, leaving half-written orphan .tmp files on disk):
+        #    Next poll starts with missing state.json (so port new_alerts fires again), yet intact
+        #    write-ahead notify.json MUST suppress any second duplicate alert!
+        tmp_st.unlink(missing_ok=True)
+        tmp_nst.unlink(missing_ok=True)
+        rec_c1, _ = load_state_checked(tmp_st, quarantine_on_corrupt=True)
+        r_c1 = {"uptime_h": 19.0, "kv_global_util_pct": 90.0, "mem_waits": 5, "evictions": 0, "kv_compute_stalls": 0, "gpu": {"mem_free_mib": 25000}}
+        _, new_c1, _ = evaluate_alerts_with_state(r_c1, rec_c1)
+        assert new_c1, "expected alert on wiped state"
+        s_crash1, _ = send_alert_mail("crash1", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=40000.0)
+        assert s_crash1 and tmp_nst.exists()
+        # Simulate crash immediately after notify emit: state.json never replaced + stray partial .tmp files remain
+        orphan_st_tmp = tmp_dir / ".state.json.tmp.99998"
+        orphan_nst_tmp = tmp_dir / ".notify.json.tmp.99999"
+        orphan_st_tmp.write_text('{"8400": PARTIAL_CRASH', encoding="utf-8")
+        orphan_nst_tmp.write_text('{"new_alerts": PARTIAL_CRASH', encoding="utf-8")
+        # Next poll 5 min later: state.json is STILL missing -> evaluate_alerts_with_state fires new_alerts again,
+        # yet write-ahead notify.json is intact despite crash & orphan tmps -> duplicate MUST be suppressed!
+        rec_c2, _ = load_state_checked(tmp_st, quarantine_on_corrupt=True)
+        r_c2 = {"uptime_h": 19.1, "kv_global_util_pct": 90.0, "mem_waits": 5, "evictions": 0, "kv_compute_stalls": 0, "gpu": {"mem_free_mib": 25000}}
+        _, new_c2, _ = evaluate_alerts_with_state(r_c2, rec_c2)
+        assert new_c2, "expected new_alerts to re-fire while state.json is still missing"
+        s_crash2, m_crash2 = send_alert_mail("crash2", "body", "new_alerts", tmp_nst, cooldown_sec=3600, dry_run=True, now_epoch=40300.0)
+        assert (not s_crash2) and "NOTIFY_COOLDOWN" in m_crash2, f"post-crash duplicate not suppressed: {m_crash2}"
+        orphan_st_tmp.unlink(missing_ok=True)
+        orphan_nst_tmp.unlink(missing_ok=True)
     finally:
         for p in tmp_dir.glob("*"):
             p.unlink(missing_ok=True)
         tmp_dir.rmdir()
 
-    print("SELF-TEST PASS: hysteresis, restart reset, atomic write, single & dual corrupt/wipe (fail-open + cooldown re-engage), freshness, and notify cooldown all verified")
+    print("SELF-TEST PASS: hysteresis, restart reset, atomic write, single/dual corrupt/wipe, post-regen crash + orphan-tmp write-ahead cooldown, and freshness all verified")
     return 0
 
 
