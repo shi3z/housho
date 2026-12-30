@@ -254,13 +254,21 @@ def evaluate_alerts_with_state(
     new_alerts = []
 
     g_pct = float(rec.get("kv_global_util_pct", 0.0))
+    g_used = int(rec.get("kv_global_pages_used", 0) or 0)
+    g_tot = int(rec.get("kv_global_pages_total", 0) or 0)
+    if g_tot > 0 and g_pct == 0.0 and g_used > 0:
+        g_pct = round(100.0 * g_used / g_tot, 1)
+    page_tag = f"({g_used}/{g_tot}p)" if g_tot > 0 else ""
+    clear_tag = f"<{kv_lo:.0f}%({int(round(g_tot * kv_lo / 100.0))}p)" if g_tot > 0 else f"<{kv_lo:.0f}%"
     if not st["kv_active"]:
         if g_pct >= kv_hi:
             st["kv_streak"] += 1
             if st["kv_streak"] >= kv_sustain:
                 st["kv_active"] = True
                 st["fire_counts"]["kv_global_util"] += 1
-                new_alerts.append(f"KV_GLOBAL_UTIL:{g_pct}%>={kv_hi:.0f}%(fire#{st['fire_counts']['kv_global_util']})")
+                new_alerts.append(
+                    f"KV_GLOBAL_UTIL:{g_pct}%{page_tag}>={kv_hi:.0f}%(fire#{st['fire_counts']['kv_global_util']})"
+                )
         else:
             st["kv_streak"] = 0
     else:
@@ -268,7 +276,7 @@ def evaluate_alerts_with_state(
             st["kv_active"] = False
             st["kv_streak"] = 0
     if st["kv_active"]:
-        active.append(f"KV_GLOBAL_UTIL:{g_pct}%>={kv_hi:.0f}%(clear<{kv_lo:.0f}%)")
+        active.append(f"KV_GLOBAL_UTIL:{g_pct}%{page_tag}>={kv_hi:.0f}%(clear{clear_tag})")
 
     free_mib = int(rec.get("gpu", {}).get("mem_free_mib", 999999))
     if not st["vram_active"]:
@@ -409,6 +417,10 @@ def collect_port(
                 "tool_calls_malformed": tc_malformed,
                 "tool_calls_truncated": tc_truncated,
                 "tool_call_malformed_pct": tc_fail_pct,
+                "wsjf_split_steps": st.get("wsjf_split_steps"),
+                "wsjf_nfresh_transitions": st.get("wsjf_nfresh_transitions"),
+                "wsjf_fb_transitions": st.get("wsjf_fb_transitions"),
+                "wsjf_fb_hist": st.get("wsjf_fb_hist"),
                 "generated": chat.get("generated", {}),
                 "mem_defers": int(st.get("mem_defers", 0)),
                 "mem_waits": int(st.get("mem_waits", 0)),
@@ -550,12 +562,117 @@ def self_test() -> int:
         assert (not s_crash2) and "NOTIFY_COOLDOWN" in m_crash2, f"post-crash duplicate not suppressed: {m_crash2}"
         orphan_st_tmp.unlink(missing_ok=True)
         orphan_nst_tmp.unlink(missing_ok=True)
+
+        # 7. Dynamic 24,000-page KV threshold & hysteresis verification (:8400 Option A):
+        #    Old 17,000-page cap (70.8% of 24,000) MUST NOT fire; 85% = 20,400p sustained 2 samples fires
+        #    with "(20400/24000p)" tag; 81.2% = 19,500p stays latched; <80% = 19,100p (79.6%) clears.
+        st24 = {}
+        cases24 = [
+            (1.0, 17000, 24000, False, False),  # 70.8% (old cap) -> quiet
+            (1.1, 20000, 24000, False, False),  # 83.3% (<85%) -> quiet
+            (1.2, 20400, 24000, False, False),  # 85.0% streak 1 -> quiet
+            (1.3, 20400, 24000, True,  True),   # 85.0% streak 2 -> FIRES on 24k base!
+            (1.4, 19500, 24000, True,  False),  # 81.2% -> hysteresis latched (no new fire)
+            (1.5, 19100, 24000, False, False),  # 79.6% (<80% = 19,200p) -> clears!
+        ]
+        for up, used, tot, exp_act, exp_new in cases24:
+            r24 = {
+                "uptime_h": up,
+                "kv_global_pages_used": used,
+                "kv_global_pages_total": tot,
+                "kv_global_util_pct": round(100.0 * used / tot, 1),
+                "mem_waits": 0, "evictions": 0, "kv_compute_stalls": 0,
+                "gpu": {"mem_free_mib": 19300},
+            }
+            act24, new24, st24 = evaluate_alerts_with_state(r24, st24, kv_hi=85.0, kv_lo=80.0, kv_sustain=2)
+            assert any(a.startswith("KV_GLOBAL_UTIL:") for a in act24) == exp_act, f"24k active mismatch at {used}/{tot}: {act24}"
+            assert any(a.startswith("KV_GLOBAL_UTIL:") for a in new24) == exp_new, f"24k new mismatch at {used}/{tot}: {new24}"
+            if exp_new:
+                assert "(20400/24000p)" in new24[0], f"missing 24k page tag in alert: {new24}"
     finally:
         for p in tmp_dir.glob("*"):
             p.unlink(missing_ok=True)
         tmp_dir.rmdir()
 
-    print("SELF-TEST PASS: hysteresis, restart reset, atomic write, single/dual corrupt/wipe, post-regen crash + orphan-tmp write-ahead cooldown, and freshness all verified")
+    print("SELF-TEST PASS: hysteresis, 24k dynamic KV scaling, restart reset, atomic write, single/dual corrupt/wipe, post-regen crash + orphan-tmp write-ahead cooldown, and freshness all verified")
+    return 0
+
+
+def compare_rollout(log_path: Path, cutoff_utc: str) -> int:
+    """Compare Pre-Rollout vs Post-Rollout metrics by UTC time-of-day (3h buckets) & overall."""
+    if not log_path.exists():
+        print(f"Log not found: {log_path}")
+        return 1
+    cutoff = datetime.datetime.strptime(cutoff_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    snaps = []
+    for line in log_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+            ts = datetime.datetime.strptime(d["ts_utc"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+            snaps.append((ts, d))
+        except Exception:
+            continue
+
+    print(f"=== Pre- vs Post-Rollout Comparison (cutoff={cutoff_utc}, total_snaps={len(snaps)}) ===")
+    for port, _, role in PORTS:
+        pre, post = [], []
+        for ts, d in snaps:
+            for p in d.get("ports", []):
+                if p.get("port") == port and p.get("ok"):
+                    (post if ts >= cutoff else pre).append((ts, p))
+        print(f"\n--- :{port} ({role}) | pre_snaps={len(pre)} | post_snaps={len(post)} ---")
+
+        def summarize(items):
+            if not items:
+                return "no samples"
+            # Track per-process-epoch max for cumulative counters (handles server restarts cleanly)
+            tot_reqs, tot_parsed, tot_mal, tot_trunc = 0, 0, 0, 0
+            ep_req, ep_p, ep_m, ep_t, prev_up = 0, 0, 0, 0, -1.0
+            for _, p in items:
+                up = float(p.get("uptime_h", 0.0))
+                if prev_up >= 0 and up + 1e-4 < prev_up:
+                    tot_reqs += ep_req; tot_parsed += ep_p; tot_mal += ep_m; tot_trunc += ep_t
+                    ep_req = ep_p = ep_m = ep_t = 0
+                prev_up = up
+                ep_req = max(ep_req, int(p.get("requests", 0) or 0))
+                if p.get("tool_calls_parsed") is not None:
+                    ep_p = max(ep_p, int(p.get("tool_calls_parsed", 0) or 0))
+                    ep_m = max(ep_m, int(p.get("tool_calls_malformed", 0) or 0))
+                    ep_t = max(ep_t, int(p.get("tool_calls_truncated", 0) or 0))
+            tot_reqs += ep_req; tot_parsed += ep_p; tot_mal += ep_m; tot_trunc += ep_t
+            p95s = [float(p.get("ttft_p95_s", 0.0)) for _, p in items if p.get("ttft_p95_s") is not None]
+            p99s = [float(p.get("ttft_p99_s", 0.0)) for _, p in items if p.get("ttft_p99_s") is not None]
+            kvs  = [float(p.get("kv_global_util_pct", 0.0)) for _, p in items]
+            last = items[-1][1]
+            denom = tot_parsed + tot_mal
+            if items[-1][1].get("tool_calls_parsed") is None and denom == 0:
+                tc_s = "n/a (pre-rebuild)"
+            else:
+                rate = (100.0 * tot_mal / denom) if denom > 0 else 0.0
+                note = " [小標本・保留]" if denom < 20 else ""
+                tc_s = f"{tot_mal}/{denom} ({rate:.2f}%, trunc={tot_trunc}){note}"
+            p95_s = f"{min(p95s):.2f}..{max(p95s):.2f}s (last {last.get('ttft_p95_s')}s)" if p95s else "n/a(pre-hist)"
+            p99_s = f"{min(p99s):.2f}..{max(p99s):.2f}s (last {last.get('ttft_p99_s')}s)" if p99s else "n/a(pre-hist)"
+            return (
+                f"reqs~{tot_reqs} | TTFT p95={p95_s} p99={p99_s} | "
+                f"KV={min(kvs):.1f}..{max(kvs):.1f}% (last {last.get('kv_global_pages_used')}/{last.get('kv_global_pages_total')}p) | "
+                f"tool_malformed={tc_s}"
+            )
+
+        print(f"  [PRE  overall] {summarize(pre)}")
+        print(f"  [POST overall] {summarize(post)}")
+
+        # Time-of-day matched 3-hour UTC buckets (00-03, 03-06, ..., 21-24)
+        print("  [UTC 3h-bucket matched comparison]")
+        for h0 in range(0, 24, 3):
+            b_pre  = [x for x in pre  if h0 <= x[0].hour < h0 + 3]
+            b_post = [x for x in post if h0 <= x[0].hour < h0 + 3]
+            if not b_pre and not b_post:
+                continue
+            print(f"    {h0:02d}-{h0+3:02d}Z PRE ({len(b_pre):2d}): {summarize(b_pre)}")
+            print(f"    {h0:02d}-{h0+3:02d}Z POST({len(b_post):2d}): {summarize(b_post)}")
     return 0
 
 
@@ -572,11 +689,14 @@ def main() -> int:
     ap.add_argument("--notify", action="store_true", help="Send cf-mail alert on STALE_MONITOR or new_alerts (with cooldown)")
     ap.add_argument("--notify-dry-run", action="store_true", help="Evaluate notify/cooldown without actually sending mail")
     ap.add_argument("--notify-cooldown-sec", type=int, default=3600)
+    ap.add_argument("--compare-rollout", metavar="ISO_UTC", help="Compare pre- vs post-rollout metrics by UTC time-of-day")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
+    if args.compare_rollout:
+        return compare_rollout(Path(args.log), args.compare_rollout)
 
     state_path = Path(args.state)
     notify_state_path = Path(args.notify_state)
@@ -627,11 +747,12 @@ def main() -> int:
             any_port_new = True
             alert_lines.append(f":{p['port']} ({p['role']}) new={p['new_alerts']} kv={p.get('kv_global_util_pct')}% fires={p.get('alert_fire_counts')}")
         g = p.get("gpu", {})
-        tc_str = (
-            f"tc_err={p['tool_calls_malformed']}/{p['tool_calls_parsed']}(trunc={p['tool_calls_truncated']})"
-            if p.get("tool_calls_parsed") is not None
-            else "tc_err=n/a(pre-rebuild)"
-        )
+        if p.get("tool_calls_parsed") is not None:
+            tc_denom = int(p["tool_calls_parsed"]) + int(p.get("tool_calls_malformed") or 0)
+            tc_pct = p.get("tool_call_malformed_pct", 0.0)
+            tc_str = f"tc_err={p['tool_calls_malformed']}/{tc_denom}({tc_pct}%,trunc={p['tool_calls_truncated']})"
+        else:
+            tc_str = "tc_err=n/a(pre-rebuild)"
         print(
             f"[{snap['ts_utc']}] :{p['port']} ({p['role']}) up={p.get('uptime_h')}h "
             f"reqs={p.get('requests')} cancel={p.get('cancelled')} "
