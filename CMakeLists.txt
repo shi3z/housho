@@ -32,6 +32,11 @@ add_library(housho STATIC
   src/telemetry/telemetry.cpp
   src/memory/memory.cpp
   src/memory/experience.cpp
+  src/memory/brain.cpp
+  src/memory/episodic.cpp
+  src/memory/skills.cpp
+  src/memory/multi_user_memory.cpp
+  src/memory/sleep.cpp
   src/agent/agent.cpp
   src/agent/chat_format.cpp
 )
@@ -97,6 +102,9 @@ endif() # HOUSHO_REFERENCE_BACKEND
 # no model and no GPU needed
 add_executable(test_experience tests/test_experience.cpp src/memory/experience.cpp)
 target_include_directories(test_experience PRIVATE include third_party)
+add_executable(test_brain tests/test_brain.cpp src/memory/brain.cpp src/memory/memory.cpp src/memory/experience.cpp src/memory/episodic.cpp)
+target_include_directories(test_brain PRIVATE include third_party)
+target_link_libraries(test_brain pthread)
 
 add_library(housho_native STATIC
   src/native/gguf.cpp
@@ -172,6 +180,11 @@ add_library(housho_rt_mock STATIC
   src/telemetry/telemetry.cpp
   src/memory/memory.cpp
   src/memory/experience.cpp
+  src/memory/brain.cpp
+  src/memory/episodic.cpp
+  src/memory/skills.cpp
+  src/memory/multi_user_memory.cpp
+  src/memory/sleep.cpp
   src/agent/agent.cpp
   src/agent/chat_format.cpp
 )
@@ -208,6 +221,9 @@ add_executable(agent_tier_test tests/agent_tier_test.cpp)
 target_link_libraries(agent_tier_test housho_rt_mock)
 add_executable(sched_policy_test tests/sched_policy_test.cpp)
 target_link_libraries(sched_policy_test housho_rt_mock)
+add_executable(test_memory_12cases tests/test_memory_12cases.cpp)
+target_include_directories(test_memory_12cases PRIVATE third_party)
+target_link_libraries(test_memory_12cases housho_rt_mock)
 
 # ---- Native CUDA (A100 / SM80). No llama.cpp or ggml. ----
 include(CheckLanguage)
@@ -243,8 +259,13 @@ if(CMAKE_CUDA_COMPILER)
     src/telemetry/telemetry.cpp
     src/memory/memory.cpp
     src/memory/experience.cpp
+    src/memory/brain.cpp
+    src/memory/episodic.cpp
+    src/memory/skills.cpp
+    src/memory/multi_user_memory.cpp
+    src/memory/sleep.cpp
     src/agent/agent.cpp
-  src/agent/chat_format.cpp
+    src/agent/chat_format.cpp
   )
   target_include_directories(housho_rt_native PUBLIC include PRIVATE third_party ${NVML_INCLUDE})
   target_link_libraries(housho_rt_native PUBLIC housho_native_cuda ${NVML_LIB} pthread)

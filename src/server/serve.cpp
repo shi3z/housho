@@ -30,7 +30,9 @@
 #include "housho/agent.h"
 #include "housho/engine.h"
 #include "housho/default_model.h"
+#include "housho/multi_user_memory.h"
 #include "housho/native/gguf.h"
+#include "housho/sleep.h"
 #include "housho/telemetry.h"
 
 #include <httplib.h>
@@ -111,6 +113,14 @@ struct Server {
     GpuMonitor * gpu = nullptr;
     std::string data_dir;
     ExperienceStore * experience = nullptr;
+    BrainVault * brain = nullptr;
+    MultiUserMemory * multi_user = nullptr;
+    EpisodicLog * episodic = nullptr;
+    SkillStore * skills = nullptr;
+    SleepController * sleep = nullptr;
+    bool brain_inject = false, brain_tools = false, brain_reflect = false, brain_principles = false;
+    bool brain_meditate = false, brain_ruminate = false, brain_dream = false, brain_chat_inject = false;
+    bool history_tools = false, sleep_mode = false, brain_reflect_async = false;
     int capacity = 0;                    // sequences sessions may use together
     std::mutex mu;
     std::condition_variable cv;
@@ -139,6 +149,13 @@ std::string clean(const std::string & s) { return json(s).dump(-1, ' ', false, j
 
 #include "serve_chat.inc"
 #include "live_ui.inc"
+#include "memory_ui.inc"
+
+struct SleepUserGuard {
+    SleepController * sc = nullptr;
+    explicit SleepUserGuard(SleepController * s) : sc(s) { if (sc) sc->on_user_request_start(); }
+    ~SleepUserGuard() { if (sc) sc->on_user_request_end(); }
+};
 
 json result_json(Server & S, Session & s) {
     // while the session runs: the runtime's live counters (the agent's own result arrives at the end)
@@ -163,6 +180,7 @@ json result_json(Server & S, Session & s) {
         {"btf_isolated_branches", r.btf_isolated_branches}, {"fork_skipped_live_state", r.fork_skipped_live_state}, {"fork_skipped_no_isolation", r.fork_skipped_no_isolation},
         {"btf_eval_generated", r.btf_eval_generated}, {"btf_eval_prefill", r.btf_eval_prefill}, {"btf_eval_s", r.btf_eval_s}, {"btf_eval_checkpoints", r.btf_eval_checkpoints}, {"btf_eval_changed", r.btf_eval_changed}, {"btf_plan_prefill", r.btf_plan_prefill}, {"btf_knowledge_facts", r.btf_knowledge_facts}, {"btf_knowledge_refuted", r.btf_knowledge_refuted},
         {"thought_forks", r.thought_forks}, {"branches", r.branches}, {"branches_stopped", r.branches_stopped}, {"branches_pruned", r.branches_pruned}, {"exp_shown", s.exp_shown}, {"exp_store", s.exp_digest}, {"exp_reads", r.exp_reads}, {"exp_searches", r.exp_searches}, {"exp_written", s.exp_written},
+        {"brain_searches", r.brain_searches}, {"brain_writes", r.brain_writes}, {"brain_deletes", r.brain_deletes}, {"brain_reads", r.brain_reads}, {"brain_reflected", r.brain_reflected}, {"brain_reflect_tokens", r.brain_reflect_tokens},
         {"lesson_tokens", r.lesson_tokens}, {"think_closes", r.think_closes}, {"think_long_turns", r.think_long_turns}, {"think_raises", r.think_raises}, {"probes", r.probes}, {"probes_unreadable", r.probes_unreadable}, {"probe_closes_ready", r.probe_closes_ready}, {"probe_closes_regress", r.probe_closes_regress}, {"probe_closes_stale", r.probe_closes_stale}, {"probe_kept", r.probe_kept}, {"probe_tokens", r.probe_tokens}, {"probe_continues", r.probe_continues}, {"probe_raises", r.probe_raises}, {"probe_skipped", r.probe_skipped}, {"probe_fork_s", r.probe_fork_s}, {"probe_gen_s", r.probe_gen_s}, {"probe_prompt_tokens", r.probe_prompt_tokens}, {"think_tier_turns", std::vector<int>(r.think_tier_turns, r.think_tier_turns + 5)}, {"air_hints", r.air_hints}, {"air_long", r.air_long}, {"air_forks", r.air_forks}, {"air_fork_no_room", r.air_fork_no_room}, {"think_checkpoints", r.think_checkpoints}, {"think_extends", r.think_extends}, {"think_loops", r.think_loops},
         {"answer_extends", r.answer_extends}, {"errors", [&] { json a = json::array(); for (const auto & e : r.errors) a.push_back(json::parse(clean(e))); return a; }()}, {"branch_plans", r.branch_plans}, {"branch_state_adopted", r.branch_state_adopted},
         {"branch_prompt", r.branch_prompt}, {"pf_initial", r.pf_initial}, {"pf_tool", r.pf_tool}, {"pf_mem", r.pf_mem}, {"pf_strip", r.pf_strip}, {"pf_fork", r.pf_fork}, {"pf_other", r.pf_other},
@@ -491,6 +509,34 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
     rc.experience_kind = xp_kind;
     ac.experience_tools = xp_read && !xp_shown;
     ac.experience_lesson = xp_write;
+    // Autonomous brain vault: each capability is independently toggleable per session (defaults to server flag, which defaults OFF).
+    const std::string req_uid = o.value("user_id", std::string("default"));
+    const std::string req_proj = o.value("project", std::string());
+    const std::string req_hw = o.value("hardware", std::string());
+    BrainVault * sess_brain = S.multi_user && req_uid != "default" ? S.multi_user->user(req_uid).brain.get() : S.brain;
+    EpisodicLog * sess_ep = S.multi_user && req_uid != "default" ? S.multi_user->user(req_uid).episodic.get() : S.episodic;
+    SkillStore * sess_sk = S.multi_user && req_uid != "default" ? S.multi_user->user(req_uid).skills.get() : S.skills;
+    const bool br_inject = sess_brain && o.value("brain_inject", S.brain_inject);
+    const bool br_tools = sess_brain && o.value("brain_tools", S.brain_tools);
+    const bool br_reflect = sess_brain && o.value("brain_reflect", S.brain_reflect);
+    const bool br_principles = sess_brain && o.value("brain_principles", S.brain_principles);
+    const bool br_history = sess_ep && o.value("history_tools", S.history_tools);
+    const bool br_async_reflect = S.sleep && o.value("brain_reflect_async", S.brain_reflect_async);
+    if (br_inject || br_tools || br_reflect || br_principles || br_history) {
+        rc.brain = sess_brain;
+        rc.episodic = br_history ? sess_ep : nullptr;
+        rc.skills = sess_sk;
+        rc.brain_session_id = s.id;
+        rc.brain_user_id = req_uid;
+        rc.brain_project = req_proj;
+        rc.brain_hardware = req_hw;
+        ac.brain_inject = br_inject;
+        ac.brain_tools = br_tools;
+        ac.brain_reflect = br_reflect && !br_async_reflect;
+        ac.brain_principles = br_principles;
+        ac.history_tools = br_history;
+        ac.engramer_brain_bridge = o.value("engramer_brain_bridge", false);
+    }
     ac.max_tokens = o.value("max_tokens", 4000);
     ac.think_budget = o.value("think_budget", 0);
     ac.think_adaptive = o.value("think_adaptive", false);
@@ -561,7 +607,29 @@ void run_session(Server & S, std::shared_ptr<Session> sp) {
                                "this one. Open one with exp_read if it looks useful; they are not solutions to this task.\n" + ExperienceStore::render_hits(hits) + "]";
         }
         s.agent = s.rt->spawn(0, instruction, ac);
+        SleepUserGuard sleep_guard(S.sleep);
         AgentResult r = s.rt->join(s.agent);
+        if (sess_ep) {
+            EpisodicEvent ev;
+            ev.user_id = req_uid;
+            ev.session_id = s.id;
+            ev.project = req_proj;
+            ev.hardware = req_hw;
+            ev.kind = "outcome";
+            ev.origin = "user";
+            ev.outcome = r.status == "done" ? "success" : "failed";
+            ev.text = "Goal: " + cut_utf8(goal, 1200) + "\nStatus: " + r.status + "\nFinal: " + cut_utf8(r.text, 1500);
+            sess_ep->append(std::move(ev));
+        }
+        if (br_reflect && br_async_reflect && S.sleep) {
+            AsyncReflectJob job;
+            job.user_id = req_uid;
+            job.session_id = s.id;
+            job.project = req_proj;
+            job.hardware = req_hw;
+            job.transcript_summary = "Goal: " + cut_utf8(goal, 1200) + "\nResult (" + r.status + "): " + cut_utf8(r.text, 1600);
+            S.sleep->enqueue_reflect(std::move(job));
+        }
         if (xp_write) {
             Experience e = s.rt->experience_record(s.agent);
             e.source = xp_source;
@@ -708,6 +776,7 @@ json parse_tool_calls(const std::string & text, const json & tools, std::string 
 
 int main(int argc, char ** argv) {
     std::string experience_dir;
+    std::string brain_dir = std::getenv("HOUSHO_BRAIN_DIR") ? std::getenv("HOUSHO_BRAIN_DIR") : "";
     EngineConfig ec;
     ec.kv_unified = false;
     ec.quiet = true;
@@ -734,6 +803,7 @@ int main(int argc, char ** argv) {
         else if (is("--session-dir")) g_session_dir = argv[++i];     // chat sessions are written here when idle and read back when the id returns
         else if (is("--ledger-period")) ledger_period = atof(argv[++i]);     // seconds between ledger records of running sessions
         else if (is("--experience")) experience_dir = argv[++i];     // directory of the experience store (shared by all sessions)
+        else if (is("--brain")) brain_dir = argv[++i];               // directory of the Obsidian-compatible brain vault (independent toggles)
         else { std::fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
     }
     // No --model: the default model (housho/default_model.h: $HOUSHO_MODEL, else Muse Glimmer 1.5 30B in ~/models/muse/gguf).
@@ -779,6 +849,51 @@ int main(int argc, char ** argv) {
     if (!experience_dir.empty()) {
         xp_store.reset(new ExperienceStore(experience_dir));
         S.experience = xp_store.get();
+    }
+    auto env_flag = [](const char * name, bool def) {
+        const char * v = std::getenv(name);
+        if (!v || !*v) return def;
+        return std::string(v) != "0" && std::string(v) != "false" && std::string(v) != "off";
+    };
+    std::unique_ptr<BrainVault> brain_vault;
+    std::unique_ptr<MultiUserMemory> multi_user;
+    std::unique_ptr<EpisodicLog> episodic_log;
+    std::unique_ptr<SkillStore> skill_store;
+    std::unique_ptr<SleepController> sleep_ctrl;
+    if (!brain_dir.empty()) {
+        BrainConfig bcfg;
+        bcfg.auto_index = env_flag("HOUSHO_BRAIN_AUTO_INDEX", true);
+        bcfg.telemetry = env_flag("HOUSHO_BRAIN_TELEMETRY", true);
+        bcfg.seed_principles = env_flag("HOUSHO_BRAIN_PRINCIPLES", false);
+        brain_vault.reset(new BrainVault(brain_dir, bcfg));
+        multi_user.reset(new MultiUserMemory(data_dir + "/memory_users", bcfg));
+        episodic_log.reset(new EpisodicLog(data_dir + "/memory_history"));
+        skill_store.reset(new SkillStore(data_dir + "/memory_skills"));
+        S.brain = brain_vault.get();
+        S.multi_user = multi_user.get();
+        S.episodic = episodic_log.get();
+        S.skills = skill_store.get();
+        S.brain_inject = env_flag("HOUSHO_BRAIN_INJECT", false);
+        S.brain_tools = env_flag("HOUSHO_BRAIN_TOOLS", false);
+        S.brain_reflect = env_flag("HOUSHO_BRAIN_REFLECT", false);
+        S.brain_reflect_async = env_flag("HOUSHO_BRAIN_REFLECT_ASYNC", false);
+        S.brain_principles = env_flag("HOUSHO_BRAIN_PRINCIPLES", false);
+        S.brain_meditate = env_flag("HOUSHO_BRAIN_MEDITATE", false);
+        S.brain_ruminate = env_flag("HOUSHO_BRAIN_RUMINATE", false);
+        S.brain_dream = env_flag("HOUSHO_BRAIN_DREAM", false);
+        S.brain_chat_inject = env_flag("HOUSHO_BRAIN_CHAT_INJECT", false);
+        S.history_tools = env_flag("HOUSHO_HISTORY_TOOLS", false);
+        S.sleep_mode = env_flag("HOUSHO_SLEEP_MODE", false);
+
+        SleepConfig slcfg;
+        slcfg.enabled = S.sleep_mode;
+        if (const char * v = std::getenv("HOUSHO_SLEEP_REFLECT_S")) slcfg.reflect_idle_s = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_RUMINATE_S")) slcfg.ruminate_idle_s = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MEDITATE_S")) slcfg.meditate_idle_s = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_DREAM_S")) slcfg.dream_idle_s = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_DAILY_TOK")) slcfg.max_daily_tokens = atol(v);
+        sleep_ctrl.reset(new SleepController(&sched, &gpu, slcfg));
+        S.sleep = sleep_ctrl.get();
     }
     S.capacity = std::max(1, seqs - snapshots);
     S.kv_total = sched.stats().kv_free;
@@ -1033,6 +1148,546 @@ int main(int argc, char ** argv) {
         const bool ok = S.experience->set_outcome(o.value("source", std::string()), o.value("id", 0L), o.value("outcome", std::string("unverified")));
         res.set_content(json({{"updated", ok}, {"records", S.experience->size()}}).dump(), "application/json");
     });
+
+    // ---- Autonomous Brain Vault API (all features independently toggleable; uses local Scheduler + ChatFormat) ----
+    auto brain_for_user = [&](const std::string & uid) -> BrainVault * {
+        if (!S.brain) return nullptr;
+        if (S.multi_user && !uid.empty() && uid != "default") return S.multi_user->user(uid).brain.get();
+        return S.brain;
+    };
+    auto ep_for_user = [&](const std::string & uid) -> EpisodicLog * {
+        if (!S.episodic) return nullptr;
+        if (S.multi_user && !uid.empty() && uid != "default") return S.multi_user->user(uid).episodic.get();
+        return S.episodic;
+    };
+    auto sk_for_user = [&](const std::string & uid) -> SkillStore * {
+        if (!S.skills) return nullptr;
+        if (S.multi_user && !uid.empty() && uid != "default") return S.multi_user->user(uid).skills.get();
+        return S.skills;
+    };
+    auto run_local_brain_llm = [&](const std::string & sys_text, const std::string & user_text, int max_toks, long * out_toks, bool is_bg = false) -> std::string {
+        const ChatFormat & fmt = eng.chat();
+        ChatSystem csys;
+        csys.instructions = sys_text;
+        csys.reasoning = "low";
+        csys.current_date = chat_today();
+        const std::string prompt = fmt.system_message(csys) + fmt.user_message(user_text) + fmt.generation_prompt_direct();
+        const Engine::Sampling d = eng.default_sampling();
+        GenParams p;
+        p.max_tokens = max_toks;
+        p.temperature = d.temperature;
+        p.top_p = d.top_p;
+        p.top_k = d.top_k;
+        const CtxId c = sched.create();
+        if (is_bg && S.sleep) S.sleep->set_active_bg_ctx(c);
+        const GenResult r = sched.generate(c, eng.tokenize(prompt), p).get();
+        if (is_bg && S.sleep) S.sleep->set_active_bg_ctx(-1);
+        sched.release(c);
+        std::vector<Token> toks = r.tokens;
+        if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
+        if (out_toks) *out_toks = (long) r.tokens.size();
+        return eng.detokenize(toks, false);
+    };
+
+    // Start preemptible Sleep Mode background controller (idle until enabled or /sleep invoked)
+    if (S.sleep) {
+        S.sleep->start([&](SleepState phase, const std::atomic<bool> & cancel, std::string * summary) -> long {
+            if (cancel.load() || !S.brain || S.brain->frozen()) return 0;
+            long toks = 0;
+            if (phase == SleepState::Reflecting) {
+                AsyncReflectJob job;
+                if (S.sleep->pop_reflect(&job)) {
+                    BrainVault * bv = brain_for_user(job.user_id);
+                    if (bv && !bv->frozen()) {
+                        const std::string reply = run_local_brain_llm(
+                            "Reflect on a completed session. Emit ITEM/ROUTE/SLUG/CONTENT/END_ITEM or NONE.",
+                            job.transcript_summary, 600, &toks, true);
+                        if (!cancel.load()) {
+                            std::vector<ReflectionAction> skc;
+                            auto w = bv->apply_reflection(BrainVault::parse_reflection(reply), job.session_id, &skc);
+                            if (auto * sk = sk_for_user(job.user_id)) {
+                                for (const auto & c : skc) sk->propose_candidate(c.slug, c.content, "async reflect");
+                            }
+                            if (summary) *summary = "reflected " + std::to_string(w.size()) + " note(s)";
+                        }
+                    }
+                } else if (summary) {
+                    *summary = "no queued reflect jobs";
+                }
+            } else if (phase == SleepState::Ruminating) {
+                const auto rep = S.brain->ruminate_scan(S.data_dir, S.experience, 2, S.episodic);
+                if (summary) *summary = "scanned " + std::to_string(rep.sessions_scanned) + " sessions, " + std::to_string(rep.patterns.size()) + " patterns";
+            } else if (phase == SleepState::Meditating) {
+                const auto rep = S.brain->audit();
+                if (!rep.early_exit && !cancel.load()) {
+                    const std::string reply = run_local_brain_llm(
+                        "Audit and distill a knowledge vault.", rep.render(), 600, &toks, true);
+                    if (!cancel.load()) S.brain->apply_reflection(BrainVault::parse_reflection(reply), "sleep-meditate");
+                }
+                if (summary) *summary = "audited " + std::to_string(rep.total_notes) + " notes (" + std::to_string(rep.items.size()) + " flagged)";
+            } else if (phase == SleepState::Dreaming) {
+                if (!cancel.load()) {
+                    const std::string snap = S.brain->snapshot("experiments").substr(0, 6000);
+                    if (!snap.empty()) {
+                        const std::string reply = run_local_brain_llm(
+                            "Synthesize one testable cross-experience engineering hypothesis. Never claim verified.",
+                            "Experiments:\n" + snap + "\nEmit HYPOTHESIS / FALSIFIABLE / VERIFY lines.", 500, &toks, true);
+                        if (!cancel.load() && !reply.empty()) {
+                            DreamHypothesis dh;
+                            dh.slug = "dream-hypothesis-" + std::to_string(unix_ms() / 1000);
+                            dh.hypothesis = reply.substr(0, 120);
+                            dh.rationale = reply;
+                            dh.falsifiable_condition = "Measured regression or zero gain on controlled A/B";
+                            dh.verification_method = "Controlled multi-seed A/B benchmark";
+                            S.brain->write_hypothesis(dh);
+                        }
+                    }
+                    if (summary) *summary = "dream cycle complete";
+                }
+            } else if (phase == SleepState::Validating) {
+                if (S.brain->config().auto_index) S.brain->rebuild_index();
+                if (summary) *summary = "validated vault integrity";
+            }
+            return toks;
+        });
+    }
+
+    http.Get("/v1/brain", [&](const httplib::Request &, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault configured (--brain)"); return; }
+        const BrainStats st = S.brain->stats();
+        res.set_content(json({
+            {"dir", S.brain->dir()}, {"notes", st.notes}, {"principles", st.principles}, {"codebase", st.codebase},
+            {"rules", st.rules}, {"plans", st.plans}, {"backlog", st.backlog}, {"other", st.other},
+            {"total_reads", st.total_reads}, {"total_writes", st.total_writes}, {"total_deletes", st.total_deletes},
+            {"index_rebuilds", st.index_rebuilds}, {"frozen", st.frozen}, {"digest", st.digest}, {"index_digest", st.index_digest},
+            {"toggles", {{"inject", S.brain_inject}, {"tools", S.brain_tools}, {"reflect", S.brain_reflect},
+                         {"principles", S.brain_principles}, {"meditate", S.brain_meditate}, {"ruminate", S.brain_ruminate},
+                         {"chat_inject", S.brain_chat_inject}, {"auto_index", S.brain->config().auto_index},
+                         {"telemetry", S.brain->config().telemetry}}}
+        }).dump(1), "application/json");
+    });
+    http.Get("/v1/brain/index", [&](const httplib::Request &, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        res.set_content(json({{"index", S.brain->read_index()}, {"index_digest", S.brain->index_digest()}}).dump(1), "application/json");
+    });
+    http.Get("/v1/brain/search", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        const std::string q = req.has_param("q") ? req.get_param_value("q") : std::string();
+        const int k = req.has_param("k") ? std::max(1, std::min(20, atoi(req.get_param_value("k").c_str()))) : 6;
+        const std::string sec = req.has_param("section") ? req.get_param_value("section") : std::string();
+        json arr = json::array();
+        for (const auto & h : S.brain->search(q, k, sec)) {
+            arr.push_back({{"slug", h.slug}, {"title", h.title}, {"score", h.score}, {"reads", h.reads},
+                           {"verified", h.verified}, {"failed", h.failed}, {"snippet", json::parse(clean(h.snippet))}});
+        }
+        res.set_content(json({{"hits", arr}}).dump(1), "application/json");
+    });
+    http.Get("/v1/brain/note", [&](const httplib::Request & req, httplib::Response & res) {
+        const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        BrainVault * bv = brain_for_user(uid);
+        if (!bv) { bad(res, 404, "no brain vault"); return; }
+        const std::string slug = req.has_param("slug") ? req.get_param_value("slug") : std::string();
+        BrainNote n;
+        if (slug.empty() || !bv->read_note(slug, &n, true)) { bad(res, 404, "no such brain note"); return; }
+        json srcs = json::array();
+        for (const auto & src : n.sources) srcs.push_back({{"session_id", src.session_id}, {"event_id", src.event_id}, {"kind", src.kind}});
+        res.set_content(json({{"id", n.id}, {"slug", n.slug}, {"title", n.title}, {"section", n.section}, {"type", n.type},
+                              {"status", n.status}, {"scope", n.scope}, {"project", n.project}, {"hardware", n.hardware},
+                              {"model", n.model}, {"pinned", n.pinned}, {"disabled", n.disabled},
+                              {"evidence_count", n.evidence_count}, {"success_count", n.success_count}, {"failure_count", n.failure_count},
+                              {"sources", srcs}, {"supersedes", n.supersedes}, {"contradicts", n.contradicts},
+                              {"lines", n.lines}, {"links", n.links}, {"content", json::parse(clean(n.content))}}).dump(1), "application/json");
+    });
+    http.Post("/v1/brain/note", [&](const httplib::Request & req, httplib::Response & res) {
+        json o = json::parse(req.body, nullptr, false);
+        const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
+        BrainVault * bv = brain_for_user(uid);
+        if (!bv) { bad(res, 404, "no brain vault"); return; }
+        if (bv->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
+        if (o.is_discarded() || !o.contains("slug") || !o.contains("content")) { bad(res, 400, "need slug and content"); return; }
+        BrainNote n;
+        n.slug = o["slug"].get<std::string>();
+        n.content = o["content"].get<std::string>();
+        n.project = o.value("project", std::string());
+        n.hardware = o.value("hardware", std::string());
+        n.model = o.value("model", std::string());
+        n.scope = o.value("scope", std::string("user"));
+        n.status = o.value("status", std::string("observed"));
+        if (o.contains("source") && o["source"].is_string() && !o["source"].get<std::string>().empty()) {
+            n.sources.push_back({o["source"].get<std::string>(), o.value("event_id", (uint64_t) 0), o.value("source_kind", std::string("observation"))});
+        }
+        std::string err;
+        if (!bv->write_note_structured(std::move(n), o.value("allow_verified", false), &err)) {
+            bad(res, 400, err);
+            return;
+        }
+        res.set_content(json({{"slug", BrainVault::normalize_slug(o["slug"].get<std::string>())},
+                              {"index_digest", bv->index_digest()}, {"digest", bv->digest()}}).dump(1), "application/json");
+    });
+    http.Delete("/v1/brain/note", [&](const httplib::Request & req, httplib::Response & res) {
+        const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        BrainVault * bv = brain_for_user(uid);
+        if (!bv) { bad(res, 404, "no brain vault"); return; }
+        if (bv->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
+        const std::string slug = req.has_param("slug") ? req.get_param_value("slug") : std::string();
+        std::string err;
+        if (slug.empty() || !bv->delete_note(slug, &err)) { bad(res, 404, err.empty() ? "no such brain note" : err); return; }
+        res.set_content(json({{"deleted", slug}, {"index_digest", bv->index_digest()}}).dump(1), "application/json");
+    });
+    http.Post("/v1/brain/seed", [&](const httplib::Request &, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        if (S.brain->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
+        const int created = S.brain->seed_starter_principles();
+        res.set_content(json({{"created", created}, {"digest", S.brain->digest()}, {"index_digest", S.brain->index_digest()}}).dump(1), "application/json");
+    });
+    http.Post("/v1/brain/audit", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
+        const std::string ws = o.is_object() ? o.value("workspace", std::string()) : std::string();
+        const int min_s = o.is_object() ? o.value("min_sessions_for_stale", 5) : 5;
+        const BrainAuditReport rep = S.brain->audit(ws, min_s);
+        json items = json::array();
+        for (const auto & it : rep.items) items.push_back({{"slug", it.slug}, {"category", it.category}, {"reason", it.reason}, {"action", it.action}});
+        res.set_content(json({{"total_notes", rep.total_notes}, {"early_exit", rep.early_exit}, {"orphaned", rep.orphaned},
+                              {"broken_links", rep.broken_links}, {"verbose", rep.verbose}, {"redundant", rep.redundant},
+                              {"stale", rep.stale}, {"missing_paths", rep.missing_paths}, {"items", items}}).dump(1), "application/json");
+    });
+    http.Post("/v1/brain/meditate", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        if (!S.brain_meditate) { bad(res, 403, "brain_meditate is disabled (set HOUSHO_BRAIN_MEDITATE=1)"); return; }
+        json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
+        const std::string ws = o.is_object() ? o.value("workspace", std::string()) : std::string();
+        const bool force = o.is_object() && o.value("force", false);
+        const bool apply = o.is_object() && o.value("apply", false);
+        if (apply && S.brain->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
+        const BrainAuditReport rep = S.brain->audit(ws);
+        bool ran_llm = false;
+        long llm_tokens = 0;
+        std::string review_text;
+        std::vector<std::string> applied;
+        if (force || !rep.early_exit) {
+            ran_llm = true;
+            std::string snap = S.brain->snapshot();
+            if (snap.size() > 14000) snap = snap.substr(0, 14000) + "\n[... truncated ...]\n";
+            const std::string user_msg =
+                "Audit report:\n" + rep.render() + "\nVault snapshot:\n" + snap +
+                "\nSynthesize missing [[wikilinks]], note principle tensions, and distill any genuinely independent new principle evidenced by >=2 notes.\n"
+                "If proposing notes/updates, emit ITEM / ROUTE: BRAIN|PRINCIPLE|RULE / SLUG: ... / CONTENT: ... / END_ITEM blocks; otherwise emit NONE.";
+            review_text = run_local_brain_llm("You audit and distill a persistent engineering knowledge vault. Be concise and high-signal.",
+                                              user_msg, 800, &llm_tokens);
+            if (apply) {
+                applied = S.brain->apply_reflection(BrainVault::parse_reflection(review_text), "meditate");
+                if (S.brain->config().auto_index) S.brain->rebuild_index();
+            }
+        }
+        res.set_content(json({{"total_notes", rep.total_notes}, {"flagged", rep.items.size()}, {"early_exit", rep.early_exit},
+                              {"ran_llm", ran_llm}, {"llm_tokens", llm_tokens}, {"applied", applied},
+                              {"audit_summary", rep.render()}, {"review", json::parse(clean(review_text))}}).dump(1), "application/json");
+    });
+    http.Post("/v1/brain/ruminate", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        if (!S.brain_ruminate) { bad(res, 403, "brain_ruminate is disabled (set HOUSHO_BRAIN_RUMINATE=1)"); return; }
+        json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
+        const int min_freq = o.is_object() ? o.value("min_freq", 2) : 2;
+        const bool use_llm = o.is_object() && o.value("use_llm", false);
+        const bool apply = o.is_object() && o.value("apply", false);
+        if (apply && S.brain->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
+        const RuminateReport rep = S.brain->ruminate_scan(S.data_dir, S.experience, min_freq);
+        json pats = json::array();
+        std::string novel_summary;
+        for (const auto & p : rep.patterns) {
+            pats.push_back({{"kind", p.kind}, {"signature", p.signature}, {"sample", json::parse(clean(p.sample))},
+                            {"count", p.count}, {"sessions", p.sessions}, {"already_in_brain", p.already_in_brain}});
+            if (!p.already_in_brain && novel_summary.size() < 6000) {
+                novel_summary += "- [" + p.kind + ", freq=" + std::to_string(p.count) + "] " + p.sample + "\n";
+            }
+        }
+        long llm_tokens = 0;
+        std::string llm_reply;
+        std::vector<std::string> applied;
+        if (use_llm && !novel_summary.empty()) {
+            const std::string user_msg =
+                "Recurring patterns mined from past HOUSHO sessions (not yet in brain/):\n" + novel_summary +
+                "\nDistill only high-signal durable patterns into 1-3 notes using:\n"
+                "ITEM\nROUTE: BRAIN | PRINCIPLE | RULE | BACKLOG\nSLUG: section/topic-slug\nCONTENT:\n# Title\n- bullets\nEND_ITEM\nOr emit NONE.";
+            llm_reply = run_local_brain_llm("You mine recurring engineering lessons from past agent sessions into concise brain vault notes.",
+                                            user_msg, 700, &llm_tokens);
+            if (apply) applied = S.brain->apply_reflection(BrainVault::parse_reflection(llm_reply), "ruminate");
+        }
+        res.set_content(json({{"sessions_scanned", rep.sessions_scanned}, {"experiences_scanned", rep.experiences_scanned},
+                              {"patterns", pats}, {"llm_tokens", llm_tokens}, {"applied", applied},
+                              {"synthesis", json::parse(clean(llm_reply))}}).dump(1), "application/json");
+    });
+    http.Post("/v1/brain/outcome", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        if (S.brain->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
+        json o = json::parse(req.body, nullptr, false);
+        if (o.is_discarded() || !o.contains("slugs") || !o["slugs"].is_array()) { bad(res, 400, "need slugs array and outcome"); return; }
+        std::vector<std::string> slugs;
+        for (const auto & x : o["slugs"]) if (x.is_string()) slugs.push_back(x.get<std::string>());
+        const bool ok = S.brain->record_session_outcome(slugs, o.value("outcome", std::string("unverified")));
+        res.set_content(json({{"updated", ok}, {"digest", S.brain->digest()}}).dump(1), "application/json");
+    });
+    http.Post("/v1/brain/freeze", [&](const httplib::Request &, httplib::Response & res) {
+        if (!S.brain) { bad(res, 404, "no brain vault"); return; }
+        res.set_content(json({{"digest", S.brain->freeze()}, {"frozen", true}}).dump(1), "application/json");
+    });
+
+    // ---- Extended Autonomous Memory Endpoints: Dream, Sleep, Skills, History, Dashboard, 12 Commands ----
+    http.Get("/ui/memory", [&](const httplib::Request &, httplib::Response & res) {
+        res.set_content(kMemoryUi, "text/html; charset=utf-8");
+    });
+    http.Get("/v1/memory/dashboard", [&](const httplib::Request & req, httplib::Response & res) {
+        const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        const std::string sec = req.has_param("section") ? req.get_param_value("section") : std::string();
+        BrainVault * bv = brain_for_user(uid);
+        if (!bv) { bad(res, 404, "no brain vault configured (--brain)"); return; }
+        const BrainStats st = bv->stats();
+        json notes_arr = json::array();
+        for (const auto & n : bv->list_notes(sec, true)) {
+            notes_arr.push_back({{"slug", n.slug}, {"title", n.title}, {"status", n.status}, {"scope", n.scope},
+                                 {"hardware", n.hardware}, {"project", n.project}, {"pinned", n.pinned},
+                                 {"disabled", n.disabled}, {"success", n.success_count}, {"failure", n.failure_count}});
+        }
+        json hyps = json::array();
+        for (const auto & h : bv->list_notes("hypotheses", false)) {
+            hyps.push_back({{"slug", h.slug}, {"title", h.title}, {"status", h.status}});
+        }
+        json confs = json::array();
+        for (const auto & c : bv->list_conflicts()) confs.push_back(json::array({c.first, c.second}));
+        json sk_act = json::array(), sk_cand = json::array(), sk_rej = json::array();
+        if (auto * sk = sk_for_user(uid)) {
+            for (const auto & r : sk->list_skills("active")) sk_act.push_back(r.name);
+            for (const auto & r : sk->list_skills("candidates")) sk_cand.push_back(r.name);
+            for (const auto & r : sk->list_skills("rejected")) sk_rej.push_back(r.name);
+        }
+        json sl = json::object();
+        if (S.sleep) {
+            const auto t = S.sleep->telemetry();
+            sl = {{"state", to_string(t.state)}, {"enabled", t.enabled}, {"paused", t.paused},
+                  {"idle_s", t.idle_s}, {"preemptions", t.preemptions}, {"last_preempt_ms", t.last_preempt_ms},
+                  {"reflect_tokens", t.reflect_tokens}, {"bg_tokens_total", t.bg_tokens_total},
+                  {"bg_tokens_today", t.bg_tokens_today}, {"bg_inference_s", t.bg_inference_s},
+                  {"reflect_runs", t.reflect_runs}, {"ruminate_runs", t.ruminate_runs},
+                  {"meditate_runs", t.meditate_runs}, {"dream_runs", t.dream_runs},
+                  {"pending_reflect_jobs", t.pending_reflect_jobs}, {"last_action", t.last_action},
+                  {"last_skip_reason", t.last_skip_reason}};
+        }
+        const GpuMemory g = gpu.read();
+        const EpisodicLog * ep = ep_for_user(uid);
+        res.set_content(json({
+            {"user_id", uid},
+            {"brain", {{"notes", st.notes}, {"principles", st.principles}, {"knowledge", st.knowledge},
+                       {"experiments", st.experiments}, {"failures", st.failures}, {"decisions", st.decisions},
+                       {"hypotheses", st.hypotheses}, {"hardware", st.hardware}, {"rules", st.rules},
+                       {"archive", st.archive}, {"verified_notes", st.verified_notes},
+                       {"disputed_notes", st.disputed_notes}, {"pinned_notes", st.pinned_notes},
+                       {"disabled_notes", st.disabled_notes}, {"frozen", st.frozen}}},
+            {"sleep", sl}, {"notes", notes_arr}, {"hypotheses", hyps}, {"conflicts", confs},
+            {"skills_active", sk_act}, {"skills_candidates", sk_cand}, {"skills_rejected", sk_rej},
+            {"episodic_events", ep ? ep->size() : 0}, {"gpu_mem_used", g.used}
+        }).dump(1), "application/json");
+    });
+    http.Post("/v1/memory/note/action", [&](const httplib::Request & req, httplib::Response & res) {
+        json o = json::parse(req.body, nullptr, false);
+        const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
+        BrainVault * bv = brain_for_user(uid);
+        if (!bv) { bad(res, 404, "no brain vault"); return; }
+        if (o.is_discarded() || !o.contains("slug") || !o.contains("action")) { bad(res, 400, "need slug and action"); return; }
+        const std::string slug = o["slug"].get<std::string>();
+        const std::string act = o["action"].get<std::string>();
+        std::string err;
+        bool ok = false;
+        if (act == "pin") ok = bv->set_pinned(slug, o.value("value", true), &err);
+        else if (act == "disable") ok = bv->set_disabled(slug, o.value("value", true), &err);
+        else if (act == "archive") ok = bv->archive_note(slug, o.value("reason", std::string()), &err);
+        else if (act == "restore") ok = bv->restore_note(slug, &err);
+        else if (act == "verify") ok = bv->verify_note(slug, {o.value("session_id", std::string("manual")), o.value("event_id", (uint64_t) 0), o.value("kind", std::string("experiment"))}, &err);
+        else if (act == "link") ok = bv->link_notes(slug, o.value("target", std::string()), o.value("relation", std::string("related")), &err);
+        else { bad(res, 400, "unknown action"); return; }
+        if (!ok) { bad(res, 400, err); return; }
+        res.set_content(json({{"ok", true}, {"slug", slug}, {"action", act}}).dump(1), "application/json");
+    });
+    http.Post("/v1/memory/dream", [&](const httplib::Request & req, httplib::Response & res) {
+        json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
+        const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
+        BrainVault * bv = brain_for_user(uid);
+        if (!bv) { bad(res, 404, "no brain vault"); return; }
+        if (!S.brain_dream && !(o.is_object() && o.value("force", false))) { bad(res, 403, "brain_dream is disabled (set HOUSHO_BRAIN_DREAM=1)"); return; }
+        if (bv->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
+        DreamHypothesis dh;
+        if (o.is_object() && o.contains("hypothesis") && o["hypothesis"].is_string()) {
+            dh.slug = o.value("slug", std::string());
+            dh.hypothesis = o["hypothesis"].get<std::string>();
+            if (o.contains("inspirations") && o["inspirations"].is_array()) {
+                for (const auto & x : o["inspirations"]) if (x.is_string()) dh.inspirations.push_back(x.get<std::string>());
+            }
+            dh.rationale = o.value("rationale", std::string());
+            dh.falsifiable_condition = o.value("falsifiable_condition", std::string("No measurable gain on controlled A/B"));
+            dh.verification_method = o.value("verification_method", std::string("Multi-seed controlled benchmark"));
+            dh.compute_resources = o.value("compute_resources", std::string());
+            dh.expected_improvement = o.value("expected_improvement", std::string());
+            dh.diff_from_tried = o.value("diff_from_tried", std::string());
+            dh.project = o.value("project", std::string());
+            dh.hardware = o.value("hardware", std::string());
+            dh.model = o.value("model", std::string());
+        } else {
+            long toks = 0;
+            const std::string snap = bv->snapshot().substr(0, 8000);
+            const std::string reply = run_local_brain_llm(
+                "Propose one novel, falsifiable cross-experience engineering hypothesis. Never claim verified.",
+                "Vault knowledge:\n" + snap + "\nWrite a concise hypothesis combining two distinct findings.", 500, &toks);
+            dh.slug = "dream-" + std::to_string(unix_ms() / 1000);
+            dh.hypothesis = reply.empty() ? "Cross-hardware memory layout hypothesis" : reply.substr(0, 120);
+            dh.rationale = reply;
+            dh.falsifiable_condition = "Zero gain or numerical regression on A/B benchmark";
+            dh.verification_method = "Controlled multi-seed A/B comparison";
+        }
+        std::string err;
+        if (!bv->write_hypothesis(dh, &err)) { bad(res, 400, err); return; }
+        res.set_content(json({{"ok", true}, {"slug", dh.slug}, {"status", "hypothesis"}}).dump(1), "application/json");
+    });
+    http.Get("/v1/memory/sleep", [&](const httplib::Request &, httplib::Response & res) {
+        if (!S.sleep) { bad(res, 404, "sleep controller unavailable (--brain required)"); return; }
+        const auto t = S.sleep->telemetry();
+        res.set_content(json({{"state", to_string(t.state)}, {"enabled", t.enabled}, {"paused", t.paused},
+                              {"active_user_requests", t.active_user_requests}, {"idle_s", t.idle_s},
+                              {"preemptions", t.preemptions}, {"last_preempt_ms", t.last_preempt_ms},
+                              {"reflect_tokens", t.reflect_tokens}, {"bg_tokens_total", t.bg_tokens_total},
+                              {"bg_tokens_today", t.bg_tokens_today}, {"bg_inference_s", t.bg_inference_s},
+                              {"last_action", t.last_action}, {"last_skip_reason", t.last_skip_reason}}).dump(1), "application/json");
+    });
+    http.Post("/v1/memory/sleep", [&](const httplib::Request & req, httplib::Response & res) {
+        if (!S.sleep) { bad(res, 404, "sleep controller unavailable"); return; }
+        json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
+        const std::string act = o.is_object() ? o.value("action", std::string("sleep")) : std::string("sleep");
+        if (act == "wake") S.sleep->force_wake();
+        else S.sleep->force_sleep();
+        res.set_content(json({{"state", to_string(S.sleep->state())}, {"action", act}}).dump(1), "application/json");
+    });
+    http.Get("/v1/memory/skills", [&](const httplib::Request & req, httplib::Response & res) {
+        const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        auto * sk = sk_for_user(uid);
+        if (!sk) { bad(res, 404, "skill store unavailable"); return; }
+        auto to_arr = [](const std::vector<SkillRecord> & v) {
+            json a = json::array();
+            for (const auto & r : v) a.push_back({{"name", r.name}, {"stage", r.stage}, {"content", r.content}});
+            return a;
+        };
+        res.set_content(json({{"active", to_arr(sk->list_skills("active"))},
+                              {"candidates", to_arr(sk->list_skills("candidates"))},
+                              {"history", to_arr(sk->list_skills("history"))},
+                              {"rejected", to_arr(sk->list_skills("rejected"))}}).dump(1), "application/json");
+    });
+    http.Post("/v1/memory/skills", [&](const httplib::Request & req, httplib::Response & res) {
+        json o = json::parse(req.body, nullptr, false);
+        const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
+        auto * sk = sk_for_user(uid);
+        if (!sk) { bad(res, 404, "skill store unavailable"); return; }
+        if (o.is_discarded() || !o.contains("action") || !o.contains("name")) { bad(res, 400, "need action and name"); return; }
+        const std::string act = o["action"].get<std::string>();
+        const std::string name = o["name"].get<std::string>();
+        std::string err;
+        bool ok = false;
+        if (act == "propose") ok = sk->propose_candidate(name, o.value("content", std::string()), o.value("rationale", std::string()), &err, o.value("from_untrusted_external", false));
+        else if (act == "promote") ok = sk->promote_candidate(name, o.value("score_before", 0.0), o.value("score_after", 0.0), &err);
+        else if (act == "reject") ok = sk->reject_candidate(name, o.value("reason", std::string("rejected")), &err);
+        else { bad(res, 400, "unknown skill action"); return; }
+        if (!ok) { bad(res, 400, err); return; }
+        res.set_content(json({{"ok", true}, {"name", name}, {"action", act}}).dump(1), "application/json");
+    });
+    http.Get("/v1/memory/history", [&](const httplib::Request & req, httplib::Response & res) {
+        const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        auto * ep = ep_for_user(uid);
+        if (!ep) { bad(res, 404, "episodic log unavailable"); return; }
+        const std::string mode = req.has_param("mode") ? req.get_param_value("mode") : std::string("search");
+        const std::string q = req.has_param("q") ? req.get_param_value("q") : std::string();
+        if (mode == "read") {
+            const uint64_t id = req.has_param("event_id") ? (uint64_t) std::strtoull(req.get_param_value("event_id").c_str(), nullptr, 10) : 0;
+            EpisodicEvent ev;
+            if (!ep->read(id, &ev)) { bad(res, 404, "no such event"); return; }
+            res.set_content(json({{"event_id", ev.event_id}, {"session_id", ev.session_id}, {"project", ev.project},
+                                  {"kind", ev.kind}, {"hardware", ev.hardware}, {"model", ev.model},
+                                  {"tool", ev.tool}, {"outcome", ev.outcome}, {"text", json::parse(clean(ev.text))}}).dump(1), "application/json");
+            return;
+        }
+        std::vector<HistoryHit> hits;
+        if (mode == "project") hits = ep->by_project(q, 20, uid);
+        else if (mode == "session") hits = ep->by_session(q, 50, uid);
+        else if (mode == "error") hits = ep->by_error(q, 20, uid);
+        else if (mode == "tool") hits = ep->by_tool(q, 20, uid);
+        else if (mode == "model") hits = ep->by_model(q, 20, uid);
+        else if (mode == "hardware") hits = ep->by_hardware(q, 20, uid);
+        else hits = ep->search(q, 15, uid, true);
+        json arr = json::array();
+        for (const auto & h : hits) {
+            arr.push_back({{"event_id", h.event_id}, {"session_id", h.session_id}, {"project", h.project},
+                           {"kind", h.kind}, {"hardware", h.hardware}, {"model", h.model},
+                           {"snippet", json::parse(clean(h.snippet))}});
+        }
+        res.set_content(json({{"mode", mode}, {"hits", arr}}).dump(1), "application/json");
+    });
+    // Unified 12 slash-command dispatcher: /reflect /ruminate /meditate /dream /sleep /wake /brain /memory /forget /skills /hypotheses /memory-stats
+    http.Post("/v1/memory/command", [&](const httplib::Request & req, httplib::Response & res) {
+        json o = json::parse(req.body, nullptr, false);
+        const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
+        BrainVault * bv = brain_for_user(uid);
+        if (!bv) { bad(res, 404, "no brain vault configured (--brain)"); return; }
+        if (o.is_discarded() || !o.contains("command") || !o["command"].is_string()) { bad(res, 400, "need command"); return; }
+        const std::string raw = o["command"].get<std::string>();
+        std::istringstream iss(raw);
+        std::string cmd;
+        iss >> cmd;
+        std::string rest;
+        std::getline(iss, rest);
+        while (!rest.empty() && std::isspace((unsigned char) rest.front())) rest.erase(rest.begin());
+        std::string out;
+        if (cmd == "/brain") out = bv->read_index();
+        else if (cmd == "/memory") out = rest.empty() ? bv->read_index() : BrainVault::render_hits(bv->search(rest, 8));
+        else if (cmd == "/forget") {
+            std::string err;
+            out = bv->archive_note(rest, "archived via /forget", &err) ? ("archived: " + rest) : ("error: " + err);
+        } else if (cmd == "/hypotheses") {
+            for (const auto & h : bv->list_notes("hypotheses", false)) out += "- [[" + h.slug + "]] (" + h.status + ") " + h.title + "\n";
+            if (out.empty()) out = "(no hypotheses)";
+        } else if (cmd == "/skills") {
+            if (auto * sk = sk_for_user(uid)) {
+                out = "Active: ";
+                for (const auto & r : sk->list_skills("active")) out += r.name + " ";
+                out += "\nCandidates: ";
+                for (const auto & r : sk->list_skills("candidates")) out += r.name + " ";
+                out += "\nRejected: ";
+                for (const auto & r : sk->list_skills("rejected")) out += r.name + " ";
+            }
+        } else if (cmd == "/sleep") {
+            if (S.sleep) { S.sleep->force_sleep(); out = "Sleep Mode enabled/resumed (state=" + std::string(to_string(S.sleep->state())) + ")"; }
+        } else if (cmd == "/wake") {
+            if (S.sleep) { S.sleep->force_wake(); out = "Sleep Mode paused/woken (state=" + std::string(to_string(S.sleep->state())) + ")"; }
+        } else if (cmd == "/reflect") {
+            if (S.sleep) { S.sleep->force_sleep(SleepState::Reflecting); out = "Scheduled Reflect cycle"; }
+        } else if (cmd == "/ruminate") {
+            out = bv->ruminate_scan(S.data_dir, S.experience, 2, ep_for_user(uid)).render();
+        } else if (cmd == "/meditate") {
+            out = bv->audit().render();
+        } else if (cmd == "/dream") {
+            if (S.sleep) { S.sleep->force_sleep(SleepState::Dreaming); out = "Scheduled Dream cycle"; }
+        } else if (cmd == "/memory-stats") {
+            const BrainStats st = bv->stats();
+            std::ostringstream ss;
+            ss << "notes=" << st.notes << " (verified=" << st.verified_notes << ", disputed=" << st.disputed_notes
+               << ", principles=" << st.principles << ", hypotheses=" << st.hypotheses << ", archive=" << st.archive
+               << ", reads=" << st.total_reads << ", frozen=" << (st.frozen ? "true" : "false") << ")";
+            if (S.sleep) {
+                const auto sl = S.sleep->telemetry();
+                ss << " | sleep=" << to_string(sl.state) << " bg_tok=" << sl.bg_tokens_total << " preempts=" << sl.preemptions;
+            }
+            out = ss.str();
+        } else {
+            bad(res, 400, "unknown command: " + cmd);
+            return;
+        }
+        res.set_content(json({{"command", cmd}, {"output", json::parse(clean(out))}}).dump(1), "application/json");
+    });
     http.Get("/v1/ledger", [&](const httplib::Request & req, httplib::Response & res) {
         const std::string task = req.has_param("task_id") ? req.get_param_value("task_id") : std::string();
         json a = json::array();
@@ -1279,6 +1934,7 @@ int main(int argc, char ** argv) {
 
     std::fprintf(stderr, "housho-serve: %d sequences x %d tokens, %d places for sessions, listening on %s:%d\n", seqs, ctx_per_seq, S.capacity, host.c_str(), port);
     http.listen(host, port);
+    if (sleep_ctrl) sleep_ctrl->stop();
     S.stop = true;
     S.cv.notify_all();
     energy.join();

@@ -25,8 +25,11 @@
 // history shared by reference), so the child already knows the job and needs one sentence of instruction.
 #pragma once
 
+#include "housho/brain.h"
+#include "housho/episodic.h"
 #include "housho/experience.h"
 #include "housho/memory.h"
+#include "housho/skills.h"
 #include "housho/scheduler.h"
 
 #include <atomic>
@@ -83,6 +86,13 @@ struct AgentConfig {
     bool  experience_tools = false;      // exp_search / exp_read over the runtime's experience store
     bool  experience_lesson = false;     // after the last request: one short turn in which the model states what it
                                          // learned (kept in the result; its tokens are counted separately)
+    // Autonomous long-term memory vault (BrainVault): every capability is independently toggleable and defaults OFF.
+    bool  brain_inject = false;          // inject compact brain/index.md into the shared KV prefix at session start
+    bool  brain_tools = false;           // expose memory_* (10 tools) & brain_* aliases over the BrainVault
+    bool  brain_reflect = false;         // post-session structured 6-way reflection turn routed to brain/ (warm KV)
+    bool  brain_principles = false;      // include principle-grounded planning/verification guidance referencing principles.md
+    bool  history_tools = false;         // expose all 11 agentic history_* tools over L2 EpisodicLog
+    bool  engramer_brain_bridge = false; // optional L1 Engrammer <-> L3 Brain associative hint bridge (default OFF)
     // ---- Thinking controls and the model family. The options below were made for a model whose reasoning is a
     // <think> block the runtime can count and close (ChatFormat::has_think_block()). With a format that has none
     // (Muse Glimmer: reasoning is messages addressed to `self`, its amount set by the template's Reasoning strength):
@@ -244,6 +254,10 @@ struct AgentResult {
     long lesson_tokens = 0;
     int exp_searches = 0;
     std::vector<long> exp_reads;                                 // experience records this agent opened, in order
+    int brain_searches = 0, brain_writes = 0, brain_deletes = 0;
+    std::vector<std::string> brain_reads;                        // brain slugs opened during this session
+    std::vector<std::string> brain_reflected;                    // brain slugs written by post-session reflection
+    long brain_reflect_tokens = 0;
     int think_checkpoints = 0, think_extends = 0, think_loops = 0, answer_extends = 0;
     long think_tokens = 0;
     // From the parsed stream of every turn (ParsedTurn): text for the user and tool calls. Muse Glimmer: exact, with
@@ -372,6 +386,14 @@ struct RuntimeConfig {
     ExperienceStore * experience = nullptr;      // shared by all runtimes of a server; nullptr: no experience memory
     std::string experience_kind;         // "" for all records, or only "episode" / "strategy" (comparison conditions)
     std::string experience_exclude;      // records of this source are never shown (a task does not see its own record)
+    BrainVault * brain = nullptr;        // shared autonomous Markdown vault; nullptr: brain subsystem completely off
+    EpisodicLog * episodic = nullptr;    // L2 append-only episodic event log; nullptr: off
+    SkillStore * skills = nullptr;       // L4 versioned procedural skill store; nullptr: off
+    std::string brain_session_id;        // provenance label for writes/telemetry
+    std::string brain_user_id = "default";
+    std::string brain_project;
+    std::string brain_hardware;
+    std::string brain_model;
     Policy policy = Policy::CriticalPath;
     int project = 0;                     // label only: which project this runtime belongs to (benchmarks)
     // Measurement only: called on the agent's thread when a turn's generation has ended and been counted, before

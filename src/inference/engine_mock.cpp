@@ -258,6 +258,9 @@ void Engine::seq_copy(int src, int dst) {
     n.record(dst);
     n.seq[dst] = n.seq[src];
 }
+
+void Engine::seq_save(int, const std::string &) const {}
+int  Engine::seq_load(int, const std::string &) { return -1; }
 void Engine::seq_remove(int seq) {
     native_->record(seq);
     native_->seq[seq] = Native::Seq();
