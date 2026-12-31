@@ -31,7 +31,7 @@ td.n{text-align:right}.bar{display:inline-block;width:90px;height:7px;background
 .sc p{margin:0;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all;color:#cfe8d8}.sc p em{font-style:normal;color:#e6d35a}.sc p mark{background:#37c47a;color:#08140d;border-radius:2px;padding:0 1px}
 </style></head><body>
 <div style="background:#3a2f12;color:#f0d28a;padding:6px 20px;font-size:12.5px">注意 / Notice: this page shows the decoded text of running conversations (including site visitors' when served from the same server). Set HOUSHO_LIVE_HIDE_TEXT=1 to hide it.</div>
-<header><h1>housho live</h1><span id="sub">接続中…</span><span id="err"></span></header>
+<header><h1>housho live</h1><a href="/ui/memory" style="color:#5b9cf6;text-decoration:none;font-size:13px">Memory Dashboard →</a><span id="sub">接続中…</span><span id="err"></span></header>
 <main>
 <div class="kpis" id="kpis"></div>
 <div class="panel"><h2>シーケンス(1マス = 1コンテキスト)</h2><div id="grid"></div>

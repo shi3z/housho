@@ -211,7 +211,8 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
         if (t.name != name) continue;
         if (!cfg.memory_tools && t.name.rfind("mem_", 0) == 0) return nullptr;
         if (!(cfg.experience_tools && cfg_.experience) && t.name.rfind("exp_", 0) == 0) return nullptr;
-        if (!(cfg.brain_tools && cfg_.brain) && t.name.rfind("brain_", 0) == 0) return nullptr;
+        if (!(cfg.brain_tools && cfg_.brain) && (t.name.rfind("brain_", 0) == 0 || t.name.rfind("memory_", 0) == 0)) return nullptr;
+        if (!(cfg.history_tools && cfg_.episodic) && t.name.rfind("history_", 0) == 0) return nullptr;
         if (!cfg.can_spawn && (t.name == "spawn" || t.name == "fork" || t.name == "join" || t.name == "yield" || t.name == "cancel")) return nullptr;
         if (cfg_.sandbox_image.empty() && !cfg_.remote_exec && t.name == "run") return nullptr;
         return &t;
@@ -268,12 +269,20 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
             s += "\nBefore planning multi-file changes or reviewing code, read `principles` via `brain_read` to load current engineering principles fresh, break large work into small verifiable steps, and prove every change works end-to-end.";
         }
         if (cfg.brain_inject) {
-            std::string idx = cfg_.brain->read_index();
-            if (!idx.empty()) {
-                if (idx.size() > 4000) idx = idx.substr(0, 4000) + "\n[... index truncated ...]\n";
-                s += "\n\nBrain vault index — read relevant notes before acting:\n" + idx;
+            // Fixed stable prefix ONLY (pinned notes + principles + preferences) inside the parked KV system
+            // prompt so prefix snapshots stay 100% warm even as new knowledge notes are learned!
+            // Dynamic category/project delta is placed AFTER the parked prefix boundary in the user turn.
+            std::string stable = cfg_.brain->read_stable_prefix(2200);
+            if (!stable.empty()) {
+                if (stable.size() > 2600) stable = stable.substr(0, 2600) + "\n[...]\n";
+                s += "\n\nBrain vault stable principles & pinned rules — read relevant notes before acting:\n" + stable;
             }
         }
+    }
+    if (cfg_.episodic && cfg.history_tools) {
+        s += "\nYou have agentic search over L2 episodic history (`history_search`, `history_read`, `history_before`, `history_after`, "
+             "`history_by_project`, `history_by_session`, `history_by_time`, `history_by_error`, `history_by_tool`, `history_by_model`, `history_by_hardware`). "
+             "Refine filters and read surrounding events rather than relying on truncated snippets.";
     }
     if (cfg.can_spawn) {
         s += "\nYou can split a job among parallel workers. Decide the module layout and the interfaces first and write them down (set_notes). "
@@ -2792,7 +2801,12 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
         ctx_ = sch.create();
         head = eng.tokenize(rt_.system_prompt(cfg_));
         n_sys = (int) head.size();
-        pending = fmt.user_message(task);
+        std::string user_body = task;
+        if (cfg_.brain_inject && rt_.config().brain) {
+            const std::string dyn = rt_.config().brain->read_dynamic_index(rt_.config().brain_project, 1200);
+            if (!dyn.empty()) user_body = "[Memory Index]\n" + dyn + "\n" + user_body;
+        }
+        pending = fmt.user_message(user_body);
         pc_init_ = (long) pending.size();
         if (cfg_.branch_of) { pc_fork_ = pc_init_; pc_init_ = 0; }      // a branch without inherited state evaluates everything again
         pages_.push_back({"prefix", n_sys, 0, 0, true});
@@ -3696,7 +3710,13 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             const std::string reply = trim(eng.detokenize(toks));
             res_.brain_reflect_tokens = (long) r.tokens.size();
             const auto actions = BrainVault::parse_reflection(reply);
-            res_.brain_reflected = rt_.config().brain->apply_reflection(actions, rt_.config().brain_session_id);
+            std::vector<ReflectionAction> skill_cands;
+            res_.brain_reflected = rt_.config().brain->apply_reflection(actions, rt_.config().brain_session_id, &skill_cands);
+            if (rt_.config().skills) {
+                for (const auto & sc : skill_cands) {
+                    rt_.config().skills->propose_candidate(sc.slug, sc.content, "proposed by post-session reflect");
+                }
+            }
         }
     }
     for (size_t i = failed_.size() > 40 ? failed_.size() - 40 : 0; i < failed_.size(); ++i) res_.errors.push_back(failed_[i].error);
@@ -3849,6 +3869,180 @@ void Runtime::builtin_tools() {
                       if (!cfg_.brain->delete_note(arg(a, "slug"), &err)) return "error: " + err;
                       ag.res_.brain_deletes++;
                       return "ok: deleted " + arg(a, "slug");
+                  }});
+        // All 10 structured memory_* tools (§9 of PROMPT.md)
+        add_tool({"memory_list", "List notes in the persistent memory vault (optionally filtered by section).",
+                  {{"section", "string", "Optional section (principles, knowledge, experiments, failures, decisions, hypotheses, hardware, rules, archive)", false},
+                   {"include_archived", "boolean", "Include archived notes, default false", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      const bool inc = arg(a, "include_archived") == "true" || arg(a, "include_archived") == "1";
+                      const auto notes = cfg_.brain->list_notes(arg(a, "section"), inc);
+                      if (notes.empty()) return "(no notes)";
+                      std::string out;
+                      for (size_t i = 0; i < notes.size() && i < 60; ++i) {
+                          out += "[[" + notes[i].slug + "]] [" + notes[i].status + "] " + notes[i].title + "\n";
+                      }
+                      if (notes.size() > 60) out += "... (" + std::to_string(notes.size()) + " total; narrow with section or memory_search)\n";
+                      return out;
+                  }});
+        add_tool({"memory_search", "Lexical BM25 + wikilink + hardware/status-aware search over persistent memories.",
+                  {{"query", "string", "Keywords to search"}, {"k", "integer", "Max hits (default 6)", false},
+                   {"section", "string", "Section filter", false}, {"hardware", "string", "Hardware filter", false},
+                   {"project", "string", "Project filter", false}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      ag.res_.brain_searches++;
+                      BrainSearchFilter f;
+                      f.section = arg(a, "section");
+                      f.hardware = arg(a, "hardware");
+                      f.project = arg(a, "project");
+                      const int k = arg(a, "k").empty() ? 6 : std::max(1, std::min(12, atoi(arg(a, "k").c_str())));
+                      std::string res = BrainVault::render_hits(cfg_.brain->search_filtered(arg(a, "query"), k, f));
+                      if (ag.config().engramer_brain_bridge && ag.config().engramer) {
+                          auto preds = predictor_.predict(arg(a, "query"), 3);
+                          if (!preds.empty()) {
+                              res += "Engrammer L1 associative hints (segments): ";
+                              for (const auto & pr : preds) res += "#" + std::to_string(pr.first) + " ";
+                              res += "\n";
+                          }
+                      }
+                      return res;
+                  }});
+        add_tool({"memory_read", "Read a persistent memory note by slug or [[wikilink]].",
+                  {{"slug", "string", "Note slug or wikilink"}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      BrainNote n;
+                      if (!cfg_.brain->read_note(arg(a, "slug"), &n, true, cfg_.brain_session_id)) return "error: no such memory";
+                      ag.res_.brain_reads.push_back(n.slug);
+                      return BrainVault::render_note(n, 6000);
+                  }});
+        add_tool({"memory_write", "Write a new persistent memory note with provenance metadata (AI writes are capped at observed/hypothesis).",
+                  {{"slug", "string", "Topic slug (e.g. knowledge/topic, experiments/exp1, failures/bug1, hypotheses/h1)"},
+                   {"content", "string", "Concise Markdown starting with '# Title'"},
+                   {"project", "string", "Project name", false}, {"hardware", "string", "Hardware platform", false}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      BrainNote n;
+                      n.slug = arg(a, "slug");
+                      n.content = arg(a, "content");
+                      n.project = arg(a, "project").empty() ? cfg_.brain_project : arg(a, "project");
+                      n.hardware = arg(a, "hardware").empty() ? cfg_.brain_hardware : arg(a, "hardware");
+                      n.model = cfg_.brain_model;
+                      n.sources.push_back({cfg_.brain_session_id, 0, "observation"});
+                      std::string err;
+                      if (!cfg_.brain->write_note_structured(std::move(n), false, &err)) return "error: " + err;
+                      ag.res_.brain_writes++;
+                      return "ok: wrote [[" + BrainVault::normalize_slug(arg(a, "slug")) + "]]";
+                  }});
+        add_tool({"memory_update", "Update an existing persistent memory note's content.",
+                  {{"slug", "string", "Existing note slug"}, {"content", "string", "Updated Markdown body"}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      MemorySource src{cfg_.brain_session_id, 0, "observation"};
+                      std::string err;
+                      if (!cfg_.brain->update_note(arg(a, "slug"), arg(a, "content"), &src, "", false, &err)) return "error: " + err;
+                      ag.res_.brain_writes++;
+                      return "ok: updated [[" + BrainVault::normalize_slug(arg(a, "slug")) + "]]";
+                  }});
+        add_tool({"memory_link", "Link two memories (relation: related | contradicts | supersedes).",
+                  {{"from", "string", "Source note slug"}, {"to", "string", "Target note slug"},
+                   {"relation", "string", "related | contradicts | supersedes", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      std::string err;
+                      const std::string rel = arg(a, "relation").empty() ? std::string("related") : arg(a, "relation");
+                      if (!cfg_.brain->link_notes(arg(a, "from"), arg(a, "to"), rel, &err)) return "error: " + err;
+                      return "ok: linked " + arg(a, "from") + " -[" + rel + "]-> " + arg(a, "to");
+                  }});
+        add_tool({"memory_history", "Inspect timestamps, status, and supersedes history of a memory note.",
+                  {{"slug", "string", "Note slug"}},
+                  [this](const ToolArgs & a, Agent &) -> std::string { return cfg_.brain->note_history(arg(a, "slug")); }});
+        add_tool({"memory_evidence", "Inspect provenance sources, evidence_count, and verification status of a memory note.",
+                  {{"slug", "string", "Note slug"}},
+                  [this](const ToolArgs & a, Agent &) -> std::string { return cfg_.brain->note_evidence(arg(a, "slug")); }});
+        add_tool({"memory_archive", "Archive an outdated or superseded memory note into archive/ (reversible).",
+                  {{"slug", "string", "Note slug"}, {"reason", "string", "Why it is archived", false}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      std::string err;
+                      if (!cfg_.brain->archive_note(arg(a, "slug"), arg(a, "reason"), &err)) return "error: " + err;
+                      ag.res_.brain_deletes++;
+                      return "ok: archived " + arg(a, "slug");
+                  }});
+        add_tool({"memory_conflicts", "List all disputed or contradicting memory pairs in the vault.", {},
+                  [this](const ToolArgs &, Agent &) -> std::string {
+                      const auto cs = cfg_.brain->list_conflicts();
+                      if (cs.empty()) return "no memory conflicts";
+                      std::string out;
+                      for (const auto & p : cs) out += "[[" + p.first + "]] <-> [[" + p.second + "]]\n";
+                      return out;
+                  }});
+    }
+    // All 11 agentic L2 EpisodicLog history_* tools (§3 of PROMPT.md)
+    if (cfg_.episodic) {
+        add_tool({"history_search", "Agentic lexical search across L2 episodic event history.",
+                  {{"query", "string", "Keywords"}, {"k", "integer", "Max hits (default 10)", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      const int k = arg(a, "k").empty() ? 10 : std::max(1, std::min(30, atoi(arg(a, "k").c_str())));
+                      return EpisodicLog::render_hits(cfg_.episodic->search(arg(a, "query"), k, cfg_.brain_user_id, true));
+                  }});
+        add_tool({"history_read", "Read the full unchunked text and metadata of one L2 episodic event by event_id.",
+                  {{"event_id", "integer", "Event ID from history_search"}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      EpisodicEvent ev;
+                      const uint64_t id = (uint64_t) std::strtoull(arg(a, "event_id").c_str(), nullptr, 10);
+                      if (!cfg_.episodic->read(id, &ev) || (!cfg_.brain_user_id.empty() && ev.user_id != cfg_.brain_user_id)) return "error: no such event";
+                      return EpisodicLog::render_event(ev, 5000);
+                  }});
+        add_tool({"history_before", "Read events immediately preceding event_id in the same session.",
+                  {{"event_id", "integer", "Anchor event_id"}, {"count", "integer", "Number of events (default 5)", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      const uint64_t id = (uint64_t) std::strtoull(arg(a, "event_id").c_str(), nullptr, 10);
+                      const int n = arg(a, "count").empty() ? 5 : std::max(1, std::min(20, atoi(arg(a, "count").c_str())));
+                      std::string out;
+                      for (const auto & ev : cfg_.episodic->before(id, n, true)) out += EpisodicLog::render_event(ev, 1500) + "\n";
+                      return out.empty() ? "no preceding events" : out;
+                  }});
+        add_tool({"history_after", "Read events immediately following event_id in the same session.",
+                  {{"event_id", "integer", "Anchor event_id"}, {"count", "integer", "Number of events (default 5)", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      const uint64_t id = (uint64_t) std::strtoull(arg(a, "event_id").c_str(), nullptr, 10);
+                      const int n = arg(a, "count").empty() ? 5 : std::max(1, std::min(20, atoi(arg(a, "count").c_str())));
+                      std::string out;
+                      for (const auto & ev : cfg_.episodic->after(id, n, true)) out += EpisodicLog::render_event(ev, 1500) + "\n";
+                      return out.empty() ? "no following events" : out;
+                  }});
+        add_tool({"history_by_project", "Find past episodic events belonging to a project.",
+                  {{"project", "string", "Project name"}, {"k", "integer", "Max hits", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      const int k = arg(a, "k").empty() ? 15 : std::max(1, std::min(40, atoi(arg(a, "k").c_str())));
+                      return EpisodicLog::render_hits(cfg_.episodic->by_project(arg(a, "project"), k, cfg_.brain_user_id));
+                  }});
+        add_tool({"history_by_session", "List episodic events from a specific session_id.",
+                  {{"session_id", "string", "Session ID"}, {"k", "integer", "Max hits", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      const int k = arg(a, "k").empty() ? 30 : std::max(1, std::min(80, atoi(arg(a, "k").c_str())));
+                      return EpisodicLog::render_hits(cfg_.episodic->by_session(arg(a, "session_id"), k, cfg_.brain_user_id));
+                  }});
+        add_tool({"history_by_time", "Find episodic events within a unix-ms time range [from_ms, to_ms].",
+                  {{"from_ms", "integer", "Start timestamp ms (0=unbounded)", false}, {"to_ms", "integer", "End timestamp ms (0=unbounded)", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      return EpisodicLog::render_hits(cfg_.episodic->by_time(std::atoll(arg(a, "from_ms").c_str()), std::atoll(arg(a, "to_ms").c_str()), 25, cfg_.brain_user_id));
+                  }});
+        add_tool({"history_by_error", "Find past error or failure events matching a substring.",
+                  {{"query", "string", "Error substring (optional)", false}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      return EpisodicLog::render_hits(cfg_.episodic->by_error(arg(a, "query"), 20, cfg_.brain_user_id));
+                  }});
+        add_tool({"history_by_tool", "Find past episodic events involving a specific tool name.",
+                  {{"tool", "string", "Tool name"}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      return EpisodicLog::render_hits(cfg_.episodic->by_tool(arg(a, "tool"), 20, cfg_.brain_user_id));
+                  }});
+        add_tool({"history_by_model", "Find past episodic events generated with a specific model.",
+                  {{"model", "string", "Model name"}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      return EpisodicLog::render_hits(cfg_.episodic->by_model(arg(a, "model"), 20, cfg_.brain_user_id));
+                  }});
+        add_tool({"history_by_hardware", "Find past episodic events recorded on a specific hardware/GPU.",
+                  {{"hardware", "string", "Hardware/GPU name"}},
+                  [this](const ToolArgs & a, Agent &) -> std::string {
+                      return EpisodicLog::render_hits(cfg_.episodic->by_hardware(arg(a, "hardware"), 20, cfg_.brain_user_id));
                   }});
     }
     add_tool({"read_file", "Read a text file from the workspace.",

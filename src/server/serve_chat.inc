@@ -224,6 +224,8 @@ struct ChatPipe {
 };
 
 void chat_completion(Server & S, const httplib::Request & req, httplib::Response & res) {
+    if (S.sleep) S.sleep->on_user_request_start();
+    struct ChatSleepRelease { SleepController * sc; ~ChatSleepRelease() { if (sc) sc->on_user_request_end(); } } sleep_rel{S.sleep};
     Engine & eng = *S.eng;
     Scheduler & sched = *S.sched;
     const ChatFormat & fmt = eng.chat();
