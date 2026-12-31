@@ -1,5 +1,47 @@
 # HOUSHO (鳳翔)
 
+## News
+
+### 2026-12-31 — Autonomous Long-Term Memory & Self-Improvement (`c4e0b16`) + CLI Hardening (`397a811`, `8d39a60`)
+
+HOUSHO now ships an optional, C++17-native **L0–L5 autonomous long-term memory and idle self-improvement stack**
+([docs/autonomous-brain-memory.md](docs/autonomous-brain-memory.md)), integrated directly with the existing
+`Scheduler`, KV prefix snapshots, `Engrammer` (`AddressPredictor`), and `AgentRuntime` — with **no vector DB, no
+embedding model, no external LLM API, and no fine-tuning**. Every subsystem is independently toggleable and
+**default OFF** (`agent_prompt_golden` stays byte-identical at `281,788` bytes when off).
+
+- **L2 Episodic Memory (`EpisodicLog`)**: append-only JSONL with pre-write secret scrubbing, O(1) byte-offset index,
+  incremental Ruminate cursor, `origin="background"` anti-self-ingestion, and 11 agentic `history_*` search tools.
+- **L3 Semantic Memory (`BrainVault`)**: Obsidian-compatible Markdown + `[[wikilink]]` graph, YAML provenance metadata,
+  6-state truth guardrails (`hypothesis`/`observed`/`verified`/`disputed`/`obsolete`/`archived`), hardware-aware ranking,
+  in-memory inverted index + 2-tier hierarchical index, 10 `memory_*` tools, and **Dream** 8-field falsifiable
+  hypotheses locked to `hypotheses/`.
+- **L4 Procedural Memory (`SkillStore`)**: versioned `skills/{active,candidates,history,rejected}` with hard security
+  guardrails and regression-gated promotion.
+- **Preemptible 7-State Sleep Mode (`SleepController`)**: `ACTIVE` / `IDLE` / `REFLECTING` / `RUMINATING` /
+  `MEDITATING` / `DREAMING` / `VALIDATING` on the single inference engine (no double-loaded weights) with VRAM, KV,
+  GPU-utilization, power, and daily token caps plus instant user-request preemption.
+- **Multi-User Isolation, WebUI & 12 Commands**: strict `users/<uid>/{brain,skills,history}` + `shared/` separation
+  (4 scopes: `session`/`project`/`user`/`shared`), zero-dependency Memory Dashboard at `/ui/memory`, and 12 slash
+  commands (`/reflect`, `/ruminate`, `/meditate`, `/dream`, `/sleep`, `/wake`, `/brain`, `/memory`, `/forget`,
+  `/skills`, `/hypotheses`, `/memory-stats`).
+- **`cli/housho_code.py` hardening**: full bracketed paste (`ESC[?2004h` / `ESC[200~`…`ESC[201~`, `397a811`) and
+  exact-allowlist tool-name normalization with `Permissions` enforcement and `$HOUSHO_HOME/tool_name_rewrites.jsonl`
+  audit logging (`8d39a60`).
+
+**Verification & benchmarks (2026-12-31):**
+
+| Benchmark / Suite | Environment | Result |
+|---|---|---|
+| 10,050-note vault scale (`test_memory_12cases` Case 9) | CPU-MEASURED | load **`2.38 s`**, inverted-index + `[[wikilink]]` search **`0.03 ms`**, hierarchical root index **`222 B`** (`< 2 KiB`) |
+| Sleep Mode user preemption (`test_memory_12cases` Case 11) | CPU-MEASURED | **`1.06 ms`** via `Scheduler::cancel()` (`< 50 ms` target) |
+| Prefix KV cache reuse after reflection (`scripts/eval_memory_ablation.py`, 3 trials × A–E) | CPU-MEASURED (`housho-serve-mock` + real Muse Glimmer tokenizer & `Scheduler`) | **`93.7%` KV prefix hit (`4,141 / 4,418` tok)** after post-session reflection writes a new note (fixed/dynamic prefix split; `0.0%` before split); mistake recurrence `1.0 → 0.0` in scripted A–E plumbing check. *(Full real-GPU A100 30B quality A/B/C/D/E evaluation is queued for the next idle A100 slot.)* |
+| Zero-impact OFF check (`agent_prompt_golden`) | CPU-MEASURED (real Muse tokenizer) | **`281,788` bytes exact match**; `/v1/brain` returns 404 when `--brain` is omitted |
+| Automated test suites (`main @ c4e0b16`) | CPU-MEASURED + CUDA 12.9 build | `test_brain` **45/45**, `test_memory_12cases` **32/32**, `test_brain_e2e.py` **30/30**, CLI tests **51/51** (`28 + 7 + 16`), CUDA 12.9 `housho-serve` build **PASS** |
+| Production A100 `:8400` (`tc` + `--prefill-policy 3` + 24,000p KV, 11.3 h / 3,582 live reqs; [docs/muse-tc-ops.md](docs/muse-tc-ops.md)) | **MEASURED (GPU 7, A100 80GB)** | TTFT p95 `2.24 s → 1.39–1.46 s`, p99 `11.40 s → 4.09–4.43 s`, prefill `2,237 → 2,670–2,827 tok/s`, `tool_calls_malformed = 0 / 1,227 (0.00%)`, `mem_waits = 0`, `evictions = 0` |
+
+---
+
 HOUSHO is an inference runtime for LLM agents: one process, one model instance on one GPU, one scheduler, and an
 agent runtime that owns the agents' state (contexts, forks, prefix snapshots, compaction, tools, memory). The
 inference path is HOUSHO's own CUDA engine, written from scratch for the NVIDIA A100: own GGUF reader, own kernels,
