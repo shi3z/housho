@@ -206,10 +206,14 @@ def evaluate_alerts_with_state(
     kv_sustain: int = 2,
     vram_lo_mib: int = 2048,
     vram_clear_mib: int = 3072,
+    now_epoch: float | None = None,
 ) -> tuple[list, list, dict]:
+    now = time.time() if now_epoch is None else float(now_epoch)
     st = {
         "kv_active": bool(pstate.get("kv_active", False)),
         "kv_streak": int(pstate.get("kv_streak", 0)),
+        "kv_ge85_since_epoch": pstate.get("kv_ge85_since_epoch"),
+        "kv_ge95_since_epoch": pstate.get("kv_ge95_since_epoch"),
         "vram_active": bool(pstate.get("vram_active", False)),
         "prev_uptime_h": pstate.get("prev_uptime_h"),
         "prev_mem_waits": pstate.get("prev_mem_waits"),
@@ -245,6 +249,8 @@ def evaluate_alerts_with_state(
         st["restart_count"] += 1
         st["kv_active"] = False
         st["kv_streak"] = 0
+        st["kv_ge85_since_epoch"] = None
+        st["kv_ge95_since_epoch"] = None
         st["vram_active"] = False
 
     rec["server_restarted"] = restarted
@@ -258,6 +264,23 @@ def evaluate_alerts_with_state(
     g_tot = int(rec.get("kv_global_pages_total", 0) or 0)
     if g_tot > 0 and g_pct == 0.0 and g_used > 0:
         g_pct = round(100.0 * g_used / g_tot, 1)
+
+    if g_pct >= kv_hi:
+        if st["kv_ge85_since_epoch"] is None:
+            st["kv_ge85_since_epoch"] = round(now, 2)
+        kv_ge85_min = round(max(0.0, now - float(st["kv_ge85_since_epoch"])) / 60.0, 1)
+    else:
+        st["kv_ge85_since_epoch"] = None
+        kv_ge85_min = 0.0
+    if g_pct >= 95.0:
+        if st["kv_ge95_since_epoch"] is None:
+            st["kv_ge95_since_epoch"] = round(now, 2)
+        kv_ge95_min = round(max(0.0, now - float(st["kv_ge95_since_epoch"])) / 60.0, 1)
+    else:
+        st["kv_ge95_since_epoch"] = None
+        kv_ge95_min = 0.0
+    rec["kv_ge85_min"] = kv_ge85_min
+    rec["kv_ge95_min"] = kv_ge95_min
     page_tag = f"({g_used}/{g_tot}p)" if g_tot > 0 else ""
     clear_tag = f"<{kv_lo:.0f}%({int(round(g_tot * kv_lo / 100.0))}p)" if g_tot > 0 else f"<{kv_lo:.0f}%"
     if not st["kv_active"]:
@@ -341,8 +364,34 @@ def check_freshness(state_path: Path, max_age_sec: int, now_epoch: float | None 
     return 0, f"FRESH_MONITOR: last_poll={last_utc} age={age:.1f}s <= max_age={max_age_sec}s"
 
 
+def format_alert_line(p: dict) -> str:
+    """Format single-port alert line including KV sustained duration and queue depth."""
+    g_used = p.get("kv_global_pages_used")
+    g_tot = p.get("kv_global_pages_total")
+    kv_pages = f"({g_used}/{g_tot}p)" if g_tot else ""
+    sustain = f"sustain[>=85%={p.get('kv_ge85_min', 0.0):.1f}m,>=95%={p.get('kv_ge95_min', 0.0):.1f}m]"
+    queue = (
+        f"queue[busy={p.get('busy', 0)}/{p.get('contexts', 0)},"
+        f"mem_waiting={p.get('mem_waiting', 0)},"
+        f"mem_deferred={p.get('mem_deferred', 0)},"
+        f"qwait_max={p.get('queue_wait_max_s', 0.0)}s]"
+    )
+    return (
+        f":{p['port']} ({p['role']}) new={p['new_alerts']} "
+        f"kv={p.get('kv_global_util_pct')}%{kv_pages} {sustain} {queue} "
+        f"fires={p.get('alert_fire_counts')}"
+    )
+
+
 def collect_port(
-    port: int, gpu_idx: int, role: str, pstate: dict, kv_hi: float, kv_lo: float, kv_sustain: int
+    port: int,
+    gpu_idx: int,
+    role: str,
+    pstate: dict,
+    kv_hi: float,
+    kv_lo: float,
+    kv_sustain: int,
+    now_epoch: float | None = None,
 ) -> tuple[dict, dict]:
     rec = {"port": port, "gpu": gpu_idx, "role": role, "ok": False, "alerts": [], "active_alerts": [], "new_alerts": []}
     try:
@@ -423,7 +472,9 @@ def collect_port(
                 "wsjf_fb_hist": st.get("wsjf_fb_hist"),
                 "generated": chat.get("generated", {}),
                 "mem_defers": int(st.get("mem_defers", 0)),
+                "mem_deferred": int(st.get("mem_deferred", 0)),
                 "mem_waits": int(st.get("mem_waits", 0)),
+                "mem_waiting": int(st.get("mem_waiting", 0)),
                 "evictions": int(mem.get("evictions", 0)),
                 "kv_compute_stalls": int(st.get("kv_compute_stalls", 0)),
                 "vram_proc_mib": int(st.get("gpu_process_used", 0)) // 1048576,
@@ -431,7 +482,9 @@ def collect_port(
                 "gpu": gpu,
             }
         )
-        _, _, new_pstate = evaluate_alerts_with_state(rec, pstate, kv_hi=kv_hi, kv_lo=kv_lo, kv_sustain=kv_sustain)
+        _, _, new_pstate = evaluate_alerts_with_state(
+            rec, pstate, kv_hi=kv_hi, kv_lo=kv_lo, kv_sustain=kv_sustain, now_epoch=now_epoch
+        )
         return rec, new_pstate
     except Exception as e:
         rec["error"] = str(e)
@@ -589,12 +642,40 @@ def self_test() -> int:
             assert any(a.startswith("KV_GLOBAL_UTIL:") for a in new24) == exp_new, f"24k new mismatch at {used}/{tot}: {new24}"
             if exp_new:
                 assert "(20400/24000p)" in new24[0], f"missing 24k page tag in alert: {new24}"
+
+        # 8. Sustained KV duration (>=85% / >=95% in minutes) & queue depth in alert mail format
+        st_dur = {}
+        r_d0 = {
+            "port": 8400, "role": "housho-code", "uptime_h": 1.0,
+            "contexts": 20, "busy": 3, "mem_waiting": 1, "mem_deferred": 2, "queue_wait_max_s": 12.5,
+            "kv_global_pages_used": 21600, "kv_global_pages_total": 24000, "kv_global_util_pct": 90.0,
+            "mem_waits": 0, "evictions": 0, "kv_compute_stalls": 0, "gpu": {"mem_free_mib": 19300},
+        }
+        _, _, st_dur = evaluate_alerts_with_state(r_d0, st_dur, now_epoch=1000.0)
+        assert r_d0["kv_ge85_min"] == 0.0 and r_d0["kv_ge95_min"] == 0.0
+        r_d1 = dict(r_d0, uptime_h=1.1, kv_global_pages_used=23700, kv_global_util_pct=98.8, mem_waits=1)
+        _, _, st_dur = evaluate_alerts_with_state(r_d1, st_dur, now_epoch=1600.0)  # +10m >=85%, 0m >=95%
+        assert r_d1["kv_ge85_min"] == 10.0 and r_d1["kv_ge95_min"] == 0.0
+        r_d2 = dict(r_d1, uptime_h=1.2, kv_global_pages_used=23750, kv_global_util_pct=99.0, mem_waits=2)
+        _, _, st_dur = evaluate_alerts_with_state(r_d2, st_dur, now_epoch=2500.0)  # +25m >=85%, +15m >=95%
+        assert r_d2["kv_ge85_min"] == 25.0 and r_d2["kv_ge95_min"] == 15.0
+        aline = format_alert_line(r_d2)
+        assert "sustain[>=85%=25.0m,>=95%=15.0m]" in aline, f"missing sustain duration: {aline}"
+        assert "queue[busy=3/20,mem_waiting=1,mem_deferred=2,qwait_max=12.5s]" in aline, f"missing queue depth: {aline}"
+        # Drop to 88% clears >=95% timer while preserving >=85% timer
+        r_d3 = dict(r_d2, uptime_h=1.3, kv_global_pages_used=21120, kv_global_util_pct=88.0)
+        _, _, st_dur = evaluate_alerts_with_state(r_d3, st_dur, now_epoch=2800.0)
+        assert r_d3["kv_ge85_min"] == 30.0 and r_d3["kv_ge95_min"] == 0.0
+        # Restart clears both timers
+        r_d4 = dict(r_d3, uptime_h=0.05, kv_global_pages_used=12000, kv_global_util_pct=50.0, mem_waits=0)
+        _, _, st_dur = evaluate_alerts_with_state(r_d4, st_dur, now_epoch=3100.0)
+        assert r_d4["kv_ge85_min"] == 0.0 and r_d4["kv_ge95_min"] == 0.0
     finally:
         for p in tmp_dir.glob("*"):
             p.unlink(missing_ok=True)
         tmp_dir.rmdir()
 
-    print("SELF-TEST PASS: hysteresis, 24k dynamic KV scaling, restart reset, atomic write, single/dual corrupt/wipe, post-regen crash + orphan-tmp write-ahead cooldown, and freshness all verified")
+    print("SELF-TEST PASS: hysteresis, 24k dynamic KV scaling, sustain duration & queue-depth alert formatting, restart reset, atomic write, single/dual corrupt/wipe, post-regen crash + orphan-tmp write-ahead cooldown, and freshness all verified")
     return 0
 
 
@@ -738,7 +819,9 @@ def main() -> int:
     ports_state = state.get("ports", state) if isinstance(state.get("ports"), dict) else state
     new_ports_state = {}
     for port, gpu_idx, role in PORTS:
-        rec, pstate = collect_port(port, gpu_idx, role, ports_state.get(str(port), {}), args.kv_hi, args.kv_lo, args.kv_sustain)
+        rec, pstate = collect_port(
+            port, gpu_idx, role, ports_state.get(str(port), {}), args.kv_hi, args.kv_lo, args.kv_sustain, now_epoch=now_ep
+        )
         port_recs.append(rec)
         new_ports_state[str(port)] = pstate
 
@@ -760,7 +843,7 @@ def main() -> int:
     for p in snap["ports"]:
         if p.get("new_alerts"):
             any_port_new = True
-            alert_lines.append(f":{p['port']} ({p['role']}) new={p['new_alerts']} kv={p.get('kv_global_util_pct')}% fires={p.get('alert_fire_counts')}")
+            alert_lines.append(format_alert_line(p))
         g = p.get("gpu", {})
         if p.get("tool_calls_parsed") is not None:
             tc_denom = int(p["tool_calls_parsed"]) + int(p.get("tool_calls_malformed") or 0)
@@ -776,8 +859,8 @@ def main() -> int:
             f"ttft[p50/p95/p99/max]={p.get('ttft_p50_s')}/{p.get('ttft_p95_s')}/{p.get('ttft_p99_s')}/{p.get('ttft_max_s')}s "
             f"(mean={p.get('ttft_mean_s')}s,tail>15s={p.get('ttft_tail_gt15s')}) "
             f"qwait[p95/max]={p.get('queue_wait_p95_s')}/{p.get('queue_wait_max_s')}s "
-            f"kv_glob={p.get('kv_global_pages_used')}/{p.get('kv_global_pages_total')}({p.get('kv_global_util_pct')}%,streak={p.get('kv_streak')}) "
-            f"def={p.get('mem_defers')} wait={p.get('mem_waits')}(+{p.get('mem_waits_delta',0)}) evict={p.get('evictions')} {tc_str} "
+            f"kv_glob={p.get('kv_global_pages_used')}/{p.get('kv_global_pages_total')}({p.get('kv_global_util_pct')}%,streak={p.get('kv_streak')},>=85={p.get('kv_ge85_min',0.0)}m,>=95={p.get('kv_ge95_min',0.0)}m) "
+            f"def={p.get('mem_defers')}(cur={p.get('mem_deferred',0)}) wait={p.get('mem_waits')}(+{p.get('mem_waits_delta',0)},cur={p.get('mem_waiting',0)}) evict={p.get('evictions')} {tc_str} "
             f"vram={p.get('vram_proc_mib')}/{p.get('vram_peak_mib')}MiB(free={g.get('mem_free_mib')}MiB) "
             f"active={p.get('active_alerts')} new={p.get('new_alerts')} fires={p.get('alert_fire_counts')}"
         )
