@@ -392,7 +392,56 @@ int main() {
               "Case 12: active skill updated for unseen tasks while v1 preserved in history/");
     }
 
+    // ---- Case 13: Dream normalized body-hash deduplication & per-sleep Dream cap ----
+    {
+        BrainVault bv(root + "/c13_brain");
+        DreamHypothesis h1;
+        h1.slug = "dream-h1";
+        h1.hypothesis = "Batch index rebuilds every 100 writes to eliminate O(N^2) latency";
+        h1.rationale = "Batching index.md flushes every 100 writes reduces 10,000-note write latency by >90%.";
+        h1.falsifiable_condition = "Write latency at 10,000 notes does not drop";
+        h1.verification_method = "Sequential 10k write microbenchmark";
+        std::string err;
+        check(bv.write_hypothesis(h1, &err), "Case 13: writes first unique Dream hypothesis");
+
+        DreamHypothesis h2 = h1;
+        h2.slug = "dream-h2-different-slug";
+        h2.hypothesis = "Completely different short title";
+        h2.rationale = "  BATCHING  index.md   flushes every 100 writes reduces 10,000-note write latency by >90%!!  ";
+        check(!bv.write_hypothesis(h2, &err) && err.find("body hash") != std::string::npos,
+              "Case 13: rejects normalized body-hash duplicate Dream hypothesis even with new slug/title");
+
+        SleepConfig scfg;
+        scfg.enabled = true;
+        scfg.reflect_idle_s = 9999.0;
+        scfg.ruminate_idle_s = 9999.0;
+        scfg.meditate_idle_s = 9999.0;
+        scfg.dream_idle_s = 0.02;
+        scfg.validate_idle_s = 9999.0;
+        scfg.max_dreams_per_sleep = 2;
+        scfg.poll_interval_ms = 10;
+        SleepController sc(nullptr, nullptr, scfg);
+        std::atomic<int> dream_calls{0};
+        sc.start([&](SleepState phase, const std::atomic<bool> &, std::string * summary) -> long {
+            if (phase == SleepState::Dreaming) {
+                dream_calls.fetch_add(1);
+                if (summary) *summary = "dream ok";
+            }
+            return 0;
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        const int calls_before_wake = dream_calls.load();
+        sc.on_user_request_start();
+        sc.on_user_request_end();
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        const int calls_after_wake = dream_calls.load();
+        sc.stop();
+        check(calls_before_wake == 2, "Case 13: SleepController enforces max_dreams_per_sleep=2 within one sleep session");
+        check(calls_after_wake > calls_before_wake && calls_after_wake <= 4,
+              "Case 13: SleepController resets per-sleep dream cap after user wake and caps again");
+    }
+
     fs::remove_all(root);
-    std::printf(failed ? "FAILED (%d)\n" : "ALL 12 CASES PASSED\n", failed);
+    std::printf(failed ? "FAILED (%d)\n" : "ALL 13 CASES PASSED\n", failed);
     return failed != 0;
 }

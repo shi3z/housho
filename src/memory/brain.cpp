@@ -1059,11 +1059,42 @@ bool BrainVault::write_hypothesis(const DreamHypothesis & h, std::string * err) 
         if (err) *err = "hypothesis requires hypothesis, falsifiable_condition, and verification_method";
         return false;
     }
-    // Check deduplication against existing hypotheses/ & experiments/
-    const auto qterms = MemoryStore::terms(h.hypothesis);
+    // Deduplication Layer 1: normalized body hash (whitespace/case/punctuation insensitive)
+    // + full-text Jaccard similarity against existing hypotheses/ & experiments/.
+    auto norm_fnv64 = [](const std::string & s) -> uint64_t {
+        uint64_t hval = 14695981039346656037ULL;
+        bool prev_sp = true;
+        for (unsigned char c : s) {
+            if (std::isalnum(c)) {
+                hval ^= (uint64_t) std::tolower(c);
+                hval *= 1099511628211ULL;
+                prev_sp = false;
+            } else if (!prev_sp) {
+                hval ^= (uint64_t) ' ';
+                hval *= 1099511628211ULL;
+                prev_sp = true;
+            }
+        }
+        return hval;
+    };
+    auto extract_rationale_body = [](const std::string & md) -> std::string {
+        const size_t pos = md.find("## Rationale");
+        if (pos == std::string::npos) return md;
+        const size_t end = md.find("\n## Falsifiable Condition", pos);
+        return end == std::string::npos ? md.substr(pos + 12) : md.substr(pos + 12, end - (pos + 12));
+    };
+    const uint64_t cand_rat_hash = norm_fnv64(h.rationale.empty() ? h.hypothesis : h.rationale);
+    const auto qterms = MemoryStore::terms(h.hypothesis + " " + h.rationale);
     const std::set<std::string> qs(qterms.begin(), qterms.end());
     for (const auto & kv : docs_) {
         if (kv.second.note.section != "hypotheses" && kv.second.note.section != "experiments") continue;
+        if (kv.second.note.section == "hypotheses") {
+            const uint64_t ex_hash = norm_fnv64(extract_rationale_body(kv.second.note.content));
+            if (ex_hash == cand_rat_hash) {
+                if (err) *err = "duplicate hypothesis body hash already exists: " + kv.first;
+                return false;
+            }
+        }
         size_t inter = 0;
         for (const auto & t : qs) if (kv.second.tf.count(t)) inter++;
         const size_t uni = qs.size() + kv.second.tf.size() - inter;

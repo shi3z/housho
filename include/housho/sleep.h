@@ -56,6 +56,7 @@ struct SleepConfig {
     int    max_tokens_per_run = 800;
     double max_run_seconds = 30.0;
     long   max_daily_tokens = 20000;
+    int    max_dreams_per_sleep = 2;     // per-sleep-session cap (reset on wake/user request)
     int    poll_interval_ms = 200;
 };
 
@@ -149,6 +150,7 @@ private:
 
     // Telemetry counters (guarded by mu_ or atomic)
     uint64_t reflect_runs_ = 0, ruminate_runs_ = 0, meditate_runs_ = 0, dream_runs_ = 0, validate_runs_ = 0;
+    int dreams_this_sleep_ = 0;
     uint64_t preemptions_ = 0;
     double last_preempt_ms_ = 0.0;
     long reflect_tokens_ = 0, bg_tokens_total_ = 0, bg_tokens_today_ = 0;

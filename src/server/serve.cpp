@@ -909,6 +909,7 @@ int main(int argc, char ** argv) {
         if (const char * v = std::getenv("HOUSHO_SLEEP_MEDITATE_S")) slcfg.meditate_idle_s = atof(v);
         if (const char * v = std::getenv("HOUSHO_SLEEP_DREAM_S")) slcfg.dream_idle_s = atof(v);
         if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_DAILY_TOK")) slcfg.max_daily_tokens = atol(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_DREAMS")) slcfg.max_dreams_per_sleep = atoi(v);
         if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_TOK_PER_RUN")) slcfg.max_tokens_per_run = atoi(v);
         if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_RUN_S")) slcfg.max_run_seconds = atof(v);
         if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_VRAM_RATIO")) slcfg.max_vram_ratio = atof(v);
@@ -1249,23 +1250,46 @@ int main(int argc, char ** argv) {
                 }
                 if (summary) *summary = "audited " + std::to_string(rep.total_notes) + " notes (" + std::to_string(rep.items.size()) + " flagged)";
             } else if (phase == SleepState::Dreaming) {
-                if (!cancel.load()) {
-                    const std::string snap = S.brain->snapshot("experiments").substr(0, 6000);
-                    if (!snap.empty()) {
-                        const std::string reply = run_local_brain_llm(
-                            "Synthesize one testable cross-experience engineering hypothesis. Never claim verified.",
-                            "Experiments:\n" + snap + "\nEmit HYPOTHESIS / FALSIFIABLE / VERIFY lines.", 500, &toks, true);
-                        if (!cancel.load() && !reply.empty()) {
-                            DreamHypothesis dh;
-                            dh.slug = "dream-hypothesis-" + std::to_string(unix_ms() / 1000);
-                            dh.hypothesis = reply.substr(0, 120);
-                            dh.rationale = reply;
-                            dh.falsifiable_condition = "Measured regression or zero gain on controlled A/B";
-                            dh.verification_method = "Controlled multi-seed A/B benchmark";
-                            S.brain->write_hypothesis(dh);
+                if (!S.brain_dream) {
+                    if (summary) *summary = "skipped: HOUSHO_BRAIN_DREAM=0";
+                } else if (!cancel.load()) {
+                    static std::mutex dream_mu;
+                    static std::string last_dream_digest;
+                    const std::string cur_digest = S.brain->digest();
+                    bool same_digest = false;
+                    {
+                        std::lock_guard<std::mutex> dlk(dream_mu);
+                        same_digest = (!last_dream_digest.empty() && last_dream_digest == cur_digest);
+                    }
+                    if (same_digest) {
+                        if (summary) *summary = "skipped: brain digest unchanged since last dream";
+                    } else {
+                        const std::string snap = S.brain->snapshot("experiments").substr(0, 6000);
+                        if (!snap.empty()) {
+                            const std::string reply = run_local_brain_llm(
+                                "Synthesize one testable cross-experience engineering hypothesis. Never claim verified.",
+                                "Experiments:\n" + snap + "\nEmit HYPOTHESIS / FALSIFIABLE / VERIFY lines.", 500, &toks, true);
+                            if (!cancel.load() && !reply.empty()) {
+                                DreamHypothesis dh;
+                                dh.slug = "dream-hypothesis-" + std::to_string(unix_ms() / 1000);
+                                dh.hypothesis = reply.substr(0, 120);
+                                dh.rationale = reply;
+                                dh.falsifiable_condition = "Measured regression or zero gain on controlled A/B";
+                                dh.verification_method = "Controlled multi-seed A/B benchmark";
+                                std::string derr;
+                                const bool wrote = S.brain->write_hypothesis(dh, &derr);
+                                {
+                                    std::lock_guard<std::mutex> dlk(dream_mu);
+                                    last_dream_digest = S.brain->digest();
+                                }
+                                if (summary) *summary = wrote ? "dream hypothesis written" : ("dream skipped: " + derr);
+                            } else if (summary) {
+                                *summary = "dream cycle empty/cancelled";
+                            }
+                        } else if (summary) {
+                            *summary = "skipped: no experiments notes";
                         }
                     }
-                    if (summary) *summary = "dream cycle complete";
                 }
             } else if (phase == SleepState::Validating) {
                 if (S.brain->config().auto_index) S.brain->rebuild_index();

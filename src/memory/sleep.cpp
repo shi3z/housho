@@ -63,11 +63,15 @@ void SleepController::on_user_request_start() {
         cancel_bg_.store(true);
         const CtxId c = active_bg_ctx_.load();
         if (c >= 0 && sched_) sched_->cancel(c);
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    {
         std::lock_guard<std::mutex> lk(mu_);
-        preemptions_++;
-        last_preempt_ms_ = ms;
-        last_action_ = std::string("preempted ") + to_string(prev) + " for user request";
+        dreams_this_sleep_ = 0;
+        if (prev != SleepState::Active && prev != SleepState::Idle) {
+            preemptions_++;
+            last_preempt_ms_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            last_action_ = std::string("preempted ") + to_string(prev) + " for user request";
+        }
     }
     if (n > 0) state_.store(SleepState::Active);
     cv_.notify_all();
@@ -129,6 +133,7 @@ void SleepController::force_wake() {
     if (active_users_.load() == 0) state_.store(SleepState::Idle);
     {
         std::lock_guard<std::mutex> lk(mu_);
+        dreams_this_sleep_ = 0;
         has_forced_phase_ = false;
         last_action_ = "woken by /wake";
     }
@@ -238,7 +243,8 @@ void SleepController::loop() {
                 if (due(SleepState::Reflecting, cfg_.reflect_idle_s)) next_phase = SleepState::Reflecting;
                 else if (due(SleepState::Ruminating, cfg_.ruminate_idle_s)) next_phase = SleepState::Ruminating;
                 else if (due(SleepState::Meditating, cfg_.meditate_idle_s)) next_phase = SleepState::Meditating;
-                else if (due(SleepState::Dreaming, cfg_.dream_idle_s)) next_phase = SleepState::Dreaming;
+                else if (due(SleepState::Dreaming, cfg_.dream_idle_s) &&
+                         (cfg_.max_dreams_per_sleep <= 0 || dreams_this_sleep_ < cfg_.max_dreams_per_sleep)) next_phase = SleepState::Dreaming;
                 else if (due(SleepState::Validating, cfg_.validate_idle_s)) next_phase = SleepState::Validating;
             }
         }
@@ -273,7 +279,7 @@ void SleepController::loop() {
             if (next_phase == SleepState::Reflecting) { reflect_runs_++; reflect_tokens_ += toks; }
             else if (next_phase == SleepState::Ruminating) ruminate_runs_++;
             else if (next_phase == SleepState::Meditating) meditate_runs_++;
-            else if (next_phase == SleepState::Dreaming) dream_runs_++;
+            else if (next_phase == SleepState::Dreaming) { dream_runs_++; dreams_this_sleep_++; }
             else if (next_phase == SleepState::Validating) validate_runs_++;
             last_action_ = std::string(to_string(next_phase)) + ": " + (summary.empty() ? "ok" : summary);
             last_skip_reason_.clear();
