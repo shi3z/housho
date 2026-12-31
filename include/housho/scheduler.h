@@ -407,6 +407,7 @@ public:
     bool save_ctx(CtxId id, const std::string & path);
     bool load_ctx(CtxId id, const std::string & path, const std::vector<Token> & tokens);       // the logical history itself
 
+    int64_t kv_free_now();                       // positions the KV pool can take now (stats().kv_free is as of the last step)
     Stats stats();
     std::vector<LiveCtx> live();                // every context, for the live view (runs on the scheduler thread, like stats())
     std::vector<StepRecord> drain_trace();

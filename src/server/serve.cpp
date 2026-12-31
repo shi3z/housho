@@ -943,7 +943,7 @@ int main(int argc, char ** argv) {
             for (;;) {
                 std::this_thread::sleep_for(std::chrono::seconds(2));
                 if (S.stop.load()) return;
-                try { chat_persist_idle(S, atof(std::getenv("HOUSHO_SESSION_IDLE_S") ? std::getenv("HOUSHO_SESSION_IDLE_S") : "5")); } catch (const std::exception & e) { std::fprintf(stderr, "housho-serve: persist: %s\n", e.what()); }
+                try { chat_relieve_kv(S, 0, nullptr); chat_persist_idle(S, atof(std::getenv("HOUSHO_SESSION_IDLE_S") ? std::getenv("HOUSHO_SESSION_IDLE_S") : "5")); } catch (const std::exception & e) { std::fprintf(stderr, "housho-serve: persist: %s\n", e.what()); }
             }
         }).detach();
     }

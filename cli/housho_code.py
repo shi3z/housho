@@ -1146,6 +1146,10 @@ class UI:
         sys.stderr.flush()
 
 
+class ServerError(urllib.error.URLError):
+    """An error housho-serve reported inside a stream."""
+
+
 def chat_stream(url: str, body: dict, timeout: int = 600):
     """Yield ("thinking"|"text", delta) while the model writes and finally ("done", message) with the whole assistant message
     (content, tool_calls). Server-sent events of housho-serve: delta.reasoning_content, delta.content, delta.tool_calls."""
@@ -1164,6 +1168,8 @@ def chat_stream(url: str, body: dict, timeout: int = 600):
                 obj = json.loads(data)
             except ValueError:
                 continue
+            if obj.get("error"):      # not an empty answer: say what the server said
+                raise ServerError(str(obj["error"]))
             if obj.get("usage"):
                 yield "usage", dict(obj["usage"], housho=obj.get("housho") or {})
             try:
@@ -1661,6 +1667,11 @@ def main(argv=None) -> int:
                 sys.stderr.flush()
     except KeyboardInterrupt:
         pass
+    except ServerError as e:
+        print(f"housho error: {e.reason}", file=sys.stderr)
+        if msgs:
+            save(sid, meta, msgs)
+        return 1
     except urllib.error.URLError as e:
         print(f"cannot reach housho at {a.url}: {e}", file=sys.stderr)
         return 3

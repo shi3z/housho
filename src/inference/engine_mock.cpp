@@ -259,8 +259,22 @@ void Engine::seq_copy(int src, int dst) {
     n.seq[dst] = n.seq[src];
 }
 
-void Engine::seq_save(int, const std::string &) const {}
-int  Engine::seq_load(int, const std::string &) { return -1; }
+void Engine::seq_save(int seq, const std::string & path) const {
+    std::ofstream f(path, std::ios::binary);
+    const std::vector<Token> & h = native_->seq[(size_t) seq].hist;
+    f.write((const char *) h.data(), (std::streamsize) (h.size() * sizeof(Token)));
+    if (!f) throw std::runtime_error("mock: cannot write " + path);
+}
+int  Engine::seq_load(int seq, const std::string & path) {
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    if (!f) return -1;
+    std::vector<Token> h((size_t) f.tellg() / sizeof(Token));
+    if (native_->cap > 0 && native_->used() + (int64_t) h.size() > native_->cap) throw std::runtime_error("kv pool: out of pages");
+    f.seekg(0);
+    f.read((char *) h.data(), (std::streamsize) (h.size() * sizeof(Token)));
+    native_->seq[(size_t) seq].hist = std::move(h);
+    return (int) native_->seq[(size_t) seq].hist.size();
+}
 void Engine::seq_remove(int seq) {
     native_->record(seq);
     native_->seq[seq] = Native::Seq();

@@ -72,6 +72,67 @@ bool chat_persist(Server & S, ChatSess & s) {
         return false;
     }
 }
+// ---- KV pressure: idle sessions leave the pool (to disk) before it runs out, not only when the session places do.
+// HOUSHO_KV_PRESSURE_LOW_PCT (0 or unset: off): relief starts when a request would leave less than this share of the pool
+// free, and then goes on until HOUSHO_KV_PRESSURE_HIGH_PCT (default LOW+10) is free. HOUSHO_KV_PRESSURE_RESERVE: positions
+// always kept for the first prompt of a new session (default 16384).
+std::atomic<long> g_kv_pressure_evicted{0};
+std::atomic<int64_t> g_kv_reserved{0};           // admitted requests whose prompts have no pages yet
+std::mutex g_kv_relief_mu;                       // one relief at a time: a newcomer waits for the eviction in progress
+
+struct ChatKvHold {
+    std::atomic<int64_t> n{0};
+    void release() { g_kv_reserved -= n.exchange(0); }
+    ~ChatKvHold() { release(); }
+};
+
+void chat_relieve_kv(Server & S, int64_t need, ChatKvHold * hold) {
+    static const double low_pct = std::getenv("HOUSHO_KV_PRESSURE_LOW_PCT") ? atof(std::getenv("HOUSHO_KV_PRESSURE_LOW_PCT")) : 0;
+    static const double high_pct = std::getenv("HOUSHO_KV_PRESSURE_HIGH_PCT") ? atof(std::getenv("HOUSHO_KV_PRESSURE_HIGH_PCT")) : low_pct + 10;
+    static const int64_t reserve = std::getenv("HOUSHO_KV_PRESSURE_RESERVE") ? atoll(std::getenv("HOUSHO_KV_PRESSURE_RESERVE")) : 16384;
+    if (low_pct <= 0) return;
+    std::lock_guard<std::mutex> one(g_kv_relief_mu);
+    const int64_t low = std::max<int64_t>((int64_t) (S.kv_total * low_pct / 100), reserve);
+    const int64_t high = std::max<int64_t>((int64_t) (S.kv_total * high_pct / 100), low);
+    auto room = [&] { return S.sched->kv_free_now() - g_kv_reserved.load() - need; };
+    if (room() < low) {
+        while (room() < high) {
+            std::shared_ptr<ChatSess> pick;
+            int held = 0;
+            {   // the victim: the largest (idle time x positions held)
+                std::lock_guard<std::mutex> lk(g_chat.mu);
+                const int64_t now = unix_ms();
+                double best = -1;
+                for (auto & kv : g_chat.sessions) {
+                    auto & s = kv.second;
+                    if (s->busy || s->ctx < 0) continue;
+                    const int n = S.sched->length(s->ctx);
+                    const double score = (double) (now - s->last_ms + 1) * n;
+                    if (n > 0 && score > best) { best = score; pick = s; held = n; }
+                }
+                if (!pick) break;
+                pick->busy = true;                   // a request for it waits, then reads it back from disk
+            }
+            if (pick->valid && pick->saved_requests != pick->requests) chat_persist(S, *pick);
+            S.sched->release(pick->ctx);
+            {
+                std::lock_guard<std::mutex> lk(S.mu);
+                S.used--;
+                S.cv.notify_all();
+            }
+            {
+                std::lock_guard<std::mutex> lk(g_chat.mu);
+                pick->ctx = -1;
+                pick->valid = false;
+                pick->busy = false;
+            }
+            g_chat.cv.notify_all();
+            g_kv_pressure_evicted++;
+            std::fprintf(stderr, "housho-serve: KV pressure: session %s (%d tokens) left the pool\n", pick->id.c_str(), held);
+        }
+    }
+    if (hold) { hold->n += need; g_kv_reserved += need; }
+}
 // The session holds a place and an empty context; fills it from disk. False: no file or it does not fit (the context stays empty).
 bool chat_restore(Server & S, ChatSess & s) {
     if (g_session_dir.empty() || s.id.empty() || s.ctx < 0) return false;
@@ -82,6 +143,7 @@ bool chat_restore(Server & S, ChatSess & s) {
         json m = json::parse(f);
         if (m.value("sid", "") != s.id) return false;
         std::vector<Token> toks = m["tokens"].get<std::vector<Token>>();
+        chat_relieve_kv(S, (int64_t) toks.size(), nullptr);
         if (!S.sched->load_ctx(s.ctx, base + ".kv", toks)) { g_disk_failed++; return false; }
         s.prompt = m["prompt"].get<std::string>();
         s.n_messages = m["n_messages"].get<size_t>();
@@ -191,7 +253,7 @@ json chat_stats() {
     for (auto & kv : g_chat.sessions) holding += kv.second->ctx >= 0;
     return {{"sessions", g_chat.sessions.size()}, {"sessions_holding_a_context", holding}, {"requests", g_chat.requests.load()}, {"streamed", g_chat.streamed.load()},
             {"continued_in_place", g_chat.continued.load()}, {"started_again", g_chat.restarted.load()}, {"forks", g_chat.forks.load()}, {"cancelled", g_chat.cancelled.load()},
-            {"idle_sessions_evicted", g_chat.evicted.load()}, {"reused_context_tokens", g_chat.reused_tokens.load()},
+            {"idle_sessions_evicted", g_chat.evicted.load()}, {"kv_pressure_evicted", g_kv_pressure_evicted.load()}, {"reused_context_tokens", g_chat.reused_tokens.load()},
             {"tool_calls_parsed", g_chat.tool_calls_parsed.load()}, {"tool_calls_malformed", g_chat.tool_calls_malformed.load()},
             {"tool_calls_truncated", g_chat.tool_calls_truncated.load()},
             {"generated", {{"reasoning", g_chat.reasoning_tokens.load()}, {"visible", g_chat.visible_tokens.load()}, {"tool_call", g_chat.call_tokens.load()}, {"framing", g_chat.other_tokens.load()}}}};
@@ -509,6 +571,8 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
     }
     p.max_tokens = std::max(1, std::min(p.max_tokens, eng.n_ctx_seq() - reused - (int) toks.size() - 8));
     if (warm) p.max_tokens = 0;                                  // the scheduler then only evaluates the prompt
+    auto kv_hold = std::make_shared<ChatKvHold>();       // released at the first token, or with the request
+    chat_relieve_kv(S, (int64_t) toks.size() + std::min(p.max_tokens, 4096), kv_hold.get());
     g_chat.requests++;
     if (continued) { g_chat.continued++; g_chat.reused_tokens += reused; }
 
@@ -535,7 +599,8 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
             else pipe->push(chunk({{"tool_calls", json::array({call_json(dl.call, (*n_calls)++)})}}, nullptr));
         }
     };
-    p.on_token = [sess, pipe, parser, emit](Token t) {           // scheduler thread
+    p.on_token = [sess, pipe, parser, emit, kv_hold](Token t) {  // scheduler thread
+        kv_hold->release();
         if (sess->cancel.load() || (pipe && pipe->gone.load())) return false;
         emit(parser->feed(t));
         return true;
@@ -549,9 +614,10 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
     }
     // The generation and what follows it; for a streamed reply this runs on a thread of its own.
     auto work = [&S, &eng, &sched, sess, sid, prompt, n_msgs = msgs.size(), toks, p, pipe, parser, emit, chunk, call_json, leave, cid, model, continued, reused, forked,
-                 fork_from, want_usage, seed_used, n_calls, warm, warm_prev, ep_uid, last_user_msg]() -> std::pair<int, json> {
+                 fork_from, want_usage, seed_used, n_calls, warm, warm_prev, ep_uid, last_user_msg, kv_hold]() -> std::pair<int, json> {
         if (pipe) pipe->push(chunk({{"role", "assistant"}}, nullptr));
         const GenResult r = sched.generate(sess->ctx, toks, p).get();
+        kv_hold->release();
         emit(parser->finish());
         const ParsedTurn turn = parser->turn();
         const bool cancelled = r.reason == StopReason::Callback || r.reason == StopReason::Cancelled;
@@ -588,7 +654,8 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         const char * finish = cancelled ? "cancelled" : !turn.calls.empty() ? "tool_calls" : r.reason == StopReason::MaxTokens ? "length" : "stop";
         std::pair<int, json> out{200, json()};
         if (r.reason == StopReason::Error) {
-            out = {500, json({{"error", r.error}})};
+            // a full pool passes: the caller may try again
+            out = {r.error == "KV cache is full" ? 503 : 500, json({{"error", r.error}})};
             if (pipe) pipe->push("data: " + out.second.dump() + "\n\n");
         } else if (pipe) {
             pipe->push(chunk(json::object(), finish));

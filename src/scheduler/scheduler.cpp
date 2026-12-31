@@ -701,6 +701,10 @@ int Scheduler::drop_snapshots() {
 void Scheduler::pause(CtxId id)  { call([this, id] { auto it = ctxs_.find(id); if (it != ctxs_.end()) it->second->paused = true; }); }
 void Scheduler::resume(CtxId id) { post([this, id] { auto it = ctxs_.find(id); if (it != ctxs_.end()) it->second->paused = false; }); }
 
+int64_t Scheduler::kv_free_now() {
+    return call([this] { return (int64_t) eng_.kv_free_positions(); });
+}
+
 int Scheduler::length(CtxId id) {
     // 0 for a context that does not exist (its create failed): the caller's next generate reports "unknown context".
     // Throwing here ended the process, because agent threads ask for the length outside any handler.
