@@ -83,12 +83,37 @@ def main():
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     try:
-        out = hc.run_memory_command(f"http://127.0.0.1:{port}", "/memory-stats", user_id="agent-qskp")
+        out = hc.run_memory_command(f"http://127.0.0.1:{port}", "/memory-stats", user_id="agent-qskp", user_token="tok_xyz")
         check(out == "ok:/memory-stats:agent-qskp" and len(seen) == 1 and seen[0][0] == "/v1/memory/command",
               "run_memory_command forwards command and user_id to /v1/memory/command")
         check(len(hc._MEMORY_COMMANDS) == 12, "all 12 memory slash commands registered in housho_code.py")
     finally:
         srv.shutdown()
+
+    # 5. Emergency L2/L3 secret purge tool (scripts/purge_memory_secret.py) redacts & rebuilds events.idx
+    import tempfile
+    purge_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "purge_memory_secret.py")
+    with tempfile.TemporaryDirectory() as td:
+        ev_dir = os.path.join(td, "history")
+        br_dir = os.path.join(td, "brain", "knowledge")
+        os.makedirs(ev_dir); os.makedirs(br_dir)
+        leaked = "LEAKED_CUSTOM_SECRET_99182"
+        ev_path = os.path.join(ev_dir, "events.jsonl")
+        md_path = os.path.join(br_dir, "note.md")
+        with open(ev_path, "w") as f:
+            f.write(json.dumps({"event_id": 1, "timestamp_ms": 1000, "session_id": "s1", "user_id": "u1", "kind": "user", "text": f"hi {leaked}"}) + "\n")
+        with open(md_path, "w") as f:
+            f.write(f"# Note\n- secret was {leaked}\n")
+        r_dry = subprocess.run([sys.executable, purge_script, "--root", td, "--dry-run"], input=leaked + "\n", capture_output=True, text=True)
+        r_run = subprocess.run([sys.executable, purge_script, "--root", td], input=leaked + "\n", capture_output=True, text=True)
+        ev_after = open(ev_path).read()
+        md_after = open(md_path).read()
+        idx_after = open(os.path.join(ev_dir, "events.idx")).read()
+        check(r_dry.returncode == 0 and r_run.returncode == 0 and
+              leaked not in ev_after and "[PURGED_SECRET]" in ev_after and
+              leaked not in md_after and "[PURGED_SECRET]" in md_after and
+              idx_after.startswith("1\t0\t"),
+              "purge_memory_secret.py redacts L2 events.jsonl + L3 *.md and rebuilds events.idx atomically")
 
     print(f"FAILED ({failed})" if failed else "ALL USER_ID CLI TESTS PASSED")
     return 1 if failed else 0

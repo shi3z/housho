@@ -122,6 +122,7 @@ struct Server {
     bool brain_meditate = false, brain_ruminate = false, brain_dream = false, brain_chat_inject = false;
     bool history_tools = false, sleep_mode = false, brain_reflect_async = false;
     bool require_user_id = false, hide_memory_ui = false;
+    std::map<std::string, std::string> user_tokens; // optional HOUSHO_USER_TOKENS_FILE: user_id -> bearer token
     int capacity = 0;                    // sequences sessions may use together
     std::mutex mu;
     std::condition_variable cv;
@@ -887,6 +888,19 @@ int main(int argc, char ** argv) {
         S.sleep_mode = env_flag("HOUSHO_SLEEP_MODE", false);
         S.require_user_id = env_flag("HOUSHO_REQUIRE_USER_ID", false);
         S.hide_memory_ui = env_flag("HOUSHO_LIVE_HIDE_TEXT", false) && !env_flag("HOUSHO_MEMORY_UI_ALLOW_ON_HIDE_TEXT", false);
+        if (const char * tf = std::getenv("HOUSHO_USER_TOKENS_FILE"); tf && *tf) {
+            std::ifstream in(tf);
+            std::string line;
+            while (std::getline(in, line)) {
+                while (!line.empty() && std::isspace((unsigned char) line.front())) line.erase(line.begin());
+                while (!line.empty() && std::isspace((unsigned char) line.back())) line.pop_back();
+                if (line.empty() || line[0] == '#') continue;
+                const size_t eq = line.find('=');
+                if (eq != std::string::npos && eq > 0 && eq + 1 < line.size()) {
+                    S.user_tokens[line.substr(0, eq)] = line.substr(eq + 1);
+                }
+            }
+        }
 
         SleepConfig slcfg;
         slcfg.enabled = S.sleep_mode;
@@ -1293,6 +1307,8 @@ int main(int argc, char ** argv) {
     });
     http.Get("/v1/brain/note", [&](const httplib::Request & req, httplib::Response & res) {
         const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        std::string aerr;
+        if (int ac = verify_user_auth(S, req, uid, &aerr); ac != 200) { bad(res, ac, aerr); return; }
         BrainVault * bv = brain_for_user(uid);
         if (!bv) { bad(res, 404, "no brain vault"); return; }
         const std::string slug = req.has_param("slug") ? req.get_param_value("slug") : std::string();
@@ -1310,6 +1326,8 @@ int main(int argc, char ** argv) {
     http.Post("/v1/brain/note", [&](const httplib::Request & req, httplib::Response & res) {
         json o = json::parse(req.body, nullptr, false);
         const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
+        std::string aerr;
+        if (int ac = verify_user_auth(S, req, uid, &aerr); ac != 200) { bad(res, ac, aerr); return; }
         BrainVault * bv = brain_for_user(uid);
         if (!bv) { bad(res, 404, "no brain vault"); return; }
         if (bv->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
@@ -1335,6 +1353,8 @@ int main(int argc, char ** argv) {
     });
     http.Delete("/v1/brain/note", [&](const httplib::Request & req, httplib::Response & res) {
         const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        std::string aerr;
+        if (int ac = verify_user_auth(S, req, uid, &aerr); ac != 200) { bad(res, ac, aerr); return; }
         BrainVault * bv = brain_for_user(uid);
         if (!bv) { bad(res, 404, "no brain vault"); return; }
         if (bv->frozen()) { bad(res, 409, "brain vault is frozen"); return; }
@@ -1450,6 +1470,8 @@ int main(int argc, char ** argv) {
     http.Get("/v1/memory/dashboard", [&](const httplib::Request & req, httplib::Response & res) {
         if (S.hide_memory_ui) { bad(res, 403, "memory dashboard disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        std::string aerr;
+        if (int ac = verify_user_auth(S, req, uid, &aerr); ac != 200) { bad(res, ac, aerr); return; }
         const std::string sec = req.has_param("section") ? req.get_param_value("section") : std::string();
         BrainVault * bv = brain_for_user(uid);
         if (!bv) { bad(res, 404, "no brain vault configured (--brain)"); return; }
@@ -1616,6 +1638,8 @@ int main(int argc, char ** argv) {
     http.Get("/v1/memory/history", [&](const httplib::Request & req, httplib::Response & res) {
         if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
+        std::string aerr;
+        if (int ac = verify_user_auth(S, req, uid, &aerr); ac != 200) { bad(res, ac, aerr); return; }
         auto * ep = ep_for_user(uid);
         if (!ep) { bad(res, 404, "episodic log unavailable"); return; }
         const std::string mode = req.has_param("mode") ? req.get_param_value("mode") : std::string("search");
@@ -1650,6 +1674,8 @@ int main(int argc, char ** argv) {
         if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         json o = json::parse(req.body, nullptr, false);
         const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
+        std::string aerr;
+        if (int ac = verify_user_auth(S, req, uid, &aerr); ac != 200) { bad(res, ac, aerr); return; }
         BrainVault * bv = brain_for_user(uid);
         if (!bv) { bad(res, 404, "no brain vault configured (--brain)"); return; }
         if (o.is_discarded() || !o.contains("command") || !o["command"].is_string()) { bad(res, 400, "need command"); return; }

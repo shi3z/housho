@@ -49,14 +49,22 @@ int main() {
               "L2 EpisodicLog scrubs API keys, Bearer tokens, and secrets before disk write");
 
         BrainVault bv_sec(root + "/sec_brain");
-        bv_sec.write_note("knowledge/sec-check", "# Secret Guard\n- Leaked cfp_1234567890abcdef and cfm_abcdefgh123456 and sk-proj12345678901234.\n");
+        bv_sec.write_note("knowledge/sec-check",
+                          "# Secret Guard\n- Leaked cfp_1234567890abcdef and cfm_abcdefgh123456 and sk-proj12345678901234.\n"
+                          "- Unknown random key: zQ8mK2pL9vX4nR7wT3bY6cF1hJ5dG0sA9uE2\n"
+                          "- Safe git sha: 24d760af3675e228127c825667d4af26f090a4a55b23f52a3f15b679614a8516\n"
+                          "- Safe path: /mnt/raid6/housho-main/src/memory/episodic.cpp\n");
         BrainNote bn_sec;
         check(bv_sec.read_note("knowledge/sec-check", &bn_sec, false) &&
               bn_sec.content.find("cfp_1234567890abcdef") == std::string::npos &&
               bn_sec.content.find("cfm_abcdefgh123456") == std::string::npos &&
               bn_sec.content.find("sk-proj12345678901234") == std::string::npos &&
-              bn_sec.content.find("[REDACTED_TOKEN]") != std::string::npos,
-              "L3 BrainVault scrubs cfp_/cfm_/sk- tokens before disk write");
+              bn_sec.content.find("zQ8mK2pL9vX4nR7wT3bY6cF1hJ5dG0sA9uE2") == std::string::npos &&
+              bn_sec.content.find("[REDACTED_TOKEN]") != std::string::npos &&
+              bn_sec.content.find("[REDACTED_HIGH_ENTROPY]") != std::string::npos &&
+              bn_sec.content.find("24d760af3675e228127c825667d4af26f090a4a55b23f52a3f15b679614a8516") != std::string::npos &&
+              bn_sec.content.find("/mnt/raid6/housho-main/src/memory/episodic.cpp") != std::string::npos,
+              "L3 BrainVault scrubs cfp_/cfm_/sk- AND unknown high-entropy keys while preserving git SHA-256 and paths");
     }
 
     // ---- Case 1: Avoid repeated mistake after user correction ----

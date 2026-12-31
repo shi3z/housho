@@ -25,10 +25,12 @@ import urllib.parse
 import urllib.request
 
 
-def http_req(base: str, method: str, path: str, body=None):
+def http_req(base: str, method: str, path: str, body=None, extra_headers=None):
     url = base + path
     data = json.dumps(body).encode("utf-8") if body is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
+    if extra_headers:
+        headers.update(extra_headers)
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
@@ -410,13 +412,17 @@ def main():
             proc_c.terminate()
             proc_c.wait(timeout=10)
 
-        # ---- Phase D: Production hardening checks (HOUSHO_REQUIRE_USER_ID=1 + HOUSHO_LIVE_HIDE_TEXT=1) ----
+        # ---- Phase D: Production hardening checks (HOUSHO_REQUIRE_USER_ID=1 + HOUSHO_LIVE_HIDE_TEXT=1 + HOUSHO_USER_TOKENS_FILE) ----
         port_d = port_base + 3
         base_d = f"http://127.0.0.1:{port_d}"
+        tok_file = os.path.join(tmp, "user_tokens.conf")
+        with open(tok_file, "w") as f:
+            f.write("alice=tok_alice_secret_111\nbob=tok_bob_secret_222\n")
         env_d = env_c.copy()
         env_d["HOUSHO_REQUIRE_USER_ID"] = "1"
         env_d["HOUSHO_LIVE_HIDE_TEXT"] = "1"
         env_d["HOUSHO_BRAIN_CHAT_INJECT"] = "1"
+        env_d["HOUSHO_USER_TOKENS_FILE"] = tok_file
         proc_d = subprocess.Popen(
             [server_bin, "--model", model_path, "--seqs", "4", "--ctx-per-seq", "4096",
              "--snapshots", "1", "--port", str(port_d), "--data", os.path.join(tmp, "data_d"),
@@ -428,9 +434,17 @@ def main():
             st_no_uid, _ = http_req(base_d, "POST", "/v1/chat/completions",
                                     {"messages": [{"role": "user", "content": "ping-chat-brain"}], "max_tokens": 16})
             check(st_no_uid == 400, "HOUSHO_REQUIRE_USER_ID=1 rejects /v1/chat/completions without user_id (HTTP 400)")
+            st_no_tok, _ = http_req(base_d, "POST", "/v1/chat/completions",
+                                    {"user_id": "alice", "messages": [{"role": "user", "content": "ping-chat-brain"}], "max_tokens": 16})
+            check(st_no_tok == 401, "HOUSHO_USER_TOKENS_FILE rejects request missing Bearer token (HTTP 401)")
+            st_impersonate, _ = http_req(base_d, "POST", "/v1/chat/completions",
+                                         {"user_id": "alice", "messages": [{"role": "user", "content": "ping-chat-brain"}], "max_tokens": 16},
+                                         extra_headers={"Authorization": "Bearer tok_bob_secret_222"})
+            check(st_impersonate == 403, "HOUSHO_USER_TOKENS_FILE blocks Bob's token from impersonating Alice (HTTP 403)")
             st_with_uid, _ = http_req(base_d, "POST", "/v1/chat/completions",
-                                      {"user_id": "agent-qskp", "messages": [{"role": "user", "content": "ping-chat-brain"}], "max_tokens": 16})
-            check(st_with_uid == 200, "HOUSHO_REQUIRE_USER_ID=1 accepts /v1/chat/completions with explicit user_id (HTTP 200)")
+                                      {"user_id": "alice", "messages": [{"role": "user", "content": "ping-chat-brain"}], "max_tokens": 16},
+                                      extra_headers={"Authorization": "Bearer tok_alice_secret_111"})
+            check(st_with_uid == 200, "HOUSHO_USER_TOKENS_FILE accepts matching user_id + Bearer token (HTTP 200)")
             st_hide_ui, _ = http_req(base_d, "GET", "/ui/memory")
             st_hide_dash, _ = http_req(base_d, "GET", "/v1/memory/dashboard")
             check(st_hide_ui == 403 and st_hide_dash == 403,

@@ -90,7 +90,57 @@ std::string EpisodicLog::scrub_secrets(const std::string & raw) {
     // Key-value secret assignments (api_key=..., password=..., secret=..., CFMAIL_KEY=...)
     static const std::regex re_kv(R"(((?:api[_-]?key|secret|password|passwd|token|cfmail_key)\s*[:=]\s*["']?)([^\s"',;\n]{6,}))", std::regex::icase);
     s = std::regex_replace(s, re_kv, "$1[REDACTED_SECRET]");
-    return s;
+
+    // High-entropy unknown-format secret detector (Shannon entropy >= 4.2 bits/char, len >= 28, >= 3 char classes).
+    // Skips pure-hex digests (git SHA-1/SHA-256), filesystem paths, and plain URLs without embedded credentials.
+    auto is_high_entropy_secret = [](const std::string & tok) -> bool {
+        if (tok.size() < 28) return false;
+        if (tok.find("://") != std::string::npos || tok.find('/') != std::string::npos) return false;
+        bool has_lo = false, has_hi = false, has_dig = false, has_sym = false, all_hex = true;
+        int freq[256] = {0};
+        for (unsigned char c : tok) {
+            freq[c]++;
+            if (c >= 'a' && c <= 'z') has_lo = true;
+            else if (c >= 'A' && c <= 'Z') has_hi = true;
+            else if (c >= '0' && c <= '9') has_dig = true;
+            else has_sym = true;
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) all_hex = false;
+        }
+        if (all_hex) return false; // git SHA-1 / SHA-256 / content_hash
+        const int classes = (int) has_lo + (int) has_hi + (int) has_dig + (int) has_sym;
+        if (classes < 3 || !has_dig) return false;
+        double h = 0.0;
+        const double inv = 1.0 / (double) tok.size();
+        for (int i = 0; i < 256; ++i) {
+            if (freq[i] > 0) {
+                const double p = freq[i] * inv;
+                h -= p * std::log2(p);
+            }
+        }
+        return h >= 4.2;
+    };
+    std::string out;
+    out.reserve(s.size());
+    size_t i = 0;
+    while (i < s.size()) {
+        auto is_tok_char = [](unsigned char c) {
+            return std::isalnum(c) || c == '_' || c == '-' || c == '+' || c == '/' || c == '=' || c == '.' || c == ':';
+        };
+        if (!is_tok_char((unsigned char) s[i])) {
+            out.push_back(s[i++]);
+            continue;
+        }
+        size_t j = i;
+        while (j < s.size() && is_tok_char((unsigned char) s[j])) j++;
+        const std::string tok = s.substr(i, j - i);
+        if (tok.find("REDACTED_") == std::string::npos && is_high_entropy_secret(tok)) {
+            out += "[REDACTED_HIGH_ENTROPY]";
+        } else {
+            out += tok;
+        }
+        i = j;
+    }
+    return out;
 }
 
 EpisodicLog::EpisodicLog(const std::string & dir) : dir_(dir), path_(dir + "/episodic.jsonl") {

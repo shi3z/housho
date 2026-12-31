@@ -35,10 +35,21 @@ To prevent memory writes from invalidating HOUSHO's parked system-prompt KV pref
 - Combines findings across projects/hardware into structured 8-field hypotheses (`hypothesis`, `inspirations`, `rationale`, `falsifiable_condition`, `verification_method`, `compute_resources`, `expected_improvement`, `diff_from_tried`).
 - Always stored in `hypotheses/` with `status: hypothesis`; `BrainVault::verify_note()` and `write_note_locked()` strictly prevent in-place promotion to `observed`/`verified`. Only a separate `experiments/` note with `supersedes` can confirm or refute (marking refuted hypotheses `obsolete` and excluding them from default search).
 
-## 5. Multi-User Isolation (`include/housho/multi_user_memory.h`, `src/memory/multi_user_memory.cpp`)
+## 5. Multi-User Isolation, Auth Boundary & Secret Purge (`include/housho/multi_user_memory.h`, `src/memory/multi_user_memory.cpp`)
 - Isolated directory roots under `<data_dir>/memory_users/users/<uid>/{brain,skills,history}` plus `<data_dir>/memory_users/shared/{brain,skills}`.
 - Default vault (`--brain`), multi-user stores, skills, and episodic logs live in strictly separate directory trees (no cross-directory scanning).
 - 4 scopes (`session`, `project`, `user`, `shared`); private user notes never leak across users.
+- **Explicit Security / Authentication Boundary**:
+  - `user_id` by itself provides **namespace isolation**, NOT cryptographic authentication. Without `HOUSHO_USER_TOKENS_FILE`, deployment assumes a **trusted local loopback network (`--host 127.0.0.1`)**.
+  - When `HOUSHO_USER_TOKENS_FILE=<path>` (`chmod 600`, `user_id=token` per line) is configured, the server enforces constant-time `Authorization: Bearer <token>` verification on `/v1/chat/completions`, `/v1/brain/note`, `/v1/memory/{dashboard,history,command}`, returning HTTP **401** on missing token and HTTP **403** on cross-user impersonation. Clients pass `--user-token` / `$HOUSHO_USER_TOKEN`.
+- **Two-Layer Secret Defense & L2/L3 Emergency Purge**:
+  - Pre-write scrubbing in both L2 `EpisodicLog` and L3 `BrainVault` combines explicit token patterns (`cfm_`, `cfp_`, `sk-`, `ghp_`, `AKIA`, `Bearer`, `CFMAIL_KEY`, PEM keys) with a **Shannon high-entropy detector** (`H >= 4.2`, length `>= 28`, `>= 3` char classes; skips pure-hex git SHAs and paths).
+  - If any novel secret ever slips past pre-write scrubbing, purge atomically across **both L2 (`events.jsonl` + rebuilt `events.idx`) and L3 (`brain/**/*.md`)** via stdin (never putting the secret on CLI args):
+    ```bash
+    printf '%s\n' "$LEAKED_SECRET" | python3 scripts/purge_memory_secret.py --root <brain_dir> --root <data_dir>/memory_users --root <data_dir>/memory_history --dry-run
+    printf '%s\n' "$LEAKED_SECRET" | python3 scripts/purge_memory_secret.py --root <brain_dir> --root <data_dir>/memory_users --root <data_dir>/memory_history
+    ```
+    Then reload/restart the server gracefully (and rotate the leaked credential immediately).
 
 ## 6. WebUI Memory Dashboard & 12 Commands
 - WebUI: `GET /ui/memory` (linked from `/ui` live monitor) backed by `GET /v1/memory/dashboard`, `POST /v1/memory/note/action`, `POST /v1/memory/dream`, `GET/POST /v1/memory/skills`, `GET/POST /v1/memory/sleep`, `GET /v1/memory/history`.

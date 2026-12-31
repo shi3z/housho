@@ -929,7 +929,7 @@ def resolve(ref: str | None, cwd: str, want_latest: bool) -> S.Session | None:
 # ---------------------------------------------------------------- the model
 
 def chat(url: str, body: dict, timeout: int = 600) -> dict:
-    req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), _auth_headers())
     return json.load(urllib.request.urlopen(req, timeout=timeout))
 
 
@@ -1150,7 +1150,7 @@ def chat_stream(url: str, body: dict, timeout: int = 600):
     """Yield ("thinking"|"text", delta) while the model writes and finally ("done", message) with the whole assistant message
     (content, tool_calls). Server-sent events of housho-serve: delta.reasoning_content, delta.content, delta.tool_calls."""
     body = dict(body, stream=True, stream_options={"include_usage": True})
-    req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), _auth_headers())
     content, calls = [], {}
     with urllib.request.urlopen(req, timeout=timeout) as r:
         for raw in r:
@@ -1273,13 +1273,21 @@ def validate_user_id(raw: str | None) -> str:
     return s
 
 
-def run_memory_command(url: str, command: str, user_id: str = "", timeout: int = 30) -> str:
+def _auth_headers(token: str = "") -> dict:
+    h = {"Content-Type": "application/json"}
+    tok = token or os.environ.get("HOUSHO_USER_TOKEN", "")
+    if tok:
+        h["Authorization"] = f"Bearer {tok}"
+    return h
+
+
+def run_memory_command(url: str, command: str, user_id: str = "", timeout: int = 30, user_token: str = "") -> str:
     """Forward one of the 12 memory slash commands to POST /v1/memory/command."""
     payload = {"command": command, "user_id": user_id or "default"}
     req = urllib.request.Request(
         url.rstrip("/") + "/v1/memory/command",
         json.dumps(payload).encode("utf-8"),
-        {"Content-Type": "application/json"},
+        _auth_headers(user_token),
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -1500,6 +1508,8 @@ def main(argv=None) -> int:
     ap.add_argument("--url", default=os.environ.get("HOUSHO_URL", "http://127.0.0.1:8400"))
     ap.add_argument("--user-id", default=os.environ.get("HOUSHO_USER_ID", ""),
                     help="explicit user_id for isolated per-agent long-term memory (default: $HOUSHO_USER_ID)")
+    ap.add_argument("--user-token", default=os.environ.get("HOUSHO_USER_TOKEN", ""),
+                    help="optional Bearer token paired with --user-id when server enables HOUSHO_USER_TOKENS_FILE (default: $HOUSHO_USER_TOKEN)")
     ap.add_argument("--require-user-id", action="store_true",
                     default=os.environ.get("HOUSHO_REQUIRE_USER_ID", "") in ("1", "true", "TRUE", "yes"),
                     help="fail closed (exit 2) if --user-id / $HOUSHO_USER_ID is unset (prevents writing to shared default memory)")
@@ -1515,6 +1525,8 @@ def main(argv=None) -> int:
     ap.add_argument("--skills-dir", action="append", default=[], help="extra directory of skills (SKILL.md per sub-directory); repeatable")
     ap.add_argument("--dry-run-import", action="store_true", help="print what -r would carry over and exit")
     a = ap.parse_args(argv)
+    if a.user_token:
+        os.environ["HOUSHO_USER_TOKEN"] = a.user_token
     a.cwd = os.path.realpath(a.cwd)
     try:
         a.user_id = validate_user_id(a.user_id)

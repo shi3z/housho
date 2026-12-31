@@ -223,6 +223,33 @@ struct ChatPipe {
     }
 };
 
+static bool ct_equal(const std::string & a, const std::string & b) {
+    if (a.size() != b.size()) return false;
+    unsigned char diff = 0;
+    for (size_t i = 0; i < a.size(); ++i) diff |= (unsigned char) (a[i] ^ b[i]);
+    return diff == 0;
+}
+
+static int verify_user_auth(const Server & S, const httplib::Request & req, const std::string & uid, std::string * err) {
+    if (S.user_tokens.empty()) return 200; // trusted local loopback isolation mode when no token file configured
+    const std::string auth = req.get_header_value("Authorization");
+    if (auth.size() <= 7 || auth.compare(0, 7, "Bearer ") != 0) {
+        if (err) *err = "missing Authorization: Bearer <token> (HOUSHO_USER_TOKENS_FILE enabled)";
+        return 401;
+    }
+    const std::string tok = auth.substr(7);
+    auto it = S.user_tokens.find(uid);
+    if (it == S.user_tokens.end()) {
+        if (err) *err = "unknown or unauthorized user_id";
+        return 403;
+    }
+    if (!ct_equal(it->second, tok)) {
+        if (err) *err = "token does not match user_id";
+        return 403;
+    }
+    return 200;
+}
+
 void chat_completion(Server & S, const httplib::Request & req, httplib::Response & res) {
     if (S.sleep) S.sleep->on_user_request_start();
     struct ChatSleepRelease { SleepController * sc; ~ChatSleepRelease() { if (sc) sc->on_user_request_end(); } } sleep_rel{S.sleep};
@@ -276,6 +303,11 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         const std::string chat_uid = o.value("user_id", o.value("user", std::string()));
         if (S.brain && S.require_user_id && (chat_uid.empty() || chat_uid == "default")) {
             return bad(400, "user_id is required when HOUSHO_REQUIRE_USER_ID=1");
+        }
+        if (S.brain && !S.user_tokens.empty()) {
+            std::string auth_err;
+            const int acode = verify_user_auth(S, req, chat_uid.empty() ? "default" : chat_uid, &auth_err);
+            if (acode != 200) return bad(acode, auth_err);
         }
         // Optional opt-in brain index injection for /v1/chat/completions (default OFF = 0 impact on normal chat).
         // Routes per user_id through MultiUserMemory and injects only the fixed stable prefix into the system
