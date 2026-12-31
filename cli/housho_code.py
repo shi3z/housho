@@ -64,6 +64,78 @@ TOOLS = [
     {"type": "function", "function": {"name": "task", "description": "Start a sub-agent: an independent worker with its own conversation and the same tools (read, glob, grep, bash, write, edit). It does NOT see this conversation, so the prompt must contain everything it needs (paths, what to find or change, what to report). It returns a short report. Several `task` calls in one turn run IN PARALLEL: use this for independent investigations or independent edits (one per file or topic) instead of doing them one after another. Do not use it for a single quick step.", "parameters": {"type": "object", "properties": {"description": {"type": "string", "description": "3-6 word label"}, "prompt": {"type": "string", "description": "complete instructions for the sub-agent"}}, "required": ["description", "prompt"]}}},
     {"type": "function", "function": {"name": "skill", "description": "Load a Claude Code skill by name from the available-skills list in the system prompt. Returns its SKILL.md instructions; follow them for the task. Read-only.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}},
 ]
+KNOWN_TOOLS = frozenset(t["function"]["name"] for t in TOOLS)
+_TOOL_NAMESPACES = ("functions", "function", "tool", "tools", "default_api")
+
+
+def _build_tool_alias_map(known=KNOWN_TOOLS) -> dict[str, str]:
+    """Build an explicit exact-match alias table from known canonical tool names only.
+    Exact members of `known` are checked first in normalize_tool_name(), so any future real tool
+    (including one starting with 't_') is never rewritten."""
+    aliases: dict[str, str] = {}
+    for k in sorted(known):
+        kl = k.lower()
+        candidates = [
+            f"{kl}.{kl}",
+            f"t_{kl}",
+            f"t_{kl}.{kl}",
+            f"t_{kl}.t_{kl}",
+        ]
+        for ns in _TOOL_NAMESPACES:
+            candidates.extend((f"{ns}.{kl}", f"{ns}:{kl}", f"{ns}/{kl}", f"{ns}.t_{kl}"))
+        for c in candidates:
+            if c not in known:
+                aliases[c] = k
+    return aliases
+
+
+_TOOL_ALIAS_MAP = _build_tool_alias_map(KNOWN_TOOLS)
+
+
+def normalize_tool_name(name: str, known=KNOWN_TOOLS) -> str:
+    """Repair known LLM tool-name corruptions using an explicit exact-match alias table built
+    exclusively from `known`. Existing `known` names always win verbatim (protecting future t_* tools).
+    Unknown or ambiguous names are returned unchanged."""
+    if not isinstance(name, str):
+        return ""
+    raw = name.strip().strip("`'\"")
+    if raw.endswith("()"):
+        raw = raw[:-2].strip()
+    if not raw:
+        return ""
+    if raw in known:
+        return raw
+    low = raw.lower()
+    if low in known:
+        return low
+    alias_map = _TOOL_ALIAS_MAP if known is KNOWN_TOOLS else _build_tool_alias_map(known)
+    return alias_map.get(low, raw)
+
+
+def _tool_rewrite_log_path() -> str:
+    home = os.environ.get("HOUSHO_HOME") or HOME
+    return os.path.join(home, "tool_name_rewrites.jsonl")
+
+
+def log_tool_rewrite(raw_name: str, canonical_name: str, session_id: str = "", source: str = "parse_calls") -> None:
+    """Append an audit record whenever a malformed tool name is normalized, kept out of model `msgs`
+    so operators can track recurrence rate and raw-name distribution without poisoning context."""
+    if not raw_name or raw_name == canonical_name:
+        return
+    try:
+        path = _tool_rewrite_log_path()
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        rec = {
+            "ts": round(time.time(), 3),
+            "session_id": session_id,
+            "source": source,
+            "raw": raw_name,
+            "canonical": canonical_name,
+        }
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------- tools
@@ -94,13 +166,19 @@ class Tools:
     def _p(self, path: str) -> str:
         return path if os.path.isabs(path) else os.path.join(self.cwd, path)
 
-    def run(self, name: str, a: dict, emit=None) -> str:
+    def run(self, name: str, a: dict, emit=None, session_id: str = "") -> str:
         """`emit(line)` receives the output of a command while it runs (bash, escalate)."""
         self.emit = emit
+        canon = normalize_tool_name(name)
+        if canon != name and canon in KNOWN_TOOLS:
+            log_tool_rewrite(name, canon, session_id=session_id, source="tools.run")
+        fn = getattr(self, "t_" + canon, None) if canon in KNOWN_TOOLS else None
+        if fn is None:
+            return f"error: unknown tool {name!r}; available tools: {', '.join(sorted(KNOWN_TOOLS))}"
         try:
-            return getattr(self, "t_" + name)(**a)
+            return fn(**a)
         except TypeError as e:
-            return f"error: bad arguments for {name}: {e}"
+            return f"error: bad arguments for {canon}: {e}"
         except Exception as e:  # a tool never ends the session
             return f"error: {type(e).__name__}: {e}"
 
@@ -257,17 +335,19 @@ class Permissions:
         self.lock = threading.Lock()          # sub-agents ask one at a time
 
     def _listed(self, name: str, args: dict) -> bool:
+        canon = normalize_tool_name(name)
         for a in self.allowed:
-            m = re.fullmatch(r"(\w+)(?:\((.*)\))?", a.strip())
-            if not m or m.group(1).lower() != name:
+            m = re.fullmatch(r"([\w.:/-]+)(?:\((.*)\))?", a.strip())
+            if not m or normalize_tool_name(m.group(1)) != canon:
                 continue
             if m.group(2) is None or m.group(2) == "*":
                 return True
-            if name == "bash" and args.get("command", "").startswith(m.group(2).removesuffix(":*").removesuffix("*").rstrip()):
+            if canon == "bash" and args.get("command", "").startswith(m.group(2).removesuffix(":*").removesuffix("*").rstrip()):
                 return True
         return False
 
     def check(self, name: str, args: dict) -> tuple[bool, str]:
+        name = normalize_tool_name(name)
         if self.mode == "bypassPermissions":
             return True, ""
         if name in READ_ONLY:
@@ -1119,7 +1199,7 @@ def system_prompt(cwd: str, skills: dict | None = None, sub: bool = False) -> st
             + skills_index(skills or {}))
 
 
-def parse_calls(msg: dict) -> list:
+def parse_calls(msg: dict, session_id: str = "") -> list:
     calls = []
     for c in msg.get("tool_calls") or []:
         fn = c.get("function", {})
@@ -1127,7 +1207,12 @@ def parse_calls(msg: dict) -> list:
             args = json.loads(fn.get("arguments") or "{}") if isinstance(fn.get("arguments"), str) else (fn.get("arguments") or {})
         except ValueError:
             args = {}
-        calls.append({"id": c.get("id") or "call_" + uuid.uuid4().hex[:8], "name": fn.get("name", ""), "args": args})
+        raw_name = fn.get("name", "")
+        canon = normalize_tool_name(raw_name)
+        if raw_name and canon != raw_name and canon in KNOWN_TOOLS:
+            log_tool_rewrite(raw_name, canon, session_id=session_id, source="parse_calls")
+        calls.append({"id": c.get("id") or "call_" + uuid.uuid4().hex[:8],
+                      "name": canon, "args": args})
     return calls
 
 
@@ -1312,7 +1397,7 @@ def run_turn(a, sid: str, msgs: list, tools: Tools, perms: Permissions, meta: di
             ui.end_text()
             ui.note(meter.summary())
         text = msg.get("content") or ""
-        calls = parse_calls(msg)
+        calls = parse_calls(msg, session_id=sid)
         entry = {"role": "assistant", "content": text}
         if msg.get("tool_calls"):
             entry["tool_calls"] = [{"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}} for c in calls]
