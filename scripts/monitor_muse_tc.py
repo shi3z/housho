@@ -644,6 +644,10 @@ def compare_rollout(log_path: Path, cutoff_utc: str) -> int:
             tot_reqs += ep_req; tot_parsed += ep_p; tot_mal += ep_m; tot_trunc += ep_t
             p95s = [float(p.get("ttft_p95_s", 0.0)) for _, p in items if p.get("ttft_p95_s") is not None]
             p99s = [float(p.get("ttft_p99_s", 0.0)) for _, p in items if p.get("ttft_p99_s") is not None]
+            pres = [float(p.get("prefill_tok_s", 0.0)) for _, p in items if float(p.get("prefill_tok_s", 0.0)) > 0.0]
+            decs = [float(p.get("decode_ms_per_step", 0.0)) for _, p in items if float(p.get("decode_ms_per_step", 0.0)) > 0.0]
+            gutils = [int(p.get("gpu", {}).get("util_pct", 0)) for _, p in items if p.get("gpu") is not None]
+            g_act = [u for u in gutils if u > 0]
             kvs  = [float(p.get("kv_global_util_pct", 0.0)) for _, p in items]
             last = items[-1][1]
             denom = tot_parsed + tot_mal
@@ -655,10 +659,21 @@ def compare_rollout(log_path: Path, cutoff_utc: str) -> int:
                 tc_s = f"{tot_mal}/{denom} ({rate:.2f}%, trunc={tot_trunc}){note}"
             p95_s = f"{min(p95s):.2f}..{max(p95s):.2f}s (last {last.get('ttft_p95_s')}s)" if p95s else "n/a(pre-hist)"
             p99_s = f"{min(p99s):.2f}..{max(p99s):.2f}s (last {last.get('ttft_p99_s')}s)" if p99s else "n/a(pre-hist)"
+            pre_s = f"{min(pres):.0f}..{max(pres):.0f} (last {last.get('prefill_tok_s')}) tok/s" if pres else "n/a"
+            dec_s = f"{min(decs):.2f}..{max(decs):.2f}ms" if decs else "n/a"
+            gpu_s = (
+                f"mean={sum(gutils)/len(gutils):.1f}% max={max(gutils)}% (active_n={len(g_act)}/{len(gutils)}"
+                + (f", act_mean={sum(g_act)/len(g_act):.1f}%)" if g_act else ")")
+            ) if gutils else "n/a"
+            wsjf_s = (
+                f"split={last.get('wsjf_split_steps')} hist={last.get('wsjf_fb_hist')}"
+                if last.get("wsjf_fb_hist") is not None else "n/a"
+            )
             return (
                 f"reqs~{tot_reqs} | TTFT p95={p95_s} p99={p99_s} | "
+                f"pre={pre_s} dec={dec_s} | gpu={gpu_s} | "
                 f"KV={min(kvs):.1f}..{max(kvs):.1f}% (last {last.get('kv_global_pages_used')}/{last.get('kv_global_pages_total')}p) | "
-                f"tool_malformed={tc_s}"
+                f"tool_malformed={tc_s} | wsjf={wsjf_s}"
             )
 
         print(f"  [PRE  overall] {summarize(pre)}")
