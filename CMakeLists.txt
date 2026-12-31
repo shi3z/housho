@@ -32,6 +32,7 @@ add_library(housho STATIC
   src/telemetry/telemetry.cpp
   src/memory/memory.cpp
   src/memory/experience.cpp
+  src/memory/brain.cpp
   src/agent/agent.cpp
   src/agent/chat_format.cpp
 )
@@ -97,6 +98,9 @@ endif() # HOUSHO_REFERENCE_BACKEND
 # no model and no GPU needed
 add_executable(test_experience tests/test_experience.cpp src/memory/experience.cpp)
 target_include_directories(test_experience PRIVATE include third_party)
+add_executable(test_brain tests/test_brain.cpp src/memory/brain.cpp src/memory/memory.cpp src/memory/experience.cpp)
+target_include_directories(test_brain PRIVATE include third_party)
+target_link_libraries(test_brain pthread)
 
 add_library(housho_native STATIC
   src/native/gguf.cpp
@@ -172,6 +176,7 @@ add_library(housho_rt_mock STATIC
   src/telemetry/telemetry.cpp
   src/memory/memory.cpp
   src/memory/experience.cpp
+  src/memory/brain.cpp
   src/agent/agent.cpp
   src/agent/chat_format.cpp
 )

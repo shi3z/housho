@@ -211,6 +211,7 @@ const Tool * Runtime::find_tool(const std::string & name, const AgentConfig & cf
         if (t.name != name) continue;
         if (!cfg.memory_tools && t.name.rfind("mem_", 0) == 0) return nullptr;
         if (!(cfg.experience_tools && cfg_.experience) && t.name.rfind("exp_", 0) == 0) return nullptr;
+        if (!(cfg.brain_tools && cfg_.brain) && t.name.rfind("brain_", 0) == 0) return nullptr;
         if (!cfg.can_spawn && (t.name == "spawn" || t.name == "fork" || t.name == "join" || t.name == "yield" || t.name == "cancel")) return nullptr;
         if (cfg_.sandbox_image.empty() && !cfg_.remote_exec && t.name == "run") return nullptr;
         return &t;
@@ -257,6 +258,22 @@ std::string Runtime::system_prompt(const AgentConfig & cfg) const {
         s += "\nThere is an experience archive from earlier, different tasks: strategies (what transfers to a kind of problem: principles, "
              "procedure, pitfalls, verification) and the records behind them (what was tried, what failed and why, how results were checked). When the task or an error resembles something that may have been met before, look there (exp_search, then exp_read). "
              "A record is another task's history, not the answer to this one: check what you take from it.";
+    }
+    if (cfg_.brain) {
+        if (cfg.brain_tools) {
+            s += "\nYou have a persistent Markdown knowledge vault (`brain/`, browsable in Obsidian) shared across sessions. "
+                 "Read relevant notes before acting (`brain_index`, `brain_search`, `brain_read`). Write concise, durable notes (`brain_write`, one topic per file, <=50 lines, bullets over prose, `[[wikilink]]` references) only when knowledge will help future tasks; delete stale notes (`brain_delete`).";
+        }
+        if (cfg.brain_principles) {
+            s += "\nBefore planning multi-file changes or reviewing code, read `principles` via `brain_read` to load current engineering principles fresh, break large work into small verifiable steps, and prove every change works end-to-end.";
+        }
+        if (cfg.brain_inject) {
+            std::string idx = cfg_.brain->read_index();
+            if (!idx.empty()) {
+                if (idx.size() > 4000) idx = idx.substr(0, 4000) + "\n[... index truncated ...]\n";
+                s += "\n\nBrain vault index — read relevant notes before acting:\n" + idx;
+            }
+        }
     }
     if (cfg.can_spawn) {
         s += "\nYou can split a job among parallel workers. Decide the module layout and the interfaces first and write them down (set_notes). "
@@ -3657,6 +3674,31 @@ void Agent::run(const std::string & first_task, CtxId fork_from) {
             res_.lesson_tokens = (long) r.tokens.size();
         }
     }
+    if (cfg_.brain_reflect && rt_.config().brain && !rt_.config().brain->frozen() && ctx_ >= 0 && !cancel_ &&
+        res_.status.rfind("error", 0) != 0 && res_.status != "cancelled") {
+        // Autonomous post-session reflection on the warm KV context (no re-prefill of session history).
+        std::string cur_idx = rt_.config().brain->read_index();
+        if (cur_idx.size() > 2000) cur_idx = cur_idx.substr(0, 2000) + "\n...";
+        const std::string ask = sep_ + fmt.user_message(
+            "[Runtime: reflect on this session for the persistent brain vault. Skip trivial or already-captured topics.\n"
+            "Existing brain index:\n" + (cur_idx.empty() ? "(empty)\n" : cur_idx + "\n") +
+            "Emit NONE if nothing durable was learned. Otherwise emit 1 to 3 items in this exact format (no tool calls):\n"
+            "ITEM\nROUTE: BRAIN | PRINCIPLE | RULE | BACKLOG\nSLUG: section/topic-slug\n"
+            "CONTENT:\n# Title\n- concise bullet (<=50 lines total, link related notes with [[slug]])\nEND_ITEM]") + fmt.generation_prompt_direct();
+        GenParams p;
+        p.max_tokens = 700;
+        default_sampling(eng, p);
+        p.priority = cfg_.priority;
+        const GenResult r = sch.generate(ctx_, eng.tokenize(ask), p).get();
+        if (r.reason == StopReason::Eog || r.reason == StopReason::MaxTokens) {
+            std::vector<Token> toks = r.tokens;
+            if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
+            const std::string reply = trim(eng.detokenize(toks));
+            res_.brain_reflect_tokens = (long) r.tokens.size();
+            const auto actions = BrainVault::parse_reflection(reply);
+            res_.brain_reflected = rt_.config().brain->apply_reflection(actions, rt_.config().brain_session_id);
+        }
+    }
     for (size_t i = failed_.size() > 40 ? failed_.size() - 40 : 0; i < failed_.size(); ++i) res_.errors.push_back(failed_[i].error);
     if (cfg_.keep_ctx && ctx_ >= 0) {
         kept_ctx_ = ctx_;                                        // the runtime takes it or releases it
@@ -3765,6 +3807,48 @@ void Runtime::builtin_tools() {
                           (!cfg_.experience_kind.empty() && e.kind != cfg_.experience_kind)) return "error: no such record";
                       ag.res_.exp_reads.push_back(id);
                       return ExperienceStore::render(e, 7000);
+                  }});
+    }
+    if (cfg_.brain) {
+        add_tool({"brain_index", "Read the root index of the persistent Markdown brain vault (brain/index.md).", {},
+                  [this](const ToolArgs &, Agent &) -> std::string {
+                      const std::string idx = cfg_.brain->read_index();
+                      return idx.empty() ? "(brain vault is empty)" : idx;
+                  }});
+        add_tool({"brain_search", "Search the persistent brain vault by lexical keywords (BM25 + wikilink graph + verified outcome weighting).",
+                  {{"query", "string", "Keywords to search for"}, {"k", "integer", "Number of hits, default 6", false},
+                   {"section", "string", "Optional section filter (principles, codebase, rules, plans, backlog)", false}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      ag.res_.brain_searches++;
+                      const int k = arg(a, "k").empty() ? 6 : std::max(1, std::min(12, atoi(arg(a, "k").c_str())));
+                      return BrainVault::render_hits(cfg_.brain->search(arg(a, "query"), k, arg(a, "section")));
+                  }});
+        add_tool({"brain_read", "Read one Markdown note from the brain vault by slug or [[wikilink]].",
+                  {{"slug", "string", "Note slug or wikilink (e.g. principles/prove-it-works or codebase/kv-gotchas)"}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      BrainNote n;
+                      if (!cfg_.brain->read_note(arg(a, "slug"), &n, true, cfg_.brain_session_id)) return "error: no such brain note";
+                      ag.res_.brain_reads.push_back(n.slug);
+                      return BrainVault::render_note(n, 6000);
+                  }});
+        add_tool({"brain_write", "Write or update a concise topic note in the brain vault (auto-updates brain/index.md). Use lowercase hyphenated slugs.",
+                  {{"slug", "string", "Topic slug (e.g. codebase/build-gotchas, rules/check-gate, principles/my-rule)"},
+                   {"content", "string", "Plain Markdown content starting with '# Title', concise bullets (<=50 lines), no frontmatter"}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      std::string err;
+                      if (!cfg_.brain->write_note(arg(a, "slug"), arg(a, "content"), cfg_.brain_session_id, &err)) {
+                          return "error: " + err;
+                      }
+                      ag.res_.brain_writes++;
+                      return "ok: wrote [[" + BrainVault::normalize_slug(arg(a, "slug")) + "]]";
+                  }});
+        add_tool({"brain_delete", "Delete an outdated or subsumed note from the brain vault (auto-updates brain/index.md).",
+                  {{"slug", "string", "Note slug to delete"}},
+                  [this](const ToolArgs & a, Agent & ag) -> std::string {
+                      std::string err;
+                      if (!cfg_.brain->delete_note(arg(a, "slug"), &err)) return "error: " + err;
+                      ag.res_.brain_deletes++;
+                      return "ok: deleted " + arg(a, "slug");
                   }});
     }
     add_tool({"read_file", "Read a text file from the workspace.",

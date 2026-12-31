@@ -271,6 +271,23 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         sys.current_date = o.contains("current_date") && o["current_date"].is_string() ? o["current_date"].get<std::string>() : chat_today();
         if (o.contains("response_format") && o["response_format"].is_object() && o["response_format"].value("type", std::string()) == "json_schema")
             sys.response_schema_json = o["response_format"]["json_schema"]["schema"].dump();
+        // Optional opt-in brain index injection for /v1/chat/completions (default OFF = 0 impact on normal chat).
+        if (S.brain && (S.brain_chat_inject || o.value("brain_inject", false))) {
+            std::string bidx = S.brain->read_index();
+            if (!bidx.empty()) {
+                if (bidx.size() > 3000) bidx = bidx.substr(0, 3000) + "\n[...]\n";
+                const std::string note = "Brain vault index (persistent memory):\n" + bidx;
+                bool appended = false;
+                for (auto & m : msgs) {
+                    if (m.role == "system" || m.role == "developer") {
+                        m.content += (m.content.empty() ? "" : "\n\n") + note;
+                        appended = true;
+                        break;
+                    }
+                }
+                if (!appended) msgs.insert(msgs.begin(), ChatMessage{"system", note, "", {}, "", ""});
+            }
+        }
     } catch (const std::exception & e) {
         return bad(400, std::string("malformed request: ") + e.what());
     }
