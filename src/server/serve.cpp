@@ -121,6 +121,7 @@ struct Server {
     bool brain_inject = false, brain_tools = false, brain_reflect = false, brain_principles = false;
     bool brain_meditate = false, brain_ruminate = false, brain_dream = false, brain_chat_inject = false;
     bool history_tools = false, sleep_mode = false, brain_reflect_async = false;
+    bool require_user_id = false, hide_memory_ui = false;
     int capacity = 0;                    // sequences sessions may use together
     std::mutex mu;
     std::condition_variable cv;
@@ -884,6 +885,8 @@ int main(int argc, char ** argv) {
         S.brain_chat_inject = env_flag("HOUSHO_BRAIN_CHAT_INJECT", false);
         S.history_tools = env_flag("HOUSHO_HISTORY_TOOLS", false);
         S.sleep_mode = env_flag("HOUSHO_SLEEP_MODE", false);
+        S.require_user_id = env_flag("HOUSHO_REQUIRE_USER_ID", false);
+        S.hide_memory_ui = env_flag("HOUSHO_LIVE_HIDE_TEXT", false) && !env_flag("HOUSHO_MEMORY_UI_ALLOW_ON_HIDE_TEXT", false);
 
         SleepConfig slcfg;
         slcfg.enabled = S.sleep_mode;
@@ -892,6 +895,12 @@ int main(int argc, char ** argv) {
         if (const char * v = std::getenv("HOUSHO_SLEEP_MEDITATE_S")) slcfg.meditate_idle_s = atof(v);
         if (const char * v = std::getenv("HOUSHO_SLEEP_DREAM_S")) slcfg.dream_idle_s = atof(v);
         if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_DAILY_TOK")) slcfg.max_daily_tokens = atol(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_TOK_PER_RUN")) slcfg.max_tokens_per_run = atoi(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_RUN_S")) slcfg.max_run_seconds = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_VRAM_RATIO")) slcfg.max_vram_ratio = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_KV_RATIO")) slcfg.max_kv_ratio = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_GPU_UTIL")) slcfg.max_gpu_util_pct = atof(v);
+        if (const char * v = std::getenv("HOUSHO_SLEEP_MAX_POWER_W")) slcfg.max_gpu_power_w = atof(v);
         sleep_ctrl.reset(new SleepController(&sched, &gpu, slcfg));
         S.sleep = sleep_ctrl.get();
     }
@@ -1435,9 +1444,11 @@ int main(int argc, char ** argv) {
 
     // ---- Extended Autonomous Memory Endpoints: Dream, Sleep, Skills, History, Dashboard, 12 Commands ----
     http.Get("/ui/memory", [&](const httplib::Request &, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory dashboard disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         res.set_content(kMemoryUi, "text/html; charset=utf-8");
     });
     http.Get("/v1/memory/dashboard", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory dashboard disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
         const std::string sec = req.has_param("section") ? req.get_param_value("section") : std::string();
         BrainVault * bv = brain_for_user(uid);
@@ -1489,6 +1500,7 @@ int main(int argc, char ** argv) {
         }).dump(1), "application/json");
     });
     http.Post("/v1/memory/note/action", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         json o = json::parse(req.body, nullptr, false);
         const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
         BrainVault * bv = brain_for_user(uid);
@@ -1509,6 +1521,7 @@ int main(int argc, char ** argv) {
         res.set_content(json({{"ok", true}, {"slug", slug}, {"action", act}}).dump(1), "application/json");
     });
     http.Post("/v1/memory/dream", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
         const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
         BrainVault * bv = brain_for_user(uid);
@@ -1548,6 +1561,7 @@ int main(int argc, char ** argv) {
         res.set_content(json({{"ok", true}, {"slug", dh.slug}, {"status", "hypothesis"}}).dump(1), "application/json");
     });
     http.Get("/v1/memory/sleep", [&](const httplib::Request &, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         if (!S.sleep) { bad(res, 404, "sleep controller unavailable (--brain required)"); return; }
         const auto t = S.sleep->telemetry();
         res.set_content(json({{"state", to_string(t.state)}, {"enabled", t.enabled}, {"paused", t.paused},
@@ -1558,6 +1572,7 @@ int main(int argc, char ** argv) {
                               {"last_action", t.last_action}, {"last_skip_reason", t.last_skip_reason}}).dump(1), "application/json");
     });
     http.Post("/v1/memory/sleep", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         if (!S.sleep) { bad(res, 404, "sleep controller unavailable"); return; }
         json o = json::parse(req.body.empty() ? "{}" : req.body, nullptr, false);
         const std::string act = o.is_object() ? o.value("action", std::string("sleep")) : std::string("sleep");
@@ -1566,6 +1581,7 @@ int main(int argc, char ** argv) {
         res.set_content(json({{"state", to_string(S.sleep->state())}, {"action", act}}).dump(1), "application/json");
     });
     http.Get("/v1/memory/skills", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
         auto * sk = sk_for_user(uid);
         if (!sk) { bad(res, 404, "skill store unavailable"); return; }
@@ -1580,6 +1596,7 @@ int main(int argc, char ** argv) {
                               {"rejected", to_arr(sk->list_skills("rejected"))}}).dump(1), "application/json");
     });
     http.Post("/v1/memory/skills", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         json o = json::parse(req.body, nullptr, false);
         const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
         auto * sk = sk_for_user(uid);
@@ -1597,6 +1614,7 @@ int main(int argc, char ** argv) {
         res.set_content(json({{"ok", true}, {"name", name}, {"action", act}}).dump(1), "application/json");
     });
     http.Get("/v1/memory/history", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         const std::string uid = req.has_param("user_id") ? req.get_param_value("user_id") : std::string("default");
         auto * ep = ep_for_user(uid);
         if (!ep) { bad(res, 404, "episodic log unavailable"); return; }
@@ -1629,6 +1647,7 @@ int main(int argc, char ** argv) {
     });
     // Unified 12 slash-command dispatcher: /reflect /ruminate /meditate /dream /sleep /wake /brain /memory /forget /skills /hypotheses /memory-stats
     http.Post("/v1/memory/command", [&](const httplib::Request & req, httplib::Response & res) {
+        if (S.hide_memory_ui) { bad(res, 403, "memory endpoints disabled when HOUSHO_LIVE_HIDE_TEXT=1"); return; }
         json o = json::parse(req.body, nullptr, false);
         const std::string uid = o.is_object() ? o.value("user_id", std::string("default")) : std::string("default");
         BrainVault * bv = brain_for_user(uid);

@@ -273,9 +273,18 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         sys.current_date = o.contains("current_date") && o["current_date"].is_string() ? o["current_date"].get<std::string>() : chat_today();
         if (o.contains("response_format") && o["response_format"].is_object() && o["response_format"].value("type", std::string()) == "json_schema")
             sys.response_schema_json = o["response_format"]["json_schema"]["schema"].dump();
+        const std::string chat_uid = o.value("user_id", o.value("user", std::string()));
+        if (S.brain && S.require_user_id && (chat_uid.empty() || chat_uid == "default")) {
+            return bad(400, "user_id is required when HOUSHO_REQUIRE_USER_ID=1");
+        }
         // Optional opt-in brain index injection for /v1/chat/completions (default OFF = 0 impact on normal chat).
+        // Routes per user_id through MultiUserMemory and injects only the fixed stable prefix into the system
+        // message so parked KV prefix snapshots remain warm across memory writes.
         if (S.brain && (S.brain_chat_inject || o.value("brain_inject", false))) {
-            std::string bidx = S.brain->read_index();
+            BrainVault * bv = (S.multi_user && !chat_uid.empty() && chat_uid != "default")
+                ? S.multi_user->user(chat_uid).brain.get() : S.brain;
+            std::string bidx = bv ? bv->read_stable_prefix(2200) : std::string();
+            if (bidx.empty() && bv) bidx = bv->read_index();
             if (!bidx.empty()) {
                 if (bidx.size() > 3000) bidx = bidx.substr(0, 3000) + "\n[...]\n";
                 const std::string note = "Brain vault index (persistent memory):\n" + bidx;
@@ -500,9 +509,15 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         return true;
     };
 
+    std::string ep_uid = o.value("user_id", o.value("user", std::string("default")));
+    if (ep_uid.empty()) ep_uid = "default";
+    std::string last_user_msg;
+    for (auto it = msgs.rbegin(); it != msgs.rend(); ++it) {
+        if (it->role == "user" && !it->content.empty()) { last_user_msg = it->content.substr(0, 4000); break; }
+    }
     // The generation and what follows it; for a streamed reply this runs on a thread of its own.
     auto work = [&S, &eng, &sched, sess, sid, prompt, n_msgs = msgs.size(), toks, p, pipe, parser, emit, chunk, call_json, leave, cid, model, continued, reused, forked,
-                 fork_from, want_usage, seed_used, n_calls, warm, warm_prev]() -> std::pair<int, json> {
+                 fork_from, want_usage, seed_used, n_calls, warm, warm_prev, ep_uid, last_user_msg]() -> std::pair<int, json> {
         if (pipe) pipe->push(chunk({{"role", "assistant"}}, nullptr));
         const GenResult r = sched.generate(sess->ctx, toks, p).get();
         emit(parser->finish());
@@ -563,6 +578,31 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
                           {"choices", json::array({{{"index", 0}, {"message", msg}, {"finish_reason", finish}}})}, {"usage", usage}, {"housho", info}};
         }
         leave(reusable);
+        // Append completed chat turn to per-user L2 EpisodicLog (secret-scrubbed; skips warm/cancelled/error).
+        if (!warm && !cancelled && r.reason != StopReason::Error && S.episodic) {
+            EpisodicLog * ep = (S.multi_user && !ep_uid.empty() && ep_uid != "default")
+                ? S.multi_user->user(ep_uid).episodic.get() : S.episodic;
+            if (ep) {
+                if (!last_user_msg.empty()) {
+                    EpisodicEvent ev;
+                    ev.session_id = sid.empty() ? cid : sid;
+                    ev.user_id = ep_uid;
+                    ev.kind = "user";
+                    ev.model = model;
+                    ev.text = last_user_msg;
+                    ep->append(ev);
+                }
+                if (!turn.visible.empty()) {
+                    EpisodicEvent ev;
+                    ev.session_id = sid.empty() ? cid : sid;
+                    ev.user_id = ep_uid;
+                    ev.kind = "assistant";
+                    ev.model = model;
+                    ev.text = turn.visible.substr(0, 4000);
+                    ep->append(ev);
+                }
+            }
+        }
         if (pipe) {
             pipe->push("data: [DONE]\n\n");
             pipe->finish();

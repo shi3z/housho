@@ -409,6 +409,35 @@ def main():
         finally:
             proc_c.terminate()
             proc_c.wait(timeout=10)
+
+        # ---- Phase D: Production hardening checks (HOUSHO_REQUIRE_USER_ID=1 + HOUSHO_LIVE_HIDE_TEXT=1) ----
+        port_d = port_base + 3
+        base_d = f"http://127.0.0.1:{port_d}"
+        env_d = env_c.copy()
+        env_d["HOUSHO_REQUIRE_USER_ID"] = "1"
+        env_d["HOUSHO_LIVE_HIDE_TEXT"] = "1"
+        env_d["HOUSHO_BRAIN_CHAT_INJECT"] = "1"
+        proc_d = subprocess.Popen(
+            [server_bin, "--model", model_path, "--seqs", "4", "--ctx-per-seq", "4096",
+             "--snapshots", "1", "--port", str(port_d), "--data", os.path.join(tmp, "data_d"),
+             "--brain", os.path.join(tmp, "vault_d")],
+            env=env_d, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        try:
+            wait_server(base_d, proc_d)
+            st_no_uid, _ = http_req(base_d, "POST", "/v1/chat/completions",
+                                    {"messages": [{"role": "user", "content": "ping-chat-brain"}], "max_tokens": 16})
+            check(st_no_uid == 400, "HOUSHO_REQUIRE_USER_ID=1 rejects /v1/chat/completions without user_id (HTTP 400)")
+            st_with_uid, _ = http_req(base_d, "POST", "/v1/chat/completions",
+                                      {"user_id": "agent-qskp", "messages": [{"role": "user", "content": "ping-chat-brain"}], "max_tokens": 16})
+            check(st_with_uid == 200, "HOUSHO_REQUIRE_USER_ID=1 accepts /v1/chat/completions with explicit user_id (HTTP 200)")
+            st_hide_ui, _ = http_req(base_d, "GET", "/ui/memory")
+            st_hide_dash, _ = http_req(base_d, "GET", "/v1/memory/dashboard")
+            check(st_hide_ui == 403 and st_hide_dash == 403,
+                  "HOUSHO_LIVE_HIDE_TEXT=1 blocks /ui/memory and /v1/memory/dashboard (HTTP 403)")
+        finally:
+            proc_d.terminate()
+            proc_d.wait(timeout=10)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

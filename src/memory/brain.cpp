@@ -863,6 +863,7 @@ bool BrainVault::write_note_locked(BrainNote note, bool allow_verified_promotion
         if (note.model.empty()) note.model = parsed_tmp.model;
     }
     if (!body.empty() && body.back() != '\n') body += '\n';
+    body = EpisodicLog::scrub_secrets(body);
     note.content = body;
     note.title = extract_title(body, note.slug);
     note.links = extract_wikilinks(body);

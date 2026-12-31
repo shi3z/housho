@@ -1255,9 +1255,50 @@ def _summary(name: str, out: str) -> str:
     return f"{first[:100]}" + (f"  (+{n - 1} lines)" if n > 1 and name in ("read", "glob", "grep", "escalate") else "")
 
 
+_MEMORY_COMMANDS = frozenset({
+    "/reflect", "/ruminate", "/meditate", "/dream", "/sleep", "/wake",
+    "/brain", "/memory", "/forget", "/skills", "/hypotheses", "/memory-stats",
+})
+_USER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$")
+
+
+def validate_user_id(raw: str | None) -> str:
+    """Validate and normalize an explicit user_id for per-user memory isolation.
+    Raises ValueError on path traversal or illegal characters; returns '' when unset."""
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    if ".." in s or not _USER_ID_RE.fullmatch(s):
+        raise ValueError(f"invalid user_id {raw!r}: allowed [A-Za-z0-9._@-], no '..' or path separators")
+    return s
+
+
+def run_memory_command(url: str, command: str, user_id: str = "", timeout: int = 30) -> str:
+    """Forward one of the 12 memory slash commands to POST /v1/memory/command."""
+    payload = {"command": command, "user_id": user_id or "default"}
+    req = urllib.request.Request(
+        url.rstrip("/") + "/v1/memory/command",
+        json.dumps(payload).encode("utf-8"),
+        {"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            obj = json.loads(r.read().decode("utf-8", "replace"))
+            return str(obj.get("output", ""))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", "replace")
+        return f"error (HTTP {e.code}): {raw}"
+    except Exception as e:
+        return f"error: {type(e).__name__}: {e}"
+
+
 def build_body(a, sid: str, msgs: list, skills: dict | None) -> dict:
-    return {"model": "housho", "session_id": sid, "messages": [{"role": "system", "content": system_prompt(a.cwd, skills, getattr(a, "sub", False))}] + msgs,
+    body = {"model": "housho", "session_id": sid, "messages": [{"role": "system", "content": system_prompt(a.cwd, skills, getattr(a, "sub", False))}] + msgs,
             "tools": [x for x in TOOLS if x["function"]["name"] not in (("escalate",) if a.no_escalate else ()) + (("task", "escalate") if getattr(a, "sub", False) else ()) + (("task",) if getattr(a, "no_task", False) else ())], "max_tokens": a.max_tokens, "reasoning_effort": a.reasoning}
+    uid = getattr(a, "user_id", "") or ""
+    if uid:
+        body["user_id"] = uid
+    return body
 
 
 def warm_prefix(msgs: list) -> list:
@@ -1457,6 +1498,11 @@ def main(argv=None) -> int:
     ap.add_argument("--no-status", action="store_true", help="no live status bar (prefill progress, tokens per second)")
     ap.add_argument("--hide-thinking", action="store_true", help="do not show the model's thinking")
     ap.add_argument("--url", default=os.environ.get("HOUSHO_URL", "http://127.0.0.1:8400"))
+    ap.add_argument("--user-id", default=os.environ.get("HOUSHO_USER_ID", ""),
+                    help="explicit user_id for isolated per-agent long-term memory (default: $HOUSHO_USER_ID)")
+    ap.add_argument("--require-user-id", action="store_true",
+                    default=os.environ.get("HOUSHO_REQUIRE_USER_ID", "") in ("1", "true", "TRUE", "yes"),
+                    help="fail closed (exit 2) if --user-id / $HOUSHO_USER_ID is unset (prevents writing to shared default memory)")
     ap.add_argument("--cwd", default=os.getcwd())
     ap.add_argument("--max-turns", type=int, default=40)
     ap.add_argument("--max-tokens", type=int, default=4096)
@@ -1470,6 +1516,14 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run-import", action="store_true", help="print what -r would carry over and exit")
     a = ap.parse_args(argv)
     a.cwd = os.path.realpath(a.cwd)
+    try:
+        a.user_id = validate_user_id(a.user_id)
+    except ValueError as e:
+        print(f"housho-code: {e}", file=sys.stderr)
+        return 2
+    if a.require_user_id and not a.user_id and not a.list_sessions and a.import_all is None:
+        print("housho-code: --user-id or $HOUSHO_USER_ID is required (--require-user-id / HOUSHO_REQUIRE_USER_ID=1)", file=sys.stderr)
+        return 2
 
     if a.list_sessions:
         show_sessions(all_sessions(None if a.all else a.cwd, 40))
@@ -1580,10 +1634,14 @@ def main(argv=None) -> int:
                         if not a.no_warm:
                             warm = Warmup(a, sid, msgs, skills, ui).start()
                     continue
-                if line.strip():
+                stripped = line.strip()
+                if stripped and stripped.split()[0] in _MEMORY_COMMANDS:
+                    print(run_memory_command(a.url, stripped, user_id=a.user_id), file=sys.stderr)
+                    continue
+                if stripped:
                     if warm:
                         warm.wait()                                    # the request would queue behind it on the server anyway
-                    msgs.append({"role": "user", "content": line.strip()})
+                    msgs.append({"role": "user", "content": stripped})
                     run_turn(a, sid, msgs, tools, perms, meta, ui, skills)
         finally:
             if bp_enabled:

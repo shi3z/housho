@@ -47,6 +47,16 @@ int main() {
               out.text.find("mysecretkey99") == std::string::npos &&
               out.text.find("[REDACTED_") != std::string::npos,
               "L2 EpisodicLog scrubs API keys, Bearer tokens, and secrets before disk write");
+
+        BrainVault bv_sec(root + "/sec_brain");
+        bv_sec.write_note("knowledge/sec-check", "# Secret Guard\n- Leaked cfp_1234567890abcdef and cfm_abcdefgh123456 and sk-proj12345678901234.\n");
+        BrainNote bn_sec;
+        check(bv_sec.read_note("knowledge/sec-check", &bn_sec, false) &&
+              bn_sec.content.find("cfp_1234567890abcdef") == std::string::npos &&
+              bn_sec.content.find("cfm_abcdefgh123456") == std::string::npos &&
+              bn_sec.content.find("sk-proj12345678901234") == std::string::npos &&
+              bn_sec.content.find("[REDACTED_TOKEN]") != std::string::npos,
+              "L3 BrainVault scrubs cfp_/cfm_/sk- tokens before disk write");
     }
 
     // ---- Case 1: Avoid repeated mistake after user correction ----

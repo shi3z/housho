@@ -80,9 +80,9 @@ std::string EpisodicLog::scrub_secrets(const std::string & raw) {
     // PEM private key blocks
     static const std::regex re_pem(R"(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----)");
     s = std::regex_replace(s, re_pem, "[REDACTED_PRIVATE_KEY]");
-    // Known token prefixes (cf-mail, OpenAI/Anthropic, GitHub, AWS, Slack, Google)
+    // Known token prefixes (cf-mail cfm_/cfp_, OpenAI/Anthropic, GitHub, AWS, Slack, Google)
     static const std::regex re_tokens(
-        R"(\b(cfm_[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{12,}|ghp_[A-Za-z0-9]{16,}|gho_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9\-]{10,}|AIza[0-9A-Za-z_\-]{20,})\b)");
+        R"(\b(cf[mp]_[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{12,}|ghp_[A-Za-z0-9]{16,}|gho_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9\-]{10,}|AIza[0-9A-Za-z_\-]{20,})\b)");
     s = std::regex_replace(s, re_tokens, "[REDACTED_TOKEN]");
     // Authorization: Bearer <token>
     static const std::regex re_bearer(R"((Bearer\s+)[A-Za-z0-9._\-+/=]{12,})", std::regex::icase);
