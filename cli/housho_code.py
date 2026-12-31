@@ -17,6 +17,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import codecs
 import copy
 import datetime
 import fnmatch
@@ -346,6 +347,238 @@ def all_sessions(cwd: str | None, limit: int = 20) -> list:
 def dw(s: str) -> int:
     """Display width in terminal columns: Japanese characters take two."""
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 0 if unicodedata.combining(c) else 1 for c in s)
+
+
+_PASTE_START = b"\x1b[200~"
+_PASTE_END = b"\x1b[201~"
+_PASTE_ON = "\033[?2004h"
+_PASTE_OFF = "\033[?2004l"
+_PENDING_BY_FD: dict[int, bytes] = {}
+
+
+def _read_paste_lines(stream) -> str:
+    """Non-TTY fallback reader that still collapses ESC[200~ ... ESC[201~ across newlines."""
+    start, end = "\x1b[200~", "\x1b[201~"
+    out: list[str] = []
+    in_paste = False
+    while True:
+        line = stream.readline()
+        if not line:
+            break
+        pos = 0
+        while pos < len(line):
+            if not in_paste:
+                i = line.find(start, pos)
+                if i < 0:
+                    out.append(line[pos:])
+                    break
+                out.append(line[pos:i])
+                pos = i + len(start)
+                in_paste = True
+            else:
+                i = line.find(end, pos)
+                if i < 0:
+                    out.append(line[pos:])
+                    break
+                out.append(line[pos:i])
+                pos = i + len(end)
+                in_paste = False
+        if not in_paste:
+            break
+    return "".join(out)
+
+
+def read_interactive_input(stream=None, out=None) -> str:
+    """Read one user turn from an interactive TTY with bracketed paste (ESC[200~ ... ESC[201~]).
+
+    Newlines inside a bracketed paste are kept as part of the single input rather than submitting
+    each line as a separate turn. Uses cbreak mode on a real TTY so pastes >4096 bytes are not
+    truncated by Linux MAX_CANON and raw ESC[200~/ESC[201~ markers are not echoed to the screen.
+    """
+    stream = sys.stdin if stream is None else stream
+    out = sys.stderr if out is None else out
+    if os.environ.get("HOUSHO_NO_BRACKETED_PASTE") or not (hasattr(stream, "isatty") and stream.isatty()):
+        return _read_paste_lines(stream)
+
+    fd = stream.fileno()
+    old = termios.tcgetattr(fd)
+    new = copy.deepcopy(old)
+    # cbreak-like: non-canonical, no kernel echo (we echo cleanly), keep ISIG so Ctrl-C raises KeyboardInterrupt.
+    # Clear ICRNL so CRLF inside bracketed paste collapses cleanly to a single LF even across chunk boundaries.
+    new[0] = new[0] & ~(termios.ICRNL | termios.INLCR | termios.IGNCR)
+    new[3] = (new[3] & ~(termios.ICANON | termios.ECHO)) | termios.ISIG
+    new[6][termios.VMIN] = 1
+    new[6][termios.VTIME] = 0
+
+    chars: list[str] = []
+    in_paste = False
+    prev_cr = False
+    pending = _PENDING_BY_FD.pop(fd, b"")
+    dec = codecs.getincrementaldecoder("utf-8")("replace")
+
+    def flush_utf8(raw: bytes, paste_mode: bool) -> None:
+        nonlocal prev_cr
+        if not raw:
+            return
+        text = dec.decode(raw, final=False)
+        if not text:
+            return
+        if paste_mode:
+            if prev_cr and text.startswith("\n"):
+                text = text[1:]
+            prev_cr = text.endswith("\r")
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+            chars.extend(text)
+            out.write(text)
+            out.flush()
+            return
+        prev_cr = False
+        for ch in text:
+            chars.append(ch)
+            out.write(ch)
+        out.flush()
+
+    def is_partial_marker(buf: bytes, marker: bytes) -> bool:
+        return bool(buf) and marker.startswith(buf) and len(buf) < len(marker)
+
+    try:
+        termios.tcsetattr(fd, termios.TCSADRAIN, new)
+        while True:
+            if not pending:
+                chunk = os.read(fd, 4096)
+                if not chunk:
+                    tail = dec.decode(b"", final=True)
+                    if tail:
+                        chars.append(tail)
+                    return "".join(chars)
+                pending = chunk
+            while pending:
+                if in_paste:
+                    ei = pending.find(_PASTE_END)
+                    if ei >= 0:
+                        flush_utf8(pending[:ei], True)
+                        tail = dec.decode(b"", final=True)
+                        if tail:
+                            chars.append(tail)
+                        dec.reset()
+                        pending = pending[ei + len(_PASTE_END):]
+                        in_paste = False
+                        prev_cr = False
+                        continue
+                    # Hold back any trailing prefix of ESC[201~ across read boundaries.
+                    hold = 0
+                    max_h = min(len(pending), len(_PASTE_END) - 1)
+                    for k in range(max_h, 0, -1):
+                        if _PASTE_END.startswith(pending[-k:]):
+                            hold = k
+                            break
+                    if hold < len(pending):
+                        flush_utf8(pending[:len(pending) - hold], True)
+                    pending = pending[len(pending) - hold:] if hold else b""
+                    chunk = os.read(fd, 4096)
+                    if not chunk:
+                        tail = dec.decode(b"", final=True)
+                        if tail:
+                            chars.append(tail)
+                        return "".join(chars)
+                    pending += chunk
+                    continue
+
+                # Normal (non-paste) mode: check for ESC sequences first.
+                if pending.startswith(_PASTE_START):
+                    tail = dec.decode(b"", final=True)
+                    if tail:
+                        chars.append(tail)
+                    dec.reset()
+                    pending = pending[len(_PASTE_START):]
+                    in_paste = True
+                    prev_cr = False
+                    continue
+                if is_partial_marker(pending, _PASTE_START):
+                    # Wait briefly for the rest of ESC[200~; if nothing arrives, treat lone ESC as ignored.
+                    if select.select([fd], [], [], 0.05)[0]:
+                        chunk = os.read(fd, 4096)
+                        if chunk:
+                            pending += chunk
+                            continue
+                    pending = b""
+                    break
+
+                b0 = pending[0]
+                if b0 in (0x0D, 0x0A):  # Enter submits the accumulated turn
+                    if b0 == 0x0D and len(pending) > 1 and pending[1] == 0x0A:
+                        pending = pending[2:]
+                    else:
+                        pending = pending[1:]
+                    if pending:
+                        _PENDING_BY_FD[fd] = pending
+                    tail = dec.decode(b"", final=True)
+                    if tail:
+                        chars.append(tail)
+                    out.write("\n")
+                    out.flush()
+                    return "".join(chars) + "\n"
+                if b0 == 0x04:  # Ctrl-D (EOF when line is empty)
+                    pending = pending[1:]
+                    if not chars:
+                        if pending:
+                            _PENDING_BY_FD[fd] = pending
+                        return ""
+                    continue
+                if b0 in (0x7F, 0x08):  # Backspace
+                    pending = pending[1:]
+                    if chars and chars[-1] != "\n":
+                        removed = chars.pop()
+                        w = max(1, dw(removed))
+                        out.write("\b \b" * w)
+                        out.flush()
+                    continue
+                if b0 == 0x15:  # Ctrl-U clears back to last newline
+                    pending = pending[1:]
+                    erased = 0
+                    while chars and chars[-1] != "\n":
+                        erased += max(1, dw(chars.pop()))
+                    if erased:
+                        out.write("\b \b" * erased)
+                        out.flush()
+                    continue
+                if b0 == 0x1B:  # Other CSI/SS3 escape sequence (e.g. arrow keys): consume cleanly
+                    if len(pending) == 1:
+                        if select.select([fd], [], [], 0.05)[0]:
+                            chunk = os.read(fd, 4096)
+                            if chunk:
+                                pending += chunk
+                                continue
+                        pending = b""
+                        break
+                    if pending[1:2] in (b"[", b"O"):
+                        j = 2
+                        while j < len(pending) and not (0x40 <= pending[j] <= 0x7E):
+                            j += 1
+                        if j >= len(pending):
+                            if select.select([fd], [], [], 0.05)[0]:
+                                chunk = os.read(fd, 4096)
+                                if chunk:
+                                    pending += chunk
+                                    continue
+                            pending = b""
+                            break
+                        pending = pending[j + 1:]
+                    else:
+                        pending = pending[2:]
+                    continue
+                if b0 < 0x20 and b0 != 0x09:  # Ignore other control chars (except Tab)
+                    pending = pending[1:]
+                    continue
+
+                # Consume up to next control/ESC byte in one UTF-8 chunk.
+                j = 1
+                while j < len(pending) and pending[j] >= 0x20 and pending[j] != 0x7F:
+                    j += 1
+                flush_utf8(pending[:j], False)
+                pending = pending[j:]
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
 def clip(s: str, width: int) -> str:
@@ -1234,25 +1467,43 @@ def main(argv=None) -> int:
             elif a.output_format == "stream-json":
                 ui.event(type="result", session_id=sid, result=final)
             return 0
-        while interactive:
-            sys.stderr.write("\n\033[36m> \033[0m")
-            line = sys.stdin.readline()
-            if not line or line.strip() in ("/exit", "/quit", "exit"):
-                break
-            if line.strip() in ("/resume", "/r"):                  # take over another session now, from any directory or agent
-                picked = pick_session(a.cwd)
-                if picked:
-                    if msgs:
-                        save(sid, meta, msgs)
-                    sid, meta, msgs = adopt(picked)
-                    if not a.no_warm:
-                        warm = Warmup(a, sid, msgs, skills, ui).start()
-                continue
-            if line.strip():
-                if warm:
-                    warm.wait()                                    # the request would queue behind it on the server anyway
-                msgs.append({"role": "user", "content": line.strip()})
-                run_turn(a, sid, msgs, tools, perms, meta, ui, skills)
+        bp_enabled = interactive and sys.stderr.isatty() and not os.environ.get("HOUSHO_NO_BRACKETED_PASTE")
+        if bp_enabled:
+            sys.stderr.write(_PASTE_ON)
+            sys.stderr.flush()
+        try:
+            while interactive:
+                sys.stderr.write("\n\033[36m> \033[0m")
+                sys.stderr.flush()
+                line = read_interactive_input()
+                if not line or line.strip() in ("/exit", "/quit", "exit"):
+                    break
+                if line.strip() in ("/resume", "/r"):                  # take over another session now, from any directory or agent
+                    if bp_enabled:
+                        sys.stderr.write(_PASTE_OFF)
+                        sys.stderr.flush()
+                    try:
+                        picked = pick_session(a.cwd)
+                    finally:
+                        if bp_enabled:
+                            sys.stderr.write(_PASTE_ON)
+                            sys.stderr.flush()
+                    if picked:
+                        if msgs:
+                            save(sid, meta, msgs)
+                        sid, meta, msgs = adopt(picked)
+                        if not a.no_warm:
+                            warm = Warmup(a, sid, msgs, skills, ui).start()
+                    continue
+                if line.strip():
+                    if warm:
+                        warm.wait()                                    # the request would queue behind it on the server anyway
+                    msgs.append({"role": "user", "content": line.strip()})
+                    run_turn(a, sid, msgs, tools, perms, meta, ui, skills)
+        finally:
+            if bp_enabled:
+                sys.stderr.write(_PASTE_OFF)
+                sys.stderr.flush()
     except KeyboardInterrupt:
         pass
     except urllib.error.URLError as e:
