@@ -83,6 +83,13 @@ int main() {
         record_chat(log, "u3", "new", "m", {{"user", "the zebrafish pipeline uses checkpoint kumquat", "", {}, "", ""}}, s2);
         CHECK(recall(vault, log, "u3", "q", "rawlog", "which checkpoint does the zebrafish pipeline use", 1024, {}, count).text.find("kumquat") != std::string::npos);
     }
+    // Japanese has no spaces: a question still finds the sentence that answers it
+    {
+        std::set<uint64_t> s;
+        record_chat(log, "u4", "a", "m", {{"user", "切替確認です。確認用の合言葉は SWITCH-abc123 です。「了解」とだけ答えてください。", "", {}, "", ""}}, s);
+        CHECK(recall(vault, log, "u4", "q", "rawlog", "前の切替確認の合言葉は何でしたか。合言葉だけ答えてください。", 512, {}, count).text.find("abc123") != std::string::npos);
+        CHECK(recall(vault, log, "u4", "q", "rawlog", "今日の天気はどうですか。教えてください。", 512, {}, count).text.empty());
+    }
     std::puts("memory loop: ALL PASSED");
     return 0;
 }

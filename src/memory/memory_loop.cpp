@@ -78,7 +78,32 @@ std::string field(const std::string & reply, const std::string & name) {
 std::set<std::string> terms_of(const std::string & s) {
     static const std::set<std::string> stop = {"the", "and", "for", "with", "that", "this", "you", "not", "are", "from", "when", "run", "use", "file", "please", "exit", "error", "command", "output", "python", "code", "one", "only", "can", "all"};
     std::set<std::string> out;
-    for (const auto & t : MemoryStore::terms(s)) if (t.size() >= 3 && !stop.count(t)) out.insert(t);
+    // MemoryStore::terms() keeps a stretch of Japanese as one word, which matches nothing: it is cut into pairs of characters.
+    // A pair of two hiragana is grammar (です, した), and punctuation says nothing.
+    auto add_word = [&](const std::string & t) {
+        std::string ascii;
+        std::vector<std::pair<uint32_t, std::string>> run;     // consecutive Japanese / Chinese characters
+        auto hira = [](uint32_t c) { return c >= 0x3040 && c <= 0x309F; };
+        auto flush_ascii = [&] { if (ascii.size() >= 3 && !stop.count(ascii)) out.insert(ascii); ascii.clear(); };
+        auto flush_run = [&] {
+            for (size_t i = 0; i + 1 < run.size(); ++i)
+                if (!hira(run[i].first) || !hira(run[i + 1].first)) out.insert(run[i].second + run[i + 1].second);
+            run.clear();
+        };
+        for (size_t i = 0; i < t.size();) {
+            const unsigned char c = t[i];
+            const size_t n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : 4;
+            uint32_t cp = n == 1 ? c : c & (0x3F >> (n - 1));
+            for (size_t k = 1; k < n && i + k < t.size(); ++k) cp = (cp << 6) | (t[i + k] & 0x3F);
+            const bool cjk = (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x9FFF) || (cp >= 0xAC00 && cp <= 0xD7AF) || cp == 0x3005;
+            if (n == 1) { flush_run(); ascii.push_back((char) c); }
+            else { flush_ascii(); if (cjk) run.push_back({cp, t.substr(i, n)}); else flush_run(); }
+            i += n;
+        }
+        flush_ascii();
+        flush_run();
+    };
+    for (const auto & t : MemoryStore::terms(s)) add_word(t);
     return out;
 }
 
