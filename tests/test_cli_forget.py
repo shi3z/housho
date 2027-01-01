@@ -20,4 +20,8 @@ os.environ.pop("HOUSHO_CTX_MODE", None)
 assert "moved out of context" in H.trim_context(A, "s", msgs)[2]["content"]            # the default
 long = [{"role": r, "content": "word " * 500} for r in ("user", "assistant") * 20]     # nothing to move: digest
 assert len(H.trim_context(A, "s", long)) < len(long)
+o = H.forget(msgs, 6000, "s", last=frozenset({"c0"}))
+assert o[2] == msgs[2] and "moved out" in o[4]["content"]                               # judged needed: goes last
+H.ask_model = lambda a, p, n: "2, 9"
+assert H.judge(A, msgs) == frozenset({"c1"})
 print("forget: ALL PASSED")

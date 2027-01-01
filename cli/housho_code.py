@@ -1253,7 +1253,7 @@ def compact(msgs: list, limit: int) -> list:
     return [{"role": "user", "content": S.digest(text)}, {"role": "assistant", "content": "了解。続けます。"}] + msgs[keep:]
 
 
-def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2) -> list:
+def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2, last: frozenset = frozenset()) -> list:
     """Instead of digesting old turns: move old, large tool results out of the context into files and leave a pointer.
     Nothing is lost (the text can be read again). Runs in one batch, down to half the limit, so the server's cache is
     rebuilt rarely."""
@@ -1262,7 +1262,10 @@ def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2) -
         return msgs
     calls = {tc["id"]: tc["function"] for m in msgs for tc in m.get("tool_calls") or []}
     out = list(msgs)
-    for i in [i for i, m in enumerate(msgs) if m["role"] == "tool"][:-keep or None]:
+    old = [i for i, m in enumerate(msgs) if m["role"] == "tool"][:-keep or None]
+    for i in sorted(old, key=lambda i: msgs[i].get("tool_call_id") in last):     # oldest first; those in `last` only if need be
+        if msgs[i].get("tool_call_id") in last and total <= limit:
+            break                                                  # what is still needed leaves only if it must
         text, size = msgs[i].get("content") or "", _size(msgs[i])
         if size <= 300:
             continue
@@ -1282,6 +1285,37 @@ def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2) -
         if total <= limit // 2:
             break
     return out
+
+
+def ask_model(a, prompt: str, max_tokens: int) -> str:
+    body = {"model": "housho", "max_tokens": max_tokens, "reasoning_effort": "low", "messages": [{"role": "user", "content": prompt}]}
+    if a.user_id:
+        body["user_id"] = a.user_id
+    req = urllib.request.Request(a.url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        return json.load(r)["choices"][0]["message"]["content"] or ""
+
+
+def judge(a, msgs: list) -> frozenset:
+    """Which tool outputs will be needed again: the model sees the requests and a line about each output."""
+    calls = {tc["id"]: tc["function"] for m in msgs for tc in m.get("tool_calls") or []}
+    ids, lines = [], []
+    for m in msgs:
+        if m["role"] != "tool" or _size(m) <= 300 or m.get("content", "").startswith("[moved out"):
+            continue
+        ids.append(m.get("tool_call_id"))
+        fn = calls.get(ids[-1], {})
+        lines.append(f"{len(ids)}. {fn.get('name', 'tool')} {str(fn.get('arguments', ''))[:120]} -> starts: {m['content'][:160]!r}")
+    if not ids:
+        return frozenset()
+    asked = "\n".join("- " + m["content"][:600] for m in msgs if m["role"] == "user")[-3000:]
+    try:
+        reply = ask_model(a, "Room in your context is running out. What the user asked so far:\n" + asked + "\n\nTool outputs you hold:\n" + "\n".join(lines)
+                          + "\n\nWhich of these will you most likely need again for this work? Reply with their numbers only, at most a third of them, "
+                            "separated by commas. Reply 0 if none.", 400)
+    except (OSError, KeyError, ValueError):
+        return frozenset()                 # no judgement: plain oldest-first forgetting
+    return frozenset(ids[int(n) - 1] for n in re.findall(r"\d+", reply) if 0 < int(n) <= len(ids))
 
 
 def summarize(a, msgs: list, limit: int) -> list:
@@ -1308,6 +1342,8 @@ def trim_context(a, sid: str, msgs: list) -> list:
     if mode in ("forget", "forget-nostub"):
         # forgetting moves tool output only: a conversation that is still too long is digested as before
         return compact(forget(msgs, a.ctx_limit, sid, stub=mode == "forget"), a.ctx_limit)
+    if mode == "forget-judged" and sum(_size(m) for m in msgs) > a.ctx_limit:
+        return compact(forget(msgs, a.ctx_limit, sid, last=judge(a, msgs)), a.ctx_limit)
     if mode == "summary":
         return summarize(a, msgs, a.ctx_limit)
     return compact(msgs, a.ctx_limit)
