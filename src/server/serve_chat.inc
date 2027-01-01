@@ -543,9 +543,11 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         record_chat(*mem->episodic, mem_uid, sid, o.value("model", std::string("housho")), msgs, sess->mem_seen);
         const ChatMessage & last = msgs.back();
         if (mem_mode != "record" && (last.role == "user" || last.role == "tool")) {   // a tool result says what the task is about
-            std::string query = last.content.size() > 1500 ? last.content.substr(last.content.size() - 1500) : last.content;
+            size_t from = last.content.size() > 1500 ? last.content.size() - 1500 : 0;
+            while (from < last.content.size() && ((unsigned char) last.content[from] & 0xC0) == 0x80) ++from;      // whole characters
+            std::string query = last.content.substr(from);
             for (auto it = msgs.rbegin(); last.role == "tool" && it != msgs.rend(); ++it)
-                if (it->role == "user") { query = it->content.substr(0, 600) + "\n" + query; break; }
+                if (it->role == "user") { size_t to = std::min<size_t>(it->content.size(), 600); while (to && to < it->content.size() && ((unsigned char) it->content[to] & 0xC0) == 0x80) --to; query = it->content.substr(0, to) + "\n" + query; break; }
             const auto t_search = std::chrono::steady_clock::now();
             const auto count = [&](const std::string & t) { return (int) eng.tokenize(t, false, true).size(); };
             int left = mem_budget;                                      // the budget is the session's total, not one injection's

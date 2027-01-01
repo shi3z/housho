@@ -20,7 +20,19 @@ std::string host_name() {
     gethostname(h, sizeof(h) - 1);
     return h;
 }
-std::string tail_of(const std::string & s, size_t n) { return s.size() <= n ? s : "..." + s.substr(s.size() - n); }
+// cuts fall on UTF-8 character boundaries: half a character breaks the JSON of a response
+bool inside_char(const std::string & s, size_t i) { return i < s.size() && ((unsigned char) s[i] & 0xC0) == 0x80; }
+std::string head_of(const std::string & s, size_t n) {
+    if (s.size() <= n) return s;
+    while (n && inside_char(s, n)) --n;
+    return s.substr(0, n);
+}
+std::string tail_of(const std::string & s, size_t n) {
+    if (s.size() <= n) return s;
+    size_t i = s.size() - n;
+    while (inside_char(s, i)) ++i;
+    return "..." + s.substr(i);
+}
 // -1: the text carries no exit status; else the status of the LAST "[exit N]" line, which the harness appends.
 int exit_status(const std::string & out) {
     static const std::regex re(R"(\[exit (-?\d+)\]\s*$)");
@@ -52,8 +64,8 @@ std::string error_lines(const std::string & out) {
     std::string line, got;
     for (int n = 0; n < 6 && std::getline(in, line);)
         if (std::regex_search(line, re)) {
-            got += line.substr(0, 200) + "\n", ++n;
-            if (std::getline(in, line)) got += line.substr(0, 200) + "\n";      // CMake puts the message on the next line
+            got += head_of(line, 200) + "\n", ++n;
+            if (std::getline(in, line)) got += head_of(line, 200) + "\n";      // CMake puts the message on the next line
         }
     return got.empty() ? got : "[first error lines]\n" + got + "[end of output]\n";
 }
@@ -162,9 +174,9 @@ ConsolidateReport consolidate(EpisodicLog & log, BrainVault & vault, const std::
         std::string request, remarks;
         std::map<std::string, std::string> pending;                      // call id -> bash command
         for (const EpisodicEvent * e : kv.second) {
-            if (e->kind == "user" && request.empty()) request = e->text.substr(0, 600);
+            if (e->kind == "user" && request.empty()) request = head_of(e->text, 600);
             if (e->kind == "tool_call" && e->tool == "bash") pending[e->code_ref] = e->text;
-            if (e->kind == "assistant") remarks = tail_of(remarks + "\n- " + e->text.substr(0, 300), 900);
+            if (e->kind == "assistant") remarks = tail_of(remarks + "\n- " + head_of(e->text, 300), 900);
             if (e->kind == "tool_result") {
                 const auto c = pending.find(e->code_ref);
                 if (c != pending.end() && !e->outcome.empty()) runs.push_back({c->second, e->text, e->project, e->event_id, e->outcome == "success"});
@@ -187,7 +199,7 @@ ConsolidateReport consolidate(EpisodicLog & log, BrainVault & vault, const std::
         ++rep.episodes;
         std::ostringstream steps;                                        // the whole trajectory, not one pair: the fix may take several commands
         for (size_t i = runs.size() > 14 ? runs.size() - 14 : 0; i < runs.size(); ++i)
-            steps << (runs[i].ok ? "\n\nOK   $ " : "\n\nFAIL $ ") << runs[i].cmd.substr(0, 700) << "\n" << (runs[i].ok ? "" : error_lines(runs[i].out)) << tail_of(runs[i].out, runs[i].ok ? 300 : 700);
+            steps << (runs[i].ok ? "\n\nOK   $ " : "\n\nFAIL $ ") << head_of(runs[i].cmd, 700) << "\n" << (runs[i].ok ? "" : error_lines(runs[i].out)) << tail_of(runs[i].out, runs[i].ok ? 300 : 700);
         const std::string reply = llm(
             "You turn one verified engineering episode into a compact reusable memory for the next similar task. Use only facts present in the episode. "
             "Answer with exactly these lines, each on one line:\nTITLE:\nAPPLIES_WHEN:\nNOT_WHEN:\nCAUSE:\nSOLUTION:\nKEYWORDS:\n"
@@ -258,8 +270,8 @@ Recall recall(BrainVault & vault, EpisodicLog & log, const std::string & uid, co
         for (const auto & e : log.scan_since(0, 5000, uid, true)) {
             if (e.session_id == sid) continue;
             if (e.kind == "tool_call") pending[e.code_ref] = e.text;
-            else if (e.kind == "tool_result") { consider("ev" + std::to_string(e.event_id), "$ " + pending[e.code_ref].substr(0, 500) + "\n" + tail_of(e.text, 300), e.outcome == "success" ? 1.3 : 1.0); }
-            else consider("ev" + std::to_string(e.event_id), e.kind + ": " + e.text.substr(0, 700), 0.8);
+            else if (e.kind == "tool_result") { consider("ev" + std::to_string(e.event_id), "$ " + head_of(pending[e.code_ref], 500) + "\n" + tail_of(e.text, 300), e.outcome == "success" ? 1.3 : 1.0); }
+            else consider("ev" + std::to_string(e.event_id), e.kind + ": " + head_of(e.text, 700), 0.8);
         }
     } else {
         for (const auto & h : vault.search(query, 50)) {
