@@ -17,6 +17,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import atexit
 import codecs
 import copy
 import datetime
@@ -67,6 +68,10 @@ TOOLS = [
     {"type": "function", "function": {"name": "skill", "description": "Load a Claude Code skill by name from the available-skills list in the system prompt. Returns its SKILL.md instructions; follow them for the task. Read-only.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}},
     {"type": "function", "function": {"name": "note", "description": "Keep one line for your future self: your role, a promise, a rule, work in progress, who awaits a reply. It survives restarts, new conversations and forgetting. Do it at each milestone.",
         "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}},
+    {"type": "function", "function": {"name": "vm_run", "description": "Run a shell command in this session's own virtual machine (Ubuntu, you have sudo there, nothing of the host is visible). The machine is created on first use and keeps its files and running processes between calls. Use it to install things, try risky commands or run servers.",
+        "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer", "description": "seconds, default 120"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "vm", "description": "Your virtual machine: status, or save (write its memory to disk and free it; the next vm_run continues where it was). Save it before a long wait.",
+        "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["status", "save"]}}, "required": ["action"]}}},
 ]
 KNOWN_TOOLS = frozenset(t["function"]["name"] for t in TOOLS)
 _TOOL_NAMESPACES = ("functions", "function", "tool", "tools", "default_api")
@@ -252,6 +257,28 @@ class Tools:
 
 
     memory_key = ""
+    vm = None                                # this session's virtual machine (--vm), a vm.VM
+
+    def t_vm_run(self, command: str, timeout: int = 120) -> str:
+        if not self.vm:
+            return "error: no virtual machine in this session (start housho-code with --vm)"
+        import vm as V
+        try:
+            code, out = self.vm.run(command, timeout=int(timeout))
+        except (V.VMError, OSError, subprocess.SubprocessError) as e:
+            return f"error: {e}"
+        return out[-30000:] + f"\n[exit {code}]"
+
+    def t_vm(self, action: str) -> str:
+        if not self.vm:
+            return "error: no virtual machine in this session (start housho-code with --vm)"
+        import vm as V
+        try:
+            if action == "save":
+                self.vm.save()
+            return f"vm {self.vm.owner}/{self.vm.name}: {self.vm.state()}"
+        except (V.VMError, OSError, subprocess.SubprocessError) as e:
+            return f"error: {e}"
 
     def t_note(self, text: str) -> str:
         return M.add_note(HOME, self.memory_key or M.key("", self.cwd), text)
@@ -361,8 +388,8 @@ class Permissions:
             return True, ""
         if name in READ_ONLY:
             return True, ""
-        if name == "task":
-            return True, ""                                      # the sub-agent's own calls are checked one by one
+        if name in ("task", "vm"):
+            return True, ""                                      # the sub-agent's own calls are checked one by one; vm only shows or saves
         if name == "escalate":
             return (False, "plan mode: no escalation") if self.mode == "plan" else (True, "")
         if self.mode == "plan":
@@ -373,7 +400,7 @@ class Permissions:
             return True, ""
         if not self.interactive:
             return False, f"permission to run {name} was not granted (use --dangerously-skip-permissions, --permission-mode, or --allowedTools)"
-        what = args.get("command") if name == "bash" else args.get("path", "")
+        what = args.get("command") if name in ("bash", "vm_run") else args.get("path", "")
         with self.lock:
             return self._ask(name, what)
 
@@ -1522,7 +1549,8 @@ def build_body(a, sid: str, msgs: list, skills: dict | None) -> dict:
         msgs = [{"role": "user", "content": mine}, {"role": "assistant", "content": "了解。"}] + msgs
     seed = os.environ.get("HOUSHO_SEED")          # experiments: a repeatable sampling seed
     body = {**({"seed": int(seed)} if seed else {}), "model": "housho", "session_id": sid, "messages": [{"role": "system", "content": system_prompt(a.cwd, skills, getattr(a, "sub", False))}] + msgs,
-            "tools": [x for x in TOOLS if x["function"]["name"] not in (("escalate",) if a.no_escalate else ()) + (("task", "escalate") if getattr(a, "sub", False) else ()) + (("task",) if getattr(a, "no_task", False) else ())], "max_tokens": a.max_tokens, "reasoning_effort": a.reasoning}
+            "tools": [x for x in TOOLS if x["function"]["name"] not in (("escalate",) if a.no_escalate else ()) + (("task", "escalate") if getattr(a, "sub", False) else ()) + (("task",) if getattr(a, "no_task", False) else ())
+                                                                         + (() if getattr(a, "vm", False) and not getattr(a, "sub", False) else ("vm_run", "vm"))], "max_tokens": a.max_tokens, "reasoning_effort": a.reasoning}
     uid = getattr(a, "user_id", "") or ""
     if uid:
         body["user_id"] = uid
@@ -1746,6 +1774,8 @@ def main(argv=None) -> int:
     ap.add_argument("--ctx-limit", type=int, default=int(os.environ.get("HOUSHO_CTX_LIMIT", "900000")), help="tokens of conversation kept before the oldest part is digested (the server holds up to 1,048,576 per conversation when started with scripts/run_llm.sh of zelpm-home; lower it for a server with a smaller --ctx-per-seq)")
     ap.add_argument("--no-escalate", action="store_true", help="do not offer the escalate tool (agy)")
     ap.add_argument("--no-task", action="store_true", help="do not offer the task tool (sub-agents)")
+    ap.add_argument("--vm", action="store_true", default=os.environ.get("HOUSHO_VM", "") == "1",
+                    help="give this session its own virtual machine (docker and /dev/kvm; see cli/README.md); it is saved to disk on exit")
     ap.add_argument("--no-skills", action="store_true", help="do not load Claude Code skills (default: ~/.claude/skills and plugin skill dirs)")
     ap.add_argument("--skills-dir", action="append", default=[], help="extra directory of skills (SKILL.md per sub-directory); repeatable")
     ap.add_argument("--dry-run-import", action="store_true", help="print what -r would carry over and exit")
@@ -1824,6 +1854,19 @@ def main(argv=None) -> int:
     def settle():
         remember(a, sid, meta)
         tools.memory_key = meta["memory_key"]
+        if a.vm:
+            import vm as V
+            put_away()
+            tools.vm = V.VM(meta["memory_key"], sid[:8])
+
+    def put_away():                           # a machine nobody is using holds no memory
+        if tools.vm:
+            import vm as V
+            try:
+                tools.vm.save()
+            except (V.VMError, OSError, subprocess.SubprocessError) as e:
+                print(f"vm: {e}", file=sys.stderr)
+    atexit.register(put_away)
     settle()
 
     first = " ".join(a.prompt)
@@ -1894,6 +1937,18 @@ def main(argv=None) -> int:
                     msgs[:] = sleep_now(a, sid, msgs, meta, force=True)
                     save(sid, meta, msgs) if msgs else None
                     print(f"slept: ~{before} -> ~{sum(_size(m) for m in msgs)} tokens", file=sys.stderr)
+                    continue
+                if stripped.split(" ", 1)[0] == "/vm":                # /vm [status|save|creds]: creds copies the vault, by a person only
+                    if not tools.vm:
+                        print("start housho-code with --vm", file=sys.stderr)
+                    elif stripped[3:].strip() == "creds":
+                        import vm as V
+                        try:
+                            print("copied: " + (", ".join(tools.vm.share_credentials()) or "(the vault is empty)"), file=sys.stderr)
+                        except (V.VMError, OSError) as e:
+                            print(f"vm: {e}", file=sys.stderr)
+                    else:
+                        print(tools.t_vm(stripped[3:].strip() or "status"), file=sys.stderr)
                     continue
                 if stripped == "/status":
                     print(f"conversation ~{sum(_size(m) for m in msgs)} tokens (sleeps above {SLEEP_AT}, or every {SLEEP_HOURS:g} h above {SLEEP_MIN})\n"

@@ -133,3 +133,24 @@ and `HOUSHO_SKILLS_DIRS` add directories; the first directory containing a skill
   (100000; 0 turns sleep off), or every `HOUSHO_SLEEP_HOURS` (6) once it passes `HOUSHO_SLEEP_MIN` (30000). `/sleep` does it now,
   `/new` starts a fresh conversation with the notes and the index, `/status` shows the size. Recall accuracy after sleep has only
   been measured on the small synthetic benchmark at the top of the main README, not at these sizes.
+
+## A VM per session
+
+`housho-code --vm` (or `HOUSHO_VM=1`) gives the session a QEMU/KVM machine of its own: tools `vm_run` (asks permission like
+`bash`) and `vm` (status, save), and `/vm [status|save|creds]`. It needs docker and `/dev/kvm`, no root and no change to the host.
+
+```sh
+docker build -t housho-vm-host cli/vm_host
+python3 cli/vm.py prepare noble-server-cloudimg-amd64.img     # once; a verified Ubuntu cloud image
+python3 cli/vm_ui.py                                          # the page for people: http://127.0.0.1:8477/
+```
+
+- **Save / restore.** Saving writes memory and devices to a file and QEMU exits; restoring continues where it was. Measured
+  with a 2 GB machine: about 17 s to create and boot, 2 s to save (450 MB), 2 s to restore. A session saves its VM on exit;
+  the UI saves VMs unused for 15 minutes; when running VMs would pass `HOUSHO_VM_MAX_GB` (32) the longest unused are saved.
+- **Credentials.** `python3 cli/vm.py cred-add <user> <file> <path-in-home>` puts a copy into that user's vault; `/vm creds` or the
+  button in the UI copies the vault into one VM. Only a person does this: the model has no tool for it.
+- **Limits.** Anything inside a VM can read what was copied into it, and the network is on, so it can also send it away.
+  Saved memory is on disk unencrypted (owner-only files). The VM cannot reach the host's loopback, but it can reach services
+  the host offers on its other addresses. Whoever can open the UI's port on this machine can run commands in the VMs. The VM
+  protects the host from what runs inside it; it does not protect the vault from agents that run commands on the host.
