@@ -1526,6 +1526,9 @@ def build_body(a, sid: str, msgs: list, skills: dict | None) -> dict:
     uid = getattr(a, "user_id", "") or ""
     if uid:
         body["user_id"] = uid
+    marks = M.marks(body["messages"][0]["content"], M.layers(HOME, os.environ.get("HOUSHO_ORG", "")))
+    if marks:                                        # a server without this field ignores it
+        body["cache_marks"] = marks
     return body
 
 

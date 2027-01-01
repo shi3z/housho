@@ -72,6 +72,7 @@ struct Scheduler::Ctx {
     bool forked = false;
     Engine::SeqTier tier0;                  // host tier counters of its sequence at the last tier_flush
     int snapshot_at = -1;                   // absolute position at which to park a snapshot
+    std::vector<int> marks;                 // shallower positions to park at on the way there, ascending
     // agent tiers
     int tier = 2;                           // state when last looked at (BLOCKED: created, no job yet)
     Clock::time_point idle_since;           // end of its last job (or its creation)
@@ -581,6 +582,7 @@ bool Scheduler::park_snapshot(Ctx & c) {
     s->last_use = ++tick_;
     snaps_.push_back(std::move(s));
     ++snap_gen_;
+    touch_ancestors(collect(tmp));
     return true;
 }
 
@@ -605,7 +607,26 @@ bool Scheduler::try_reuse(Ctx & c, const std::vector<Token> & prompt) {
     c.len = best->len;
     best->last_use = ++tick_;
     best->hits++;
+    Ctx used;
+    used.tail = best->tail;
+    used.len = best->len;
+    touch_ancestors(collect(used));
     return true;
+}
+
+// Deepest first, so that of one chain the shallowest (shared by the most) is the most recently used and leaves last.
+void Scheduler::touch_ancestors(const std::vector<Token> & history) {
+    std::vector<Snapshot *> on_the_way;
+    for (auto & s : snaps_) {
+        if (s->len > (int) history.size()) continue;
+        Ctx tmp;
+        tmp.tail = s->tail;
+        tmp.len = s->len;
+        const std::vector<Token> toks = collect(tmp);
+        if (std::equal(toks.begin(), toks.end(), history.begin())) on_the_way.push_back(s.get());
+    }
+    std::sort(on_the_way.begin(), on_the_way.end(), [](const Snapshot * a, const Snapshot * b) { return a->len > b->len; });
+    for (Snapshot * s : on_the_way) s->last_use = ++tick_;
 }
 
 std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> prompt, GenParams params) {
@@ -660,6 +681,10 @@ std::shared_future<GenResult> Scheduler::generate(CtxId id, std::vector<Token> p
         c.decoding = false;
         c.snapshot_at = params.cache_prefix > 0 ? base + params.cache_prefix : -1;
         if (c.snapshot_at >= 0 && c.snapshot_at <= c.len) c.snapshot_at = -1;
+        c.marks.clear();
+        for (int m : params.cache_marks) {
+            if (m > 0 && base + m > c.len && base + m < c.snapshot_at && (c.marks.empty() || base + m > c.marks.back())) c.marks.push_back(base + m);
+        }
         job->p = std::move(params);
         job->prefill_only = job->p.max_tokens <= 0 && job->p.forced.empty();
         c.touch = job->t_submit;
@@ -929,6 +954,7 @@ void Scheduler::finish(Ctx & c, StopReason why, const std::string & err) {
     if (pol_.kind == PolAdaptive && !j.prefill_only && why != StopReason::Error && why != StopReason::Cancelled) pol_gen_ = 0.95 * pol_gen_ + 0.05 * (double) j.r.tokens.size();
     c.decoding = false;
     c.snapshot_at = -1;
+    c.marks.clear();
     c.idle_since = Clock::now();
     c.mem_held = false;
     c.rng_saved = j.rng;                    // a paused generation can go on with the same random sequence
@@ -1433,6 +1459,7 @@ bool Scheduler::step() {
                         if (c->acct) c->acct->cached_tokens += (uint64_t) c->len;
                         c->pending.erase(c->pending.begin(), c->pending.begin() + c->len);
                         if (c->snapshot_at <= c->len) c->snapshot_at = -1;
+                        while (!c->marks.empty() && c->marks.front() <= c->len) c->marks.erase(c->marks.begin());
                         c->pfx_len = 0, c->pfx_toks.reset();    // (a shorter snapshot: it evaluates the rest itself and parks it, but is not a creator others wait for)
                     }
                 }
@@ -1727,8 +1754,9 @@ bool Scheduler::step() {
                 for (const Part & p : parts) if (p.c == c) already += p.n;
                 int left = (int) c->n_pending() - already;
                 if (rp_on && c->grant >= 0) left = std::min(left, c->grant - already);
-                if (c->snapshot_at > c->len + already) left = std::min(left, c->snapshot_at - c->len - already);
-                else if (c->snapshot_at == c->len + already && already > 0) left = 0;   // stop at the snapshot boundary
+                const int stop_at = c->marks.empty() ? c->snapshot_at : c->marks.front();
+                if (stop_at > c->len + already) left = std::min(left, stop_at - c->len - already);
+                else if (stop_at == c->len + already && already > 0) left = 0;   // stop at the snapshot boundary
                 int cap = (pass == 0) ? share : budget;
                 bool is_aged = false;
                 if (pass == 0 && use_weighted_split) {
@@ -1909,6 +1937,12 @@ bool Scheduler::step() {
         c.last_served = tick_;
         c.ran_since_resident = true;
         c.touch = t_hist;
+        if (!c.marks.empty() && c.marks.front() == c.len) {
+            const auto t_snap = Clock::now();
+            park_snapshot(c);
+            st_.snapshot_copy_s += seconds_since(t_snap);
+            c.marks.erase(c.marks.begin());
+        }
         if (c.snapshot_at == c.len) {
             const auto t_snap = Clock::now();
             const bool parked = park_snapshot(c);

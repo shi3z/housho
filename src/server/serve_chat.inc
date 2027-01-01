@@ -610,6 +610,20 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
                     const std::vector<Token> ht = eng.tokenize(head, false, true);
                     if (!ht.empty() && ht.size() < toks.size() && std::equal(ht.begin(), ht.end(), toks.begin())) p.cache_prefix = (int) ht.size();
                 }
+                // "cache_marks": [n, ...]: byte lengths of shorter starts of the system message that other conversations
+                // share (company rules, then a unit's). One more snapshot at each, as far as its tokens begin the prompt.
+                const size_t at = msgs[0].content.empty() ? std::string::npos : head.find(msgs[0].content);
+                if (p.cache_prefix > 0 && at != std::string::npos && o.contains("cache_marks") && o["cache_marks"].is_array()) {
+                    for (const auto & m : o["cache_marks"]) {
+                        if (p.cache_marks.size() >= 8 || !m.is_number_integer()) break;
+                        const int64_t n = m.get<int64_t>();
+                        if (n <= 0 || n >= (int64_t) msgs[0].content.size()) continue;
+                        const std::vector<Token> mt = eng.tokenize(head.substr(0, at + (size_t) n), false, true);
+                        int same = 0;        // the last token of a cut text may differ from the whole text's
+                        while (same < (int) mt.size() && same < p.cache_prefix && mt[(size_t) same] == toks[(size_t) same]) ++same;
+                        if (same > 0 && same < p.cache_prefix && (p.cache_marks.empty() || same > p.cache_marks.back())) p.cache_marks.push_back(same);
+                    }
+                }
             } catch (const std::exception &) {
             }
         }

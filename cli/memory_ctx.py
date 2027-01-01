@@ -6,6 +6,21 @@ NOTES_MAX = 4000      # characters of own notes carried into a conversation (the
 INDEX_DAYS = 30       # days listed one by one; older ones are counted together
 
 
+def marks(system: str, shared: str) -> list:
+    """Byte positions in the system prompt where a shorter start is shared: before the layers, then after each of them."""
+    if not shared or not system.endswith(shared):
+        return []
+    at = len(system[:-len(shared)].encode())
+    out = [at]
+    for piece in shared.split(SEP)[1:-1]:
+        at += len((SEP + piece).encode())
+        out.append(at)
+    return out
+
+
+SEP = "\n\n<!-- layer -->\n"
+
+
 def layers(home: str, org: str) -> str:
     """prompt/common.md, then one file per level of $HOUSHO_ORG ("dept/section" -> prompt/dept.md, prompt/dept/section.md).
     Everyone in the same unit gets the same text, so the server can share its prefix."""
@@ -20,7 +35,7 @@ def layers(home: str, org: str) -> str:
                 out.append(f.read().strip())
         except (OSError, UnicodeDecodeError):
             pass
-    return "".join("\n\n" + t for t in out if t)
+    return "".join(SEP + t for t in out if t)
 
 
 def key(user_id: str, cwd: str) -> str:

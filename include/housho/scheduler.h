@@ -60,6 +60,8 @@ struct GenParams {
     std::vector<Token> forced;       // teacher forcing: emit these tokens instead of sampling
     int      capture_topk = 0;       // > 0: keep the k largest logits of every position; < 0: keep all logits (ids empty)
     int      cache_prefix = 0;       // park a reusable snapshot after this many tokens of the prompt (0: none)
+    std::vector<int> cache_marks;    // further, shallower boundaries (ascending, below cache_prefix): one snapshot each, so
+                                     // that prompts which only share a shorter start (company, then unit) re-use that much
     // Measurement tag only (nothing is scheduled by it): the prompt rows of this job evaluate again what the context
     // had evaluated before (the agent's compaction rebuild). Their step time is counted in Stats::prefill_again_*.
     bool     prefill_again = false;
@@ -430,6 +432,7 @@ private:
     int  alloc_seq();
     bool evict_snapshot();
     bool park_snapshot(Ctx & c);     // false: not parked (no free sequence, or none are kept)
+    void touch_ancestors(const std::vector<Token> & history);   // the snapshots this history starts with stay longest
     void pfx_wait_end(Ctx & c);
     bool try_reuse(Ctx & c, const std::vector<Token> & prompt);
     void rotate();                           // who is on the GPU for the next step (rotate_quantum_s > 0)

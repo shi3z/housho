@@ -17,7 +17,10 @@ os.environ["HOUSHO_ORG"] = "研究部/第一課"
 a = H.system_prompt("/tmp/x")
 assert a == H.system_prompt("/tmp/y") and "/tmp/x" not in a
 assert a.index("全社の決まり") < a.index("部の決まり") < a.index("課の決まり")
-assert M.layers(home, "../../etc") == "\n\n全社の決まり"
+assert M.layers(home, "../../etc") == M.SEP + "全社の決まり"
+shared = M.layers(home, "研究部/第一課")
+cut = [a.encode()[:n].decode() for n in M.marks(a, shared)]      # before the layers, after company, after department
+assert len(cut) == 3 and "全社" not in cut[0] and cut[1].endswith("全社の決まり") and cut[2].endswith("部の決まり") and "課の" not in cut[2]
 
 # notes are private, survive a new conversation, and belong to one agent
 meta = {"cwd": "/tmp/x", "created": time.time()}
