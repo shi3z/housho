@@ -113,7 +113,7 @@ Engine::Engine(const EngineConfig & cfg) : cfg_(cfg) {
     if (n.tok.eos() >= 0 && std::find(n.eog.begin(), n.eog.end(), n.tok.eos()) == n.eog.end()) n.eog.push_back(n.tok.eos());
     arch_ = n.traits.architecture;
     ChatVocab v;
-    v.piece = [this](Token t, bool special) { return native_->tok.piece(t, special); };
+    v.piece = [this](Token t, bool special) { return piece(t, special); };           // knows image tokens
     v.id_of = [this](const std::string & text) { return (Token) native_->tok.id_of(text); };
     chat_ = make_chat_format(arch_, std::move(v)).release();
     // Muse: the sampling its file recommends. The old model keeps the runtime's defaults whatever its file says
