@@ -73,6 +73,16 @@ int main() {
         consolidate(log, vault, "u2", [&](const std::string &, const std::string & u) { seen_prompt = u; return std::string(); });
         CHECK(seen_prompt.find("FAIL $ make alpha\n") != std::string::npos && seen_prompt.find("OK   $ make beta") != std::string::npos);
     }
+    // a long log: the newest experience is still found
+    {
+        std::set<uint64_t> s;
+        std::vector<ChatMessage> many;
+        for (int i = 0; i < 5200; ++i) many.push_back({"user", "filler line number " + std::to_string(i), "", {}, "", ""});
+        record_chat(log, "u3", "old", "m", many, s);
+        std::set<uint64_t> s2;
+        record_chat(log, "u3", "new", "m", {{"user", "the zebrafish pipeline uses checkpoint kumquat", "", {}, "", ""}}, s2);
+        CHECK(recall(vault, log, "u3", "q", "rawlog", "which checkpoint does the zebrafish pipeline use", 1024, {}, count).text.find("kumquat") != std::string::npos);
+    }
     std::puts("memory loop: ALL PASSED");
     return 0;
 }

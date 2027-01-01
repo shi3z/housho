@@ -273,7 +273,8 @@ Recall recall(BrainVault & vault, EpisodicLog & log, const std::string & uid, co
     if (mode == "rawlog") {
         std::map<uint64_t, std::string> cmd_of;                       // tool_result id -> the call before it
         std::map<std::string, std::string> pending;
-        for (const auto & e : log.scan_since(0, 5000, uid, true)) {
+        const uint64_t n = log.size();                     // the newest events: scan_since() counts from the oldest
+        for (const auto & e : log.scan_since(n > 5000 ? n - 5000 : 0, 5000, uid, true)) {
             if (e.session_id == sid) continue;
             if (e.kind == "tool_call") pending[e.code_ref] = e.text;
             else if (e.kind == "tool_result") { consider("ev" + std::to_string(e.event_id), "$ " + head_of(pending[e.code_ref], 500) + "\n" + tail_of(e.text, 300), e.outcome == "success" ? 1.3 : 1.0); }
