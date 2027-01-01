@@ -32,4 +32,7 @@ H.count_read_back("s", {"command": "grep nothing " + path}, "[exit 1]")
 H.count_read_back("s", {"command": "ls"}, "x\n[exit 0]")
 st = H.forget_stats()
 assert st["read_back"] == 1 and st["read_back_failed"] == 1 and st["files"] > 0 and st["batches"] > 0 and st["digests_after"] >= 1, st
+assert st["stored_files"] >= 1 and st["stored_bytes"] > 0 and "not counted" in st["note"]
+H.save("perm", {}, msgs)
+assert mode(H._own_path("perm")) == 0o600 and mode(H.SESS_DIR) == 0o700
 print("forget: ALL PASSED")

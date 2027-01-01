@@ -27,7 +27,10 @@ tokens it only starts in very long conversations. `HOUSHO_CTX_MODE=compact` rest
 `$HOUSHO_HOME/forgotten/<session>/` (default `~/.housho`), files `0600`, directories `0700`. They are **not deleted**
 when a session ends (a resumed session still points to them) and there is no expiry; delete a session's directory when you
 delete the session. If a file is removed, its pointer leads nowhere and that content is gone from the conversation.
-`housho-code --forget-stats` prints how often forgetting ran, the files moved, and successful and failed reads of them.
+`housho-code --forget-stats` prints how often forgetting ran, the files moved, successful and failed reads of them, and
+the number and total size of stored files. A "failed read" is only a command on a moved file that failed or printed
+nothing: not finding a pointer, or reading the wrong file and answering wrongly, is **not** counted. Session records
+(`$HOUSHO_HOME/sessions/`) hold the same text and are owner-only too.
 
 ## News
 

@@ -390,8 +390,11 @@ def _own_path(sid: str) -> str:
 def save(sid: str, meta: dict, msgs: list) -> None:
     if meta.get("sub"):
         return                                                   # a sub-agent's conversation is not a session of its own
-    os.makedirs(SESS_DIR, exist_ok=True)
-    with open(_own_path(sid), "w", encoding="utf-8") as f:
+    os.makedirs(SESS_DIR, mode=0o700, exist_ok=True)
+    os.chmod(SESS_DIR, 0o700)                                    # a conversation is for its owner only
+    fd = os.open(_own_path(sid), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(json.dumps({"meta": meta}, ensure_ascii=False) + "\n")
         for m in msgs:
             f.write(json.dumps(m, ensure_ascii=False) + "\n")
@@ -1302,6 +1305,10 @@ def forget_stats() -> dict:
                     n[e["event"]] += 1
     except FileNotFoundError:
         pass
+    sizes = [os.path.getsize(os.path.join(d, name)) for d, _, names in os.walk(FORGOTTEN) if d != FORGOTTEN for name in names]
+    n["stored_files"], n["stored_bytes"] = len(sizes), sum(sizes)      # nothing deletes them: watch the growth
+    n["note"] = ("read_back_failed counts only commands on a moved file that failed or printed nothing; "
+                 "not finding the pointer, or reading the wrong file and answering wrongly, is not counted")
     return n
 
 
