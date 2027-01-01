@@ -34,6 +34,7 @@ add_library(housho STATIC
   src/memory/experience.cpp
   src/memory/brain.cpp
   src/memory/episodic.cpp
+  src/memory/memory_loop.cpp
   src/memory/skills.cpp
   src/memory/multi_user_memory.cpp
   src/memory/sleep.cpp
@@ -182,6 +183,7 @@ add_library(housho_rt_mock STATIC
   src/memory/experience.cpp
   src/memory/brain.cpp
   src/memory/episodic.cpp
+  src/memory/memory_loop.cpp
   src/memory/skills.cpp
   src/memory/multi_user_memory.cpp
   src/memory/sleep.cpp
@@ -261,6 +263,7 @@ if(CMAKE_CUDA_COMPILER)
     src/memory/experience.cpp
     src/memory/brain.cpp
     src/memory/episodic.cpp
+    src/memory/memory_loop.cpp
     src/memory/skills.cpp
     src/memory/multi_user_memory.cpp
     src/memory/sleep.cpp
@@ -370,3 +373,7 @@ if(CMAKE_CUDA_COMPILER)
   set_target_properties(muse_attn_bench PROPERTIES CUDA_ARCHITECTURES 80 CUDA_STANDARD 17)
   target_link_libraries(muse_attn_bench housho_native_cuda)
 endif()
+
+add_executable(test_memory_loop tests/test_memory_loop.cpp src/memory/memory_loop.cpp src/memory/brain.cpp src/memory/memory.cpp src/memory/experience.cpp src/memory/episodic.cpp)
+target_include_directories(test_memory_loop PRIVATE include third_party)
+target_link_libraries(test_memory_loop pthread)

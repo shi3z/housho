@@ -26,6 +26,7 @@
 // unfinished session when the server receives SIGTERM or SIGINT. A harness that times out, is killed, or never
 // asks for the result therefore loses nothing; if the server itself is killed (SIGKILL, crash), the last periodic
 // record is what remains, at most one period old. A value that is not known is null in the record, never 0.
+#include "housho/memory_loop.h"
 #include "housho/chat_format.h"
 #include "housho/agent.h"
 #include "housho/engine.h"
@@ -149,6 +150,15 @@ std::string cut_utf8(const std::string & s, size_t n) {
 // Text that may hold arbitrary bytes (command output) as valid UTF-8 for JSON.
 std::string clean(const std::string & s) { return json(s).dump(-1, ' ', false, json::error_handler_t::replace); }
 
+// HOUSHO_TRACE=<file> (off by default): one JSON line per event, for experiments
+static void housho_trace(json j) {
+    static const char * path = std::getenv("HOUSHO_TRACE");
+    if (!path) return;
+    static std::mutex mu;
+    std::lock_guard<std::mutex> lk(mu);
+    j["t_ms"] = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    std::ofstream(path, std::ios::app) << EpisodicLog::scrub_secrets(j.dump(-1, ' ', false, json::error_handler_t::replace)) << "\n";
+}
 #include "serve_chat.inc"
 #include "live_ui.inc"
 #include "memory_ui.inc"
@@ -1210,6 +1220,7 @@ int main(int argc, char ** argv) {
         std::vector<Token> toks = r.tokens;
         if (r.reason == StopReason::Eog && !toks.empty()) toks.pop_back();
         if (out_toks) *out_toks = (long) r.tokens.size();
+        housho_trace({{"kind", "brain_llm"}, {"background", is_bg}, {"prompt", prompt}, {"reply_raw", eng.detokenize(r.tokens, true)}});
         return eng.detokenize(toks, false);
     };
 
@@ -1218,7 +1229,24 @@ int main(int argc, char ** argv) {
         S.sleep->start([&](SleepState phase, const std::atomic<bool> & cancel, std::string * summary) -> long {
             if (cancel.load() || !S.brain || S.brain->frozen()) return 0;
             long toks = 0;
-            if (phase == SleepState::Reflecting) {
+            const bool loop_on = std::getenv("HOUSHO_MEMORY_LOOP") && *std::getenv("HOUSHO_MEMORY_LOOP");
+            if (loop_on && S.multi_user && (phase == SleepState::Reflecting || phase == SleepState::Ruminating)) {
+                ConsolidateReport all;
+                for (const std::string & uid : S.multi_user->list_users()) {
+                    if (cancel.load()) break;
+                    UserMemorySpace & sp = S.multi_user->user(uid);
+                    const ConsolidateReport r = consolidate(*sp.episodic, *sp.brain, uid, [&](const std::string & sy, const std::string & us) {
+                        long t = 0;
+                        const std::string reply = run_local_brain_llm(sy, us, 1200, &t, true);
+                        toks += t;
+                        std::fprintf(stderr, "housho-serve: consolidate prompt>>>\n%s\n<<<reply>>>\n%s\n<<<\n", us.c_str(), reply.c_str());
+                        return cancel.load() ? std::string() : reply;
+                    });
+                    all.episodes += r.episodes, all.written += r.written, all.reinforced += r.reinforced, all.rejected += r.rejected;
+                }
+                if (summary) *summary = "consolidated: episodes " + std::to_string(all.episodes) + ", written " + std::to_string(all.written) + ", reinforced " + std::to_string(all.reinforced) + ", rejected " + std::to_string(all.rejected);
+                std::fprintf(stderr, "housho-serve: %s\n", summary ? summary->c_str() : "");
+            } else if (phase == SleepState::Reflecting) {
                 AsyncReflectJob job;
                 if (S.sleep->pop_reflect(&job)) {
                     BrainVault * bv = brain_for_user(job.user_id);

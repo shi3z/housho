@@ -17,6 +17,9 @@
 //   close       DELETE /v1/chat/sessions/<id> (and DELETE /v1/sessions/<id> for an id that is a chat session)
 
 struct ChatSess {
+    std::set<uint64_t> mem_seen;                     // messages already in the episodic log
+    std::map<size_t, std::string> mem_injected;      // message index -> the memory text put after it (re-applied every turn)
+    std::set<std::string> mem_ids;                   // memories this session already holds
     std::string id;
     bool busy = false;                   // a request is running in it (S.chat_mu)
     CtxId ctx = -1;                      // holds one place while >= 0
@@ -59,7 +62,7 @@ bool chat_persist(Server & S, ChatSess & s) {
     try {
         std::vector<Token> hist = S.sched->history(s.ctx);
         if (!S.sched->save_ctx(s.ctx, base + ".kv.tmp")) { g_disk_failed++; return false; }
-        json m = {{"sid", s.id}, {"prompt", s.prompt}, {"n_messages", s.n_messages}, {"ended", s.ended}, {"tokens", hist}, {"saved_ms", unix_ms()}};
+        json m = {{"sid", s.id}, {"prompt", s.prompt}, {"n_messages", s.n_messages}, {"ended", s.ended}, {"tokens", hist}, {"mem_injected", s.mem_injected}, {"mem_ids", s.mem_ids}, {"saved_ms", unix_ms()}};
         { std::ofstream f(base + ".json.tmp"); f << m.dump(); if (!f) { g_disk_failed++; return false; } }
         std::rename((base + ".kv.tmp").c_str(), (base + ".kv").c_str());
         std::rename((base + ".json.tmp").c_str(), (base + ".json").c_str());
@@ -148,6 +151,8 @@ bool chat_restore(Server & S, ChatSess & s) {
         s.prompt = m["prompt"].get<std::string>();
         s.n_messages = m["n_messages"].get<size_t>();
         s.ended = m.value("ended", false);
+        s.mem_injected = m.value("mem_injected", std::map<size_t, std::string>());
+        s.mem_ids = m.value("mem_ids", std::set<std::string>());
         s.valid = true;
         s.saved_requests = s.requests;
         g_disk_restored++;
@@ -520,6 +525,43 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         return;
     }
 
+    // ---- the memory loop: record what happened, recall what bears on it, put it after the newest message
+    std::string mem_mode = std::getenv("HOUSHO_MEMORY_LOOP") ? std::getenv("HOUSHO_MEMORY_LOOP") : "";
+    int mem_budget = std::getenv("HOUSHO_MEMORY_BUDGET") ? atoi(std::getenv("HOUSHO_MEMORY_BUDGET")) : 512;
+    if (!mem_mode.empty() && o.contains("memory") && o["memory"].is_object()) {      // per request: {"source": "none|raw|notes", "budget_tokens": N}
+        const std::string src = o["memory"].value("source", std::string());
+        if (src == "none") mem_mode = "record";
+        else if (src == "raw") mem_mode = "rawlog";
+        else if (src == "notes") mem_mode = "notes";
+        mem_budget = o["memory"].value("budget_tokens", mem_budget);
+    }
+    json mem_info = {{"source", mem_mode}, {"searched", false}, {"ids", json::array()}, {"text", ""}};
+    const std::string mem_uid = o.value("user_id", o.value("user", std::string()));
+    UserMemorySpace * mem = (!warm && !sid.empty() && (mem_mode == "notes" || mem_mode == "rawlog" || mem_mode == "record") && S.multi_user && !mem_uid.empty() && mem_uid != "default")
+        ? &S.multi_user->user(mem_uid) : nullptr;
+    if (mem && !msgs.empty()) {
+        record_chat(*mem->episodic, mem_uid, sid, o.value("model", std::string("housho")), msgs, sess->mem_seen);
+        const ChatMessage & last = msgs.back();
+        if (mem_mode != "record" && (last.role == "user" || last.role == "tool")) {   // a tool result says what the task is about
+            std::string query = last.content.size() > 1500 ? last.content.substr(last.content.size() - 1500) : last.content;
+            for (auto it = msgs.rbegin(); last.role == "tool" && it != msgs.rend(); ++it)
+                if (it->role == "user") { query = it->content.substr(0, 600) + "\n" + query; break; }
+            const auto t_search = std::chrono::steady_clock::now();
+            const Recall r = recall(*mem->brain, *mem->episodic, mem_uid, sid, mem_mode, query, mem_budget, sess->mem_ids,
+                                    [&](const std::string & t) { return (int) eng.tokenize(t, false, true).size(); });
+            mem_info = {{"source", mem_mode}, {"searched", true}, {"ids", r.ids}, {"count", r.ids.size()}, {"search_ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_search).count()}, {"text", r.text}, {"ranking", r.ranking}};
+            std::fprintf(stderr, "housho-serve: recall session=%s mode=%s ids=%zu\n%s", sid.c_str(), mem_mode.c_str(), r.ids.size(), r.ranking.c_str());
+            if (!r.text.empty()) {
+                sess->mem_injected[msgs.size() - 1] = r.text;
+                sess->mem_ids.insert(r.ids.begin(), r.ids.end());
+            }
+        }
+        bool changed = false;
+        for (const auto & kv : sess->mem_injected)
+            if (kv.first < msgs.size()) msgs[kv.first].content += "\n\n" + kv.second, changed = true;
+        if (changed) prompt = fmt.render(msgs, sys, true);
+    }
+
     // ---- what has to be evaluated: only the new turns when the context holds the conversation so far
     std::vector<Token> toks;
     bool continued = false;
@@ -576,6 +618,7 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
     g_chat.requests++;
     if (continued) { g_chat.continued++; g_chat.reused_tokens += reused; }
 
+    housho_trace({{"kind", "chat_prompt"}, {"session", sid}, {"prompt", prompt}, {"seed", p.seed}});
     const std::string cid = "chatcmpl-" + std::to_string(S.seq.fetch_add(1));
     const std::string model = o.value("model", std::string("housho"));
     const long call_base = S.seq.fetch_add(64);
@@ -614,7 +657,7 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
     }
     // The generation and what follows it; for a streamed reply this runs on a thread of its own.
     auto work = [&S, &eng, &sched, sess, sid, prompt, n_msgs = msgs.size(), toks, p, pipe, parser, emit, chunk, call_json, leave, cid, model, continued, reused, forked,
-                 fork_from, want_usage, seed_used, n_calls, warm, warm_prev, ep_uid, last_user_msg, kv_hold]() -> std::pair<int, json> {
+                 fork_from, mem_info, want_usage, seed_used, n_calls, warm, warm_prev, ep_uid, last_user_msg, kv_hold]() -> std::pair<int, json> {
         if (pipe) pipe->push(chunk({{"role", "assistant"}}, nullptr));
         const GenResult r = sched.generate(sess->ctx, toks, p).get();
         kv_hold->release();
@@ -647,6 +690,7 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
                      {"context", continued ? "continued" : forked ? "fork, started again" : "new"}, {"evaluated_prompt_tokens", r.n_prompt}, {"reused_context_tokens", reused},
                      {"sampling", {{"temperature", p.temperature}, {"top_p", p.top_p}, {"top_k", p.top_k}, {"seed", seed_used}}},
                      {"queue_s", r.t_queue}, {"first_token_s", r.ttft}, {"total_s", r.t_total}, {"raw", json::parse(clean(turn.raw))}};
+        if (mem_info.value("source", std::string()) != "") info["memory"] = mem_info;
         if (forked) info["forked_from"] = fork_from;
         if (!sid.empty()) info["session_id"] = sid;
         if (turn.truncated_call) info["truncated_tool_call"] = true;
@@ -678,7 +722,11 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         }
         leave(reusable);
         // Append completed chat turn to per-user L2 EpisodicLog (secret-scrubbed; skips warm/cancelled/error).
-        if (!warm && !cancelled && r.reason != StopReason::Error && S.episodic) {
+        const char * mm = std::getenv("HOUSHO_MEMORY_LOOP");
+        if (mm && *mm && !warm && !cancelled && r.reason != StopReason::Error && !sid.empty() && S.multi_user && ep_uid != "default") {
+            // the reply of a last turn never comes back with a later request: record it now
+            record_chat(*S.multi_user->user(ep_uid).episodic, ep_uid, sid, model, {ChatMessage{"assistant", turn.visible, "", turn.calls, "", ""}}, sess->mem_seen);
+        } else if (!warm && !cancelled && r.reason != StopReason::Error && S.episodic) {
             EpisodicLog * ep = (S.multi_user && !ep_uid.empty() && ep_uid != "default")
                 ? S.multi_user->user(ep_uid).episodic.get() : S.episodic;
             if (ep) {

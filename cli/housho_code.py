@@ -1307,7 +1307,8 @@ def run_memory_command(url: str, command: str, user_id: str = "", timeout: int =
 
 
 def build_body(a, sid: str, msgs: list, skills: dict | None) -> dict:
-    body = {"model": "housho", "session_id": sid, "messages": [{"role": "system", "content": system_prompt(a.cwd, skills, getattr(a, "sub", False))}] + msgs,
+    seed = os.environ.get("HOUSHO_SEED")          # experiments: a repeatable sampling seed
+    body = {**({"seed": int(seed)} if seed else {}), "model": "housho", "session_id": sid, "messages": [{"role": "system", "content": system_prompt(a.cwd, skills, getattr(a, "sub", False))}] + msgs,
             "tools": [x for x in TOOLS if x["function"]["name"] not in (("escalate",) if a.no_escalate else ()) + (("task", "escalate") if getattr(a, "sub", False) else ()) + (("task",) if getattr(a, "no_task", False) else ())], "max_tokens": a.max_tokens, "reasoning_effort": a.reasoning}
     uid = getattr(a, "user_id", "") or ""
     if uid:
