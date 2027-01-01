@@ -261,7 +261,7 @@ json chat_stats() {
     for (auto & kv : g_chat.sessions) holding += kv.second->ctx >= 0;
     return {{"sessions", g_chat.sessions.size()}, {"sessions_holding_a_context", holding}, {"requests", g_chat.requests.load()}, {"streamed", g_chat.streamed.load()},
             {"continued_in_place", g_chat.continued.load()}, {"started_again", g_chat.restarted.load()}, {"forks", g_chat.forks.load()}, {"cancelled", g_chat.cancelled.load()},
-            {"idle_sessions_evicted", g_chat.evicted.load()}, {"kv_pressure_evicted", g_kv_pressure_evicted.load()}, {"replies_no_tokens", g_replies_no_tokens.load()}, {"replies_empty", g_replies_empty.load()}, {"reused_context_tokens", g_chat.reused_tokens.load()},
+            {"idle_sessions_evicted", g_chat.evicted.load()}, {"kv_pressure_evicted", g_kv_pressure_evicted.load()}, {"sessions_saved_to_disk", g_disk_saved.load()}, {"sessions_restored_from_disk", g_disk_restored.load()}, {"sessions_restore_failed", g_disk_failed.load()}, {"replies_no_tokens", g_replies_no_tokens.load()}, {"replies_empty", g_replies_empty.load()}, {"reused_context_tokens", g_chat.reused_tokens.load()},
             {"tool_calls_parsed", g_chat.tool_calls_parsed.load()}, {"tool_calls_malformed", g_chat.tool_calls_malformed.load()},
             {"tool_calls_truncated", g_chat.tool_calls_truncated.load()},
             {"generated", {{"reasoning", g_chat.reasoning_tokens.load()}, {"visible", g_chat.visible_tokens.load()}, {"tool_call", g_chat.call_tokens.load()}, {"framing", g_chat.other_tokens.load()}}}};
