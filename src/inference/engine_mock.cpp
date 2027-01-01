@@ -327,3 +327,7 @@ std::string Engine::memory_report() const { return "{}"; }
 std::map<std::string, size_t> Engine::memory_breakdown() const { return {}; }
 
 }  // namespace housho
+
+namespace housho {
+bool Engine::set_external_rows(Token, std::vector<float>) { return false; }
+}

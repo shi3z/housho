@@ -154,3 +154,17 @@ python3 cli/vm_ui.py                                          # the page for peo
   Saved memory is on disk unencrypted (owner-only files). The VM cannot reach the host's loopback, but it can reach services
   the host offers on its other addresses. Whoever can open the UI's port on this machine can run commands in the VMs. The VM
   protects the host from what runs inside it; it does not protect the vault from agents that run commands on the host.
+
+## Images
+
+The text model reads images through a second, small process that runs the checkpoint's vision encoder:
+
+    CUDA_VISIBLE_DEVICES=N python3 tools/vision_serve.py            # port 8479; without a GPU it runs on the CPU (slow)
+    HOUSHO_VISION_URL=http://127.0.0.1:8479 housho-serve ...
+
+* API: a user or tool message may carry `{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}`.
+  Only data: URIs are taken; the server fetches nothing. Images come after the message's text.
+* CLI: name a file as `@screen.png` in what you type, or let the model `read` it. A server without images is told apart
+  by `GET /v1/vision`; the model is then told it cannot read them.
+* An image's tokens are numbered from its bytes, so the prompt cache never takes one image for another.
+* Limits: at most 20 MB a file, scaled down to 2048 tokens (`--max-image-tokens`). Video is not supported.

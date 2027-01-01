@@ -129,6 +129,9 @@ class GpuModel {
     virtual SlotTierStats slot_tier(int slot) const = 0;
 
     // Positional pages (every pool of the model together).
+    // Embeddings computed outside the model (an image): token n_vocab <= base + i stands for row i of `rows`
+    // ([n][n_embd], entering the first layer as they are). May be called from any thread. False: not supported.
+    virtual bool set_external_rows(int32_t base, std::vector<float> rows) { (void) base, (void) rows; return false; }
     virtual void kv_save(int, const std::string &) const { throw std::runtime_error("this model cannot save a sequence to disk"); }   // positional rows to a file
     virtual void kv_load(int, const std::string &) { throw std::runtime_error("this model cannot load a sequence from disk"); }
     virtual void kv_privatize(int slot) = 0;     // load tests: private copies of every page the slot shares

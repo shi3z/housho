@@ -1076,6 +1076,17 @@ int main(int argc, char ** argv) {
         res.set_content(json({{"error", msg}}).dump(), "application/json");
     };
 
+    // Whether chat requests may carry images (a client must ask: a server without this route drops them silently).
+    http.Get("/v1/vision", [&](const httplib::Request &, httplib::Response & res) {
+        const char * u = std::getenv("HOUSHO_VISION_URL");
+        bool up = false;
+        if (u && *u) {
+            httplib::Client cli(u);
+            cli.set_connection_timeout(2, 0);
+            up = (bool) cli.Get("/");
+        }
+        res.set_content(json({{"vision", up}}).dump(), "application/json");
+    });
     http.Post("/v1/sessions", [&](const httplib::Request & req, httplib::Response & res) {
         json o = json::parse(req.body, nullptr, false);
         if (o.is_discarded() || !o.contains("instruction")) return bad(res, 400, "body must be JSON with an instruction");

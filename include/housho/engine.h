@@ -44,6 +44,8 @@ public:
     const EngineConfig & config() const { return cfg_; }
     int n_vocab() const { return n_vocab_; }
     int n_ctx_seq() const;                       // cells one sequence may use
+    // Token base + i (base >= n_vocab) stands for row i of `rows`, an image's embeddings. False: not supported.
+    bool set_external_rows(Token base, std::vector<float> rows);
     bool is_eog(Token t) const;
 
     // add_special: the text is the beginning of a sequence; a vocabulary that asks for a begin-of-text token (Muse

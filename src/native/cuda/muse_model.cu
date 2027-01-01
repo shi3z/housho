@@ -213,6 +213,16 @@ MuseGpu::~MuseGpu() {
     if (xfer_l_) cudaStreamDestroy((cudaStream_t) xfer_l_);
 }
 
+bool MuseGpu::set_external_rows(int32_t base, std::vector<float> rows) {
+    if (base < c_.n_vocab || rows.empty() || rows.size() % (size_t) c_.n_embd) return false;
+    std::lock_guard<std::mutex> lk(ext_mu_);
+    for (auto it = ext_.begin(); it != ext_.end(); ++it)
+        if (it->first == base) { ext_.erase(it); break; }
+    ext_.push_back({base, std::make_shared<const std::vector<float>>(std::move(rows))});
+    if (ext_.size() > 128) ext_.erase(ext_.begin());            // about 35 MB of host memory for a large image
+    return true;
+}
+
 void MuseGpu::synchronize() { ck(cudaDeviceSynchronize(), "synchronize"); }
 
 void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int> & slots, const std::vector<char> & want, std::vector<int32_t> * argmax,
@@ -228,7 +238,7 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
         std::vector<char> seen((size_t) n_slots_, 0);
         for (int i = 0; i < T; ++i) {
             if (slots[(size_t) i] < 0 || slots[(size_t) i] >= n_slots_) throw std::runtime_error("decode: slot out of range");
-            if (tokens[(size_t) i] < 0 || tokens[(size_t) i] >= c_.n_vocab) throw std::runtime_error("decode: token id out of range");
+            if (tokens[(size_t) i] < 0) throw std::runtime_error("decode: token id out of range");
             if (i == 0 || slots[(size_t) i] != slots[(size_t) i - 1]) {
                 if (seen[(size_t) slots[(size_t) i]]) throw std::runtime_error("decode: the tokens of a slot must be consecutive");
                 seen[(size_t) slots[(size_t) i]] = 1;
@@ -243,9 +253,29 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     // Positional pages: the step is refused here, before anything is changed, if its sequences and their new
     // positions cannot be on the GPU together. Past this point no allocation of the step can fail.
     if (!kv_->step_fits(run_slot, run_len) || (kvl_ && !kvl_->step_fits(run_slot, run_len))) throw std::runtime_error("kv pool: the step does not fit (its sequences and new positions need more pages than the pool can free)");
+    // Tokens beyond the vocabulary stand for rows given from outside; found before anything is changed.
+    std::vector<std::pair<int, const float *>> ext_rows;
+    std::vector<std::shared_ptr<const std::vector<float>>> ext_held;
+    for (int i = 0; i < T; ++i) {
+        const int32_t t = tokens[(size_t) i];
+        if (t < c_.n_vocab) continue;
+        std::lock_guard<std::mutex> lk(ext_mu_);
+        const float * row = nullptr;
+        for (const auto & e : ext_)
+            if (t >= e.first && (size_t) (t - e.first) < e.second->size() / (size_t) d) {
+                row = e.second->data() + (size_t) (t - e.first) * d;
+                ext_held.push_back(e.second);
+                break;
+            }
+        if (!row) throw std::runtime_error("decode: no embedding for an image token (send the image again)");
+        ext_rows.push_back({i, row});
+    }
     // embedding rows as stored, from the mapped file
     const GTensor & te = g_.get("token_embd.weight");
-    for (int i = 0; i < T; ++i) memcpy(h_embd_ + (size_t) i * embd_row_, te.data + (size_t) tokens[(size_t) i] * embd_row_, embd_row_);
+    for (int i = 0; i < T; ++i) {
+        const int32_t t = tokens[(size_t) i] < c_.n_vocab ? tokens[(size_t) i] : 0;      // overwritten below
+        memcpy(h_embd_ + (size_t) i * embd_row_, te.data + (size_t) t * embd_row_, embd_row_);
+    }
     io_.host_prep_s += since(t_begin);
     io_.h2d_input_bytes += (size_t) T * (embd_row_ + 8) + (n_out > 0 && n_out != T ? (size_t) n_out * 4 : 0);
     for (KvManager * k : {kv_, kvl_}) {
@@ -280,6 +310,9 @@ void MuseGpu::decode(const std::vector<int32_t> & tokens, const std::vector<int>
     }
     q4k_decode_rows(d_embd_raw_, T, d, ws_.h);
     muse_embed_norm(c_, ws_.h, T, d_x_);
+    for (const auto & e : ext_rows)                              // after the norm: such a row arrives already normalized
+        ck(cudaMemcpyAsync(d_x_ + (size_t) e.first * d, e.second, (size_t) d * 4, cudaMemcpyHostToDevice, hs()), "image rows");
+    if (!ext_rows.empty()) ck(cudaStreamSynchronize(hs()), "image rows");   // ext_held keeps them only until here
     muse_prof_mark(kProfEmbed);
     if (trace_) trace_->assign(layers_.size(), {});
     ws_.h_ready = false;

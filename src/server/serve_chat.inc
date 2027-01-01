@@ -276,6 +276,91 @@ std::string chat_text_of(const json & content) {
     return out;
 }
 
+// ---- images. An image part (a data: URI) is encoded by a separate vision service (HOUSHO_VISION_URL, tools/vision_serve.py).
+// In the text it is the mark "\x02<base>:<n>\x02"; in tokens it is <|image_start|>, n tokens of its own (base .. base+n-1,
+// beyond the vocabulary, derived from the image's bytes, so that caches never take one image for another), <|image_end|>.
+std::string b64_decode(const std::string & s, size_t from) {
+    std::string out;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (size_t i = from; i < s.size(); ++i) {
+        const char c = s[i];
+        const int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+        if (v < 0) continue;
+        acc = (acc << 6) | (uint32_t) v, bits += 6;
+        if (bits >= 8) bits -= 8, out += (char) (acc >> bits & 0xFF);
+    }
+    return out;
+}
+
+// The mark of one image part, its embeddings registered with the engine. Throws with a message for the caller.
+std::string image_mark(Engine & eng, const json & part) {
+    const char * url_env = std::getenv("HOUSHO_VISION_URL");
+    if (!url_env || !*url_env) throw std::runtime_error("this server reads no images (no vision service is configured)");
+    const json u = part.value("image_url", json());
+    const std::string uri = u.is_string() ? u.get<std::string>() : u.is_object() ? u.value("url", std::string()) : std::string();
+    const size_t comma = uri.find(',');
+    if (uri.rfind("data:image/", 0) != 0 || comma == std::string::npos || uri.find(";base64") > comma)
+        throw std::runtime_error("an image must be given as a data:image/...;base64, URI (the server fetches nothing)");
+    const std::string bytes = b64_decode(uri, comma + 1);
+    if (bytes.empty() || bytes.size() > 20u << 20) throw std::runtime_error("image: empty or over 20 MB");
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : bytes) h = (h ^ c) * 1099511628211ULL;
+    const Token base = (Token) (eng.n_vocab() + (int64_t) (h % 500000) * 4096);
+
+    static std::mutex mu;
+    static std::vector<std::pair<Token, std::pair<int, std::vector<float>>>> cache;   // newest last
+    std::lock_guard<std::mutex> lk(mu);                                              // one encoding at a time
+    std::pair<int, std::vector<float>> got{0, {}};
+    for (auto it = cache.begin(); it != cache.end(); ++it)
+        if (it->first == base) { got = std::move(it->second); cache.erase(it); break; }
+    if (!got.first) {
+        httplib::Client cli(url_env);
+        cli.set_read_timeout(600, 0);
+        const auto r = cli.Post("/encode", bytes, "application/octet-stream");
+        if (!r || r->status != 200) throw std::runtime_error("image: the vision service failed" + (r ? ": " + r->body.substr(0, 200) : std::string(" (not reachable)")));
+        int32_t n = 0;
+        if (r->body.size() > 4) memcpy(&n, r->body.data(), 4);
+        const size_t floats = (r->body.size() - 4) / 4;
+        if (n <= 0 || n > 4096 || floats % (size_t) n) throw std::runtime_error("image: the vision service answered nonsense");
+        got = {n, std::vector<float>(floats)};
+        memcpy(got.second.data(), r->body.data() + 4, floats * 4);
+    }
+    if (!eng.set_external_rows(base, got.second)) throw std::runtime_error("image: the loaded model takes no images");
+    const std::string mark = "\x02" + std::to_string(base) + ":" + std::to_string(got.first) + "\x02";
+    cache.push_back({base, std::move(got)});
+    if (cache.size() > 32) cache.erase(cache.begin());
+    return mark;
+}
+
+// eng.tokenize for a rendered chat text that may carry image marks.
+std::vector<Token> chat_tokens(Engine & eng, const std::string & text) {
+    std::vector<Token> out;
+    size_t at = 0;
+    const auto add = [&](const std::string & t) {
+        const std::vector<Token> k = eng.tokenize(t, false, true);
+        out.insert(out.end(), k.begin(), k.end());
+    };
+    for (;;) {
+        const size_t a = text.find('\x02', at), b = a == std::string::npos ? a : text.find('\x02', a + 1);
+        if (b == std::string::npos) break;
+        long base = 0;
+        int n = 0;
+        if (std::sscanf(text.c_str() + a + 1, "%ld:%d", &base, &n) != 2 || base < eng.n_vocab() || n <= 0 || n > 4096) {
+            add(text.substr(at, a + 1 - at));
+            at = a + 1;
+            continue;
+        }
+        add(text.substr(at, a - at));
+        add("<|image_start|>");
+        for (int i = 0; i < n; ++i) out.push_back((Token) (base + i));
+        add("<|image_end|>");
+        at = b + 1;
+    }
+    add(text.substr(at));
+    return out;
+}
+
 // What a streamed reply hands from the scheduler thread to the connection.
 struct ChatPipe {
     std::mutex mu;
@@ -342,6 +427,12 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
             ChatMessage c;
             c.role = m.value("role", std::string());
             if (m.contains("content")) c.content = chat_text_of(m["content"]);
+            c.content.erase(std::remove(c.content.begin(), c.content.end(), '\x02'), c.content.end());    // the mark is ours alone
+            if ((c.role == "user" || c.role == "tool") && m.contains("content") && m["content"].is_array())
+                for (const auto & part : m["content"]) {
+                    const std::string type = part.is_object() ? part.value("type", std::string()) : std::string();
+                    if (type == "image_url" || type == "input_image") c.content += image_mark(eng, part);
+                }
             if (m.contains("reasoning_content") && m["reasoning_content"].is_string()) c.reasoning = m["reasoning_content"].get<std::string>();
             if (m.contains("name") && m["name"].is_string()) c.name = m["name"].get<std::string>();
             if (m.contains("tool_call_id") && m["tool_call_id"].is_string()) c.tool_call_id = m["tool_call_id"].get<std::string>();
@@ -552,14 +643,16 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
             for (auto it = msgs.rbegin(); last.role == "tool" && it != msgs.rend(); ++it)
                 if (it->role == "user") { size_t to = std::min<size_t>(it->content.size(), 600); while (to && to < it->content.size() && ((unsigned char) it->content[to] & 0xC0) == 0x80) --to; query = it->content.substr(0, to) + "\n" + query; break; }
             const auto t_search = std::chrono::steady_clock::now();
-            const auto count = [&](const std::string & t) { return (int) eng.tokenize(t, false, true).size(); };
+            const auto count = [&](const std::string & t) { return (int) chat_tokens(eng, t).size(); };
             int left = mem_budget;                                      // the budget is the session's total, not one injection's
             for (const auto & kv : sess->mem_injected) left -= count(kv.second);
             const Recall r = recall(*mem->brain, *mem->episodic, mem_uid, sid, mem_mode, query, left, sess->mem_ids, count);
             mem_info = {{"source", mem_mode}, {"searched", true}, {"ids", r.ids}, {"count", r.ids.size()}, {"search_ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_search).count()}, {"text", r.text}, {"ranking", r.ranking}};
             std::fprintf(stderr, "housho-serve: recall session=%s mode=%s ids=%zu\n%s", sid.c_str(), mem_mode.c_str(), r.ids.size(), r.ranking.c_str());
             if (!r.text.empty()) {
-                sess->mem_injected[msgs.size() - 1] = r.text;
+                std::string recalled = r.text;               // a remembered image mark must not ask for that image
+                recalled.erase(std::remove(recalled.begin(), recalled.end(), '\x02'), recalled.end());
+                sess->mem_injected[msgs.size() - 1] = recalled;
                 sess->mem_ids.insert(r.ids.begin(), r.ids.end());
                 record_recall(*mem->episodic, mem_uid, sid, r.ids);
             }
@@ -582,13 +675,13 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         } catch (const std::exception &) {
         }
         if (head.size() >= sess->prompt.size() && head.size() <= prompt.size() && prompt.compare(0, head.size(), head) == 0) {
-            toks = eng.tokenize(fmt.after_turn(sess->ended) + prompt.substr(head.size()), false, true);
+            toks = chat_tokens(eng, fmt.after_turn(sess->ended) + prompt.substr(head.size()));
             reused = sched.length(sess->ctx);
             continued = true;
         }
     }
     if (!continued) {
-        toks = eng.tokenize(prompt, false, true);
+        toks = chat_tokens(eng, prompt);
         if (sess->ctx >= 0) {                                    // the place stays, the context starts again
             sched.release(sess->ctx);
             sess->ctx = -1;
@@ -607,7 +700,7 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
             try {
                 const std::string head = fmt.render(std::vector<ChatMessage>(msgs.begin(), msgs.begin() + 1), sys, false);
                 if (!head.empty() && head.size() < prompt.size() && prompt.compare(0, head.size(), head) == 0) {
-                    const std::vector<Token> ht = eng.tokenize(head, false, true);
+                    const std::vector<Token> ht = chat_tokens(eng, head);
                     if (!ht.empty() && ht.size() < toks.size() && std::equal(ht.begin(), ht.end(), toks.begin())) p.cache_prefix = (int) ht.size();
                 }
                 // "cache_marks": [n, ...]: byte lengths of shorter starts of the system message that other conversations
@@ -618,7 +711,7 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
                         if (p.cache_marks.size() >= 8 || !m.is_number_integer()) break;
                         const int64_t n = m.get<int64_t>();
                         if (n <= 0 || n >= (int64_t) msgs[0].content.size()) continue;
-                        const std::vector<Token> mt = eng.tokenize(head.substr(0, at + (size_t) n), false, true);
+                        const std::vector<Token> mt = chat_tokens(eng, head.substr(0, at + (size_t) n));
                         int same = 0;        // the last token of a cut text may differ from the whole text's
                         while (same < (int) mt.size() && same < p.cache_prefix && mt[(size_t) same] == toks[(size_t) same]) ++same;
                         if (same > 0 && same < p.cache_prefix && (p.cache_marks.empty() || same > p.cache_marks.back())) p.cache_marks.push_back(same);

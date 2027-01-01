@@ -43,6 +43,8 @@
 #include "housho/native/cuda/muse_layer.h"
 #include "housho/native/muse.h"
 
+#include <memory>
+#include <mutex>
 #include <map>
 #include <mutex>
 #include <string>
@@ -136,6 +138,7 @@ class MuseGpu final : public GpuModel {
     // with the same options and ring setting (KvManager::save_slot). Lets a long evaluation continue in another process.
     void kv_save(int slot, const std::string & path) const override;
     void kv_load(int slot, const std::string & path) override;
+    bool set_external_rows(int32_t base, std::vector<float> rows) override;
     int kv_idx_width() const { return idx_width_; }     // 0, or 1 when the runtime refused zero-size buffers (see the constructor)
     double load_seconds = 0;
 
@@ -174,6 +177,8 @@ class MuseGpu final : public GpuModel {
     long ss_tick_ = 0;
     bool local_covers_all_ = false;     // ring: the local pool holds the window of every slot + a step's headroom
     mutable KvTierStats tier_sum_;      // both pools together (kv_tier())
+    std::mutex ext_mu_;                 // external rows, newest last
+    std::vector<std::pair<int32_t, std::shared_ptr<const std::vector<float>>>> ext_;
     size_t embd_row_ = 0;               // bytes of a token embedding row as stored
     uint8_t * h_embd_ = nullptr;        // pinned staging [max_tokens][embd_row_]
     uint8_t * d_embd_raw_ = nullptr;

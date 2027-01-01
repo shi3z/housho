@@ -144,9 +144,15 @@ std::vector<Token> Engine::tokenize(const std::string & text, bool add_special, 
     return out;
 }
 
-std::string Engine::piece(Token t, bool special) const { return native_->tok.piece(t, special); }
+bool Engine::set_external_rows(Token base, std::vector<float> rows) { return native_->gpu->set_external_rows(base, std::move(rows)); }
 
-std::string Engine::detokenize(const std::vector<Token> & toks, bool special) const { return native_->tok.decode(toks, special); }
+std::string Engine::piece(Token t, bool special) const { return t >= n_vocab_ ? (special ? "<|patch|>" : "") : native_->tok.piece(t, special); }
+
+std::string Engine::detokenize(const std::vector<Token> & toks, bool special) const {
+    std::string out;
+    for (Token t : toks) out += piece(t, special);
+    return out;
+}
 
 int Engine::decode(const std::vector<Item> & items) {
     Native & n = *native_;

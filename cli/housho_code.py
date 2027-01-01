@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import base64
 import codecs
 import copy
 import datetime
@@ -45,6 +46,57 @@ import sessions as S  # noqa: E402
 
 HOME = os.environ.get("HOUSHO_HOME") or os.path.expanduser("~/.housho")
 SESS_DIR = os.path.join(HOME, "sessions")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+
+def image_uri(path: str) -> str:
+    if os.path.getsize(path) > 20 << 20:
+        raise ValueError("image over 20 MB")
+    with open(path, "rb") as f:
+        data = f.read()
+    ext = path.lower().rsplit(".", 1)[-1]
+    return f"data:image/{'jpeg' if ext == 'jpg' else ext};base64," + base64.b64encode(data).decode()
+
+
+_VISION: dict = {}
+
+
+def server_sees(url: str) -> bool:
+    if url not in _VISION:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url.rstrip("/") + "/v1/vision", headers=_auth_headers()), timeout=5) as r:
+                _VISION[url] = bool(json.load(r).get("vision"))
+        except (OSError, ValueError):
+            return False                                      # an older server, or not reachable: ask again next time
+    return _VISION[url]
+
+
+def user_message(text: str, cwd: str, sees: bool) -> dict:
+    """The user's words; image files named as @path go along."""
+    images = []
+    for word in re.findall(r"(?<!\S)@(\S+)", text):
+        path = os.path.join(cwd, os.path.expanduser(word))
+        if word.lower().endswith(IMAGE_EXT) and os.path.isfile(path):
+            if sees:
+                images.append(image_uri(path))
+            else:
+                print(f"(not attached: this server cannot read images: {word})", file=sys.stderr)
+    return {"role": "user", "content": text, **({"images": images} if images else {})}
+
+
+def wire(msgs: list, sees: bool) -> list:
+    """Messages as the server takes them: attached images become content parts."""
+    out = []
+    for m in msgs:
+        if "images" in m:
+            m = dict(m)
+            images = m.pop("images")
+            m["content"] = ([{"type": "text", "text": m.get("content") or ""}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
+                            if sees else (m.get("content") or "") + "\n[an image was here; this server cannot read images]")
+        out.append(m)
+    return out
+
+
 READ_ONLY = {"read", "glob", "grep", "skill", "note"}      # note only appends to the agent's own memory file
 ESCALATE_CMD = os.environ.get("HOUSHO_ESCALATE_CMD", "agy")      # the agent called when housho-code cannot solve something itself
 ESCALATE_TIMEOUT = int(os.environ.get("HOUSHO_ESCALATE_TIMEOUT", "1800"))
@@ -52,7 +104,7 @@ ESCALATE_TIMEOUT = int(os.environ.get("HOUSHO_ESCALATE_TIMEOUT", "1800"))
 TOOLS = [
     {"type": "function", "function": {"name": "bash", "description": "Run a shell command in the working directory. Returns stdout+stderr and the exit code.",
         "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer", "description": "seconds, default 120"}}, "required": ["command"]}}},
-    {"type": "function", "function": {"name": "read", "description": "Read a text file with line numbers.",
+    {"type": "function", "function": {"name": "read", "description": "Read a text file with line numbers, or look at an image file (png, jpg, webp, gif).",
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer", "description": "first line (1-based)"}, "limit": {"type": "integer", "description": "number of lines"}}, "required": ["path"]}}},
     {"type": "function", "function": {"name": "write", "description": "Create or overwrite a file.",
         "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
@@ -197,7 +249,16 @@ class Tools:
             out = out[:10000] + f"\n…({len(out) - 20000} chars cut)…\n" + out[-10000:]
         return f"{out}\n[exit {rc}]" if rc != "timeout" else f"{out}\nerror: timed out after {timeout} s"
 
+    images = None                            # data URIs the last calls attached (t_read of an image file)
+    sees = False                             # whether the server takes images
+
     def t_read(self, path: str, offset: int = 1, limit: int = 2000) -> str:
+        if path.lower().endswith(IMAGE_EXT):
+            if not self.sees:
+                return "error: this server cannot read images"
+            uri = image_uri(self._p(path))
+            self.images = (self.images or []) + [uri]
+            return f"{path}: the image is attached below"
         with open(self._p(path), encoding="utf-8", errors="replace") as f:
             lines = f.read().split("\n")
         o = max(1, int(offset))
@@ -1296,7 +1357,7 @@ def remember(a, sid: str, meta: dict) -> None:
 
 
 def _size(m: dict) -> int:
-    return S.estimate_tokens((m.get("content") or "") + json.dumps(m.get("tool_calls") or "", ensure_ascii=False))
+    return S.estimate_tokens((m.get("content") or "") + json.dumps(m.get("tool_calls") or "", ensure_ascii=False)) + 1300 * len(m.get("images") or ())
 
 
 def compact(msgs: list, limit: int) -> list:
@@ -1407,7 +1468,7 @@ def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2, l
             head = next((l.strip() for l in text.splitlines() if l.strip()), "")
             note = (f"[moved out of context to save room on {when}, {size_b} bytes: output of {fn.get('name', 'tool')} {str(fn.get('arguments', ''))[:160]} "
                     f"({len(text.splitlines())} lines, starts: {head[:80]}). Full text: {path} -- grep or read it when you need a detail; do not guess.]")
-        out[i] = dict(msgs[i], content=note)
+        out[i] = {k: v for k, v in dict(msgs[i], content=note).items() if k != "images"}     # the file can be read again
         total += _size(out[i]) - size
         if stub:
             moved.append({"file": os.path.basename(path), "bytes": size_b})
@@ -1548,7 +1609,7 @@ def build_body(a, sid: str, msgs: list, skills: dict | None) -> dict:
         mine = getattr(a, "memory_block", "") or M.block(HOME, M.key(getattr(a, "user_id", ""), a.cwd), a.cwd, sid)
         msgs = [{"role": "user", "content": mine}, {"role": "assistant", "content": "了解。"}] + msgs
     seed = os.environ.get("HOUSHO_SEED")          # experiments: a repeatable sampling seed
-    body = {**({"seed": int(seed)} if seed else {}), "model": "housho", "session_id": sid, "messages": [{"role": "system", "content": system_prompt(a.cwd, skills, getattr(a, "sub", False))}] + msgs,
+    body = {**({"seed": int(seed)} if seed else {}), "model": "housho", "session_id": sid, "messages": [{"role": "system", "content": system_prompt(a.cwd, skills, getattr(a, "sub", False))}] + wire(msgs, any("images" in m for m in msgs) and server_sees(a.url)),
             "tools": [x for x in TOOLS if x["function"]["name"] not in (("escalate",) if a.no_escalate else ()) + (("task", "escalate") if getattr(a, "sub", False) else ()) + (("task",) if getattr(a, "no_task", False) else ())
                                                                          + (() if getattr(a, "vm", False) and not getattr(a, "sub", False) else ("vm_run", "vm"))], "max_tokens": a.max_tokens, "reasoning_effort": a.reasoning}
     uid = getattr(a, "user_id", "") or ""
@@ -1667,6 +1728,7 @@ def run_subagent(a, parent_sid: str, perms: Permissions, skills, args: dict) -> 
 def run_turn(a, sid: str, msgs: list, tools: Tools, perms: Permissions, meta: dict, ui: UI, skills: dict | None = None) -> str:
     """Send until the model answers without a tool call. `msgs` (without the system message) grows in place and is saved.
     Streaming (default): thinking, answer and tool calls appear as they are produced, and a command's output while it runs."""
+    tools.sees = server_sees(a.url)
     final = ""
     for _ in range(a.max_turns):
         msgs[:] = trim_context(a, sid, msgs, meta)
@@ -1735,7 +1797,10 @@ def run_turn(a, sid: str, msgs: list, tools: Tools, perms: Permissions, meta: di
             out = results.get(c["id"], "error: tools of this kind are not available here")
             if c["name"] == "task" and c["id"] in results:
                 ui.tool_end(not out.startswith("error"), _summary("task", out))
-            msgs.append({"role": "tool", "tool_call_id": c["id"], "content": out})
+            msg = {"role": "tool", "tool_call_id": c["id"], "content": out}
+            if tools.images and c["name"] == "read":
+                msg["images"], tools.images = tools.images, None
+            msgs.append(msg)
         save(sid, meta, msgs)
     return final + "\n(stopped: --max-turns reached)"
 
@@ -1886,7 +1951,7 @@ def main(argv=None) -> int:
         warm = Warmup(a, sid, msgs, skills, ui).start()
     try:
         if first:
-            msgs.append({"role": "user", "content": first})
+            msgs.append(user_message(first, a.cwd, "@" in first and server_sees(a.url)))
             final = run_turn(a, sid, msgs, tools, perms, meta, ui, skills)
         if a.print_mode:
             if a.output_format == "json":
@@ -1963,7 +2028,7 @@ def main(argv=None) -> int:
                 if stripped:
                     if warm:
                         warm.wait()                                    # the request would queue behind it on the server anyway
-                    msgs.append({"role": "user", "content": stripped})
+                    msgs.append(user_message(stripped, a.cwd, "@" in stripped and server_sees(a.url)))
                     run_turn(a, sid, msgs, tools, perms, meta, ui, skills)
         finally:
             if bp_enabled:
