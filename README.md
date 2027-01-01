@@ -27,6 +27,8 @@ tokens it only starts in very long conversations. `HOUSHO_CTX_MODE=compact` rest
 `$HOUSHO_HOME/forgotten/<session>/` (default `~/.housho`), files `0600`, directories `0700`. They are **not deleted**
 when a session ends (a resumed session still points to them) and there is no expiry; delete a session's directory when you
 delete the session. If a file is removed, its pointer leads nowhere and that content is gone from the conversation.
+Each pointer carries the date and size of what was moved, and `forgotten/stats.jsonl` keeps them for every file, so it
+stays known when and how much was forgotten even if a file is later removed.
 `housho-code --forget-stats` prints how often forgetting ran, the files moved, successful and failed reads of them, and
 the number and total size of stored files. A "failed read" is only a command on a moved file that failed or printed
 nothing: not finding a pointer, or reading the wrong file and answering wrongly, is **not** counted. Session records

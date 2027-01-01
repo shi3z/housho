@@ -1321,7 +1321,7 @@ def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2, l
         return msgs
     calls = {tc["id"]: tc["function"] for m in msgs for tc in m.get("tool_calls") or []}
     out = list(msgs)
-    moved, before = 0, total
+    moved, before = [], total
     old = [i for i, m in enumerate(msgs) if m["role"] == "tool"][:-keep or None]
     for i in sorted(old, key=lambda i: msgs[i].get("tool_call_id") in last):     # oldest first; those in `last` only if need be
         if msgs[i].get("tool_call_id") in last and total <= limit:
@@ -1333,17 +1333,19 @@ def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2, l
         if stub:
             path = os.path.join(FORGOTTEN, sid, hashlib.sha1(text.encode()).hexdigest()[:12] + ".txt")
             _private(path, text)
+            when, size_b = time.strftime("%Y-%m-%d %H:%MZ", time.gmtime()), len(text.encode())
             fn = calls.get(msgs[i].get("tool_call_id"), {})
             head = next((l.strip() for l in text.splitlines() if l.strip()), "")
-            note = (f"[moved out of context to save room: output of {fn.get('name', 'tool')} {str(fn.get('arguments', ''))[:160]} "
+            note = (f"[moved out of context to save room on {when}, {size_b} bytes: output of {fn.get('name', 'tool')} {str(fn.get('arguments', ''))[:160]} "
                     f"({len(text.splitlines())} lines, starts: {head[:80]}). Full text: {path} -- grep or read it when you need a detail; do not guess.]")
         out[i] = dict(msgs[i], content=note)
         total += _size(out[i]) - size
-        moved += 1
+        if stub:
+            moved.append({"file": os.path.basename(path), "bytes": size_b})
         if total <= limit // 2:
             break
-    if moved and stub:
-        forget_log("forget", sid, files=moved, tokens=before - total)
+    if moved:                    # the date and size of what was forgotten stay on record, whatever happens to the files
+        forget_log("forget", sid, files=len(moved), tokens=before - total, items=moved)
     return out
 
 

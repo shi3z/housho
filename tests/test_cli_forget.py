@@ -20,7 +20,7 @@ os.environ.pop("HOUSHO_CTX_MODE", None)
 assert "moved out of context" in H.trim_context(A, "s", msgs)[2]["content"]            # the default
 long = [{"role": r, "content": "word " * 500} for r in ("user", "assistant") * 20]     # nothing to move: digest
 assert len(H.trim_context(A, "s", long)) < len(long)
-o = H.forget(msgs, 6000, "s", last=frozenset({"c0"}))
+o = H.forget(msgs, 6500, "s", last=frozenset({"c0"}))
 assert o[2] == msgs[2] and "moved out" in o[4]["content"]                               # judged needed: goes last
 H.ask_model = lambda a, p, n: "2, 9"
 assert H.judge(A, msgs) == frozenset({"c1"})
@@ -35,4 +35,9 @@ assert st["read_back"] == 1 and st["read_back_failed"] == 1 and st["files"] > 0 
 assert st["stored_files"] >= 1 and st["stored_bytes"] > 0 and "not counted" in st["note"]
 H.save("perm", {}, msgs)
 assert mode(H._own_path("perm")) == 0o600 and mode(H.SESS_DIR) == 0o700
+import json, re
+assert re.search(r"on \d{4}-\d\d-\d\d \d\d:\d\dZ, \d+ bytes", out[2]["content"])
+log = [json.loads(l) for l in open(os.path.join(H.FORGOTTEN, "stats.jsonl"))]
+items = [i for e in log if e["event"] == "forget" for i in e["items"]]
+assert log[0]["t"] > 0 and {"file": os.path.basename(path), "bytes": len(msgs[2]["content"])} in items
 print("forget: ALL PASSED")
