@@ -1,5 +1,27 @@
 # HOUSHO (鳳翔)
 
+## Benchmark: forgetting vs. compaction (2027-01-01)
+
+When a conversation outgrows its context limit, the CLI now **forgets instead of compacting**: old, large tool outputs
+are moved to files (`~/.housho/forgotten/`) and a one-line pointer stays in context, so the model can `grep` or read them
+back when it needs a detail.
+
+Task: read six 150-line logs (each deleted after reading), then answer three questions — one about a conspicuous
+warning line, two about arbitrary rows. Muse Glimmer 1.5 30B (INT4-Q4_K) on one A100 80GB, 10 seeds per arm, context
+limit lowered to 14,000 tokens.
+
+| Arm | Conspicuous value | Arbitrary values | GPU busy, 10 runs | Final context (chars) |
+|---|---|---|---|---|
+| Nothing removed | 9/10 | 20/20 | 224 s | 58,836 |
+| Mechanical digest (previous default) | 0/10 | 0/20 | 226 s | 30,527 |
+| Summary written by the model | 10/10 | 1/20 | 564 s | 15,053 |
+| **Forgetting, with pointers (new default)** | **9/10** | **18/20** | **298 s** | **23,383** |
+| Forgetting, without pointers | 0/10 | 0/20 | 276 s | 21,941 |
+
+What this does not show: it is one kind of task, and one where the removed text is easy to `grep`. What is moved out is
+chosen by a simple rule (old and large tool output), not by judged importance. With the default `--ctx-limit` of 900,000
+tokens it only starts in very long conversations. `HOUSHO_CTX_MODE=compact` restores the previous behaviour.
+
 ## News
 
 ### 2026-12-31 — Autonomous Long-Term Memory & Self-Improvement (`c4e0b16`) + CLI Hardening (`397a811`, `8d39a60`)
