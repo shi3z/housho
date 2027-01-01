@@ -44,6 +44,7 @@
 #include <cmath>
 #include <csignal>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <condition_variable>
 #include <cstdio>
@@ -150,16 +151,93 @@ std::string cut_utf8(const std::string & s, size_t n) {
 // Text that may hold arbitrary bytes (command output) as valid UTF-8 for JSON.
 std::string clean(const std::string & s) { return json(s).dump(-1, ' ', false, json::error_handler_t::replace); }
 
-// HOUSHO_TRACE=<file> (off by default): one JSON line per event, for experiments
+// HOUSHO_TRACE=<file|fifo> (off by default): one JSON line per event, for experiments.
+// Recording never holds up inference: a request only queues its line; one writer thread writes it without blocking
+// and drops it (and counts the drop) when nobody reads, the reader stalls, or the queue is full.
+static std::atomic<uint64_t> g_trace_dropped{0};              // also in /v1/stats: a signal exit runs no destructor
+
+class TraceWriter {
+public:
+    explicit TraceWriter(std::string path) : path_(std::move(path)), thread_([this] { run(); }) {}
+    ~TraceWriter() {
+        { std::lock_guard<std::mutex> lk(mu_); stop_ = true; }
+        cv_.notify_all();
+        thread_.join();
+    }
+    void push(std::string line) {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (bytes_ + line.size() > kMaxQueued) { drop(); return; }
+        bytes_ += line.size();
+        queue_.push_back(std::move(line));
+        cv_.notify_one();
+    }
+
+private:
+    static constexpr size_t kMaxQueued = 32u << 20;
+    static constexpr int kWriteMs = 200;                          // per line, and only the writer thread waits
+
+    void drop() {                                                 // 1st, 2nd, 4th, 8th ... so that a stall cannot flood the log
+        const uint64_t n = ++dropped_;
+        ++g_trace_dropped;
+        if ((n & (n - 1)) == 0) std::fprintf(stderr, "[trace] dropped %llu line(s)\n", (unsigned long long) n);
+    }
+    bool write_line(const std::string & line) {
+        const int fd = ::open(path_.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_NONBLOCK | O_CLOEXEC, 0600);
+        if (fd < 0) return false;                                 // a FIFO without a reader: ENXIO
+        const std::string out = torn_ ? "\n" + line : line;       // close off a line that was cut short
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kWriteMs);
+        size_t off = 0;
+        while (off < out.size()) {
+            const ssize_t w = ::write(fd, out.data() + off, out.size() - off);
+            if (w > 0) { off += (size_t) w; continue; }
+            if (w < 0 && errno != EAGAIN && errno != EINTR) break;
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+            if (left <= 0) break;
+            pollfd p{fd, POLLOUT, 0};
+            ::poll(&p, 1, (int) left);
+        }
+        ::close(fd);
+        torn_ = off < out.size() && (off > 0 || torn_);
+        return off == out.size();
+    }
+    void run() {
+        sigset_t pipe; sigemptyset(&pipe); sigaddset(&pipe, SIGPIPE);
+        pthread_sigmask(SIG_BLOCK, &pipe, nullptr);               // a reader that leaves gives EPIPE, not a signal
+        std::unique_lock<std::mutex> lk(mu_);
+        for (;;) {
+            cv_.wait(lk, [this] { return stop_ || !queue_.empty(); });
+            if (queue_.empty()) return;
+            std::string line = std::move(queue_.front());
+            queue_.pop_front();
+            bytes_ -= line.size();
+            const bool stopping = stop_;
+            lk.unlock();
+            const bool ok = write_line(line);
+            lk.lock();
+            if (!ok) drop();
+            if (!ok && stopping) { dropped_ += queue_.size(); g_trace_dropped += queue_.size(); break; }  // do not delay shutdown for a dead reader
+        }
+        if (dropped_) std::fprintf(stderr, "[trace] dropped %llu line(s) in total\n", (unsigned long long) dropped_);
+    }
+
+    std::string path_;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<std::string> queue_;
+    size_t bytes_ = 0;
+    uint64_t dropped_ = 0;
+    bool stop_ = false, torn_ = false;
+    std::thread thread_;                                          // last: it uses everything above
+};
+
 static void housho_trace(json j) {
     static const char * path = std::getenv("HOUSHO_TRACE");
     if (!path) return;
-    static std::mutex mu;
-    std::lock_guard<std::mutex> lk(mu);
+    static TraceWriter writer(path);
     j["t_ms"] = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     for (auto & v : j)                                            // scrub the values, not the JSON text: its escapes must survive
         if (v.is_string()) v = EpisodicLog::scrub_secrets(v.get<std::string>());
-    std::ofstream(path, std::ios::app) << (j.dump(-1, ' ', false, json::error_handler_t::replace)) << "\n";
+    writer.push(j.dump(-1, ' ', false, json::error_handler_t::replace) + "\n");
 }
 #include "serve_chat.inc"
 #include "live_ui.inc"
@@ -1852,7 +1930,7 @@ int main(int argc, char ** argv) {
             used = S.used;
             n = (int) S.sessions.size();
         }
-        json out = json({{"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
+        json out = json({{"trace_dropped", g_trace_dropped.load()}, {"uptime_s", std::chrono::duration<double>(Clock::now() - S.t0).count()}, {"sessions", n}, {"places_used", used},
                               {"places", S.capacity}, {"decode_tokens", st.decode_tokens}, {"prefill_tokens", st.prefill_tokens},
                               {"cached_tokens", st.cached_tokens}, {"forks", st.forks}, {"memory", json::parse(eng.memory_report(), nullptr, false)}, {"busy_s", st.busy_s}, {"steps", st.steps}, {"decode_steps", st.decode_steps}, {"decode_step_s", st.decode_step_s},
                               {"cells_unique", st.cells_unique}, {"kv_free_positions", st.kv_free}, {"kv_total_positions", S.kv_total}, {"mem_waits", st.mem_waits},
