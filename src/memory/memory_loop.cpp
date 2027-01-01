@@ -45,6 +45,18 @@ std::set<std::string> programs(const std::string & cmd) {
     }
     return out;
 }
+// the first lines that name an error: the cause is often far above the end of a long output
+std::string error_lines(const std::string & out) {
+    static const std::regex re(R"(error|Error|not supported|requires|fatal|not found)");
+    std::istringstream in(out);
+    std::string line, got;
+    for (int n = 0; n < 6 && std::getline(in, line);)
+        if (std::regex_search(line, re)) {
+            got += line.substr(0, 200) + "\n", ++n;
+            if (std::getline(in, line)) got += line.substr(0, 200) + "\n";      // CMake puts the message on the next line
+        }
+    return got.empty() ? got : "[first error lines]\n" + got + "[end of output]\n";
+}
 std::string field(const std::string & reply, const std::string & name) {
     const std::regex re("(?:^|\\n)" + name + ":[ \\t]*([^\\n]*)");
     std::smatch m;
@@ -79,11 +91,11 @@ int record_chat(EpisodicLog & log, const std::string & uid, const std::string & 
             if (std::regex_search(m.content, sm, re)) project = sm[1].str();
             continue;
         }
-        auto add = [&](const std::string & kind, const std::string & text, const std::string & tool, const std::string & outcome, const std::string & key) {
+        auto add = [&](const std::string & kind, const std::string & text, const std::string & tool, const std::string & outcome, const std::string & key) {   // key: the tool call id
             if (text.empty() || !seen.insert(fnv(kind + "\x1f" + key + "\x1f" + text)).second) return;
             EpisodicEvent ev;
             ev.user_id = uid, ev.session_id = sid, ev.project = project, ev.kind = kind, ev.tool = tool, ev.model = model;
-            ev.hardware = host_name(), ev.outcome = outcome, ev.text = text;
+            ev.hardware = host_name(), ev.outcome = outcome, ev.text = text, ev.code_ref = key;
             log.append(ev);
             ++n;
         };
@@ -147,13 +159,15 @@ ConsolidateReport consolidate(EpisodicLog & log, BrainVault & vault, const std::
         score_recalls(log, vault, kv.first, kv.second, rep);
         struct Run { std::string cmd, out, project; uint64_t id; bool ok; };
         std::vector<Run> runs;
-        std::string request, pending;
+        std::string request, remarks;
+        std::map<std::string, std::string> pending;                      // call id -> bash command
         for (const EpisodicEvent * e : kv.second) {
             if (e->kind == "user" && request.empty()) request = e->text.substr(0, 600);
-            if (e->kind == "tool_call") pending = e->tool == "bash" ? e->text : std::string();
+            if (e->kind == "tool_call" && e->tool == "bash") pending[e->code_ref] = e->text;
+            if (e->kind == "assistant") remarks = tail_of(remarks + "\n- " + e->text.substr(0, 300), 900);
             if (e->kind == "tool_result") {
-                if (!pending.empty() && !e->outcome.empty()) runs.push_back({pending, e->text, e->project, e->event_id, e->outcome == "success"});
-                pending.clear();
+                const auto c = pending.find(e->code_ref);
+                if (c != pending.end() && !e->outcome.empty()) runs.push_back({c->second, e->text, e->project, e->event_id, e->outcome == "success"});
             }
         }
         // the first failure that a later run of the same program overcame, with the LAST such success
@@ -173,13 +187,13 @@ ConsolidateReport consolidate(EpisodicLog & log, BrainVault & vault, const std::
         ++rep.episodes;
         std::ostringstream steps;                                        // the whole trajectory, not one pair: the fix may take several commands
         for (size_t i = runs.size() > 14 ? runs.size() - 14 : 0; i < runs.size(); ++i)
-            steps << (runs[i].ok ? "\n\nOK   $ " : "\n\nFAIL $ ") << runs[i].cmd.substr(0, 700) << "\n" << tail_of(runs[i].out, runs[i].ok ? 300 : 700);
+            steps << (runs[i].ok ? "\n\nOK   $ " : "\n\nFAIL $ ") << runs[i].cmd.substr(0, 700) << "\n" << (runs[i].ok ? "" : error_lines(runs[i].out)) << tail_of(runs[i].out, runs[i].ok ? 300 : 700);
         const std::string reply = llm(
             "You turn one verified engineering episode into a compact reusable memory for the next similar task. Use only facts present in the episode. "
             "Answer with exactly these lines, each on one line:\nTITLE:\nAPPLIES_WHEN:\nNOT_WHEN:\nCAUSE:\nSOLUTION:\nKEYWORDS:\n"
             "CAUSE is why the first attempt failed. SOLUTION is the command that actually BUILT or FIXED the thing (not a later check of the result), with its exact options, paths and values, "
             "written so it works in another project on this host. NOT_WHEN states the technical conditions (versions, project requirements) where this must not be applied. Never mention directory names of this project.",
-            "Host: " + host_name() + "\nUser request: " + request + "\n\nCommands in order:" + steps.str());
+            "Host: " + host_name() + "\nUser request: " + request + "\n\nCommands in order:" + steps.str() + "\n\nWhat the agent said (unverified, may be wrong):" + remarks);
         const std::string title = field(reply, "TITLE"), solution = field(reply, "SOLUTION");
         if (reply.empty()) return rep;                                  // interrupted: the episode stays for the next sleep
         log.write_cursor(good->id, mark);
@@ -235,16 +249,16 @@ Recall recall(BrainVault & vault, EpisodicLog & log, const std::string & uid, co
         const std::set<std::string> t = terms_of(text);
         for (const auto & w : q) if (t.count(w)) { ++shared; s += 1.0 + (w.size() > 6 ? 0.5 : 0.0); }
         // the same request seen before carries nothing new
-        if (mode == "rawlog" && text.compare(0, 6, "user: ") == 0 && shared * 5 >= q.size() * 4) return;
+        if (mode == "rawlog" && text.compare(0, 6, "user: ") == 0 && shared * 5 >= t.size() * 4) return;
         if (shared >= 2) cands.push_back({id, text, s * weight, shared});
     };
     if (mode == "rawlog") {
         std::map<uint64_t, std::string> cmd_of;                       // tool_result id -> the call before it
-        std::string pending;
+        std::map<std::string, std::string> pending;
         for (const auto & e : log.scan_since(0, 5000, uid, true)) {
             if (e.session_id == sid) continue;
-            if (e.kind == "tool_call") pending = e.text;
-            else if (e.kind == "tool_result") { consider("ev" + std::to_string(e.event_id), "$ " + pending.substr(0, 500) + "\n" + tail_of(e.text, 300), e.outcome == "success" ? 1.3 : 1.0); pending.clear(); }
+            if (e.kind == "tool_call") pending[e.code_ref] = e.text;
+            else if (e.kind == "tool_result") { consider("ev" + std::to_string(e.event_id), "$ " + pending[e.code_ref].substr(0, 500) + "\n" + tail_of(e.text, 300), e.outcome == "success" ? 1.3 : 1.0); }
             else consider("ev" + std::to_string(e.event_id), e.kind + ": " + e.text.substr(0, 700), 0.8);
         }
     } else {

@@ -60,6 +60,17 @@ int main() {
     BrainNote n;
     CHECK(vault.read_note(id, &n, false) && n.success_count == 1 && n.failure_count == 3 && n.status == "disputed");
     CHECK(recall(vault, log, "u", "s9", "notes", "the cmake build fails on CUDA20", 1024, {}, count).text.empty());
+    // two calls in one turn keep their own results
+    {
+        std::set<uint64_t> s;
+        ChatMessage two;
+        two.role = "assistant";
+        two.calls = {ChatCall{"bash", {{"command", "make alpha"}}, "a"}, ChatCall{"bash", {{"command", "make beta"}}, "b"}};
+        record_chat(log, "u2", "p", "m", {two, result("a", "x\n[exit 1]"), result("b", "y\n[exit 0]"), call("c", "make alpha V=1"), result("c", "z\n[exit 0]")}, s);
+        std::string seen_prompt;
+        consolidate(log, vault, "u2", [&](const std::string &, const std::string & u) { seen_prompt = u; return std::string(); });
+        CHECK(seen_prompt.find("FAIL $ make alpha\n") != std::string::npos && seen_prompt.find("OK   $ make beta") != std::string::npos);
+    }
     std::puts("memory loop: ALL PASSED");
     return 0;
 }

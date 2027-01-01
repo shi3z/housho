@@ -728,7 +728,7 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
         const char * mm = std::getenv("HOUSHO_MEMORY_LOOP");
         if (mm && *mm && !warm && !cancelled && r.reason != StopReason::Error && !sid.empty() && S.multi_user && ep_uid != "default") {
             // the reply of a last turn never comes back with a later request: record it now
-            record_chat(*S.multi_user->user(ep_uid).episodic, ep_uid, sid, model, {ChatMessage{"assistant", turn.visible, "", turn.calls, "", ""}}, sess->mem_seen);
+            record_chat(*S.multi_user->user(ep_uid).episodic, ep_uid, sid, model, {ChatMessage{"assistant", turn.visible, "", {}, "", ""}}, sess->mem_seen);
         } else if (!warm && !cancelled && r.reason != StopReason::Error && S.episodic) {
             EpisodicLog * ep = (S.multi_user && !ep_uid.empty() && ep_uid != "default")
                 ? S.multi_user->user(ep_uid).episodic.get() : S.episodic;
