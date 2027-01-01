@@ -22,6 +22,7 @@ import copy
 import datetime
 import fnmatch
 import glob as globmod
+import hashlib
 import json
 import os
 import re
@@ -1252,6 +1253,65 @@ def compact(msgs: list, limit: int) -> list:
     return [{"role": "user", "content": S.digest(text)}, {"role": "assistant", "content": "了解。続けます。"}] + msgs[keep:]
 
 
+def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2) -> list:
+    """Instead of digesting old turns: move old, large tool results out of the context into files and leave a pointer.
+    Nothing is lost (the text can be read again). Runs in one batch, down to half the limit, so the server's cache is
+    rebuilt rarely."""
+    total = sum(_size(m) for m in msgs)
+    if total <= limit:
+        return msgs
+    calls = {tc["id"]: tc["function"] for m in msgs for tc in m.get("tool_calls") or []}
+    out = list(msgs)
+    for i in [i for i, m in enumerate(msgs) if m["role"] == "tool"][:-keep or None]:
+        text, size = msgs[i].get("content") or "", _size(msgs[i])
+        if size <= 300:
+            continue
+        note = "[removed]"
+        if stub:
+            d = os.path.join(os.path.expanduser("~/.housho/forgotten"), sid)
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            path = os.path.join(d, hashlib.sha1(text.encode()).hexdigest()[:12] + ".txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            fn = calls.get(msgs[i].get("tool_call_id"), {})
+            head = next((l.strip() for l in text.splitlines() if l.strip()), "")
+            note = (f"[moved out of context to save room: output of {fn.get('name', 'tool')} {str(fn.get('arguments', ''))[:160]} "
+                    f"({len(text.splitlines())} lines, starts: {head[:80]}). Full text: {path} -- grep or read it when you need a detail; do not guess.]")
+        out[i] = dict(msgs[i], content=note)
+        total += _size(out[i]) - size
+        if total <= limit // 2:
+            break
+    return out
+
+
+def summarize(a, msgs: list, limit: int) -> list:
+    """The stronger baseline: the turns that compact() would drop are summarised by the model instead."""
+    new = compact(msgs, limit)
+    if new is msgs:
+        return msgs
+    old = msgs[:len(msgs) - (len(new) - 2)]
+    text = "\n".join(f"{m['role']}: {m.get('content') or ''} {json.dumps(m.get('tool_calls') or '', ensure_ascii=False)}" for m in old)
+    body = {"model": "housho", "max_tokens": 1500, "reasoning_effort": "low", "messages": [{"role": "user", "content":
+            "Summarise this work so far for yourself. Keep every fact, number and name that may be needed later, within 600 words.\n\n" + text}]}
+    if a.user_id:
+        body["user_id"] = a.user_id
+    req = urllib.request.Request(a.url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        new[0] = {"role": "user", "content": "(Summary of the work so far)\n" + json.load(r)["choices"][0]["message"]["content"]}
+    return new
+
+
+def trim_context(a, sid: str, msgs: list) -> list:
+    mode = os.environ.get("HOUSHO_CTX_MODE", "")
+    if mode == "none":
+        return msgs
+    if mode in ("forget", "forget-nostub"):
+        return forget(msgs, a.ctx_limit, sid, stub=mode == "forget")
+    if mode == "summary":
+        return summarize(a, msgs, a.ctx_limit)
+    return compact(msgs, a.ctx_limit)
+
+
 def _summary(name: str, out: str) -> str:
     first = next((l.strip() for l in out.splitlines() if l.strip()), "")
     n = len(out.splitlines())
@@ -1425,7 +1485,7 @@ def run_turn(a, sid: str, msgs: list, tools: Tools, perms: Permissions, meta: di
     Streaming (default): thinking, answer and tool calls appear as they are produced, and a command's output while it runs."""
     final = ""
     for _ in range(a.max_turns):
-        msgs[:] = compact(msgs, a.ctx_limit)
+        msgs[:] = trim_context(a, sid, msgs)
         body = build_body(a, sid, msgs, skills)
         if a.no_stream:
             msg = chat(a.url, body)["choices"][0]["message"]

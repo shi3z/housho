@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+import os, sys, tempfile
+os.environ["HOME"] = tempfile.mkdtemp()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cli"))
+import housho_code as H
+
+msgs = [{"role": "user", "content": "read the logs"}]
+for i in range(5):
+    msgs.append({"role": "assistant", "content": "", "tool_calls": [{"id": f"c{i}", "type": "function", "function": {"name": "bash", "arguments": '{"command": "cat %d.log"}' % i}}]})
+    msgs.append({"role": "tool", "tool_call_id": f"c{i}", "content": f"log {i}\n" + "x" * 4000 + f"\nSECRET{i}"})
+assert H.forget(msgs, 10**6, "s") is msgs
+out = H.forget(msgs, 6000, "s")
+assert len(out) == len(msgs) and "SECRET0" not in out[2]["content"] and out[-1] == msgs[-1] and out[-3] == msgs[-3]
+path = out[2]["content"].split("Full text: ")[1].split(" -- ")[0]
+assert open(path).read() == msgs[2]["content"]                          # nothing lost
+assert H.forget(out, 6000, "s")[2] == out[2]                            # a pointer is not moved again
+assert H.forget(msgs, 6000, "s", stub=False)[2]["content"] == "[removed]"
+print("forget: ALL PASSED")
