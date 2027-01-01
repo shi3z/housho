@@ -62,7 +62,7 @@ bool chat_persist(Server & S, ChatSess & s) {
     try {
         std::vector<Token> hist = S.sched->history(s.ctx);
         if (!S.sched->save_ctx(s.ctx, base + ".kv.tmp")) { g_disk_failed++; return false; }
-        json m = {{"sid", s.id}, {"prompt", s.prompt}, {"n_messages", s.n_messages}, {"ended", s.ended}, {"tokens", hist}, {"mem_injected", s.mem_injected}, {"mem_ids", s.mem_ids}, {"saved_ms", unix_ms()}};
+        json m = {{"sid", s.id}, {"prompt", s.prompt}, {"n_messages", s.n_messages}, {"ended", s.ended}, {"tokens", hist}, {"mem_injected", s.mem_injected}, {"mem_ids", s.mem_ids}, {"mem_seen", s.mem_seen}, {"saved_ms", unix_ms()}};
         { std::ofstream f(base + ".json.tmp"); f << m.dump(); if (!f) { g_disk_failed++; return false; } }
         std::rename((base + ".kv.tmp").c_str(), (base + ".kv").c_str());
         std::rename((base + ".json.tmp").c_str(), (base + ".json").c_str());
@@ -153,6 +153,7 @@ bool chat_restore(Server & S, ChatSess & s) {
         s.ended = m.value("ended", false);
         s.mem_injected = m.value("mem_injected", std::map<size_t, std::string>());
         s.mem_ids = m.value("mem_ids", std::set<std::string>());
+        s.mem_seen = m.value("mem_seen", std::set<uint64_t>());
         s.valid = true;
         s.saved_requests = s.requests;
         g_disk_restored++;
