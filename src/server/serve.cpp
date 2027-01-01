@@ -157,7 +157,9 @@ static void housho_trace(json j) {
     static std::mutex mu;
     std::lock_guard<std::mutex> lk(mu);
     j["t_ms"] = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    std::ofstream(path, std::ios::app) << EpisodicLog::scrub_secrets(j.dump(-1, ' ', false, json::error_handler_t::replace)) << "\n";
+    for (auto & v : j)                                            // scrub the values, not the JSON text: its escapes must survive
+        if (v.is_string()) v = EpisodicLog::scrub_secrets(v.get<std::string>());
+    std::ofstream(path, std::ios::app) << (j.dump(-1, ' ', false, json::error_handler_t::replace)) << "\n";
 }
 #include "serve_chat.inc"
 #include "live_ui.inc"
