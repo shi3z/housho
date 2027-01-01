@@ -1302,11 +1302,12 @@ def summarize(a, msgs: list, limit: int) -> list:
 
 
 def trim_context(a, sid: str, msgs: list) -> list:
-    mode = os.environ.get("HOUSHO_CTX_MODE", "")
+    mode = os.environ.get("HOUSHO_CTX_MODE", "forget")     # "compact": the digest only, as before forgetting
     if mode == "none":
         return msgs
     if mode in ("forget", "forget-nostub"):
-        return forget(msgs, a.ctx_limit, sid, stub=mode == "forget")
+        # forgetting moves tool output only: a conversation that is still too long is digested as before
+        return compact(forget(msgs, a.ctx_limit, sid, stub=mode == "forget"), a.ctx_limit)
     if mode == "summary":
         return summarize(a, msgs, a.ctx_limit)
     return compact(msgs, a.ctx_limit)

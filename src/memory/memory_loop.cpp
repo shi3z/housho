@@ -128,6 +128,8 @@ int record_chat(EpisodicLog & log, const std::string & uid, const std::string & 
         for (const auto & e : log.scan_since(0, 100000, uid, false))
             if (e.session_id == sid) seen.insert(mark(e.kind, e.code_ref, e.text));
     for (const ChatMessage & m : msgs) {
+        // what the client moved out of its context: the output itself was recorded when it first came
+        if (m.role == "tool" && m.content.rfind("[moved out of context", 0) == 0) continue;
         if (m.role == "system" || m.role == "developer") {
             static const std::regex re(R"(Working directory: (\S+?)\.? )");
             std::smatch sm;

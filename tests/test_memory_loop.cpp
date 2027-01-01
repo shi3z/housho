@@ -90,6 +90,10 @@ int main() {
         CHECK(recall(vault, log, "u4", "q", "rawlog", "前の切替確認の合言葉は何でしたか。合言葉だけ答えてください。", 512, {}, count).text.find("abc123") != std::string::npos);
         CHECK(recall(vault, log, "u4", "q", "rawlog", "今日の天気はどうですか。教えてください。", 512, {}, count).text.empty());
     }
+    {
+        std::set<uint64_t> s;
+        CHECK(record_chat(log, "u5", "a", "m", {{"tool", "[moved out of context to save room: output of bash]", "", {}, "", ""}}, s) == 0);
+    }
     std::puts("memory loop: ALL PASSED");
     return 0;
 }

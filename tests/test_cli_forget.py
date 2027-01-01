@@ -15,4 +15,9 @@ path = out[2]["content"].split("Full text: ")[1].split(" -- ")[0]
 assert open(path).read() == msgs[2]["content"]                          # nothing lost
 assert H.forget(out, 6000, "s")[2] == out[2]                            # a pointer is not moved again
 assert H.forget(msgs, 6000, "s", stub=False)[2]["content"] == "[removed]"
+class A: ctx_limit = 6000
+os.environ.pop("HOUSHO_CTX_MODE", None)
+assert "moved out of context" in H.trim_context(A, "s", msgs)[2]["content"]            # the default
+long = [{"role": r, "content": "word " * 500} for r in ("user", "assistant") * 20]     # nothing to move: digest
+assert len(H.trim_context(A, "s", long)) < len(long)
 print("forget: ALL PASSED")
