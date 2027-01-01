@@ -556,6 +556,7 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
             if (!r.text.empty()) {
                 sess->mem_injected[msgs.size() - 1] = r.text;
                 sess->mem_ids.insert(r.ids.begin(), r.ids.end());
+                record_recall(*mem->episodic, mem_uid, sid, r.ids);
             }
         }
         bool changed = false;

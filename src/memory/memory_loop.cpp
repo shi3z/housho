@@ -103,6 +103,40 @@ int record_chat(EpisodicLog & log, const std::string & uid, const std::string & 
     return n;
 }
 
+void record_recall(EpisodicLog & log, const std::string & uid, const std::string & sid, const std::vector<std::string> & ids) {
+    EpisodicEvent ev;
+    ev.user_id = uid, ev.session_id = sid, ev.kind = "decision", ev.tool = "recall";
+    for (const auto & id : ids) ev.text += id + "\n";
+    if (!ids.empty()) log.append(ev);
+}
+
+// A note is scored once per session: every later command succeeded -> helped; the last one failed -> failed; else undecided.
+// ponytail: this is co-occurrence, not proof the note caused it; an ablation run is what shows causation.
+static void score_recalls(EpisodicLog & log, BrainVault & vault, const std::string & sid,
+                          const std::vector<const EpisodicEvent *> & evs, ConsolidateReport & rep) {
+    for (size_t i = 0; i < evs.size(); ++i) {
+        if (evs[i]->kind != "decision" || evs[i]->tool != "recall") continue;
+        char mark[48];
+        std::snprintf(mark, sizeof(mark), "scored-%016llx", (unsigned long long) fnv(sid));
+        if (log.read_cursor(mark) >= evs[i]->event_id) continue;
+        int ok = 0, bad = 0;
+        bool last_ok = false;
+        for (size_t j = i + 1; j < evs.size(); ++j)
+            if (evs[j]->kind == "tool_result" && !evs[j]->outcome.empty()) last_ok = evs[j]->outcome == "success", ++(last_ok ? ok : bad);
+        if (ok + bad == 0 || (bad && last_ok)) continue;
+        log.write_cursor(evs[i]->event_id, mark);
+        std::istringstream ids(evs[i]->text);
+        for (std::string slug; std::getline(ids, slug);) {
+            BrainNote n;
+            if (!vault.read_note(slug, &n, false)) continue;           // raw-log ids have no note
+            ++(last_ok ? n.success_count : n.failure_count);
+            ++(last_ok ? rep.helped : rep.failed);
+            if (n.failure_count > n.success_count + 1) n.status = "disputed";     // two net failures: no longer recalled
+            vault.write_note_structured(n, false, nullptr);
+        }
+    }
+}
+
 ConsolidateReport consolidate(EpisodicLog & log, BrainVault & vault, const std::string & uid, const MemoryLlm & llm) {
     ConsolidateReport rep;
     const std::vector<EpisodicEvent> evs = log.scan_since(0, 100000, uid, true);
@@ -110,6 +144,7 @@ ConsolidateReport consolidate(EpisodicLog & log, BrainVault & vault, const std::
     std::map<std::string, std::vector<const EpisodicEvent *>> by_session;
     for (const auto & e : evs) by_session[e.session_id].push_back(&e);
     for (const auto & kv : by_session) {
+        score_recalls(log, vault, kv.first, kv.second, rep);
         struct Run { std::string cmd, out, project; uint64_t id; bool ok; };
         std::vector<Run> runs;
         std::string request, pending;

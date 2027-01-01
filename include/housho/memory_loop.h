@@ -17,8 +17,11 @@ int command_status(const std::string & tool_output);
 int record_chat(EpisodicLog & log, const std::string & uid, const std::string & sid, const std::string & model,
                 const std::vector<ChatMessage> & msgs, std::set<uint64_t> & seen);
 
+// Which notes a session was given, so that consolidate() can score them by how its commands went afterwards.
+void record_recall(EpisodicLog & log, const std::string & uid, const std::string & sid, const std::vector<std::string> & ids);
+
 using MemoryLlm = std::function<std::string(const std::string & system, const std::string & user)>;
-struct ConsolidateReport { int episodes = 0, written = 0, reinforced = 0, rejected = 0; };
+struct ConsolidateReport { int episodes = 0, written = 0, reinforced = 0, rejected = 0, helped = 0, failed = 0; };
 // Every session with a failed command followed by a successful one of the same program becomes (or reinforces) a note.
 ConsolidateReport consolidate(EpisodicLog & log, BrainVault & vault, const std::string & uid, const MemoryLlm & llm);
 

@@ -46,6 +46,20 @@ int main() {
     CHECK(recall(vault, log, "u", "s3", "notes", "write a poem about autumn leaves", 1024, {}, count).text.empty());
     CHECK(recall(vault, log, "u", "s3", "notes", "the cmake build fails on CUDA20", 8, {}, count).text.empty());
     CHECK(recall(vault, log, "u", "s3", "rawlog", "the cmake build fails on CUDA20", 1024, {}, count).text.find("cuda-12.9") != std::string::npos);
+    // outcome feedback: a note given to sessions that end in failure stops being recalled
+    const std::string id = r.ids[0];
+    auto use = [&](const std::string & sid, const std::string & status) {
+        std::set<uint64_t> s;
+        record_recall(log, "u", sid, {id});
+        record_chat(log, "u", sid, "m", {call("9", "make x"), result("9", "out\n[exit " + status + "]")}, s);
+        return consolidate(log, vault, "u", llm);
+    };
+    CHECK(use("ok1", "0").helped == 1);
+    CHECK(consolidate(log, vault, "u", llm).helped == 0);                   // scored once
+    for (const char * s : {"f1", "f2", "f3"}) CHECK(use(s, "2").failed == 1);
+    BrainNote n;
+    CHECK(vault.read_note(id, &n, false) && n.success_count == 1 && n.failure_count == 3 && n.status == "disputed");
+    CHECK(recall(vault, log, "u", "s9", "notes", "the cmake build fails on CUDA20", 1024, {}, count).text.empty());
     std::puts("memory loop: ALL PASSED");
     return 0;
 }

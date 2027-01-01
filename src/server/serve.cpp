@@ -1244,9 +1244,9 @@ int main(int argc, char ** argv) {
                         std::fprintf(stderr, "housho-serve: consolidate prompt>>>\n%s\n<<<reply>>>\n%s\n<<<\n", us.c_str(), reply.c_str());
                         return cancel.load() ? std::string() : reply;
                     });
-                    all.episodes += r.episodes, all.written += r.written, all.reinforced += r.reinforced, all.rejected += r.rejected;
+                    all.episodes += r.episodes, all.written += r.written, all.reinforced += r.reinforced, all.rejected += r.rejected, all.helped += r.helped, all.failed += r.failed;
                 }
-                if (summary) *summary = "consolidated: episodes " + std::to_string(all.episodes) + ", written " + std::to_string(all.written) + ", reinforced " + std::to_string(all.reinforced) + ", rejected " + std::to_string(all.rejected);
+                if (summary) *summary = "consolidated: episodes " + std::to_string(all.episodes) + ", written " + std::to_string(all.written) + ", reinforced " + std::to_string(all.reinforced) + ", rejected " + std::to_string(all.rejected) + ", helped " + std::to_string(all.helped) + ", failed " + std::to_string(all.failed);
                 std::fprintf(stderr, "housho-serve: %s\n", summary ? summary->c_str() : "");
             } else if (phase == SleepState::Reflecting) {
                 AsyncReflectJob job;
