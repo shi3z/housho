@@ -24,4 +24,12 @@ o = H.forget(msgs, 6000, "s", last=frozenset({"c0"}))
 assert o[2] == msgs[2] and "moved out" in o[4]["content"]                               # judged needed: goes last
 H.ask_model = lambda a, p, n: "2, 9"
 assert H.judge(A, msgs) == frozenset({"c1"})
+import stat
+mode = lambda p: stat.S_IMODE(os.stat(p).st_mode)
+assert mode(path) == 0o600 and mode(os.path.dirname(path)) == 0o700 and mode(H.FORGOTTEN) == 0o700
+H.count_read_back("s", {"command": "grep SECRET0 " + path}, "SECRET0\n[exit 0]")
+H.count_read_back("s", {"command": "grep nothing " + path}, "[exit 1]")
+H.count_read_back("s", {"command": "ls"}, "x\n[exit 0]")
+st = H.forget_stats()
+assert st["read_back"] == 1 and st["read_back_failed"] == 1 and st["files"] > 0 and st["batches"] > 0 and st["digests_after"] >= 1, st
 print("forget: ALL PASSED")

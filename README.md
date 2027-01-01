@@ -1,12 +1,12 @@
 # HOUSHO (鳳翔)
 
-## Benchmark: forgetting vs. compaction (2027-01-01)
+## Benchmark: forgetting vs. compaction (2027-01-01, one synthetic task)
 
 When a conversation outgrows its context limit, the CLI now **forgets instead of compacting**: old, large tool outputs
 are moved to files (`~/.housho/forgotten/`) and a one-line pointer stays in context, so the model can `grep` or read them
 back when it needs a detail.
 
-Task: read six 150-line logs (each deleted after reading), then answer three questions — one about a conspicuous
+**In this task** (10 seeds, synthetic), forgetting kept far more than compaction did. Task: read six 150-line logs (each deleted after reading), then answer three questions — one about a conspicuous
 warning line, two about arbitrary rows. Muse Glimmer 1.5 30B (INT4-Q4_K) on one A100 80GB, 10 seeds per arm, context
 limit lowered to 14,000 tokens.
 
@@ -18,9 +18,16 @@ limit lowered to 14,000 tokens.
 | **Forgetting, with pointers (new default)** | **9/10** | **18/20** | **298 s** | **23,383** |
 | Forgetting, without pointers | 0/10 | 0/20 | 276 s | 21,941 |
 
-What this does not show: it is one kind of task, and one where the removed text is easy to `grep`. What is moved out is
-chosen by a simple rule (old and large tool output), not by judged importance. With the default `--ctx-limit` of 900,000
+What this does not show: it is one synthetic task (6 logs, 3 questions), and one where the removed text is easy to `grep`.
+**Not tested:** long real conversations, work over many files, and what happens when searching the moved text fails.
+What is moved out is chosen by a simple rule (old and large tool output), not by judged importance. With the default `--ctx-limit` of 900,000
 tokens it only starts in very long conversations. `HOUSHO_CTX_MODE=compact` restores the previous behaviour.
+
+**The moved files** hold the same text as the conversation, so treat them as equally private. They are written to
+`$HOUSHO_HOME/forgotten/<session>/` (default `~/.housho`), files `0600`, directories `0700`. They are **not deleted**
+when a session ends (a resumed session still points to them) and there is no expiry; delete a session's directory when you
+delete the session. If a file is removed, its pointer leads nowhere and that content is gone from the conversation.
+`housho-code --forget-stats` prints how often forgetting ran, the files moved, and successful and failed reads of them.
 
 ## News
 

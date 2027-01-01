@@ -1253,6 +1253,58 @@ def compact(msgs: list, limit: int) -> list:
     return [{"role": "user", "content": S.digest(text)}, {"role": "assistant", "content": "了解。続けます。"}] + msgs[keep:]
 
 
+# What forgetting moves out is as private as the conversation: owner-only files, kept as long as nobody deletes them
+# (a resumed session still points at them, so they are not removed when a session ends).
+FORGOTTEN = os.path.join(HOME, "forgotten")
+
+
+def _private(path: str, text: str, append: bool = False) -> None:
+    for d in (FORGOTTEN, os.path.dirname(path)):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | (os.O_APPEND if append else os.O_TRUNC), 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def forget_log(event: str, sid: str, **more) -> None:
+    """One line per event in forgotten/stats.jsonl (counts and paths, never contents). Never stops the work."""
+    try:
+        _private(os.path.join(FORGOTTEN, "stats.jsonl"), json.dumps({"t": int(time.time()), "event": event, "sid": sid, **more}) + "\n", append=True)
+    except OSError:
+        pass
+
+
+def count_read_back(sid: str, args: dict, out: str) -> None:
+    text = json.dumps(args, ensure_ascii=False)
+    if FORGOTTEN not in text and ".housho/forgotten/" not in text:
+        return
+    m = re.search(r"\[exit (\S+)\]\s*$", out)
+    body = out[:m.start()].strip() if m else out.strip()
+    ok = bool(body) and not out.startswith("error") and (not m or m.group(1) == "0")
+    forget_log("read_back" if ok else "read_back_failed", sid)
+
+
+def forget_stats() -> dict:
+    n = {"batches": 0, "files": 0, "tokens": 0, "digests_after": 0, "read_back": 0, "read_back_failed": 0}
+    try:
+        with open(os.path.join(FORGOTTEN, "stats.jsonl"), encoding="utf-8") as f:
+            for line in f:
+                e = json.loads(line)
+                if e["event"] == "forget":
+                    n["batches"] += 1
+                    n["files"] += e["files"]
+                    n["tokens"] += e["tokens"]
+                elif e["event"] == "digest":
+                    n["digests_after"] += 1
+                else:
+                    n[e["event"]] += 1
+    except FileNotFoundError:
+        pass
+    return n
+
+
 def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2, last: frozenset = frozenset()) -> list:
     """Instead of digesting old turns: move old, large tool results out of the context into files and leave a pointer.
     Nothing is lost (the text can be read again). Runs in one batch, down to half the limit, so the server's cache is
@@ -1262,6 +1314,7 @@ def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2, l
         return msgs
     calls = {tc["id"]: tc["function"] for m in msgs for tc in m.get("tool_calls") or []}
     out = list(msgs)
+    moved, before = 0, total
     old = [i for i, m in enumerate(msgs) if m["role"] == "tool"][:-keep or None]
     for i in sorted(old, key=lambda i: msgs[i].get("tool_call_id") in last):     # oldest first; those in `last` only if need be
         if msgs[i].get("tool_call_id") in last and total <= limit:
@@ -1271,19 +1324,19 @@ def forget(msgs: list, limit: int, sid: str, stub: bool = True, keep: int = 2, l
             continue
         note = "[removed]"
         if stub:
-            d = os.path.join(os.path.expanduser("~/.housho/forgotten"), sid)
-            os.makedirs(d, mode=0o700, exist_ok=True)
-            path = os.path.join(d, hashlib.sha1(text.encode()).hexdigest()[:12] + ".txt")
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
+            path = os.path.join(FORGOTTEN, sid, hashlib.sha1(text.encode()).hexdigest()[:12] + ".txt")
+            _private(path, text)
             fn = calls.get(msgs[i].get("tool_call_id"), {})
             head = next((l.strip() for l in text.splitlines() if l.strip()), "")
             note = (f"[moved out of context to save room: output of {fn.get('name', 'tool')} {str(fn.get('arguments', ''))[:160]} "
                     f"({len(text.splitlines())} lines, starts: {head[:80]}). Full text: {path} -- grep or read it when you need a detail; do not guess.]")
         out[i] = dict(msgs[i], content=note)
         total += _size(out[i]) - size
+        moved += 1
         if total <= limit // 2:
             break
+    if moved and stub:
+        forget_log("forget", sid, files=moved, tokens=before - total)
     return out
 
 
@@ -1335,15 +1388,22 @@ def summarize(a, msgs: list, limit: int) -> list:
     return new
 
 
+def _digest_rest(a, sid: str, msgs: list) -> list:
+    new = compact(msgs, a.ctx_limit)
+    if new is not msgs:
+        forget_log("digest", sid)                                # pointers in the digested part may be lost
+    return new
+
+
 def trim_context(a, sid: str, msgs: list) -> list:
     mode = os.environ.get("HOUSHO_CTX_MODE", "forget")     # "compact": the digest only, as before forgetting
     if mode == "none":
         return msgs
     if mode in ("forget", "forget-nostub"):
         # forgetting moves tool output only: a conversation that is still too long is digested as before
-        return compact(forget(msgs, a.ctx_limit, sid, stub=mode == "forget"), a.ctx_limit)
+        return _digest_rest(a, sid, forget(msgs, a.ctx_limit, sid, stub=mode == "forget"))
     if mode == "forget-judged" and sum(_size(m) for m in msgs) > a.ctx_limit:
-        return compact(forget(msgs, a.ctx_limit, sid, last=judge(a, msgs)), a.ctx_limit)
+        return _digest_rest(a, sid, forget(msgs, a.ctx_limit, sid, last=judge(a, msgs)))
     if mode == "summary":
         return summarize(a, msgs, a.ctx_limit)
     return compact(msgs, a.ctx_limit)
@@ -1576,6 +1636,7 @@ def run_turn(a, sid: str, msgs: list, tools: Tools, perms: Permissions, meta: di
             ui.tool_start(c["name"], c["args"])
             if ok:
                 out = tools.run(c["name"], c["args"], ui.tool_out if c["name"] in ("bash", "escalate") else None)
+                count_read_back(sid, c["args"], out)
                 ui.tool_end(not out.startswith("error"), _summary(c["name"], out))
             else:
                 out = f"error: {why}"
@@ -1601,6 +1662,7 @@ def main(argv=None) -> int:
     ap.add_argument("--list-sessions", action="store_true")
     ap.add_argument("--import-all", type=int, metavar="DAYS", default=None, help="store the Claude Code / Codex / Antigravity sessions of the last DAYS days as housho-code sessions (no model needed), then exit")
     ap.add_argument("--all", action="store_true", help="with --list-sessions: every directory")
+    ap.add_argument("--forget-stats", action="store_true", help="what forgetting has moved out and how often it was read back, then exit")
     ap.add_argument("--dangerously-skip-permissions", action="store_true", help="never ask before running a tool")
     ap.add_argument("--permission-mode", choices=["default", "acceptEdits", "plan", "bypassPermissions"], default="default")
     ap.add_argument("--allowedTools", "--allowed-tools", dest="allowed", default="", help="comma separated, e.g. 'bash(git status:*),write'")
@@ -1629,6 +1691,9 @@ def main(argv=None) -> int:
     ap.add_argument("--skills-dir", action="append", default=[], help="extra directory of skills (SKILL.md per sub-directory); repeatable")
     ap.add_argument("--dry-run-import", action="store_true", help="print what -r would carry over and exit")
     a = ap.parse_args(argv)
+    if a.forget_stats:
+        print(json.dumps(forget_stats()))
+        return 0
     if a.user_token:
         os.environ["HOUSHO_USER_TOKEN"] = a.user_token
     a.cwd = os.path.realpath(a.cwd)
