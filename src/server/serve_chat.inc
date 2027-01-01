@@ -547,8 +547,10 @@ void chat_completion(Server & S, const httplib::Request & req, httplib::Response
             for (auto it = msgs.rbegin(); last.role == "tool" && it != msgs.rend(); ++it)
                 if (it->role == "user") { query = it->content.substr(0, 600) + "\n" + query; break; }
             const auto t_search = std::chrono::steady_clock::now();
-            const Recall r = recall(*mem->brain, *mem->episodic, mem_uid, sid, mem_mode, query, mem_budget, sess->mem_ids,
-                                    [&](const std::string & t) { return (int) eng.tokenize(t, false, true).size(); });
+            const auto count = [&](const std::string & t) { return (int) eng.tokenize(t, false, true).size(); };
+            int left = mem_budget;                                      // the budget is the session's total, not one injection's
+            for (const auto & kv : sess->mem_injected) left -= count(kv.second);
+            const Recall r = recall(*mem->brain, *mem->episodic, mem_uid, sid, mem_mode, query, left, sess->mem_ids, count);
             mem_info = {{"source", mem_mode}, {"searched", true}, {"ids", r.ids}, {"count", r.ids.size()}, {"search_ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_search).count()}, {"text", r.text}, {"ranking", r.ranking}};
             std::fprintf(stderr, "housho-serve: recall session=%s mode=%s ids=%zu\n%s", sid.c_str(), mem_mode.c_str(), r.ids.size(), r.ranking.c_str());
             if (!r.text.empty()) {
