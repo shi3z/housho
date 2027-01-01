@@ -29,6 +29,8 @@ int main() {
     CHECK(record_chat(log, "u", "s1", "m", msgs, seen) == 5);
     CHECK(record_chat(log, "u", "s1", "m", msgs, seen) == 0);               // the history sent again adds nothing
 
+    std::set<uint64_t> fresh;                                               // as after a restart that lost the marks
+    CHECK(record_chat(log, "u", "s1", "m", msgs, fresh) == 0);
     int calls = 0;
     std::string solution = "cmake -DCMAKE_CUDA_COMPILER=/made/up/nvcc";
     auto llm = [&](const std::string &, const std::string &) { ++calls; return "TITLE: CUDA build\nAPPLIES_WHEN: cmake CUDA20\nSOLUTION: " + solution + "\n"; };

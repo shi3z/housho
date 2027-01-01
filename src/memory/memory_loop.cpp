@@ -96,6 +96,12 @@ int record_chat(EpisodicLog & log, const std::string & uid, const std::string & 
     std::string project;
     std::map<std::string, std::string> call_cmd, call_name;
     int n = 0;
+    auto mark = [](const std::string & kind, const std::string & key, const std::string & text) {
+        return fnv(kind + "\x1f" + key + "\x1f" + EpisodicLog::scrub_secrets(text));     // the log holds the scrubbed text
+    };
+    if (seen.empty())                      // a server that restarted before saving the session: the log itself says what it has
+        for (const auto & e : log.scan_since(0, 100000, uid, false))
+            if (e.session_id == sid) seen.insert(mark(e.kind, e.code_ref, e.text));
     for (const ChatMessage & m : msgs) {
         if (m.role == "system" || m.role == "developer") {
             static const std::regex re(R"(Working directory: (\S+?)\.? )");
@@ -104,7 +110,7 @@ int record_chat(EpisodicLog & log, const std::string & uid, const std::string & 
             continue;
         }
         auto add = [&](const std::string & kind, const std::string & text, const std::string & tool, const std::string & outcome, const std::string & key) {   // key: the tool call id
-            if (text.empty() || !seen.insert(fnv(kind + "\x1f" + key + "\x1f" + text)).second) return;
+            if (text.empty() || !seen.insert(mark(kind, key, text)).second) return;
             EpisodicEvent ev;
             ev.user_id = uid, ev.session_id = sid, ev.project = project, ev.kind = kind, ev.tool = tool, ev.model = model;
             ev.hardware = host_name(), ev.outcome = outcome, ev.text = text, ev.code_ref = key;
