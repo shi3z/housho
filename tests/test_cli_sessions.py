@@ -341,7 +341,7 @@ def test_resume_flow(monkeypatch=None):
         H.chat = lambda url, body, timeout=600: (seen.append(body), {"choices": [{"message": {"role": "assistant", "content": "了解"}}]})[1]
         assert H.main(["-r", "codex:bbbb2222", "-p", "続けて", "--cwd", tmp, "--url", "x", "--no-stream"]) == 0
         msgs = seen[0]["messages"]
-        assert msgs[0]["role"] == "system" and "別のエージェント(codex)" in msgs[1]["content"] and msgs[-1]["content"] == "続けて"
+        assert msgs[0]["role"] == "system" and msgs[1]["content"].startswith("[context]") and "別のエージェント(codex)" in msgs[3]["content"] and msgs[-1]["content"] == "続けて"
         sid = seen[0]["session_id"]
         assert H.main(["-c", "-p", "もう一回", "--cwd", tmp, "--url", "x", "--no-stream"]) == 0
         assert seen[1]["session_id"] == sid and len(seen[1]["messages"]) > len(msgs)                  # -c continues our own copy

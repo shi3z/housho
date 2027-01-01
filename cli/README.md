@@ -116,3 +116,19 @@ prefill (~490 tokens/s: attention grows with the length), the next turn 3 s from
 description), and the model loads a skill's full instructions with the read-only `skill` tool (allowed even in
 plan mode) before starting work that matches it. `--no-skills` disables this, `--skills-dir DIR` (repeatable)
 and `HOUSHO_SKILLS_DIRS` add directories; the first directory containing a skill wins.
+
+## Memory and sleep
+
+- **Shared instructions, layered.** `$HOUSHO_HOME/prompt/common.md`, then one file per level of `HOUSHO_ORG` (`dept/section` reads
+  `prompt/dept.md` and `prompt/dept/section.md`), go into the system prompt. Agents of the same unit send an identical system
+  prompt, so the server can share its prefix. (Measured: a second agent re-used 14,515 of 14,582 prompt tokens.) Agents of
+  different units do not share even the common part: the server keeps one shared boundary, at the end of the system prompt.
+  A server that appends per-user memory to the system prompt also removes the sharing.
+- **Personal part**, after the system prompt: working directory, date, own notes and an index of own memories (per day: how many
+  conversations, how big, how much was forgotten). It is rebuilt at the start of a conversation and after sleep.
+- **Notes**: the `note` tool, or `/note text`. `HOUSHO_NOTES_DIR` (or a file `$HOUSHO_HOME/notes_dir`) shares them with an outside tool.
+  Notes are written by the model and come back in later conversations: text a tool printed could end up in them.
+- **Sleep**: old tool output moves to files (reversible, never a digest) when the conversation passes `HOUSHO_SLEEP_AT` tokens
+  (100000; 0 turns sleep off), or every `HOUSHO_SLEEP_HOURS` (6) once it passes `HOUSHO_SLEEP_MIN` (30000). `/sleep` does it now,
+  `/new` starts a fresh conversation with the notes and the index, `/status` shows the size. Recall accuracy after sleep has only
+  been measured on the small synthetic benchmark at the top of the main README, not at these sizes.
