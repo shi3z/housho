@@ -302,16 +302,20 @@ class VM:
         if not self.meta().get("desktop"):
             raise VMError("this VM has no desktop")
         shot = os.path.join(self.dir, "shot.ppm")
-        with self.lock():
-            q = _Wire(os.path.join(self.dir, "sock", "qmp"))
-            try:
-                q.call("qmp_capabilities")
-                q.call("screendump", filename="/vm/shot.ppm")
-            finally:
-                q.close()
-            with open(shot, "rb") as f:
-                ppm = f.read()
-            os.remove(shot)
+        for tries in range(30):
+            with self.lock():
+                q = _Wire(os.path.join(self.dir, "sock", "qmp"))
+                try:
+                    q.call("qmp_capabilities")
+                    q.call("screendump", filename="/vm/shot.ppm")
+                finally:
+                    q.close()
+                with open(shot, "rb") as f:
+                    ppm = f.read()
+                os.remove(shot)
+            if len(set(ppm[-30000:])) > 1 or len(set(ppm[20:30020])) > 1:      # a desktop still starting is all black
+                break
+            time.sleep(2)
         return ppm_to_png(ppm)
 
     def input(self, action: str, x: int = 0, y: int = 0, text: str = "", key: str = "") -> None:
