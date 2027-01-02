@@ -168,3 +168,18 @@ The text model reads images through a second, small process that runs the checkp
   by `GET /v1/vision`; the model is then told it cannot read them.
 * An image's tokens are numbered from its bytes, so the prompt cache never takes one image for another.
 * Limits: at most 20 MB a file, scaled down to 2048 tokens (`--max-image-tokens`). Video is not supported.
+
+## A VM with a screen
+
+    python3 vm.py prepare-desktop            # once, after prepare: the base plus a desktop and Google Chrome
+    housho-code --vm-desktop ...             # the model gets vm_screen (needs a server that reads images)
+    python3 vm_desk.py                       # the screen for a person, port 8478, 127.0.0.1 only
+    python3 vm.py url <owner> <name>         # that VM's secret address: http://127.0.0.1:8478<path>
+
+* `vm_screen` returns a screenshot after every action. Looking is allowed without asking; every click and keystroke is asked
+  about like a command.
+* The web address is the only key: whoever has it can use the screen and whatever is logged in there. `--new` replaces it.
+  Putting the page on a network needs its own decision (and TLS: the connection is not encrypted).
+* What a page on the screen says can mislead the model into using a logged-in account. Keep approvals on for posting,
+  buying and deleting; do not run `--vm-desktop` with `--dangerously-skip-permissions` on a logged-in VM.
+* Keys typed in the web page reach the guest as on a US keyboard.

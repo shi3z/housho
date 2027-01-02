@@ -16,7 +16,11 @@ import fcntl
 import json
 import os
 import re
+import secrets
+import shlex
 import shutil
+import struct
+import zlib
 import socket
 import subprocess
 import sys
@@ -68,8 +72,10 @@ def _run_args(vmdir: str, mem_mb: int) -> list:
             "-v", f"{vmdir}:/vm", "-v", f"{_mkdir(HOME, 'base')}:/base:ro"]
 
 
-def _qemu(mem_mb: int, cpus: int, network: bool, incoming: bool) -> list:
-    return ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", str(cpus), "-m", str(mem_mb), "-display", "none",
+def _qemu(mem_mb: int, cpus: int, network: bool, incoming: bool, desktop: bool = False) -> list:
+    # a desktop has a screen, served only on a Unix socket in the VM's own directory; the others have none
+    screen = ["-vga", "std", "-vnc", "unix:/vm/sock/vnc", "-usb", "-device", "usb-tablet"] if desktop else ["-display", "none"]
+    return ["qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", str(cpus), "-m", str(mem_mb), *screen,
             "-drive", "file=/vm/disk.qcow2,if=virtio", "-drive", "file=/vm/seed.iso,if=virtio,format=raw,readonly=on",
             "-nic", "user,model=virtio-net-pci" + ("" if network else ",restrict=on"),
             "-serial", "file:/vm/console.log", "-qmp", "unix:/vm/sock/qmp,server=on,wait=off",
@@ -152,9 +158,11 @@ class VM:
             yield
 
     # ---- lifecycle (callers hold the lock)
-    def _create(self, mem_mb: int = MEM_MB, cpus: int = CPUS, network: bool = True) -> None:
-        if not os.path.exists(os.path.join(HOME, "base", "base.qcow2")):
-            raise VMError("no base image yet: run `python3 vm.py prepare <ubuntu cloud image>` once")
+    def _create(self, mem_mb: int = 0, cpus: int = CPUS, network: bool = True, desktop: bool = False) -> None:
+        mem_mb = mem_mb or (max(MEM_MB, 4096) if desktop else MEM_MB)
+        image = "desktop.qcow2" if desktop else "base.qcow2"
+        if not os.path.exists(os.path.join(HOME, "base", image)):
+            raise VMError(f"no {image} yet: run `python3 vm.py {'prepare-desktop' if desktop else 'prepare <ubuntu cloud image>'}` once")
         _mkdir(HOME, "vms", self.owner)
         _mkdir(self.dir, "sock")
         with open(os.path.join(self.dir, "user-data"), "w") as f:
@@ -162,19 +170,19 @@ class VM:
         with open(os.path.join(self.dir, "meta-data"), "w") as f:
             f.write(f"instance-id: {self.container}\nlocal-hostname: vm\n")
         _docker("run", "--rm", *_run_args(self.dir, mem_mb), IMAGE, "sh", "-c",
-                f"cloud-localds /vm/seed.iso /vm/user-data /vm/meta-data && qemu-img create -q -f qcow2 -F qcow2 -b /base/base.qcow2 /vm/disk.qcow2 {DISK_GB}G")
-        self._set(mem_mb=mem_mb, cpus=cpus, network=network, created=time.time(), last_used=time.time())
+                f"cloud-localds /vm/seed.iso /vm/user-data /vm/meta-data && qemu-img create -q -f qcow2 -F qcow2 -b /base/{image} /vm/disk.qcow2 {DISK_GB}G")
+        self._set(mem_mb=mem_mb, cpus=cpus, network=network, desktop=desktop, created=time.time(), last_used=time.time())
         audit(self.owner, self.name, "create", f"mem={mem_mb} network={network}")
 
     def _launch(self, incoming: bool) -> None:
         m = self.meta()
-        for s in ("qmp", "qga"):
+        for s in ("qmp", "qga", "vnc"):
             with contextlib.suppress(OSError):
                 os.unlink(os.path.join(self.dir, "sock", s))
         make_room(m["mem_mb"], keep=self.container)
         _docker("rm", "-f", self.container, check=False)
         _docker("run", "-d", "--name", self.container, "--label", "housho-vm=1", "--label", f"housho-vm-home={HOME}",
-                *_run_args(self.dir, m["mem_mb"]), IMAGE, *_qemu(m["mem_mb"], m["cpus"], m["network"], incoming))
+                *_run_args(self.dir, m["mem_mb"]), IMAGE, *_qemu(m["mem_mb"], m["cpus"], m["network"], incoming, m.get("desktop", False)))
 
     def _wire(self, which: str, wait: float = 120) -> _Wire:
         """The control socket, once the VM answers on it."""
@@ -261,13 +269,63 @@ class VM:
     # ---- what callers use
     def ensure(self, **create) -> None:
         with self.lock():
-            if self.state() == "absent" and create:
+            if self.state() == "absent" and any(create.values()):
                 self._create(**create)
             self._ensure()
 
-    def save(self) -> None:
+    def viewed(self) -> float:
+        """When a person last had the screen open."""
+        try:
+            return os.path.getmtime(os.path.join(self.dir, "viewing"))
+        except OSError:
+            return 0
+
+    def save(self, unless_viewed: bool = False) -> None:
         with self.lock():
-            self._save()
+            if not (unless_viewed and time.time() - self.viewed() < 120):   # not under the hands of someone logging in
+                self._save()
+
+    def desk_token(self, new: bool = False) -> str:
+        """The secret in the address of this VM's screen. Whoever has it can see and use the screen."""
+        path = os.path.join(self.dir, "desk.token")
+        if not self.meta().get("desktop"):
+            raise VMError("this VM has no desktop")
+        if new or not os.path.exists(path):
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                f.write(secrets.token_urlsafe(32))
+            audit(self.owner, self.name, "desk-url", "issued")
+        with open(path) as f:
+            return f.read().strip()
+
+    def screen(self) -> bytes:
+        """What the screen shows now, as a PNG. Taken by QEMU: nothing in the guest is asked."""
+        if not self.meta().get("desktop"):
+            raise VMError("this VM has no desktop")
+        shot = os.path.join(self.dir, "shot.ppm")
+        with self.lock():
+            q = _Wire(os.path.join(self.dir, "sock", "qmp"))
+            try:
+                q.call("qmp_capabilities")
+                q.call("screendump", filename="/vm/shot.ppm")
+            finally:
+                q.close()
+            with open(shot, "rb") as f:
+                ppm = f.read()
+            os.remove(shot)
+        return ppm_to_png(ppm)
+
+    def input(self, action: str, x: int = 0, y: int = 0, text: str = "", key: str = "") -> None:
+        """One thing a person would do with mouse and keyboard, by xdotool in the guest."""
+        at = ["mousemove", str(int(x)), str(int(y))]
+        args = {"click": at + ["click", "1"], "double_click": at + ["click", "--repeat", "2", "1"], "right_click": at + ["click", "3"],
+                "move": at, "scroll_down": at + ["click", "--repeat", "4", "5"], "scroll_up": at + ["click", "--repeat", "4", "4"],
+                "type": ["type", "--delay", "20", "--", text], "key": ["key", "--", key]}.get(action)
+        if args is None:
+            raise VMError(f"unknown screen action: {action}")
+        code, out = self.run("LANG=C.UTF-8 DISPLAY=:0 xdotool " + " ".join(shlex.quote(a) for a in args), timeout=60, record=False)
+        audit(self.owner, self.name, "input", action)              # never what was typed
+        if code != 0:
+            raise VMError(f"input failed: {out[:300]}")
 
     def stop(self) -> None:
         """Power off, dropping memory and any saved state. The disk stays."""
@@ -356,7 +414,8 @@ def all_vms(owner: str | None = None) -> list:
             vm = VM(o, n)
             m, s = vm.meta(), vm.state()
             if s != "absent":
-                out.append({"owner": o, "name": n, "state": s, "mem_mb": m.get("mem_mb"), "network": m.get("network"), "last_used": m.get("last_used", 0)})
+                out.append({"owner": o, "name": n, "state": s, "mem_mb": m.get("mem_mb"), "network": m.get("network"), "desktop": m.get("desktop", False),
+                            "last_used": max(m.get("last_used", 0), vm.viewed())})
     return out
 
 
@@ -411,6 +470,74 @@ def prepare(cloud_image: str) -> None:
     shutil.rmtree(work)
 
 
+def ppm_to_png(ppm: bytes) -> bytes:
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", ppm)
+    if not m:
+        raise VMError("unexpected screen dump")
+    w, h = int(m.group(1)), int(m.group(2))
+    rows = b"".join(b"\x00" + ppm[m.end() + y * w * 3:m.end() + (y + 1) * w * 3] for y in range(h))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
+
+
+DESKTOP_SETUP = r"""#cloud-config
+package_update: true
+packages: [xserver-xorg-core, xserver-xorg-legacy, xserver-xorg-input-libinput, xinit, x11-xserver-utils, openbox, xdotool, fonts-noto-cjk, fonts-noto-color-emoji, python3-pip, curl, dbus-x11]
+write_files:
+  - path: /etc/X11/Xwrapper.config
+    content: "allowed_users=anybody\nneeds_root_rights=yes\n"
+  - path: /etc/housho-xinitrc
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      xrandr -s 1280x800 2>/dev/null
+      xset s off -dpms
+      openbox &
+      # a profile of its own: its logins stay on this disk
+      while true; do google-chrome --user-data-dir=$HOME/chrome-profile --no-first-run --no-default-browser-check --password-store=basic --start-maximized; sleep 2; done
+  - path: /etc/systemd/system/housho-desktop.service
+    content: |
+      [Unit]
+      After=systemd-user-sessions.service
+      [Service]
+      User=agent
+      PAMName=login
+      TTYPath=/dev/tty7
+      StandardInput=tty
+      ExecStart=/usr/bin/xinit /etc/housho-xinitrc -- :0 vt7 -nolisten tcp -keeptty
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [sh, -c, 'apt-get install -y linux-modules-extra-$(uname -r) || true']
+  - [sh, -c, 'curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && apt-get install -y /tmp/chrome.deb && rm /tmp/chrome.deb']
+  - [systemctl, enable, housho-desktop.service]
+  - [sh, -c, 'command -v google-chrome >/dev/null && command -v xdotool >/dev/null && echo HOUSHO-DESKTOP-OK > /dev/ttyS0']
+power_state: {mode: poweroff, delay: now}
+"""
+
+
+def prepare_desktop() -> None:
+    """Once, after prepare: the base plus a desktop and Google Chrome."""
+    base = os.path.join(HOME, "base")
+    work = _mkdir(HOME, "prepare-desktop")
+    _mkdir(work, "sock")
+    with open(os.path.join(work, "user-data"), "w") as f:
+        f.write(DESKTOP_SETUP)
+    with open(os.path.join(work, "meta-data"), "w") as f:
+        f.write("instance-id: housho-desktop\nlocal-hostname: vm\n")
+    _docker("run", "--rm", *_run_args(work, 4096), IMAGE, "sh", "-c",
+            f"cloud-localds /vm/seed.iso /vm/user-data /vm/meta-data && qemu-img create -q -f qcow2 -F qcow2 -b /base/base.qcow2 /vm/disk.qcow2 {DISK_GB}G && "
+            + " ".join(_qemu(4096, 4, True, False)), timeout=1800)
+    with open(os.path.join(work, "console.log"), errors="replace") as f:
+        if "HOUSHO-DESKTOP-OK" not in f.read():
+            raise VMError(f"preparing the desktop failed; see {work}/console.log")
+    _docker("run", "--rm", *_run_args(work, MEM_MB), "-v", f"{base}:/out", IMAGE, "qemu-img", "convert", "-O", "qcow2", "/vm/disk.qcow2", "/out/desktop.qcow2", timeout=900)
+    shutil.rmtree(work)
+
+
 def main(argv: list) -> int:
     if not argv:
         print(__doc__)
@@ -419,6 +546,12 @@ def main(argv: list) -> int:
     try:
         if cmd == "prepare":
             prepare(rest[0])
+        elif cmd == "prepare-desktop":
+            prepare_desktop()
+        elif cmd == "create":                                      # create <owner> <name> [--desktop]
+            VM(rest[0], rest[1]).ensure(desktop="--desktop" in rest)
+        elif cmd == "url":                                         # url <owner> <name> [--new]: the screen's secret address (vm_desk.py)
+            print(f"/d/{VM(rest[0], rest[1]).desk_token(new='--new' in rest)}/")
         elif cmd == "list":
             print(json.dumps(all_vms(), indent=1))
         elif cmd == "run":
