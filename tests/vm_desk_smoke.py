@@ -37,7 +37,7 @@ try:
     token = m.desk_token()
     desk = subprocess.Popen([sys.executable, os.path.join(HERE, "..", "cli", "vm_desk.py")])
     time.sleep(1)
-    base = "http://127.0.0.1:8478"
+    base = "http://127.0.0.1:8476"
     for bad in ("/", "/d/" + "x" * 43 + "/", "/d/" + token + "/../../../etc/passwd"):
         try:
             urllib.request.urlopen(base + bad, timeout=10)

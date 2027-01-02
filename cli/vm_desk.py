@@ -157,7 +157,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser(prog="vm_desk", description="VM screens in a web page, by secret address, on 127.0.0.1")
-    ap.add_argument("--port", type=int, default=8478)
+    ap.add_argument("--port", type=int, default=8476)
     a = ap.parse_args()
     if not os.path.isdir(NOVNC):
         sys.exit(f"noVNC files are not at {NOVNC}")
